@@ -22,6 +22,10 @@ import {
 } from '../../db/schema/index.ts';
 import { getPostgresTestConfig } from '../helpers/postgresTestConfig.ts';
 
+type SessionResponse = { user: { username: string }; token: string };
+type EntryResponse = { id: string; version: number };
+type EntryListResponse = { entries: EntryResponse[] };
+
 const prefix = `qa-${randomUUID().slice(0, 8)}`;
 const memberRole = `${prefix}-member`;
 const reviewerRole = `${prefix}-reviewer`;
@@ -117,7 +121,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     }
   });
 
-  async function request(
+  async function request<Body = unknown>(
     url: string,
     {
       method = 'GET',
@@ -138,11 +142,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       },
       body: payload ? JSON.stringify(payload) : undefined,
     });
-    return { status: response.status, body: await response.json() };
+    return { status: response.status, body: (await response.json()) as Body };
   }
 
   async function signIn(username: string) {
-    const response = await request('/api/auth/login', {
+    const response = await request<SessionResponse>('/api/auth/login', {
       method: 'POST',
       payload: { username, password },
     });
@@ -170,18 +174,26 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     const member = await signIn(ownerId);
     const reviewer = await signIn(reviewerId);
     const url = '/api/entries';
-    const created = await request(url, { method: 'POST', headers: member, payload: entry });
+    const created = await request<EntryResponse>(url, {
+      method: 'POST',
+      headers: member,
+      payload: entry,
+    });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const first = created.body;
     expect(first).toMatchObject({ userId: ownerId, taskId, duration: 2.5 });
     expect(first).not.toHaveProperty('hourlyCost');
     expect(first).not.toHaveProperty('cost');
 
-    const second = await request(url, { method: 'POST', headers: member, payload: entry });
+    const second = await request<EntryResponse>(url, {
+      method: 'POST',
+      headers: member,
+      payload: entry,
+    });
     expect(second.status, JSON.stringify(second.body)).toBe(201);
     expect(second.body.id).not.toBe(first.id);
 
-    const ownEntries = await request(`${url}?userId=${ownerId}`, {
+    const ownEntries = await request<EntryListResponse>(`${url}?userId=${ownerId}`, {
       headers: member,
     });
     expect(ownEntries.status).toBe(200);
@@ -194,7 +206,9 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     expect(otherEntries.status).toBe(403);
     expect(otherEntries.body).toEqual({ error: 'Not authorized to view entries for this user' });
 
-    const costReport = await request(`${url}?userId=${ownerId}`, { headers: reviewer });
+    const costReport = await request<EntryListResponse>(`${url}?userId=${ownerId}`, {
+      headers: reviewer,
+    });
     expect(costReport.status, JSON.stringify(costReport.body)).toBe(200);
     expect(costReport.body.entries).toHaveLength(2);
     expect(costReport.body.entries[0]).toMatchObject({ hourlyCost: 50, cost: 125 });
@@ -210,7 +224,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
   });
   test('rejects a stale edit and keeps the last committed entry version', async () => {
     const headers = await signIn(ownerId);
-    const created = await request('/api/entries', {
+    const created = await request<EntryResponse>('/api/entries', {
       method: 'POST',
       headers,
       payload: { ...entry, date: '2026-06-17' },
