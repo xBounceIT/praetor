@@ -5,6 +5,7 @@ import { resolveAuthFieldsForType, resolveSecretForPayload } from '../../../util
 import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
 import { render } from '../../helpers/render';
+import { toastMock } from '../../helpers/toastMock';
 
 installI18nMock();
 
@@ -40,11 +41,12 @@ mock.module('../../../services/api/webhooks', () => ({
 
 const toastSuccessMock = mock(() => {});
 const toastErrorMock = mock(() => {});
-mock.module('../../../utils/toast', () => ({
-  toastSuccess: toastSuccessMock,
-  toastError: toastErrorMock,
-  toast: { success: () => {}, error: () => {}, info: () => {} },
-}));
+mock.module('../../../utils/toast', () =>
+  toastMock({
+    toastSuccess: toastSuccessMock,
+    toastError: toastErrorMock,
+  }),
+);
 
 clearSpyStateAfterAll();
 

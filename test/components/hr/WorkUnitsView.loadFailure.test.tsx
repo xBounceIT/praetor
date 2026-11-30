@@ -4,16 +4,17 @@ import type { User, WorkUnit } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
 import { render } from '../../helpers/render';
+import { toastMock } from '../../helpers/toastMock';
 
 installI18nMock();
 
 const toastErrorMock = mock((_message: string) => {});
 
-mock.module('../../../utils/toast', () => ({
-  toastError: (message: string) => toastErrorMock(message),
-  toastSuccess: () => {},
-  toast: { error: () => {}, success: () => {}, info: () => {} },
-}));
+mock.module('../../../utils/toast', () =>
+  toastMock({
+    toastError: (message: string) => toastErrorMock(message),
+  }),
+);
 
 mock.module('../../../services/api/workUnits', () => ({
   workUnitsApi: {

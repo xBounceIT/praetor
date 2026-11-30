@@ -5,6 +5,7 @@ import { ApiErrorStub } from '../../helpers/apiErrorStub';
 import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
 import { render } from '../../helpers/render';
+import { toastMock } from '../../helpers/toastMock';
 
 installI18nMock();
 
@@ -39,10 +40,12 @@ mock.module('../../../services/api', () => ({
 
 const toastSuccessMock = mock((_message: string) => {});
 const toastErrorMock = mock((_message: string) => {});
-mock.module('../../../utils/toast', () => ({
-  toastSuccess: (message: string) => toastSuccessMock(message),
-  toastError: (message: string) => toastErrorMock(message),
-}));
+mock.module('../../../utils/toast', () =>
+  toastMock({
+    toastSuccess: (message: string) => toastSuccessMock(message),
+    toastError: (message: string) => toastErrorMock(message),
+  }),
+);
 
 clearSpyStateAfterAll();
 

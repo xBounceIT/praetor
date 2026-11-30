@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { ApiErrorStub } from '../helpers/apiErrorStub';
 import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
+import { toastMock } from '../helpers/toastMock';
 
 const apiMocks = {
   projectsCreate: mock(
@@ -18,11 +19,11 @@ const apiMocks = {
 
 const toastErrorMock = mock((_message: string) => {});
 
-mock.module('../../utils/toast', () => ({
-  toastError: (message: string) => toastErrorMock(message),
-  toastSuccess: () => {},
-  toast: { error: () => {}, success: () => {}, info: () => {} },
-}));
+mock.module('../../utils/toast', () =>
+  toastMock({
+    toastError: (message: string) => toastErrorMock(message),
+  }),
+);
 
 mock.module('../../services/api', () => ({
   default: {

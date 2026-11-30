@@ -5,6 +5,7 @@ import type { User, WorkUnit } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
 import { render } from '../../helpers/render';
+import { toastMock } from '../../helpers/toastMock';
 
 installI18nMock();
 
@@ -19,9 +20,11 @@ mock.module('../../../services/api/workUnits', () => ({
   },
 }));
 
-mock.module('../../../utils/toast', () => ({
-  toastError: toastErrorMock,
-}));
+mock.module('../../../utils/toast', () =>
+  toastMock({
+    toastError: toastErrorMock,
+  }),
+);
 
 clearSpyStateAfterAll();
 
