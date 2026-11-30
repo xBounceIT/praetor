@@ -1,16 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import pg from 'pg';
-import { createDbPoolConfig } from '../../db/config.ts';
+import { getPostgresTestConfig, skipPostgresTest } from '../helpers/postgresTestConfig.ts';
 import { readMigrationFile } from '../helpers/schemaFiles.ts';
 
-const SHOULD_SKIP = process.env.RUN_SUPPLIER_CODE_UNIQUENESS_MIGRATION_TEST !== '1';
+const SHOULD_SKIP = skipPostgresTest('RUN_SUPPLIER_CODE_UNIQUENESS_MIGRATION_TEST');
 const STATEMENTS = readMigrationFile('0125_enforce_supplier_code_uniqueness.sql')
   .split('--> statement-breakpoint')
   .filter((statement) => statement.trim().length > 0);
 
 describe.skipIf(SHOULD_SKIP)('migration 0125: enforce case-insensitive supplier codes', () => {
   test('renames legacy duplicates and rejects new collisions', async () => {
-    const pool = new pg.Pool(createDbPoolConfig({ max: 1 }));
+    const pool = new pg.Pool({ ...getPostgresTestConfig(), max: 1 });
     const client = await pool.connect();
 
     try {

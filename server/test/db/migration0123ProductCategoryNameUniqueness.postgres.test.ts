@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import pg from 'pg';
-import { createDbPoolConfig } from '../../db/config.ts';
+import { getPostgresTestConfig, skipPostgresTest } from '../helpers/postgresTestConfig.ts';
 import { readMigrationFile } from '../helpers/schemaFiles.ts';
 
-const SHOULD_SKIP = process.env.RUN_PRODUCT_CATEGORY_NAME_MIGRATION_TEST !== '1';
+const SHOULD_SKIP = skipPostgresTest('RUN_PRODUCT_CATEGORY_NAME_MIGRATION_TEST');
 const STATEMENTS = readMigrationFile('0123_enforce_internal_category_name_uniqueness.sql')
   .split('--> statement-breakpoint')
   .filter((statement) => statement.trim().length > 0);
@@ -12,7 +12,7 @@ describe.skipIf(SHOULD_SKIP)(
   'migration 0123: enforce case-insensitive internal category names',
   () => {
     test('preserves legacy rows, moves internal products, and rejects new collisions', async () => {
-      const pool = new pg.Pool(createDbPoolConfig({ max: 1 }));
+      const pool = new pg.Pool({ ...getPostgresTestConfig(), max: 1 });
       const client = await pool.connect();
 
       try {

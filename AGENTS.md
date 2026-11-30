@@ -14,7 +14,9 @@ bun run dev          # Start dev server (port 3000)
 bun run build        # Build user docs and the production frontend, then smoke-test login boot
 bun run preview      # Preview the production frontend build
 bun run typecheck    # Type-check backend and frontend
-bun run test         # Run backend and frontend unit tests
+bun run test         # Run the full offline suite
+bun run test:rules   # Run the fast backend and frontend utility subset
+bun run test:postgres # Run real DB and HTTP contracts on a migrated disposable local DB
 bun run lint         # i18n key check + typecheck + Biome check
 bun run lint:fix     # Auto-fix lint issues
 bun run format       # Biome formatting
@@ -97,7 +99,7 @@ SQL belongs in `/server/repositories/<domain>Repo.ts`, not inline in route handl
 
 - **Path aliases**: `@/` maps to project root (Vite + TypeScript config)
 - **CDN-pinned deps**: see the importmap in `index.html`
-- **Tests**: `bun run test` runs backend (`server/test/`) and frontend (`test/`) Bun suites; frontend tests use `@testing-library/react`. New features and fixes require unit tests in the matching tree; a bug regression must fail before the fix. Manual testing does not replace automation.
+- **Tests**: `bun run test` runs the offline backend and frontend suites; use `bun run test:rules` for quick iteration. Run `bun run test:postgres` after migrations on a disposable loopback PostgreSQL database whose name ends in `_test`; the LDAP/Keycloak suites have separate jobs. See [docs/testing.md](docs/testing.md). Prefer behavior and failure contracts over source strings or mock call order. A bug regression must fail before the fix; manual testing does not replace automation.
 - **React Doctor score**: For every code change, record the current `bun run test:react-doctor` score before editing and run it again before completion. If the score decreases, report the regression and fix it before finishing; do not consider the change complete until the original score is restored or exceeded.
 - **Ports**: Frontend 3000, Backend 3001, PostgreSQL 5432
 - **Remote Testing**: The app itself runs on remote Docker containers. Do not run Docker commands locally, but Bun test commands such as `bun test` and `bun run test` may be run locally.

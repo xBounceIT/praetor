@@ -4,6 +4,7 @@ import type { ProjectRule, ProjectRuleRecipientOptions } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup';
 import { render } from '../../helpers/render';
+import { toastMock } from '../../helpers/toastMock';
 
 installI18nMock();
 
@@ -25,10 +26,12 @@ mock.module('../../../services/api/projectRules', () => ({
   },
 }));
 
-mock.module('../../../utils/toast', () => ({
-  toastSuccess: toastSuccessMock,
-  toastError: toastErrorMock,
-}));
+mock.module('../../../utils/toast', () =>
+  toastMock({
+    toastSuccess: toastSuccessMock,
+    toastError: toastErrorMock,
+  }),
+);
 
 mock.module('../../../components/projects/ProjectRuleFormModal', () => ({
   default: ({

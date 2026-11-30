@@ -80,9 +80,16 @@ jobs:
         run: bun run test
 
   db-migrations:
-    name: DB Migrations Smoke Test
+    name: PostgreSQL Migrations & API Contracts
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_NAME: praetor_test
+      DB_USER: praetor
+      DB_PASSWORD: ci-postgres-password
+      LOG_LEVEL: fatal
     services:
       postgres:
         image: postgres:16
@@ -103,7 +110,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.3.13
+          bun-version: 1.3.14
 
       - name: Install server dependencies
         run: bun install --frozen-lockfile
@@ -116,12 +123,6 @@ jobs:
       # Postgres here surfaces that class of bug before the docker-stack job.
       - name: Apply migrations
         working-directory: server
-        env:
-          DB_HOST: localhost
-          DB_PORT: '5432'
-          DB_NAME: praetor_test
-          DB_USER: praetor
-          DB_PASSWORD: ci-postgres-password
         run: bun run db:migrate
 
       # Re-uses the existing readiness probe (db/readiness.ts): connects, asserts every
@@ -130,78 +131,17 @@ jobs:
       # offline tooling can't detect.
       - name: Verify DB readiness
         working-directory: server
-        env:
-          DB_HOST: localhost
-          DB_PORT: '5432'
-          DB_NAME: praetor_test
-          DB_USER: praetor
-          DB_PASSWORD: ci-postgres-password
         run: bun run db:ready
 
-      - name: Verify legacy time-entry duplicate upgrade
+      - name: Verify legacy upgrades and persisted API contracts
         working-directory: server
-        env:
-          DB_HOST: localhost
-          DB_PORT: '5432'
-          DB_NAME: praetor_test
-          DB_USER: praetor
-          DB_PASSWORD: ci-postgres-password
-          RUN_TIME_ENTRY_KEY_MIGRATION_TEST: '1'
-        run: bun test ./test/db/migration0121TimeEntryKeys.postgres.test.ts
-
-      - name: Verify project status perpetuo constraint upgrade
-        working-directory: server
-        env:
-          DB_HOST: localhost
-          DB_PORT: '5432'
-          DB_NAME: praetor_test
-          DB_USER: praetor
-          DB_PASSWORD: ci-postgres-password
-          RUN_PROJECT_STATUS_PERPETUO_MIGRATION_TEST: '1'
-        run: bun test ./test/db/migration0129AddProjectStatusPerpetuo.postgres.test.ts
-
-      - name: Verify time-entry duplicate-key index upgrade
-        working-directory: server
-        env:
-          DB_HOST: localhost
-          DB_PORT: '5432'
-          DB_NAME: praetor_test
-          DB_USER: praetor
-          DB_PASSWORD: ci-postgres-password
-          RUN_TIME_ENTRY_DUPLICATE_KEY_MIGRATION_TEST: '1'
-        run: bun test ./test/db/migration0130AllowDuplicateTimeEntryKeys.postgres.test.ts
-
-      - name: Verify revision-title upgrade on legacy rows
-        working-directory: server
-        env:
-          DB_HOST: localhost
-          DB_PORT: '5432'
-          DB_NAME: praetor_test
-          DB_USER: praetor
-          DB_PASSWORD: ci-postgres-password
-          RUN_REVISION_TITLES_MIGRATION_TEST: '1'
-        run: bun test ./test/db/migration0133RevisionTitles.postgres.test.ts
-
-      - name: Verify Top Manager tracker-permission upgrade
-        working-directory: server
-        env:
-          DB_HOST: localhost
-          DB_PORT: '5432'
-          DB_NAME: praetor_test
-          DB_USER: praetor
-          DB_PASSWORD: ci-postgres-password
-          RUN_TOP_MANAGER_TRACKER_PERMISSIONS_MIGRATION_TEST: '1'
-        run: bun test ./test/db/migration0134GrantTopManagerTrackerAllRights.postgres.test.ts
+        run: bun run test:postgres
 
       - name: Seed required system-role references
-        env:
-          PGHOST: localhost
-          PGPORT: '5432'
-          PGDATABASE: praetor_test
-          PGUSER: praetor
-          PGPASSWORD: ci-postgres-password
         run: |
-          psql --set=ON_ERROR_STOP=1 <<'SQL'
+          PGPASSWORD="$DB_PASSWORD" psql \
+            --host="$DB_HOST" --port="$DB_PORT" --dbname="$DB_NAME" --username="$DB_USER" \
+            --set=ON_ERROR_STOP=1 <<'SQL'
           INSERT INTO roles (id, name, is_system, is_admin)
           VALUES
             ('admin', 'Admin', TRUE, TRUE),
@@ -214,11 +154,6 @@ jobs:
       - name: Refresh canonical demo data on migrated schema
         working-directory: server
         env:
-          DB_HOST: localhost
-          DB_PORT: '5432'
-          DB_NAME: praetor_test
-          DB_USER: praetor
-          DB_PASSWORD: ci-postgres-password
           ADMIN_DEFAULT_PASSWORD: ci-migration-admin-password
           DEMO_USER_PASSWORD: ci-migration-demo-password
         run: bun run seed:demo
@@ -321,7 +256,7 @@ jobs:
           # logger.error with node:net stack traces that GH Actions otherwise picks up
           # as misleading annotations even though those tests pass by asserting false).
           LOG_LEVEL: fatal
-        run: bun run test:integration 2>&1 | tee /tmp/ldap-integration.log
+        run: bun run test:ldap 2>&1 | tee /tmp/ldap-integration.log
 
       - name: Capture LDAP container logs (always)
         if: always()
@@ -391,7 +326,7 @@ jobs:
           FRONTEND_URL: http://localhost:3000
           SSO_CALLBACK_BASE_URL: http://localhost:3001
           LOG_LEVEL: fatal
-        run: bun test ./test/integration/sso-keycloak.integration.test.ts 2>&1 | tee /tmp/sso-integration.log
+        run: bun run test:sso 2>&1 | tee /tmp/sso-integration.log
 
       - name: Capture Keycloak container logs (always)
         if: always()
@@ -413,29 +348,8 @@ jobs:
         if: always()
         run: docker rm -f praetor-keycloak || true
 
-  build:
-    name: Frontend Build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22.12.0
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.3.14
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Build frontend
-        run: bun run build
-
+  # The frontend Dockerfile runs the production build (including its boot
+  # verifier), so a second standalone build job added no deployment coverage.
   docker-stack:
     name: Docker Stack Deploy & Health
     runs-on: ubuntu-latest

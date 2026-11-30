@@ -9,6 +9,7 @@ import { LineDeleteConfirmStub } from '../../helpers/lineItemDeleteConfirm';
 import { reactTest as test } from '../../helpers/reactTest';
 import { render } from '../../helpers/render';
 import { openRowDeleteButton, rowDeleteButtons } from '../../helpers/rowDeleteButtons';
+import { toastMock } from '../../helpers/toastMock';
 import {
   expectSourceContainsAll,
   expectSourceOmitsAll,
@@ -60,17 +61,12 @@ mock.module('../../../components/shared/DeleteConfirmModal', () => ({
   default: LineDeleteConfirmStub,
 }));
 
-mock.module('../../../utils/toast', () => ({
-  toastError: toastErrorMock,
-  toastSuccess: toastSuccessMock,
-  toast: {
-    error: toastErrorMock,
-    success: toastSuccessMock,
-    info: () => {},
-    warning: () => {},
-    message: () => {},
-  },
-}));
+mock.module('../../../utils/toast', () =>
+  toastMock({
+    toastError: toastErrorMock,
+    toastSuccess: toastSuccessMock,
+  }),
+);
 
 const ClientQuotesView = (await import('../../../components/sales/ClientQuotesView')).default;
 

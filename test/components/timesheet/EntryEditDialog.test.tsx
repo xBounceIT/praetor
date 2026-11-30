@@ -5,15 +5,16 @@ import type { Client, Project, ProjectTask, TimeEntry } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { reactTest as test } from '../../helpers/reactTest';
 import { render } from '../../helpers/render';
+import { toastMock } from '../../helpers/toastMock';
 
 installI18nMock();
 
 const toastErrorMock = mock(() => {});
-mock.module('../../../utils/toast', () => ({
-  toastError: toastErrorMock,
-  toastSuccess: () => {},
-  toast: { error: () => {}, success: () => {}, info: () => {} },
-}));
+mock.module('../../../utils/toast', () =>
+  toastMock({
+    toastError: toastErrorMock,
+  }),
+);
 
 const EntryEditDialog = (await import('../../../components/timesheet/EntryEditDialog')).default;
 

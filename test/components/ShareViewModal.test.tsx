@@ -4,6 +4,7 @@ import type { ViewDirectoryUser, ViewShare } from '../../services/api/views';
 import { installI18nMock } from '../helpers/i18n';
 import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 import { render } from '../helpers/render';
+import { toastMock } from '../helpers/toastMock';
 
 installI18nMock();
 
@@ -48,13 +49,12 @@ mock.module('../../contexts/useCurrentUserId', () => ({
 
 const toastErrorMock = mock(() => {});
 const toastSuccessMock = mock(() => {});
-// Mock the full toast surface (not just toastError): Bun's mock.module is global and
-// persists across files, so an incomplete mock here leaks a `utils/toast` missing
-// `toastSuccess` into other suites that import it (e.g. ProjectRules), breaking them.
-mock.module('../../utils/toast', () => ({
-  toastError: toastErrorMock,
-  toastSuccess: toastSuccessMock,
-}));
+mock.module('../../utils/toast', () =>
+  toastMock({
+    toastError: toastErrorMock,
+    toastSuccess: toastSuccessMock,
+  }),
+);
 
 clearSpyStateAfterAll();
 

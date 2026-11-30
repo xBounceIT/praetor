@@ -21,6 +21,7 @@ import {
 import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
 import { render } from '../../helpers/render';
+import { toastMock } from '../../helpers/toastMock';
 import {
   expectSourceContainsAll,
   expectSourceOmitsAll,
@@ -56,7 +57,12 @@ mock.module('../../../services/api', () => ({
   },
 }));
 
-mock.module('../../../utils/toast', () => ({ toastError, toastSuccess }));
+mock.module('../../../utils/toast', () =>
+  toastMock({
+    toastError,
+    toastSuccess,
+  }),
+);
 
 clearSpyStateAfterAll();
 

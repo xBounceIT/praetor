@@ -6,17 +6,20 @@ import type { SiemConfig, SiemStatus } from '../../../services/api/logs';
 import type { AuditLogEntry } from '../../../types';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
 import { render } from '../../helpers/render';
+import { toastMock } from '../../helpers/toastMock';
 
 const t = (key: string) => key;
 
 const toastSuccess = mock(() => undefined);
 const toastError = mock(() => undefined);
 
-mock.module('../../../utils/toast', () => ({
-  toastSuccess,
-  toastError,
-  toastWarning: () => undefined,
-}));
+mock.module('../../../utils/toast', () =>
+  toastMock({
+    toastSuccess,
+    toastError,
+    toastWarning: () => undefined,
+  }),
+);
 
 mock.module('react-i18next', () => ({
   useTranslation: () => ({
