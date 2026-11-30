@@ -1,9 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import pg, { type PoolClient } from 'pg';
-import { createDbPoolConfig } from '../../db/config.ts';
+import {
+  createTimeEntryMigrationSchema,
+  dropTimeEntryMigrationSchema,
+} from '../helpers/isolatedMigrationSchema.ts';
+import { getPostgresTestConfig, skipPostgresTest } from '../helpers/postgresTestConfig.ts';
 import { readMigrationFile } from '../helpers/schemaFiles.ts';
 
-const SHOULD_SKIP = process.env.RUN_TIME_ENTRY_DUPLICATE_KEY_MIGRATION_TEST !== '1';
+const SHOULD_SKIP = skipPostgresTest('RUN_TIME_ENTRY_DUPLICATE_KEY_MIGRATION_TEST');
 const MIGRATION = readMigrationFile('0130_allow_duplicate_time_entry_keys.sql');
 const STATEMENTS = MIGRATION.split('--> statement-breakpoint').filter(
   (statement) => statement.trim().length > 0,
@@ -27,7 +31,9 @@ const indexState = async (client: PoolClient, indexName: string) => {
     FROM "pg_indexes" AS "indexes"
     JOIN "pg_class" AS "class" ON "class"."relname" = "indexes"."indexname"
     JOIN "pg_index" AS "catalog" ON "catalog"."indexrelid" = "class"."oid"
-    WHERE "indexes"."schemaname" = 'public'
+    JOIN "pg_namespace" AS "ns" ON "ns"."oid" = "class"."relnamespace"
+      AND "ns"."nspname" = current_schema()
+    WHERE "indexes"."schemaname" = current_schema()
       AND "indexes"."indexname" = $1
   `,
     [indexName],
@@ -39,10 +45,12 @@ describe.skipIf(SHOULD_SKIP)(
   'migration 0130: allow duplicate time-entry keys on legacy data',
   () => {
     test('replaces the unique entry-key index and remains retry-safe', async () => {
-      const pool = new pg.Pool(createDbPoolConfig({ max: 1 }));
+      const pool = new pg.Pool({ ...getPostgresTestConfig(), max: 1 });
       const client = await pool.connect();
 
+      let schema: string | undefined;
       try {
+        schema = await createTimeEntryMigrationSchema(client);
         await client.query(
           'DROP INDEX CONCURRENTLY IF EXISTS "idx_time_entries_user_date_project_task"',
         );
@@ -124,23 +132,12 @@ describe.skipIf(SHOULD_SKIP)(
       `);
         expect(duplicates.rows[0]?.count).toBe(2);
       } finally {
-        await client
-          .query(`DELETE FROM "time_entries" WHERE "user_id" = 'mig0130_user'`)
-          .catch(() => undefined);
-        await client
-          .query(`DELETE FROM "projects" WHERE "id" = 'mig0130_project'`)
-          .catch(() => undefined);
-        await client
-          .query(`DELETE FROM "clients" WHERE "id" = 'mig0130_client'`)
-          .catch(() => undefined);
-        await client
-          .query(`DELETE FROM "users" WHERE "id" = 'mig0130_user'`)
-          .catch(() => undefined);
-        await client
-          .query(`DELETE FROM "roles" WHERE "id" = 'mig0130_role'`)
-          .catch(() => undefined);
-        client.release();
-        await pool.end();
+        try {
+          if (schema) await dropTimeEntryMigrationSchema(client, schema);
+        } finally {
+          client.release();
+          await pool.end();
+        }
       }
     });
   },

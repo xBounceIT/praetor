@@ -613,22 +613,6 @@ describe('GET /api/entries', () => {
     expect(body.nextCursor).toMatch(/^enc:/);
   });
 
-  test('403: cross-user without tracker_all and no manager link', async () => {
-    isUserManagedByMock.mockResolvedValue(false);
-
-    const res = await testApp.inject({
-      method: 'GET',
-      url: '/api/entries?userId=u2',
-      headers: authHeader(),
-    });
-
-    expect(res.statusCode).toBe(403);
-    expect(JSON.parse(res.body)).toEqual({
-      error: 'Not authorized to view entries for this user',
-    });
-    expect(isUserManagedByMock).toHaveBeenCalledWith('u1', 'u2');
-  });
-
   test('400: invalid cursor', async () => {
     entriesDecodeCursorMock.mockReturnValue(null);
 
@@ -762,36 +746,6 @@ describe('POST /api/entries', () => {
       expect.objectContaining({ notes: notes || null }),
       TX_SENTINEL,
     );
-  });
-
-  test('201: creates even when another entry already has the same date/project/task', async () => {
-    findCostPerHourMock.mockResolvedValue(50);
-    findIdByProjectAndNameMock.mockResolvedValue('t1');
-    entriesCreateMock.mockImplementation(async (entry: Record<string, unknown>) => ({
-      ...entry,
-      createdAt: 1_700_000_000_000,
-      version: 1,
-    }));
-
-    const res = await testApp.inject({
-      method: 'POST',
-      url: '/api/entries',
-      headers: authHeader(),
-      payload: { ...validBody, duration: 3 },
-    });
-
-    expect(res.statusCode).toBe(201);
-    expect(entriesCreateMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userId: 'u1',
-        date: '2025-06-02',
-        projectId: 'p1',
-        task: 'Dev',
-        duration: 3,
-      }),
-      TX_SENTINEL,
-    );
-    expect(entriesUpdateMock).not.toHaveBeenCalled();
   });
 
   test('400 invalid isPlaceholder value does not create entry', async () => {

@@ -1,16 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import pg from 'pg';
-import { createDbPoolConfig } from '../../db/config.ts';
+import { getPostgresTestConfig, skipPostgresTest } from '../helpers/postgresTestConfig.ts';
 import { readMigrationFile } from '../helpers/schemaFiles.ts';
 
-const SHOULD_SKIP = process.env.RUN_REVISION_TITLES_MIGRATION_TEST !== '1';
+const SHOULD_SKIP = skipPostgresTest('RUN_REVISION_TITLES_MIGRATION_TEST');
 const STATEMENTS = readMigrationFile('0133_add_revision_titles.sql')
   .split('--> statement-breakpoint')
   .filter((statement) => statement.trim().length > 0);
 
 describe.skipIf(SHOULD_SKIP)('migration 0133: add revision titles to legacy rows', () => {
   test('adds nullable bounded titles while preserving every snapshot', async () => {
-    const pool = new pg.Pool(createDbPoolConfig({ max: 1 }));
+    const pool = new pg.Pool({ ...getPostgresTestConfig(), max: 1 });
     const client = await pool.connect();
 
     try {
