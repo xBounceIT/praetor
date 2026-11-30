@@ -442,6 +442,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -457,7 +459,18 @@ jobs:
             .env
 
       - name: Build images
-        run: docker compose build
+        run: docker compose --progress plain build
+
+      - name: Verify Docker layer reuse
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+            git diff --quiet HEAD^1 HEAD -- Dockerfile server/Dockerfile .dockerignore \
+              server/.dockerignore docker-compose.yml scripts/verify-docker-layer-cache.sh \
+              .github/workflows/ci.yml; then
+            echo "No Docker build inputs changed; skipping the warm-cache probe."
+            exit 0
+          fi
+          bash scripts/verify-docker-layer-cache.sh
 
       - name: Start stack
         run: docker compose up -d
@@ -527,6 +540,15 @@ jobs:
             head -c 500 "$response"
             exit 1
           fi
+
+      - name: Verify user and generated frontend documentation
+        run: |
+          user_docs=$(mktemp)
+          frontend_docs=$(mktemp)
+          curl -fsS http://localhost:3000/docs/ -o "$user_docs"
+          curl -fsS http://localhost:3000/docs/frontend/index.html -o "$frontend_docs"
+          grep -Fq 'starlight' "$user_docs"
+          grep -Fq 'tsd-page-title' "$frontend_docs"
 
       - name: Verify all defined services are running
         run: |
