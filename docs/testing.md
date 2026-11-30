@@ -18,7 +18,9 @@ bun install --cwd server --frozen-lockfile
 
 Frontend and backend are run in different Bun processes because their preloads differ. The full
 frontend run keeps the two suites with incompatible global fetch/module mocks in the existing
-isolated batch. New tests should use scoped mocks or fixtures and assert outputs, not whether an
+isolated batch. The long sales quote flows have their own process and a targeted 15-second
+test timeout: a timed-out React update must not leave unrelated component tests with an
+unfinished `act` scope. New tests should use scoped mocks or fixtures and assert outputs, not whether an
 implementation calls a particular helper. The offline job does not load the provider or
 PostgreSQL test files just to skip them; their dedicated jobs must run them.
 
