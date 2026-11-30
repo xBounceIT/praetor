@@ -115,6 +115,15 @@ That deployment also defaults backend `TRUST_PROXY=1`; override it if your proxy
 
 For complete customer deployment details, see `deploy/README.md`.
 
+### Build cache
+
+The Dockerfiles use BuildKit. Application and user-guide changes are built independently:
+a frontend edit reuses the documentation and Bun installs; a guide edit reuses the SPA
+bundle. Backend-only changes do not invalidate the frontend. Bun downloads are cached
+separately for each image; changing a manifest or lockfile still reruns the frozen install.
+CI checks these cache boundaries on Docker build changes, and release builds retain distinct
+GitHub Actions cache scopes for the frontend and backend.
+
 ### Publishing release images
 
 This repository includes GitHub Actions workflow `create-release.yml` that pushes:

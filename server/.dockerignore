@@ -1,4 +1,6 @@
-node_modules
+**/node_modules
+**/dist
+coverage
 .git
 .gitignore
 README.md
@@ -7,3 +9,4 @@ Dockerfile
 .env
 .env.*
 uploads
+test/

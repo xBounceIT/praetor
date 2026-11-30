@@ -1,5 +1,7 @@
-node_modules
-dist
+**/node_modules
+**/dist
+**/.astro
+coverage
 .git
 .gitignore
 README.md
@@ -8,3 +10,13 @@ Dockerfile
 *.log
 .env
 .env.*
+
+# The frontend does not build or ship these separate contexts.
+server/
+test/
+deploy/
+.github/
+.husky/
+AGENTS.md
+CLAUDE.md
+PUBLISH_PACKAGE.md
