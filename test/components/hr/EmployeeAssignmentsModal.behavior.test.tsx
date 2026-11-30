@@ -6,6 +6,7 @@ import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup';
 import { reactTest as test } from '../../helpers/reactTest';
 import { render } from '../../helpers/render';
+import { toastMock } from '../../helpers/toastMock';
 
 installI18nMock();
 
@@ -15,7 +16,11 @@ const usersApiMock = {
 };
 
 mock.module('../../../services/api/users', () => ({ usersApi: usersApiMock }));
-mock.module('../../../utils/toast', () => ({ toastError: mock(() => {}) }));
+mock.module('../../../utils/toast', () =>
+  toastMock({
+    toastError: mock(() => {}),
+  }),
+);
 clearSpyStateAfterAll();
 
 const EmployeeAssignmentsModal = (await import('../../../components/HR/EmployeeAssignmentsModal'))

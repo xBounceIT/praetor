@@ -136,6 +136,12 @@ The workflow runs on `v*` git tags and can also be run manually. The resolved ve
 `vMAJOR.MINOR.PATCH` with an optional `-prerelease` suffix and cannot exceed 128 characters; invalid
 values stop the workflow before release creation or registry authentication.
 
+## Testing
+
+Use `bun run test:rules` for quick rule checks or `bun run test` for the offline suite.
+See the [testing guide](docs/testing.md) for PostgreSQL, authentication providers and
+container smoke checks.
+
 ## Usage Guide
 
 - **Login**:

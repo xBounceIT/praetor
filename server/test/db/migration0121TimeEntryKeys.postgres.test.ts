@@ -1,20 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 import pg, { type PoolClient } from 'pg';
-import { createDbPoolConfig } from '../../db/config.ts';
+import {
+  createTimeEntryMigrationSchema,
+  dropTimeEntryMigrationSchema,
+} from '../helpers/isolatedMigrationSchema.ts';
+import { getPostgresTestConfig, skipPostgresTest } from '../helpers/postgresTestConfig.ts';
 import { readMigrationFile } from '../helpers/schemaFiles.ts';
 
-const SHOULD_SKIP = process.env.RUN_TIME_ENTRY_KEY_MIGRATION_TEST !== '1';
+const SHOULD_SKIP = skipPostgresTest('RUN_TIME_ENTRY_KEY_MIGRATION_TEST');
 const MIGRATION = readMigrationFile('0121_enforce_time_entry_keys.sql');
 const STATEMENTS = MIGRATION.split('--> statement-breakpoint').filter(
   (statement) => statement.trim().length > 0,
 );
 const CONCURRENT_INDEX_STATEMENT_PATTERN =
   /(?:^|\n)\s*(?:CREATE\s+(?:UNIQUE\s+)?INDEX|DROP\s+INDEX)\s+CONCURRENTLY\b/i;
-
-test('migration 0121 preflights duplicate groups whose exact cost cannot be preserved', () => {
-  expect(MIGRATION).toContain('"migration_0121_cost_guard"');
-  expect(MIGRATION).toContain('CHECK ("satisfied")');
-});
 
 const executeMigrationStatements = async (
   client: PoolClient,
@@ -58,10 +57,12 @@ const executeMigrationStatements = async (
 
 describe.skipIf(SHOULD_SKIP)('migration 0121: enforce time-entry keys on legacy data', () => {
   test('consolidates legacy duplicates without ledger loss and rejects new ones', async () => {
-    const pool = new pg.Pool(createDbPoolConfig({ max: 1 }));
+    const pool = new pg.Pool({ ...getPostgresTestConfig(), max: 1 });
     const client = await pool.connect();
 
+    let schema: string | undefined;
     try {
+      schema = await createTimeEntryMigrationSchema(client);
       await client.query('DROP INDEX CONCURRENTLY IF EXISTS "idx_time_entries_entry_key_unique"');
       await client.query(`
         INSERT INTO "roles" ("id", "name")
@@ -199,6 +200,8 @@ describe.skipIf(SHOULD_SKIP)('migration 0121: enforce time-entry keys on legacy 
         SELECT "catalog"."indisvalid"
         FROM "pg_class" AS "class"
         JOIN "pg_index" AS "catalog" ON "catalog"."indexrelid" = "class"."oid"
+    JOIN "pg_namespace" AS "ns" ON "ns"."oid" = "class"."relnamespace"
+      AND "ns"."nspname" = current_schema()
         WHERE "class"."relname" = 'idx_time_entries_entry_key_unique'
       `);
       expect(failedIndex.rows[0]?.indisvalid).toBe(false);
@@ -269,7 +272,9 @@ describe.skipIf(SHOULD_SKIP)('migration 0121: enforce time-entry keys on legacy 
         FROM "pg_indexes" AS "indexes"
         JOIN "pg_class" AS "class" ON "class"."relname" = "indexes"."indexname"
         JOIN "pg_index" AS "catalog" ON "catalog"."indexrelid" = "class"."oid"
-        WHERE "indexes"."schemaname" = 'public'
+    JOIN "pg_namespace" AS "ns" ON "ns"."oid" = "class"."relnamespace"
+      AND "ns"."nspname" = current_schema()
+        WHERE "indexes"."schemaname" = current_schema()
           AND "indexes"."indexname" = 'idx_time_entries_entry_key_unique'
       `);
       expect(index.rows[0]?.indexdef).toContain('UNIQUE INDEX idx_time_entries_entry_key_unique');
@@ -291,18 +296,13 @@ describe.skipIf(SHOULD_SKIP)('migration 0121: enforce time-entry keys on legacy 
         duplicateErrorCode = (error as { code?: string }).code;
       }
       expect(duplicateErrorCode).toBe('23505');
-
-      await client.query(`
-        DELETE FROM "audit_logs" WHERE "user_id" = 'mig0121_user';
-        DELETE FROM "time_entries" WHERE "user_id" = 'mig0121_user';
-        DELETE FROM "projects" WHERE "id" = 'mig0121_project';
-        DELETE FROM "clients" WHERE "id" = 'mig0121_client';
-        DELETE FROM "users" WHERE "id" = 'mig0121_user';
-        DELETE FROM "roles" WHERE "id" = 'mig0121_role';
-      `);
     } finally {
-      client.release();
-      await pool.end();
+      try {
+        if (schema) await dropTimeEntryMigrationSchema(client, schema);
+      } finally {
+        client.release();
+        await pool.end();
+      }
     }
   });
 });

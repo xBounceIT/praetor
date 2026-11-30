@@ -1,16 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import pg from 'pg';
-import { createDbPoolConfig } from '../../db/config.ts';
+import { getPostgresTestConfig, skipPostgresTest } from '../helpers/postgresTestConfig.ts';
 import { readMigrationFile } from '../helpers/schemaFiles.ts';
 
-const SHOULD_SKIP = process.env.RUN_MCP_TOKEN_ROLE_MIGRATION_TEST !== '1';
+const SHOULD_SKIP = skipPostgresTest('RUN_MCP_TOKEN_ROLE_MIGRATION_TEST');
 const STATEMENTS = readMigrationFile('0135_bind_mcp_tokens_to_roles.sql')
   .split('--> statement-breakpoint')
   .filter((statement) => statement.trim().length > 0);
 
 describe.skipIf(SHOULD_SKIP)('migration 0135: bind MCP tokens to legacy roles', () => {
   test('backfills the primary role, enforces integrity, and is retry-safe', async () => {
-    const pool = new pg.Pool(createDbPoolConfig({ max: 1 }));
+    const pool = new pg.Pool({ ...getPostgresTestConfig(), max: 1 });
     const client = await pool.connect();
 
     try {

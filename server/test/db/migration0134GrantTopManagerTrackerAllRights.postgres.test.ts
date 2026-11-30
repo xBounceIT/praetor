@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import pg, { type PoolClient } from 'pg';
-import { createDbPoolConfig } from '../../db/config.ts';
+import { getPostgresTestConfig, skipPostgresTest } from '../helpers/postgresTestConfig.ts';
 import { readMigrationFile } from '../helpers/schemaFiles.ts';
 
-const SHOULD_SKIP = process.env.RUN_TOP_MANAGER_TRACKER_PERMISSIONS_MIGRATION_TEST !== '1';
+const SHOULD_SKIP = skipPostgresTest('RUN_TOP_MANAGER_TRACKER_PERMISSIONS_MIGRATION_TEST');
 const STATEMENTS = readMigrationFile('0134_grant_top_manager_tracker_all_rights.sql')
   .split('--> statement-breakpoint')
   .filter((statement) => statement.trim().length > 0);
@@ -23,7 +23,7 @@ describe.skipIf(SHOULD_SKIP)(
   'migration 0134: grant global tracker rights on legacy PostgreSQL data',
   () => {
     test('upgrades a view-only top_manager without widening other roles and remains retry-safe', async () => {
-      const pool = new pg.Pool(createDbPoolConfig({ max: 1 }));
+      const pool = new pg.Pool({ ...getPostgresTestConfig(), max: 1 });
       const client = await pool.connect();
 
       try {
@@ -39,14 +39,25 @@ describe.skipIf(SHOULD_SKIP)(
           ) ON COMMIT DROP;
 
           INSERT INTO "roles" ("id")
-          VALUES ('top_manager'), ('manager'), ('custom_role');
+          VALUES ('manager'), ('custom_role');
           INSERT INTO "role_permissions" ("role_id", "permission")
           VALUES
-            ('top_manager', 'timesheets.tracker_all.view'),
             ('manager', 'timesheets.tracker_all.view'),
             ('custom_role', 'timesheets.tracker_all.create');
         `);
 
+        // Some upgraded installations lack this role; do not create it or grant unrelated access.
+        await applyMigration(client);
+        const noTargetRole = await client.query(
+          `SELECT "role_id" FROM "role_permissions" WHERE "role_id" = 'top_manager'`,
+        );
+        expect(noTargetRole.rowCount).toBe(0);
+
+        await client.query(`
+          INSERT INTO "roles" ("id") VALUES ('top_manager');
+          INSERT INTO "role_permissions" ("role_id", "permission")
+          VALUES ('top_manager', 'timesheets.tracker_all.view');
+        `);
         await applyMigration(client);
         await applyMigration(client);
 

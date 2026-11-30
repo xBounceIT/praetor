@@ -9,6 +9,7 @@ import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
 import { reactTest as test } from '../../helpers/reactTest';
 import { render } from '../../helpers/render';
+import { toastMock } from '../../helpers/toastMock';
 import {
   expectSourceContainsAll,
   expectSourceOmitsAll,
@@ -32,11 +33,12 @@ mock.module('../../../services/api/users', () => ({
 const toastSuccessMock = mock(() => {});
 const toastErrorMock = mock(() => {});
 
-mock.module('../../../utils/toast', () => ({
-  toastSuccess: toastSuccessMock,
-  toastError: toastErrorMock,
-  toast: { success: toastSuccessMock, error: toastErrorMock },
-}));
+mock.module('../../../utils/toast', () =>
+  toastMock({
+    toastSuccess: toastSuccessMock,
+    toastError: toastErrorMock,
+  }),
+);
 
 clearSpyStateAfterAll();
 spyOn(viewsApi, 'list').mockResolvedValue([]);
