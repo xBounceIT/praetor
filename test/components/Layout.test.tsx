@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type React from 'react';
 import type { Role, User } from '../../types';
@@ -221,7 +221,7 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     const { container } = renderLayout();
 
-    const trigger = screen.getByRole('button', { name: 'TU Test User hr:roles.manager' });
+    const trigger = screen.getByRole('button', { name: 'Test User, hr:roles.manager' });
     await user.click(trigger);
     await screen.findByRole('menu');
 
@@ -244,7 +244,7 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     renderLayout();
 
-    const trigger = screen.getByRole('button', { name: 'TU Test User hr:roles.manager' });
+    const trigger = screen.getByRole('button', { name: 'Test User, hr:roles.manager' });
     await user.click(trigger);
     await screen.findByRole('menu');
 
@@ -498,7 +498,7 @@ describe('<Layout />', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
     expect(screen.getByRole('dialog')).toBeDefined();
 
-    await user.click(screen.getByRole('button', { name: 'TU Test User hr:roles.manager' }));
+    await user.click(screen.getByRole('button', { name: 'Test User, hr:roles.manager' }));
     await user.click(await screen.findByRole('menuitem', { name: 'menu.settings' }));
 
     expect(onViewChange).toHaveBeenCalledWith('settings');
@@ -510,10 +510,65 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     renderLayout({ onViewChange });
 
-    await user.click(screen.getByRole('button', { name: 'TU Test User hr:roles.manager' }));
+    await user.click(screen.getByRole('button', { name: 'Test User, hr:roles.manager' }));
     await user.click(await screen.findByRole('menuitem', { name: 'menu.documentation' }));
 
     expect(onViewChange).toHaveBeenCalledWith('docs');
+  });
+
+  test('account shortcuts work from the keyboard and stay available in the collapsed menu', async () => {
+    const onViewChange = mock(() => {});
+    const onLogout = mock(() => {});
+    const user = userEvent.setup();
+    renderLayout({ onViewChange, onLogout });
+
+    const settings = screen.getByRole('button', { name: 'menu.settings' });
+    act(() => settings.focus());
+    await user.keyboard('{Enter}');
+    expect(onViewChange).toHaveBeenCalledWith('settings');
+
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'menu.documentation' })).toHaveFocus();
+    await user.keyboard(' ');
+    expect(onViewChange).toHaveBeenCalledWith('docs');
+
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'menu.logout' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(onLogout).toHaveBeenCalledTimes(1);
+
+    await user.click(
+      within(screen.getByRole('main')).getByRole('button', { name: 'Toggle Sidebar' }),
+    );
+    expect(screen.queryByRole('button', { name: 'menu.settings' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Test User/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'menu.settings' }));
+    expect(onViewChange).toHaveBeenLastCalledWith('settings');
+  });
+
+  test('mobile account shortcuts remain available after collapsing on desktop', async () => {
+    localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+    const onViewChange = mock(() => {});
+    const user = userEvent.setup();
+    renderLayout({ onViewChange });
+
+    const trigger = within(screen.getByRole('main')).getByRole('button', {
+      name: 'Toggle Sidebar',
+    });
+    await user.click(trigger);
+    act(() => setMobileViewport(true));
+    await user.click(trigger);
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-shadcn-theme', 'dark');
+
+    await user.click(screen.getByRole('button', { name: 'menu.settings' }));
+    expect(onViewChange).toHaveBeenCalledWith('settings');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(trigger).toHaveFocus());
+
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('dialog')).toBeDefined();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 });
 

@@ -47,7 +47,7 @@ Shared views are backed by the `GET/POST/PUT/DELETE /api/views/*` endpoints docu
 
 ## Personal settings
 
-From the user menu you can open settings, switch role when multiple profiles are available, open this documentation, and log out.
+Use the shortcuts at the bottom of the sidebar to open settings, read the documentation, or sign out. These actions are also available in the account menu when the sidebar is collapsed. Open the account menu to switch roles if you have multiple profiles. Language and appearance preferences are in settings.
 
 If server logout cannot be confirmed, Praetor still clears the local session and displays a warning because other Praetor sessions and the identity-provider session, if used, may remain active. Before signing in again, close the browser or sign out directly from the provider, especially on a shared device.
 

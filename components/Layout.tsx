@@ -67,6 +67,8 @@ const fallbackRouteTitleKey = (view: View) =>
     ?.replace(/-([a-z])/g, (match) => match[1].toUpperCase())}`;
 
 const EMPTY_NOTIFICATIONS: Notification[] = [];
+const SHELL_SURFACE =
+  'data-[shadcn-theme=light]:[--sidebar:color-mix(in_oklab,var(--muted),var(--foreground)_4%)]!';
 
 const formatTodayLabel = (language: string) =>
   new Date().toLocaleDateString(language, {
@@ -136,14 +138,16 @@ const LayoutHeader: React.FC<LayoutHeaderProps> = ({
   onDeleteNotification,
   onOpenRilPreferences,
 }) => (
-  <header className="sticky top-0 z-40 flex items-center justify-between border-b border-zinc-200 bg-white/80 px-4 py-4 backdrop-blur-md md:px-8">
+  <header className="sticky top-0 z-40 flex items-center justify-between rounded-ss-2xl bg-background px-4 py-4 md:px-8">
     <div className="flex min-w-0 items-center gap-2">
       <SidebarTrigger className="-ml-1" />
       <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
-      <h2 className="truncate text-lg font-semibold capitalize text-zinc-800">{pageTitle}</h2>
+      <h2 className="truncate text-lg font-semibold capitalize">{pageTitle}</h2>
     </div>
     <div className="flex items-center gap-6">
-      <span className="hidden text-sm font-medium text-zinc-400 lg:inline">{todayLabel}</span>
+      <span className="hidden text-sm font-medium text-muted-foreground lg:inline">
+        {todayLabel}
+      </span>
 
       {canViewNotifications &&
         onMarkNotificationAsRead &&
@@ -180,7 +184,10 @@ const useLayoutTheme = () => {
   }, []);
 
   return {
-    resolvedTheme,
+    themeScope: {
+      'data-shadcn-theme-scope': true,
+      'data-shadcn-theme': resolvedTheme,
+    },
     shadcnThemeClassName: getShadcnThemeClassName(resolvedTheme),
   };
 };
@@ -205,7 +212,7 @@ const Layout: React.FC<LayoutProps> = ({
   onOpenRilPreferences,
 }) => {
   const { t, i18n } = useTranslation(['layout', 'hr']);
-  const { resolvedTheme, shadcnThemeClassName } = useLayoutTheme();
+  const { themeScope, shadcnThemeClassName } = useLayoutTheme();
 
   const modules: Module[] = useMemo(() => {
     const commissionsView: View = hasViewAccess(currentUser.permissions, 'projects/manage')
@@ -437,10 +444,9 @@ const Layout: React.FC<LayoutProps> = ({
   const todayLabel = useMemo(() => formatTodayLabel(i18n.language), [i18n.language]);
 
   return (
-    <SidebarProvider>
+    <SidebarProvider {...themeScope} className={cn('bg-sidebar', SHELL_SURFACE)}>
       <AppSidebar
-        data-shadcn-theme-scope
-        data-shadcn-theme={resolvedTheme}
+        {...themeScope}
         navItems={navItems}
         currentUser={currentUser}
         roleLabel={roleLabel}
@@ -456,28 +462,30 @@ const Layout: React.FC<LayoutProps> = ({
         onViewChange={onViewChange}
         onLogout={onLogout}
         onSwitchRole={onSwitchRole}
-        className={cn('z-50', shadcnThemeClassName)}
+        className={cn('z-50 border-none', SHELL_SURFACE, shadcnThemeClassName)}
       />
       <SidebarInset
-        data-shadcn-theme-scope
-        data-shadcn-theme={resolvedTheme}
+        {...themeScope}
         className={cn(
-          'shadcn-theme-bridge h-screen overflow-y-auto text-foreground',
+          'shadcn-theme-bridge h-dvh min-w-0 rounded-ss-2xl text-foreground',
           shadcnThemeClassName,
         )}
       >
-        <LayoutHeader
-          pageTitle={pageTitle}
-          todayLabel={todayLabel}
-          canViewNotifications={canViewNotifications}
-          notifications={notifications}
-          unreadNotificationCount={unreadNotificationCount}
-          onMarkNotificationAsRead={onMarkNotificationAsRead}
-          onMarkAllNotificationsAsRead={onMarkAllNotificationsAsRead}
-          onDeleteNotification={onDeleteNotification}
-          onOpenRilPreferences={onOpenRilPreferences}
-        />
-        <div className="p-4 md:p-8">{children}</div>
+        {/* Keeping the scroll container inside the canvas preserves the painted rounded edge. */}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <LayoutHeader
+            pageTitle={pageTitle}
+            todayLabel={todayLabel}
+            canViewNotifications={canViewNotifications}
+            notifications={notifications}
+            unreadNotificationCount={unreadNotificationCount}
+            onMarkNotificationAsRead={onMarkNotificationAsRead}
+            onMarkAllNotificationsAsRead={onMarkAllNotificationsAsRead}
+            onDeleteNotification={onDeleteNotification}
+            onOpenRilPreferences={onOpenRilPreferences}
+          />
+          <div className="p-4 md:p-8">{children}</div>
+        </div>
       </SidebarInset>
     </SidebarProvider>
   );

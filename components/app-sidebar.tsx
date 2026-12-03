@@ -110,7 +110,7 @@ export function AppSidebar({
           onSwitchRole={onSwitchRole}
         />
       </SidebarFooter>
-      <SidebarRail />
+      <SidebarRail className="after:hidden" />
     </Sidebar>
   );
 }

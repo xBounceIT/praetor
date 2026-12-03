@@ -47,7 +47,7 @@ Le viste condivise sono gestite dagli endpoint `GET/POST/PUT/DELETE /api/views/*
 
 ## Impostazioni personali
 
-Dal menu utente puoi aprire le impostazioni, cambiare ruolo se hai più profili disponibili, consultare questa documentazione e uscire dall'applicazione.
+Usa i pulsanti in fondo alla barra laterale per aprire le impostazioni, consultare la documentazione o uscire dall'applicazione. Quando la barra laterale è compressa, queste azioni sono disponibili nel menu utente. Apri il menu utente per cambiare ruolo se hai più profili. Puoi cambiare lingua e tema dalle impostazioni.
 
 Se il logout dal server non può essere confermato, Praetor cancella comunque la sessione locale e mostra un avviso perché le altre sessioni Praetor e quella presso il provider di identità, se usato, potrebbero essere ancora attive. Prima di accedere di nuovo, chiudi il browser o esci direttamente dal provider, soprattutto su un dispositivo condiviso.
 
