@@ -2,6 +2,7 @@ import { ChevronDown, FileSpreadsheet, Plus, Rows3 } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useEffect, useId, useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import {
@@ -1919,15 +1920,11 @@ const ClientDeleteDialog: React.FC<{ controller: ClientsController }> = ({ contr
 );
 
 const ClientsHeader: React.FC<{ controller: ClientsController }> = ({ controller }) => (
-  <div className="space-y-4">
-    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-      <div>
-        <h2 className="text-2xl font-semibold text-foreground">
-          {controller.t('crm:clients.title')}
-        </h2>
-        <p className="text-muted-foreground text-sm">{controller.t('crm:clients.subtitle')}</p>
-      </div>
-      {controller.canCreateClients && (
+  <PageHeader
+    title={controller.t('crm:clients.title')}
+    subtitle={controller.t('crm:clients.subtitle')}
+    actions={
+      controller.canCreateClients && (
         <ButtonGroup>
           <Button
             type="button"
@@ -1968,9 +1965,9 @@ const ClientsHeader: React.FC<{ controller: ClientsController }> = ({ controller
             </DropdownMenuContent>
           </DropdownMenu>
         </ButtonGroup>
-      )}
-    </div>
-  </div>
+      )
+    }
+  />
 );
 
 export default ClientsView;

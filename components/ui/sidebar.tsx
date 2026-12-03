@@ -150,6 +150,7 @@ function Sidebar({
   side = 'left',
   variant = 'sidebar',
   collapsible = 'offcanvas',
+  placement = 'fixed',
   className,
   children,
   ...props
@@ -157,6 +158,7 @@ function Sidebar({
   side?: 'left' | 'right';
   variant?: 'sidebar' | 'floating' | 'inset';
   collapsible?: 'offcanvas' | 'icon' | 'none';
+  placement?: 'fixed' | 'grid';
 }) {
   const { isMobile, state, openMobile, setOpenMobile, triggerRef } = useSidebar();
 
@@ -184,7 +186,7 @@ function Sidebar({
           data-slot="sidebar"
           data-mobile="true"
           className={cn(
-            'w-(--sidebar-width) max-w-full bg-sidebar p-0 text-sidebar-foreground [&>button]:size-8 [&>button]:grid [&>button]:place-items-center',
+            'w-(--sidebar-width) max-w-full bg-sidebar p-0 text-sidebar-foreground [&>button]:right-2 [&>button]:size-8 [&>button]:grid [&>button]:place-items-center',
             className,
           )}
           style={
@@ -210,34 +212,43 @@ function Sidebar({
     );
   }
 
+  const isGrid = placement === 'grid';
   return (
     <div
-      className="group peer hidden text-sidebar-foreground md:block"
+      className={cn(
+        'group peer hidden text-sidebar-foreground',
+        isGrid ? 'col-start-1 row-span-2 row-start-1 grid-rows-subgrid md:grid' : 'md:block',
+      )}
       data-state={state}
       data-collapsible={state === 'collapsed' ? collapsible : ''}
       data-variant={variant}
       data-side={side}
       data-slot="sidebar"
     >
-      {/* This is what handles the sidebar gap on desktop */}
-      <div
-        data-slot="sidebar-gap"
-        className={cn(
-          'relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear',
-          'group-data-[collapsible=offcanvas]:w-0',
-          'group-data-[side=right]:rotate-180',
-          variant === 'floating' || variant === 'inset'
-            ? 'group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]'
-            : 'group-data-[collapsible=icon]:w-(--sidebar-width-icon)',
-        )}
-      />
+      {!isGrid && (
+        <div
+          data-slot="sidebar-gap"
+          className={cn(
+            'relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear',
+            'group-data-[collapsible=offcanvas]:w-0',
+            'group-data-[side=right]:rotate-180',
+            variant === 'floating' || variant === 'inset'
+              ? 'group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]'
+              : 'group-data-[collapsible=icon]:w-(--sidebar-width-icon)',
+          )}
+        />
+      )}
       <div
         data-slot="sidebar-container"
         className={cn(
-          'fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear md:flex',
-          side === 'left'
-            ? 'left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]'
-            : 'right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]',
+          'w-(--sidebar-width) duration-200 ease-linear',
+          isGrid
+            ? 'row-span-2 grid min-h-0 grid-rows-subgrid transition-[width] motion-reduce:transition-none'
+            : 'fixed inset-y-0 z-10 hidden h-svh transition-[left,right,width] md:flex',
+          !isGrid &&
+            (side === 'left'
+              ? 'left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]'
+              : 'right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]'),
           // Adjust the padding for floating and inset variants.
           variant === 'floating' || variant === 'inset'
             ? 'p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]'
@@ -249,7 +260,10 @@ function Sidebar({
         <div
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
-          className="flex h-full w-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow-sm"
+          className={cn(
+            'w-full bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow-sm',
+            isGrid ? 'row-span-2 grid min-h-0 grid-rows-subgrid' : 'flex h-full flex-col',
+          )}
         >
           {children}
         </div>
@@ -259,12 +273,14 @@ function Sidebar({
 }
 
 function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar, triggerRef } = useSidebar();
+  const { isMobile, open, openMobile, toggleSidebar, triggerRef } = useSidebar();
 
   return (
     <Button
       data-sidebar="trigger"
       data-slot="sidebar-trigger"
+      aria-expanded={isMobile ? openMobile : open}
+      aria-haspopup={isMobile ? 'dialog' : undefined}
       variant="ghost"
       size="icon"
       className={cn('size-7', className)}
@@ -273,7 +289,7 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
         toggleSidebar();
       }}
       {...props}
-      ref={triggerRef}
+      ref={isMobile ? triggerRef : undefined}
     >
       <PanelLeftIcon />
       <span className="sr-only">Toggle Sidebar</span>

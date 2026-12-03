@@ -2,6 +2,7 @@ import { Folder, ListChecks } from 'lucide-react';
 import type React from 'react';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import {
   Field,
@@ -1699,23 +1700,17 @@ const ProjectsTabs: React.FC<{ controller: ProjectsController }> = ({ controller
 
 const ProjectsCommissionsTab: React.FC<{ controller: ProjectsController }> = ({ controller }) => (
   <TabsContent value="commissions" className="mt-0 space-y-8">
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h2 className="text-2xl font-semibold text-zinc-800">
-            {controller.t('projects:projects.title')}
-          </h2>
-          <p className="text-zinc-500 text-sm">{controller.t('projects:projects.subtitle')}</p>
-        </div>
-        <div className="flex items-center gap-3">
-          {controller.canCreateProjects && (
-            <HeaderAddButton onClick={controller.openAddModal}>
-              {controller.t('projects:projects.addProject')}
-            </HeaderAddButton>
-          )}
-        </div>
-      </div>
-    </div>
+    <PageHeader
+      title={controller.t('projects:projects.title')}
+      subtitle={controller.t('projects:projects.subtitle')}
+      actions={
+        controller.canCreateProjects && (
+          <HeaderAddButton onClick={controller.openAddModal}>
+            {controller.t('projects:projects.addProject')}
+          </HeaderAddButton>
+        )
+      }
+    />
     <StandardTable<Project>
       title={controller.t('projects:projects.projectsDirectory')}
       viewKey="projects.directory"

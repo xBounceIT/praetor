@@ -20,6 +20,7 @@ import {
 import type React from 'react';
 import { useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -826,19 +827,17 @@ const RolesView: React.FC<RolesViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">
-            {t('administration:roles.title')}
-          </h2>
-          <p className="text-sm text-muted-foreground">{t('administration:roles.subtitle')}</p>
-        </div>
-        {canCreateRoles && (
-          <HeaderAddButton actionSize="wide" onClick={openCreateModal}>
-            {t('common:buttons.create')}
-          </HeaderAddButton>
-        )}
-      </div>
+      <PageHeader
+        title={t('administration:roles.title')}
+        subtitle={t('administration:roles.subtitle')}
+        actions={
+          canCreateRoles && (
+            <HeaderAddButton actionSize="wide" onClick={openCreateModal}>
+              {t('common:buttons.create')}
+            </HeaderAddButton>
+          )
+        }
+      />
 
       <RolesGrid
         roles={sortedRoles}

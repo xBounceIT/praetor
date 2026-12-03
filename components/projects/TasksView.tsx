@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useBillingFrequencyOptions, useBillingTypeOptions } from '../../hooks/useBillingOptions';
 import { tasksApi } from '../../services/api/tasks';
@@ -757,19 +758,15 @@ const TasksView: React.FC<TasksViewProps> = ({
       />
 
       {/* Header */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h2 className="text-2xl font-semibold text-zinc-800">{t('tasks.title')}</h2>
-            <p className="text-zinc-500 text-sm">{t('tasks.subtitle')}</p>
-          </div>
-          <div className="flex items-center gap-3">
-            {canCreateTasks && (
-              <HeaderAddButton onClick={openAddModal}>{t('tasks.addTask')}</HeaderAddButton>
-            )}
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        title={t('tasks.title')}
+        subtitle={t('tasks.subtitle')}
+        actions={
+          canCreateTasks && (
+            <HeaderAddButton onClick={openAddModal}>{t('tasks.addTask')}</HeaderAddButton>
+          )
+        }
+      />
 
       <StandardTable<ProjectTask>
         title={t('tasks.tasksDirectory')}

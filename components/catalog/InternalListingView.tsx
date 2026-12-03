@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FieldLabel, RequiredMark } from '@/components/ui/field';
@@ -1929,19 +1930,15 @@ const InternalListingDeleteDialog: React.FC<{ controller: InternalListingControl
 const InternalListingHeader: React.FC<{ controller: InternalListingController }> = ({
   controller,
 }) => (
-  <div className="space-y-4">
-    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-      <div>
-        <h2 className="text-2xl font-semibold text-zinc-800">
-          {controller.t('crm:internalListing.title')}
-        </h2>
-        <p className="text-zinc-500 text-sm">{controller.t('crm:internalListing.subtitle')}</p>
-      </div>
+  <PageHeader
+    title={controller.t('crm:internalListing.title')}
+    subtitle={controller.t('crm:internalListing.subtitle')}
+    actions={
       <HeaderAddButton onClick={controller.openAddModal}>
         {controller.t('crm:internalListing.addProduct')}
       </HeaderAddButton>
-    </div>
-  </div>
+    }
+  />
 );
 
 const InternalListingProductsTable: React.FC<{ controller: InternalListingController }> = ({

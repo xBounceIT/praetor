@@ -141,7 +141,7 @@ const NotificationBell: React.FC<NotificationBellProps> = ({
       <button
         type="button"
         onClick={handleToggleDropdown}
-        className="relative rounded-full p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus:outline-none"
+        className="relative rounded-full p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         aria-label={t('notifications.title', 'Notifications')}
       >
         <i className="fa-solid fa-bell text-lg"></i>
@@ -153,7 +153,7 @@ const NotificationBell: React.FC<NotificationBellProps> = ({
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 z-50 mt-3 w-80 origin-top-right overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl animate-in fade-in zoom-in-95 animation-duration-200">
+        <div className="absolute right-0 z-50 mt-3 w-[min(20rem,calc(100vw-2rem))] origin-top-right overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl animate-in fade-in zoom-in-95 animation-duration-200">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-border bg-popover px-4 py-3">
             <h3 className="text-sm font-semibold text-popover-foreground">

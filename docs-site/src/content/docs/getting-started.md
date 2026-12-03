@@ -19,6 +19,8 @@ Se la sessione resta inattiva troppo a lungo, Praetor richiede un nuovo accesso.
 
 ## Navigazione
 
+Il titolo della pagina e l'azione principale, se disponibile, si trovano sopra l'area dei contenuti scorrevole. La data e le notifiche sono in alto a destra.
+
 La barra laterale raggruppa i moduli principali. Le voci disponibili dipendono dal ruolo assegnato:
 
 - **Presenze** per registrare ore e attività ricorrenti.
@@ -47,7 +49,7 @@ Le viste condivise sono gestite dagli endpoint `GET/POST/PUT/DELETE /api/views/*
 
 ## Impostazioni personali
 
-Usa i pulsanti in fondo alla barra laterale per aprire le impostazioni, consultare la documentazione o uscire dall'applicazione. Quando la barra laterale è compressa, queste azioni sono disponibili nel menu utente. Apri il menu utente per cambiare ruolo se hai più profili. Puoi cambiare lingua e tema dalle impostazioni.
+Apri il menu in fondo alla barra laterale, dove compaiono il tuo nome e il tuo ruolo, per accedere alle impostazioni, consultare la documentazione o cambiare ruolo se hai più profili. Per uscire, usa il pulsante accanto al menu. Quando la barra laterale è compressa, trovi il comando per uscire nel menu utente. Il pulsante nella parte superiore della barra laterale la comprime o la espande. Su uno schermo piccolo, aprila dal pulsante in alto a sinistra. Puoi cambiare lingua e tema dalle impostazioni.
 
 Se il logout dal server non può essere confermato, Praetor cancella comunque la sessione locale e mostra un avviso perché le altre sessioni Praetor e quella presso il provider di identità, se usato, potrebbero essere ancora attive. Prima di accedere di nuovo, chiudi il browser o esci direttamente dal provider, soprattutto su un dispositivo condiviso.
 

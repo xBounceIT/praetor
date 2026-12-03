@@ -26,6 +26,7 @@ import type React from 'react';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { siModelcontextprotocol } from 'simple-icons';
+import { PageHeader } from '@/components/shared/PageHeader';
 import TotpSetupWizard from '@/components/TotpSetupWizard';
 import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -1183,16 +1184,11 @@ const UserSettingsLoading: React.FC<{ controller: UserSettingsController }> = ({
 );
 
 const UserSettingsHeader: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <div className="flex justify-between items-center">
-    <div>
-      <h2 className="text-2xl font-semibold text-zinc-800">{controller.t('title')}</h2>
-      <p className="text-sm text-zinc-500 mt-1">{controller.t('subtitle')}</p>
-    </div>
-  </div>
+  <PageHeader title={controller.t('title')} subtitle={controller.t('subtitle')} />
 );
 
 const UserSettingsTabs: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <div className="flex border-b border-zinc-200 gap-8">
+  <div className="flex flex-wrap gap-x-5 gap-y-2 border-b border-zinc-200 sm:gap-x-8">
     <UserSettingsTabButton controller={controller} tab="profile" iconClass="fa-solid fa-user">
       {controller.t('userProfile.title')}
     </UserSettingsTabButton>

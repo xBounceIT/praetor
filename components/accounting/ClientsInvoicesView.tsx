@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useCallback, useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -738,21 +739,15 @@ const ClientsInvoicesLayout: React.FC<{ controller: ClientsInvoicesController }>
 const ClientsInvoicesHeader: React.FC<{ controller: ClientsInvoicesController }> = ({
   controller,
 }) => (
-  <div className="space-y-4">
-    <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-      <div>
-        <h2 className="text-2xl font-semibold text-foreground">
-          {controller.t('accounting:clientsInvoices.title')}
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          {controller.t('accounting:clientsInvoices.subtitle')}
-        </p>
-      </div>
+  <PageHeader
+    title={controller.t('accounting:clientsInvoices.title')}
+    subtitle={controller.t('accounting:clientsInvoices.subtitle')}
+    actions={
       <HeaderAddButton onClick={controller.openAddModal}>
         {controller.t('accounting:clientsInvoices.addInvoice')}
       </HeaderAddButton>
-    </div>
-  </div>
+    }
+  />
 );
 
 const ClientsInvoiceModal: React.FC<{ controller: ClientsInvoicesController }> = ({

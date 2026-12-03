@@ -1,4 +1,4 @@
-import { BookOpen, Check, LogOut, Settings, ShieldCheck } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, LogOut, Settings, ShieldCheck } from 'lucide-react';
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
@@ -91,18 +91,15 @@ export function NavUser({
   const { isMobile, state, setOpenMobile } = useSidebar();
   const availableRoles = user.availableRoles ?? roles;
   const canSwitchRole = availableRoles.length > 1;
+  const isCompact = !isMobile && state === 'collapsed';
   const selectAction = (action: () => void) => {
     action();
     if (isMobile) setOpenMobile(false);
   };
-  const navigationActions = [
-    { label: settingsLabel, Icon: Settings, action: onSettings },
-    { label: documentationLabel, Icon: BookOpen, action: onDocumentation },
-  ];
   const accountLabel = `${user.name}, ${roleLabel}`;
 
   return (
-    <SidebarMenu className="flex-row items-center">
+    <SidebarMenu className="flex-row items-center gap-2">
       <SidebarMenuItem className="min-w-0 flex-1">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -119,15 +116,16 @@ export function NavUser({
               }
               className={cn(
                 pillClassName,
-                'h-9 gap-1.5 px-1.5 py-0 data-[state=open]:bg-sidebar-foreground/10 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!',
+                'h-10 px-2 py-0 data-[state=open]:bg-sidebar-foreground/10 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!',
               )}
             >
               <UserIdentityBlock user={user} roleLabel={roleLabel} />
+              <ChevronDown className="text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent
             className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg border border-border outline-none"
-            side={isMobile ? 'bottom' : 'right'}
+            side={isMobile ? 'top' : 'right'}
             align="end"
             sideOffset={4}
           >
@@ -163,36 +161,39 @@ export function NavUser({
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
               )}
-              {navigationActions.map(({ label, Icon, action }) => (
-                <DropdownMenuItem key={label} onSelect={() => selectAction(action)}>
-                  <Icon />
-                  <span>{label}</span>
-                </DropdownMenuItem>
-              ))}
+              <DropdownMenuItem onSelect={() => selectAction(onSettings)}>
+                <Settings />
+                <span>{settingsLabel}</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => selectAction(onDocumentation)}>
+                <BookOpen />
+                <span>{documentationLabel}</span>
+              </DropdownMenuItem>
             </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={() => selectAction(onLogout)}>
-              <LogOut />
-              <span>{logoutLabel}</span>
-            </DropdownMenuItem>
+            {isCompact && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onSelect={onLogout}>
+                  <LogOut />
+                  <span>{logoutLabel}</span>
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
-      {(isMobile || state === 'expanded') &&
-        [...navigationActions, { label: logoutLabel, Icon: LogOut, action: onLogout }].map(
-          ({ label, Icon, action }) => (
-            <SidebarMenuItem key={label} className="shrink-0">
-              <SidebarMenuButton
-                aria-label={label}
-                tooltip={isMobile ? undefined : { children: label, hidden: false, side: 'top' }}
-                className={cn(pillClassName, 'size-9 justify-center p-0')}
-                onClick={() => selectAction(action)}
-              >
-                <Icon />
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ),
-        )}
+      {!isCompact && (
+        <SidebarMenuItem className="shrink-0">
+          <SidebarMenuButton
+            aria-label={logoutLabel}
+            tooltip={isMobile ? undefined : { children: logoutLabel, hidden: false, side: 'top' }}
+            className={cn(pillClassName, 'size-10 justify-center p-0')}
+            onClick={() => selectAction(onLogout)}
+          >
+            <LogOut />
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      )}
     </SidebarMenu>
   );
 }

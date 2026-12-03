@@ -2,6 +2,7 @@ import { ChevronDown, FileSpreadsheet, Plus, Rows3 } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import {
@@ -1092,13 +1093,11 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
         })}${t('crm:suppliers.deleteConfirm')}`}
       />
 
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h2 className="text-2xl font-semibold text-zinc-800">{t('crm:suppliers.title')}</h2>
-            <p className="text-zinc-500 text-sm">{t('crm:suppliers.subtitle')}</p>
-          </div>
-          {canCreateSuppliers && (
+      <PageHeader
+        title={t('crm:suppliers.title')}
+        subtitle={t('crm:suppliers.subtitle')}
+        actions={
+          canCreateSuppliers && (
             <ButtonGroup>
               <Button
                 type="button"
@@ -1135,9 +1134,9 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
                 </DropdownMenuContent>
               </DropdownMenu>
             </ButtonGroup>
-          )}
-        </div>
-      </div>
+          )
+        }
+      />
 
       <SuppliersTable
         suppliers={suppliers}
