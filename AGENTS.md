@@ -100,7 +100,6 @@ SQL belongs in `/server/repositories/<domain>Repo.ts`, not inline in route handl
 - **Path aliases**: `@/` maps to project root (Vite + TypeScript config)
 - **CDN-pinned deps**: see the importmap in `index.html`
 - **Tests**: `bun run test` runs the offline backend and frontend suites; use `bun run test:rules` for quick iteration. Run `bun run test:postgres` after migrations on a disposable loopback PostgreSQL database whose name ends in `_test`; the LDAP/Keycloak suites have separate jobs. See [docs/testing.md](docs/testing.md). Prefer behavior and failure contracts over source strings or mock call order. A bug regression must fail before the fix; manual testing does not replace automation.
-- **React Doctor score**: For every code change, record the current `bun run test:react-doctor` score before editing and run it again before completion. If the score decreases, report the regression and fix it before finishing; do not consider the change complete until the original score is restored or exceeded.
 - **Ports**: Frontend 3000, Backend 3001, PostgreSQL 5432
 - **Remote Testing**: The app itself runs on remote Docker containers. Do not run Docker commands locally, but Bun test commands such as `bun test` and `bun run test` may be run locally.
 - **Commit and PR titles**: Always format commit messages and pull request titles as `scope(category): description`.

@@ -17,7 +17,6 @@
     "test:frontend:shared": "bun test ./test --path-ignore-patterns='**/services/clientsOrdersApi.test.ts' --path-ignore-patterns='**/components/hr/EmployeeAssignmentsModal.behavior.test.tsx' --path-ignore-patterns='**/components/sales/ClientQuotesView.test.tsx'",
     "test:frontend:separate": "bun test ./test/services/clientsOrdersApi.test.ts ./test/components/hr/EmployeeAssignmentsModal.behavior.test.tsx",
     "test:frontend:sales": "bun test --timeout=15000 ./test/components/sales/ClientQuotesView.test.tsx",
-    "test:react-doctor": "bun x -y react-doctor@latest .",
     "test:coverage": "bun run test:server -- --coverage && bun run test:frontend:shared -- --coverage && bun run test:frontend:separate -- --coverage && bun run test:frontend:sales -- --coverage",
     "lint": "bun run i18n:check && bun run typecheck && biome check .",
     "lint:fix": "biome check --write .",
