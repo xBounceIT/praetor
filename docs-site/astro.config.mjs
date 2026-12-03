@@ -52,10 +52,6 @@ export default defineConfig({
               label: 'API',
               link: '/api',
             },
-            {
-              label: 'Frontend',
-              link: '/frontend',
-            },
           ],
         },
       ],

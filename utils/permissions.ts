@@ -209,7 +209,6 @@ export const VIEW_PERMISSION_MAP: Record<View, Permission> = {
   settings: buildPermission('settings', 'view'),
   docs: buildPermission('docs.frontend', 'view'),
   'docs/api': buildPermission('docs.api', 'view'),
-  'docs/frontend': buildPermission('docs.frontend', 'view'),
 };
 
 const VIEW_PERMISSION_OPTIONS: Record<View, Permission[]> = Object.fromEntries(

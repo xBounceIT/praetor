@@ -455,14 +455,11 @@ jobs:
             exit 1
           fi
 
-      - name: Verify user and generated frontend documentation
+      - name: Verify user documentation
         run: |
           user_docs=$(mktemp)
-          frontend_docs=$(mktemp)
           curl -fsS http://localhost:3000/docs/ -o "$user_docs"
-          curl -fsS http://localhost:3000/docs/frontend/index.html -o "$frontend_docs"
           grep -Fq 'starlight' "$user_docs"
-          grep -Fq 'tsd-page-title' "$frontend_docs"
 
       - name: Verify all defined services are running
         run: |

@@ -1236,8 +1236,7 @@ export type View =
   // Standalone
   | 'settings'
   | 'docs'
-  | 'docs/api'
-  | 'docs/frontend';
+  | 'docs/api';
 
 export type TimeReportPeriodPreset =
   | 'today'

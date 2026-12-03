@@ -14,12 +14,10 @@ describe('<DocsHubView />', () => {
     expect(screen.getByRole('heading', { name: 'docsHub.title' })).toBeDefined();
   });
 
-  test('links to the frontend, backend, and app documentation targets', () => {
+  test('links to the backend and app documentation targets', () => {
     render(<DocsHubView />);
 
-    expect(screen.getByRole('link', { name: /frontend/i }).getAttribute('href')).toBe(
-      '/docs/frontend/index.html',
-    );
+    expect(screen.queryAllByRole('link', { name: /frontend/i }).length).toBe(0);
     expect(screen.getByRole('link', { name: /backend/i }).getAttribute('href')).toBe('/docs/api');
     expect(screen.getByRole('link', { name: /app/i }).getAttribute('href')).toBe(
       '/docs/index.html',

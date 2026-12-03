@@ -123,24 +123,21 @@ describe('deployment password configuration', () => {
     expect(configuredValue).toBe(expected);
   });
 
-  test('committed frontend docs do not advertise the removed password fallback', () => {
-    const source = readRepositoryFile('docs/frontend/index.html');
+  test('the README does not advertise the removed password fallback', () => {
+    const source = readRepositoryFile('README.md');
 
-    expect(source).not.toContain('falls back to <code>password</code>');
-    expect(source).not.toContain('<code>manager</code> / <code>password</code>');
-    expect(source).not.toContain('<code>user</code> / <code>password</code>');
+    expect(source).not.toContain('falls back to `password`');
+    expect(source).not.toContain('`manager` / `password`');
+    expect(source).not.toContain('`user` / `password`');
     expect(source).toContain('blank and published legacy defaults are rejected');
-    expect(source).toContain('the configured <code>DEMO_USER_PASSWORD</code>');
+    expect(source).toContain('the configured `DEMO_USER_PASSWORD`');
   });
 
   test('manual demo seed docs point direct server runs at the server environment', () => {
     const readme = readRepositoryFile('README.md');
-    const frontendDocs = readRepositoryFile('docs/frontend/index.html');
 
     expect(readme).toContain('For this direct-server command');
     expect(readme).toContain('`server/.env`');
     expect(readme).toContain('NODE_ENV');
-    expect(frontendDocs).toContain('For this direct-server command');
-    expect(frontendDocs).toContain('<code>server/.env</code>');
   });
 });

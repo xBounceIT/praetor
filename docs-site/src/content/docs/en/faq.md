@@ -27,4 +27,4 @@ The backend applies database migrations before accepting traffic. If a deploymen
 
 ## Is technical documentation still available?
 
-Yes. API documentation remains available at `/docs/api` and frontend documentation remains available at `/docs/frontend`.
+Yes. The Swagger API documentation is available at `/docs/api`.

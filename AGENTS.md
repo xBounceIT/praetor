@@ -20,7 +20,7 @@ bun run test:postgres # Run real DB and HTTP contracts on a migrated disposable 
 bun run lint         # i18n key check + typecheck + Biome check
 bun run lint:fix     # Auto-fix lint issues
 bun run format       # Biome formatting
-bun run docs         # Generate TypeDoc, OpenAPI, and user docs
+bun run docs         # Generate OpenAPI and user docs
 ```
 
 ### Backend (server directory)
@@ -67,7 +67,7 @@ bun run db:ready     # Verify applied migrations and schema readiness
 
 ### Documentation Maintenance
 - When changing application functionality, update the relevant user documentation under `docs-site/src/content/docs/` in both Italian root pages and English mirror pages.
-- If the change affects API behavior, generated frontend docs, or routing, also update the relevant OpenAPI/TypeDoc sources or documentation routing so `/docs/`, `/docs/api`, and `/docs/frontend` remain accurate.
+- If the change affects API behavior or documentation routing, update the relevant OpenAPI sources or routing so `/docs/` and `/docs/api` remain accurate.
 - Do not consider a feature or behavior change complete until documentation has been reviewed and either updated or explicitly deemed unchanged.
 
 ## Key Patterns
