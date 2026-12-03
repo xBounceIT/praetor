@@ -400,7 +400,7 @@ describe('<Layout />', () => {
 
     await user.hover(aiReportingButton.parentElement as HTMLElement);
 
-    expect(await screen.findAllByText('sidebar.aiReportingDisabled')).toHaveLength(2);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('sidebar.aiReportingDisabled');
     const tooltipContent = document.body.querySelector('[data-slot="tooltip-content"]');
     expect(tooltipContent?.getAttribute('data-shadcn-theme')).toBe('dark');
     expect(tooltipContent?.className).toContain('dark');
