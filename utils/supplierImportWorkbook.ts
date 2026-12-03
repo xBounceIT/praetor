@@ -1,4 +1,5 @@
 import type { Workbook } from 'exceljs';
+import type { Translate } from '../i18n';
 import type { BulkSupplierCreateInput } from '../types';
 import {
   type ImportFieldDefinition,
@@ -25,7 +26,6 @@ export const REQUIRED_SUPPLIER_IMPORT_FIELDS = ['supplierCode', 'name', 'vatNumb
 export const SUPPLIER_IMPORT_FILENAME = 'praetor-suppliers-import.xlsx';
 
 type SupplierImportField = (typeof SUPPLIER_IMPORT_FIELDS)[number];
-type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 export const buildSupplierImportDefinition = (
   t: Translate,

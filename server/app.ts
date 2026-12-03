@@ -48,29 +48,9 @@ import { APP_VERSION } from './utils/app-version.ts';
 import { logger, serializeError } from './utils/logger.ts';
 import { PATH_PARAMETER_MAX_LENGTH } from './utils/path-segments.ts';
 import { GLOBAL_RATE_LIMIT } from './utils/rate-limit.ts';
+import { createTrustProxySettings } from './utils/trust-proxy.ts';
 
 dotenv.config({ quiet: true });
-
-const parseTrustProxyEnv = (value: string | undefined): boolean | string | number => {
-  if (!value) return false;
-
-  const normalized = value.trim().toLowerCase();
-  if (!normalized) return false;
-
-  if (normalized === 'true' || normalized === 'yes' || normalized === 'on') {
-    return true;
-  }
-
-  if (normalized === 'false' || normalized === 'no' || normalized === 'off') {
-    return false;
-  }
-
-  if (/^\d+$/.test(normalized)) {
-    return Number.parseInt(normalized, 10);
-  }
-
-  return value.trim();
-};
 
 // Exported for testing. Sanitize 5xx response bodies by default so a missing or incorrect
 // NODE_ENV cannot expose internal details. Local development can opt in explicitly, while
@@ -117,10 +97,14 @@ export const registerErrorHandler = (fastify: FastifyInstance) => {
 };
 
 export const buildApp = async () => {
+  const { trustProxy, refreshProxyAddresses } = createTrustProxySettings(
+    process.env.TRUST_PROXY,
+    process.env.TRUST_PROXY_HOST,
+  );
   const fastify = Fastify({
     loggerInstance: logger as FastifyBaseLogger,
     routerOptions: { maxParamLength: PATH_PARAMETER_MAX_LENGTH },
-    trustProxy: parseTrustProxyEnv(process.env.TRUST_PROXY),
+    trustProxy,
     // Register `ajv-formats` so JSON-schema `format` keywords (`date-time`, `date`, `email`, ...)
     // are actually validated. Without this, schemas like `{ type: 'string', format: 'date-time' }`
     // silently accept any string. See server/utils/ajv-formats.ts for the plugin wiring.
@@ -129,6 +113,10 @@ export const buildApp = async () => {
       plugins: [[ajvFormatsPlugin, ajvFormatsPluginOptions]],
     },
   });
+
+  if (refreshProxyAddresses) {
+    fastify.addHook('onRequest', refreshProxyAddresses);
+  }
 
   fastify.register(cors, {
     // Default to the documented Praetor dev frontend port (3000). Anything else (legacy

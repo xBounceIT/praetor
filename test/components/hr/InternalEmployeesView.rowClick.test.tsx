@@ -357,42 +357,41 @@ describe('<InternalEmployeesView /> row click', () => {
     expect(screen.queryByRole('button', { name: 'common:buttons.delete' })).not.toBeInTheDocument();
   });
 
-  test.each([
-    'ldap',
-    'oidc',
-    'saml',
-  ] as const)('keeps %s-managed identity disabled while allowing phone edits', async (authMethod) => {
-    const onUpdateEmployee = mock<
-      (id: string, updates: Partial<User>) => Promise<{ success: boolean; error?: string }>
-    >(async () => ({ success: true }));
-    renderView({
-      users: [{ ...employee, employeeType: 'app_user', authMethod }],
-      onUpdateEmployee,
-    });
+  test.each(['ldap', 'oidc', 'saml'] as const)(
+    'keeps %s-managed identity disabled while allowing phone edits',
+    async (authMethod) => {
+      const onUpdateEmployee = mock<
+        (id: string, updates: Partial<User>) => Promise<{ success: boolean; error?: string }>
+      >(async () => ({ success: true }));
+      renderView({
+        users: [{ ...employee, employeeType: 'app_user', authMethod }],
+        onUpdateEmployee,
+      });
 
-    const row = screen.getByText('Mario Rossi').closest('tr');
-    if (!row) throw new Error('employee row not found');
-    fireEvent.click(row);
+      const row = screen.getByText('Mario Rossi').closest('tr');
+      if (!row) throw new Error('employee row not found');
+      fireEvent.click(row);
 
-    expect(screen.getByLabelText('common:labels.fullName *')).toBeDisabled();
-    expect(screen.getByLabelText('employeeProfile.email')).toBeDisabled();
-    expect(screen.getByLabelText('employeeProfile.firstName')).toBeDisabled();
-    expect(screen.getByLabelText('employeeProfile.lastName')).toBeDisabled();
-    const phoneInput = screen.getByLabelText('employeeProfile.phone');
-    expect(phoneInput).toBeEnabled();
-    fireEvent.change(phoneInput, {
-      target: { value: '+39 02 9999' },
-    });
-    fireEvent.click(screen.getByText('internalEmployees.saveChanges'));
+      expect(screen.getByLabelText('common:labels.fullName *')).toBeDisabled();
+      expect(screen.getByLabelText('employeeProfile.email')).toBeDisabled();
+      expect(screen.getByLabelText('employeeProfile.firstName')).toBeDisabled();
+      expect(screen.getByLabelText('employeeProfile.lastName')).toBeDisabled();
+      const phoneInput = screen.getByLabelText('employeeProfile.phone');
+      expect(phoneInput).toBeEnabled();
+      fireEvent.change(phoneInput, {
+        target: { value: '+39 02 9999' },
+      });
+      fireEvent.click(screen.getByText('internalEmployees.saveChanges'));
 
-    await waitFor(() => expect(onUpdateEmployee).toHaveBeenCalledTimes(1));
-    const updates = onUpdateEmployee.mock.calls[0][1] as Partial<User>;
-    expect(updates).toEqual(expect.objectContaining({ phone: '+39 02 9999' }));
-    expect(updates).not.toHaveProperty('name');
-    expect(updates).not.toHaveProperty('email');
-    expect(updates).not.toHaveProperty('firstName');
-    expect(updates).not.toHaveProperty('lastName');
-  });
+      await waitFor(() => expect(onUpdateEmployee).toHaveBeenCalledTimes(1));
+      const updates = onUpdateEmployee.mock.calls[0][1] as Partial<User>;
+      expect(updates).toEqual(expect.objectContaining({ phone: '+39 02 9999' }));
+      expect(updates).not.toHaveProperty('name');
+      expect(updates).not.toHaveProperty('email');
+      expect(updates).not.toHaveProperty('firstName');
+      expect(updates).not.toHaveProperty('lastName');
+    },
+  );
 
   test('sorts by the structured last name rather than the display-name tail', () => {
     renderView({

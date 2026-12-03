@@ -1,6 +1,6 @@
 # Praetor test stack
 
-Run with Bun 1.3.14 and the two checked-in lockfiles:
+Run with Bun 1.4.5 and the two checked-in lockfiles:
 
 ```sh
 bun install --frozen-lockfile
@@ -23,6 +23,11 @@ test timeout: a timed-out React update must not leave unrelated component tests 
 unfinished `act` scope. New tests should use scoped mocks or fixtures and assert outputs, not whether an
 implementation calls a particular helper. The offline job does not load the provider or
 PostgreSQL test files just to skip them; their dedicated jobs must run them.
+
+The docs build pins Astro 7.4.12, its compatible compiler and Vite plugin, and Pagefind 1.5.2.
+The newer Linux x64 compiler and Pagefind binaries terminate with an illegal instruction on the
+tested host without AVX2. Before removing these pins, run `bun run build` on such a host and confirm that
+Starlight completes its search index.
 
 ## Real PostgreSQL checks
 

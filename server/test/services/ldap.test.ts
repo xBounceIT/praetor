@@ -435,27 +435,25 @@ describe('manual user search and import', () => {
     expect(lastClientStats?.unbindCalls).toBe(1);
   });
 
-  test.each([
-    'local',
-    'ldap',
-    'oidc',
-    'saml',
-  ])('preserves existing %s accounts and their assigned roles', async (authMethod) => {
-    nextFixture.searchResponses = [{ entries: [aliceEntry] }];
-    findLoginUserByNormalizedUsernameMock.mockResolvedValue({
-      ...LDAP_LOGIN_USER,
-      authMethod,
-      isDisabled: true,
-    });
-    expect(await importUsers([selection])).toMatchObject({
-      created: 0,
-      existing: 1,
-      failed: 0,
-    });
-    expect(createUserMock).not.toHaveBeenCalled();
-    expect(applyExternalRolesForUserMock).not.toHaveBeenCalled();
-    expect(updateDirectoryProfileMock).not.toHaveBeenCalled();
-  });
+  test.each(['local', 'ldap', 'oidc', 'saml'])(
+    'preserves existing %s accounts and their assigned roles',
+    async (authMethod) => {
+      nextFixture.searchResponses = [{ entries: [aliceEntry] }];
+      findLoginUserByNormalizedUsernameMock.mockResolvedValue({
+        ...LDAP_LOGIN_USER,
+        authMethod,
+        isDisabled: true,
+      });
+      expect(await importUsers([selection])).toMatchObject({
+        created: 0,
+        existing: 1,
+        failed: 0,
+      });
+      expect(createUserMock).not.toHaveBeenCalled();
+      expect(applyExternalRolesForUserMock).not.toHaveBeenCalled();
+      expect(updateDirectoryProfileMock).not.toHaveBeenCalled();
+    },
+  );
 
   test.each([
     { label: 'missing', entries: [] },
@@ -557,23 +555,24 @@ describe('manual user search and import', () => {
     { label: 'attribute mapping', patch: { firstNameAttribute: 'otherGiven' } },
     { label: 'group scope', patch: { groupBaseDn: 'ou=other,dc=test,dc=com' } },
     { label: 'role mapping', patch: { roleMappings: [{ ldapGroup: 'staff', role: 'admin' }] } },
-  ])('rejects selections after the $label changes, before creating any client', async ({
-    patch,
-  }) => {
-    nextFixture.searchResponses = [{ entries: [aliceEntry] }];
-    const search = await ldapService.searchUsers('Ali');
-    ldapRepoGetMock.mockResolvedValue({
-      ...ENABLED_LDAP_CONFIG,
-      ...patch,
-    });
-    createClientMock.mockClear();
-    nextFixture.searchResponses = [{ entries: [aliceEntry] }];
-    await expect(ldapService.importUsers([selection], search.directoryVersion)).rejects.toThrow(
-      'LDAP configuration changed',
-    );
-    expect(createClientMock).not.toHaveBeenCalled();
-    expect(createUserMock).not.toHaveBeenCalled();
-  });
+  ])(
+    'rejects selections after the $label changes, before creating any client',
+    async ({ patch }) => {
+      nextFixture.searchResponses = [{ entries: [aliceEntry] }];
+      const search = await ldapService.searchUsers('Ali');
+      ldapRepoGetMock.mockResolvedValue({
+        ...ENABLED_LDAP_CONFIG,
+        ...patch,
+      });
+      createClientMock.mockClear();
+      nextFixture.searchResponses = [{ entries: [aliceEntry] }];
+      await expect(ldapService.importUsers([selection], search.directoryVersion)).rejects.toThrow(
+        'LDAP configuration changed',
+      );
+      expect(createClientMock).not.toHaveBeenCalled();
+      expect(createUserMock).not.toHaveBeenCalled();
+    },
+  );
 
   test('keeps conflict recovery lookup failures local to one selection', async () => {
     const bob = { dn: 'uid=bob,dc=test,dc=com', username: 'bob' };

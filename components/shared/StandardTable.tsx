@@ -3,19 +3,26 @@ import {
   type ColumnFiltersState,
   type ColumnOrderState,
   type ColumnSizingState,
-  flexRender,
+  type ColumnVisibilityState,
+  columnFilteringFeature,
+  columnOrderingFeature,
+  columnResizingFeature,
+  columnSizingFeature,
+  columnVisibilityFeature,
+  createFilteredRowModel,
+  createPaginatedRowModel,
+  createSortedRowModel,
   functionalUpdate,
-  getCoreRowModel,
-  getFilteredRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
   type PaginationState,
+  rowPaginationFeature,
+  rowSortingFeature,
   type SortingState,
   type Column as TanStackColumn,
+  tableFeatures,
   type Updater,
-  useReactTable,
-  type VisibilityState,
+  useTable,
 } from '@tanstack/react-table';
+import { flexRender } from '@tanstack/react-table/flex-render';
 import {
   ArrowDown,
   ArrowUp,
@@ -109,6 +116,21 @@ import ShareViewModal from './ShareViewModal';
 import { TABLE_CONTROL_BUTTON_CLASSNAME } from './tableControlStyles';
 import ViewOwnerAvatar from './ViewOwnerAvatar';
 
+const standardTableFeatures = tableFeatures({
+  columnFilteringFeature,
+  columnOrderingFeature,
+  columnSizingFeature,
+  columnResizingFeature,
+  columnVisibilityFeature,
+  rowPaginationFeature,
+  rowSortingFeature,
+  filteredRowModel: createFilteredRowModel(),
+  paginatedRowModel: createPaginatedRowModel(),
+  sortedRowModel: createSortedRowModel(),
+});
+
+type StandardTableFeatures = typeof standardTableFeatures;
+
 const STORAGE_SUFFIX = {
   rows: 'rows',
   fontSize: 'fontsize',
@@ -123,7 +145,9 @@ type StorageSuffix = (typeof STORAGE_SUFFIX)[keyof typeof STORAGE_SUFFIX];
 // Reserved height of empty-state cell = minBodyRows × this constant.
 const BODY_ROW_HEIGHT_PX = 44;
 
-const getSelectedFilterValues = <TData,>(column: TanStackColumn<TData, unknown>) => {
+const getSelectedFilterValues = <TData extends object>(
+  column: TanStackColumn<StandardTableFeatures, TData, unknown>,
+) => {
   const filterValue = column.getFilterValue();
   if (Array.isArray(filterValue)) return filterValue as string[];
   if (typeof filterValue === 'string') return [filterValue];
@@ -252,8 +276,8 @@ const hasActionMenuItems = (node: ReactNode): boolean => {
   return visit(node);
 };
 
-interface HeaderFilterProps<T> {
-  column: TanStackColumn<T, unknown>;
+interface HeaderFilterProps<T extends object> {
+  column: TanStackColumn<StandardTableFeatures, T, unknown>;
   sourceColumn: Column<T>;
   options: string[];
   filterSearch: string;
@@ -263,7 +287,7 @@ interface HeaderFilterProps<T> {
   onResetPage: () => void;
 }
 
-const HeaderFilter = <T,>({
+const HeaderFilter = <T extends object>({
   column,
   sourceColumn,
   options,
@@ -1887,7 +1911,7 @@ const useStandardTableController = <T extends object>({
     return m;
   }, [columns, getColId]);
 
-  const tanStackColumns = useMemo<ColumnDef<T, unknown>[]>(
+  const tanStackColumns = useMemo<ColumnDef<StandardTableFeatures, T, unknown>[]>(
     () =>
       (columns ?? []).map((col) => {
         const colId = getColId(col);
@@ -1916,7 +1940,7 @@ const useStandardTableController = <T extends object>({
           enableSorting: !col.disableSorting,
           enableColumnFilter: !col.disableFiltering,
           enableHiding: allowColumnHiding && !col.hidden && !isRowActionColumn(col),
-          sortingFn: (rowA, rowB) => {
+          sortFn: (rowA, rowB) => {
             const legacySortColumnId =
               sortState?.colId === colId &&
               sortState.legacyColId &&
@@ -1971,7 +1995,7 @@ const useStandardTableController = <T extends object>({
               return formattedLower === value.toLowerCase();
             });
           },
-        } satisfies ColumnDef<T, unknown>;
+        } satisfies ColumnDef<StandardTableFeatures, T, unknown>;
       }),
     [
       clampedColumnSizing,
@@ -2011,7 +2035,7 @@ const useStandardTableController = <T extends object>({
           if (isRowActionColumn(col)) return [colId, true];
           return [colId, !col.hidden && (!allowColumnHiding || !hiddenColIds.has(colId))];
         }),
-      ) as VisibilityState,
+      ) as ColumnVisibilityState,
     [allowColumnHiding, columns, getColId, hiddenColIds, isRowActionColumn],
   );
 
@@ -2074,7 +2098,7 @@ const useStandardTableController = <T extends object>({
   );
 
   const onColumnVisibilityChange = useCallback(
-    (updater: Updater<VisibilityState>) => {
+    (updater: Updater<ColumnVisibilityState>) => {
       if (!allowColumnHiding) return;
       const next = functionalUpdate(updater, columnVisibility);
       const nextHiddenColIds = new Set<string>();
@@ -2134,14 +2158,22 @@ const useStandardTableController = <T extends object>({
   const onColumnSizingChange = useCallback(
     (updater: Updater<ColumnSizingState>) => {
       setColumnSizing((prev) => {
-        const next = functionalUpdate(updater, clampColumnSizing(prev));
-        return clampColumnSizing(next);
+        const current = clampColumnSizing(prev);
+        const next = clampColumnSizing(functionalUpdate(updater, current));
+        // TanStack commits the final width on mouseup even if the pointer never moved.
+        for (const { id, size } of tanStackColumns) {
+          if (id && !Object.hasOwn(current, id) && next[id] === size) {
+            delete next[id];
+          }
+        }
+        return next;
       });
     },
-    [clampColumnSizing, setColumnSizing],
+    [clampColumnSizing, setColumnSizing, tanStackColumns],
   );
 
-  const table = useReactTable({
+  const table = useTable({
+    features: standardTableFeatures,
     data: shouldRenderTable ? (data ?? []) : [],
     columns: tanStackColumns,
     onSortingChange,
@@ -2161,17 +2193,13 @@ const useStandardTableController = <T extends object>({
       columnOrder: normalizedColumnOrder,
       columnSizing: clampedColumnSizing,
     },
-    getCoreRowModel: getCoreRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
   });
 
   const visibleColumns = table
     .getVisibleLeafColumns()
     .map((column) => colsById.get(column.id))
     .filter((column): column is Column<T> => column !== undefined);
-  const processedRows = shouldRenderTable ? table.getPrePaginationRowModel().rows : [];
+  const processedRows = shouldRenderTable ? table.getPrePaginatedRowModel().rows : [];
   const totalItems = externalTotalCount ?? (shouldRenderTable ? processedRows.length : 0);
   const totalPages = shouldRenderTable ? table.getPageCount() : Math.ceil(totalItems / rowsPerPage);
   const paginatedRows = shouldRenderTable ? table.getRowModel().rows : [];
@@ -2184,7 +2212,7 @@ const useStandardTableController = <T extends object>({
     if (!autoRevealNewRows || !data || nextDataLength <= previousDataLength) return;
     const appendedRow = data[nextDataLength - 1];
     const visibleIndex = table
-      .getPrePaginationRowModel()
+      .getPrePaginatedRowModel()
       .rows.findIndex((row) => row.original === appendedRow);
     if (visibleIndex >= 0) {
       setCurrentPage(Math.floor(visibleIndex / rowsPerPage) + 1);

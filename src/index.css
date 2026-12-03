@@ -33,6 +33,11 @@
   --color-neutral: var(--color-neutral);
 }
 
+:root {
+  /* Keep the intrinsic icon widths used before Font Awesome 7. */
+  --fa-width: auto;
+}
+
 :root,
 [data-shadcn-theme="light"],
 [data-shadcn-theme="zebra"],

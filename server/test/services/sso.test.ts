@@ -327,19 +327,19 @@ describe('resolvePublicBaseUrl', () => {
     expect(sso.resolvePublicBaseUrl()).toBe('https://sso.example.com');
   });
 
-  test.each([
-    'http://app.example.com',
-    'not a url',
-  ])('rejects unsafe FRONTEND_URL %s even with a valid HTTPS callback origin', (frontendUrl) => {
-    process.env.SSO_CALLBACK_BASE_URL = 'https://sso.example.com';
-    process.env.FRONTEND_URL = frontendUrl;
-    expect(() => sso.resolvePublicBaseUrl()).toThrow(sso.SsoLoginError);
-    try {
-      sso.resolvePublicBaseUrl();
-    } catch (error) {
-      expect((error as InstanceType<typeof sso.SsoLoginError>).code).toBe('server_misconfigured');
-    }
-  });
+  test.each(['http://app.example.com', 'not a url'])(
+    'rejects unsafe FRONTEND_URL %s even with a valid HTTPS callback origin',
+    (frontendUrl) => {
+      process.env.SSO_CALLBACK_BASE_URL = 'https://sso.example.com';
+      process.env.FRONTEND_URL = frontendUrl;
+      expect(() => sso.resolvePublicBaseUrl()).toThrow(sso.SsoLoginError);
+      try {
+        sso.resolvePublicBaseUrl();
+      } catch (error) {
+        expect((error as InstanceType<typeof sso.SsoLoginError>).code).toBe('server_misconfigured');
+      }
+    },
+  );
 
   test.each([
     ['SSO_CALLBACK_BASE_URL', 'https://user:secret@sso.example.com'],

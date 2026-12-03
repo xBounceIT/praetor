@@ -12,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import type { Translate } from '../../i18n';
 import type {
   BulkSupplierCreateInput,
   BulkSupplierCreateResponse,
@@ -48,7 +49,6 @@ export type CreateBulkSuppliers = (
   suppliers: BulkSupplierCreateInput[],
 ) => Promise<BulkSupplierCreateResponse>;
 
-type Translate = (key: string, options?: Record<string, unknown>) => string;
 type SupplierDraftRow = BulkSupplierCreateInput & { _rowId: string };
 type DraftErrors = Record<
   string,

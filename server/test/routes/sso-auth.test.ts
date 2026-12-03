@@ -321,22 +321,22 @@ describe('GET /api/auth/sso/oidc/:slug/start', () => {
     expect(response.body).not.toContain('not a url');
   });
 
-  test.each([
-    'http://app.example.com',
-    'https://user:secret@app.example.com',
-  ])('does not redirect an SSO error to unsafe FRONTEND_URL %s', async (frontendUrl) => {
-    process.env.FRONTEND_URL = frontendUrl;
-    startOidcLoginMock.mockRejectedValue(
-      new realSsoService.SsoLoginError('Invalid SSO frontend URL', 'server_misconfigured'),
-    );
-    const response = await testApp.inject({
-      method: 'GET',
-      url: '/api/auth/sso/oidc/google/start',
-    });
-    expect(response.statusCode).toBe(503);
-    expect(response.headers.location).toBeUndefined();
-    expect(response.body).not.toContain('secret');
-  });
+  test.each(['http://app.example.com', 'https://user:secret@app.example.com'])(
+    'does not redirect an SSO error to unsafe FRONTEND_URL %s',
+    async (frontendUrl) => {
+      process.env.FRONTEND_URL = frontendUrl;
+      startOidcLoginMock.mockRejectedValue(
+        new realSsoService.SsoLoginError('Invalid SSO frontend URL', 'server_misconfigured'),
+      );
+      const response = await testApp.inject({
+        method: 'GET',
+        url: '/api/auth/sso/oidc/google/start',
+      });
+      expect(response.statusCode).toBe(503);
+      expect(response.headers.location).toBeUndefined();
+      expect(response.body).not.toContain('secret');
+    },
+  );
 });
 
 describe('POST /api/auth/sso/consume', () => {

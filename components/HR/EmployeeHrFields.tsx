@@ -86,11 +86,14 @@ const EmployeeSelectField = <T extends string>({
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={NONE_SELECT_VALUE}>{t('employeeProfile.notSet')}</SelectItem>
-          {options.map((option) => (
-            <SelectItem key={option} value={option}>
-              {t(`${optionPrefix}.${option}`)}
-            </SelectItem>
-          ))}
+          {options.map((option) => {
+            const key: string = `${optionPrefix}.${option}`;
+            return (
+              <SelectItem key={option} value={option}>
+                {t(key)}
+              </SelectItem>
+            );
+          })}
         </SelectContent>
       </Select>
     </Field>

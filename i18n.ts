@@ -30,6 +30,11 @@ import itSettings from './locales/it/settings.json';
 import itSuppliers from './locales/it/suppliers.json';
 import itTimesheets from './locales/it/timesheets.json';
 
+export interface Translate {
+  (key: string): string;
+  (key: string, options: Record<string, unknown>): string;
+}
+
 const resources = {
   en: {
     common: enCommon,

@@ -50,12 +50,15 @@ describe('migration 0049: 24h duration cap is enforced at the DB layer', () => {
         /ADD CONSTRAINT\s+"time_entries_duration_max_check"/i,
       ],
       ['tasks', /UPDATE\s+"tasks"/i, /ADD CONSTRAINT\s+"tasks_recurrence_duration_max_check"/i],
-    ])('%s: clamp UPDATE runs before its ADD CONSTRAINT', (_label, updatePattern, constraintPattern) => {
-      const updateIdx = MIGRATION.search(updatePattern);
-      const constraintIdx = MIGRATION.search(constraintPattern);
-      expect(updateIdx).toBeGreaterThanOrEqual(0);
-      expect(constraintIdx).toBeGreaterThan(updateIdx);
-    });
+    ])(
+      '%s: clamp UPDATE runs before its ADD CONSTRAINT',
+      (_label, updatePattern, constraintPattern) => {
+        const updateIdx = MIGRATION.search(updatePattern);
+        const constraintIdx = MIGRATION.search(constraintPattern);
+        expect(updateIdx).toBeGreaterThanOrEqual(0);
+        expect(constraintIdx).toBeGreaterThan(updateIdx);
+      },
+    );
   });
 
   describe('CHECK constraint installation', () => {

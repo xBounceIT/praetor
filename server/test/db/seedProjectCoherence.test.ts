@@ -100,31 +100,32 @@ const orderNetTotal = (saleId: string) =>
     );
 
 describe('seed.sql demo projects link to their offer/order chain', () => {
-  test.each(
-    DEMO_PROJECT_IDS,
-  )('%s is linked to an accepted offer and confirmed order', (projectId) => {
-    const project = projects.get(projectId);
-    expect(project).toBeDefined();
-    if (!project) return;
+  test.each(DEMO_PROJECT_IDS)(
+    '%s is linked to an accepted offer and confirmed order',
+    (projectId) => {
+      const project = projects.get(projectId);
+      expect(project).toBeDefined();
+      if (!project) return;
 
-    // Required by the project-creation API: order + dates must be present.
-    expect(project.offerId).not.toBeNull();
-    expect(project.orderId).not.toBeNull();
-    expect(project.startOffset).not.toBeNull();
-    expect(project.endOffset).not.toBeNull();
+      // Required by the project-creation API: order + dates must be present.
+      expect(project.offerId).not.toBeNull();
+      expect(project.orderId).not.toBeNull();
+      expect(project.startOffset).not.toBeNull();
+      expect(project.endOffset).not.toBeNull();
 
-    const offer = project.offerId ? offers.get(project.offerId) : undefined;
-    expect(offer).toBeDefined();
-    expect(offer?.clientId).toBe(project.clientId);
-    expect(offer?.status).toBe('accepted');
+      const offer = project.offerId ? offers.get(project.offerId) : undefined;
+      expect(offer).toBeDefined();
+      expect(offer?.clientId).toBe(project.clientId);
+      expect(offer?.status).toBe('accepted');
 
-    const order = project.orderId ? sales.get(project.orderId) : undefined;
-    expect(order).toBeDefined();
-    expect(order?.clientId).toBe(project.clientId);
-    expect(order?.status).toBe('confirmed');
-    // The order the project was generated from must trace back to the same offer.
-    expect(order?.linkedOfferId).toBe(project.offerId);
-  });
+      const order = project.orderId ? sales.get(project.orderId) : undefined;
+      expect(order).toBeDefined();
+      expect(order?.clientId).toBe(project.clientId);
+      expect(order?.status).toBe('confirmed');
+      // The order the project was generated from must trace back to the same offer.
+      expect(order?.linkedOfferId).toBe(project.offerId);
+    },
+  );
 
   test('demo project revenue is explicit project data, independent from linked order totals', () => {
     const projectRevenue = DEMO_PROJECT_IDS.reduce(
@@ -208,17 +209,17 @@ describe('seed.sql demo time entries fall within their project window', () => {
     }
   });
 
-  test.each(timeEntries)('time entry $id ($dateOffset d) sits inside project $projectId window', ({
-    projectId,
-    dateOffset,
-  }) => {
-    const project = projects.get(projectId);
-    expect(project).toBeDefined();
-    expect(dateOffset).not.toBeNull();
-    if (!project || project.tipo === 'interno' || dateOffset === null) return;
-    expect(dateOffset).toBeGreaterThanOrEqual(project.startOffset ?? 0);
-    expect(dateOffset).toBeLessThanOrEqual(project.endOffset ?? 0);
-  });
+  test.each(timeEntries)(
+    'time entry $id ($dateOffset d) sits inside project $projectId window',
+    ({ projectId, dateOffset }) => {
+      const project = projects.get(projectId);
+      expect(project).toBeDefined();
+      expect(dateOffset).not.toBeNull();
+      if (!project || project.tipo === 'interno' || dateOffset === null) return;
+      expect(dateOffset).toBeGreaterThanOrEqual(project.startOffset ?? 0);
+      expect(dateOffset).toBeLessThanOrEqual(project.endOffset ?? 0);
+    },
+  );
 });
 
 // Guards against the manual drift that is easy to introduce when adding rows: the manifest

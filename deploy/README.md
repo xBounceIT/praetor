@@ -69,6 +69,11 @@ docker compose --env-file .env -f deploy/docker-compose.customer.yml up -d
 This compose file provisions PostgreSQL 18 for fresh installs and uses the official PG18
 container data layout. Do not attach it to an existing PostgreSQL 17 data volume.
 
+With `TRUST_PROXY=1`, the backend accepts forwarded connection details from the
+resolved `frontend` service on the Compose network. Set `TRUST_PROXY` to the trusted
+proxy IP addresses or CIDRs for a custom topology. Numeric hop counts without a known
+proxy address do not enable forwarded headers.
+
 ## Upgrades
 
 The steps below are for Praetor application image updates only. They are not an in-place

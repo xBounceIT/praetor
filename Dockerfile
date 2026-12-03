@@ -1,14 +1,14 @@
-# syntax=docker/dockerfile:1.19
+# syntax=docker/dockerfile:1.29
 
 # Install frontend and documentation dependencies from the manifests only.
-FROM oven/bun:1.3.14@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4 AS install
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS install
 WORKDIR /temp
 COPY package.json bun.lock ./
 RUN --mount=type=cache,id=praetor-frontend-bun,target=/var/cache/bun,sharing=locked \
     BUN_INSTALL_CACHE_DIR=/var/cache/bun HUSKY=0 bun install --frozen-lockfile
 
 # User docs have no dependency on application source or Vite build arguments.
-FROM oven/bun:1.3.14@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4 AS docs-builder
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS docs-builder
 WORKDIR /app
 COPY --from=install /temp/node_modules node_modules
 COPY package.json ./
@@ -17,7 +17,7 @@ ENV NODE_ENV=production
 RUN bun run docs:user
 
 # Build and smoke-test the SPA without rebuilding the user docs.
-FROM oven/bun:1.3.14@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4 AS builder
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS builder
 WORKDIR /app
 COPY --from=install /temp/node_modules node_modules
 COPY --exclude=docs-site --exclude=Caddyfile --exclude=docker-entrypoint.sh --exclude=docker-compose.yml . .
@@ -32,7 +32,7 @@ ENV NODE_ENV=production
 RUN bun run vite build && bun scripts/verify-production-build.mjs dist
 
 # STAGE 3: Production with Caddy
-FROM caddy:alpine@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648
+FROM caddy:alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 
 RUN addgroup -S -g 10001 praetor \
     && adduser -S -D -H -u 10001 -G praetor praetor

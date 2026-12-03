@@ -12,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import type { Translate } from '../../i18n';
 import type {
   BulkClientCreateInput,
   BulkClientCreateResponse,
@@ -47,7 +48,6 @@ import StandardTable, { type Column } from '../shared/StandardTable';
 export type CreateBulkClients = (
   clients: BulkClientCreateInput[],
 ) => Promise<BulkClientCreateResponse>;
-type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 type ClientDraftRow = BulkClientCreateInput & { _rowId: string };
 type DraftErrors = Record<string, Partial<Record<keyof BulkClientCreateInput | 'general', string>>>;

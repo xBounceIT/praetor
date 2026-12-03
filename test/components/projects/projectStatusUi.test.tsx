@@ -18,21 +18,22 @@ const STATUS_ICON_CASES = [
 ] as const satisfies ReadonlyArray<readonly [ProjectStatus, string, boolean]>;
 
 describe('project status media icons', () => {
-  test.each(
-    STATUS_ICON_CASES,
-  )('%s uses %s in translated select options', (status, iconClass, filled) => {
-    const options = translateProjectStatusOptions(
-      (key) => `label:${key.slice(key.lastIndexOf('.') + 1)}`,
-    );
-    const option = options.find(({ id }) => id === status);
-    const { container } = render(option?.icon);
-    const svg = container.querySelector('svg');
+  test.each(STATUS_ICON_CASES)(
+    '%s uses %s in translated select options',
+    (status, iconClass, filled) => {
+      const options = translateProjectStatusOptions(
+        (key) => `label:${key.slice(key.lastIndexOf('.') + 1)}`,
+      );
+      const option = options.find(({ id }) => id === status);
+      const { container } = render(option?.icon);
+      const svg = container.querySelector('svg');
 
-    expect(option?.name).toBe(`label:${status}`);
-    expect(svg).toHaveClass(iconClass);
-    expect(svg).toHaveClass(...PROJECT_STATUS_ICON_CLASS_NAME.split(' '));
-    expect(svg?.getAttribute('fill')).toBe(filled ? 'currentColor' : 'none');
-  });
+      expect(option?.name).toBe(`label:${status}`);
+      expect(svg).toHaveClass(iconClass);
+      expect(svg).toHaveClass(...PROJECT_STATUS_ICON_CLASS_NAME.split(' '));
+      expect(svg?.getAttribute('fill')).toBe(filled ? 'currentColor' : 'none');
+    },
+  );
 
   test('tooltip icons use the same glyph, size, and fill as select options', () => {
     const options = translateProjectStatusOptions((key) => key);

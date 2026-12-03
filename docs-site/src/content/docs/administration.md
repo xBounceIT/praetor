@@ -31,6 +31,8 @@ Quando modifichi un ruolo, considera l'impatto su tutti gli utenti assegnati. Pr
 
 Praetor supporta autenticazione locale e integrazioni aziendali come LDAP o SSO quando configurate. Mantieni aggiornati endpoint, mapping dei ruoli e impostazioni di sicurezza.
 
+Se usi un reverse proxy personalizzato, imposta `TRUST_PROXY` con gli indirizzi IP o i CIDR del proxy attendibile. Praetor usa questa configurazione per identificare l'IP del client e il protocollo pubblico. La configurazione Compose inclusa identifica automaticamente il servizio Caddy.
+
 Nella scheda **OpenID Connect**, ogni provider ha il proprio interruttore **Abilitato** nella lista. La modifica viene salvata subito e riguarda soltanto quel provider; solo i provider abilitati compaiono nella pagina di accesso. Il modulo sottostante configura i dettagli del provider e non contiene un interruttore di attivazione generale. Salva prima un nuovo provider, che viene creato disattivato, poi abilitalo dalla sua riga dopo aver configurato almeno **Issuer URL**, **Client ID** e **Username Claim**. Se l'attivazione non riesce, la riga mostra l'errore e conserva lo stato precedente. Salvare i dettagli di un provider esistente non cambia la sua attivazione. L'opzione di logout dell'IdP resta configurabile separatamente nel modulo del singolo provider.
 
 Durante un salvataggio OIDC, i controlli interessati sono temporaneamente disabilitati per evitare di perdere le modifiche. Cambiare scheda non annulla il salvataggio e conserva gli eventuali errori del provider.

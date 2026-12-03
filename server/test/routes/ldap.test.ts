@@ -252,16 +252,15 @@ describe('manual LDAP directory import routes', () => {
     );
   });
 
-  test.each([
-    undefined,
-    '',
-    'invalid',
-  ])('requires a valid search version before importing', async (directoryVersion) => {
-    const response = await requestDirectory('import', { users: selections, directoryVersion });
-    expect(response.statusCode).toBe(400);
-    expect(importUsersMock).not.toHaveBeenCalled();
-    expect(logAuditMock).not.toHaveBeenCalled();
-  });
+  test.each([undefined, '', 'invalid'])(
+    'requires a valid search version before importing',
+    async (directoryVersion) => {
+      const response = await requestDirectory('import', { users: selections, directoryVersion });
+      expect(response.statusCode).toBe(400);
+      expect(importUsersMock).not.toHaveBeenCalled();
+      expect(logAuditMock).not.toHaveBeenCalled();
+    },
+  );
 
   test('returns a configuration conflict without auditing a successful import', async () => {
     importUsersMock.mockRejectedValue(new LdapDirectoryChangedError());
@@ -274,20 +273,20 @@ describe('manual LDAP directory import routes', () => {
     expect(logAuditMock).not.toHaveBeenCalled();
   });
 
-  test.each([
-    'search',
-    'import',
-  ])('requires authentication and update permission for %s', async (path) => {
-    const payload =
-      path === 'search'
-        ? { query: 'alice' }
-        : { users: selections, directoryVersion: 'a'.repeat(64) };
-    expect((await requestDirectory(path, payload, false)).statusCode).toBe(401);
-    getRolePermissionsMock.mockResolvedValue(['administration.authentication.view']);
-    expect((await requestDirectory(path, payload)).statusCode).toBe(403);
-    expect(searchUsersMock).not.toHaveBeenCalled();
-    expect(importUsersMock).not.toHaveBeenCalled();
-  });
+  test.each(['search', 'import'])(
+    'requires authentication and update permission for %s',
+    async (path) => {
+      const payload =
+        path === 'search'
+          ? { query: 'alice' }
+          : { users: selections, directoryVersion: 'a'.repeat(64) };
+      expect((await requestDirectory(path, payload, false)).statusCode).toBe(401);
+      getRolePermissionsMock.mockResolvedValue(['administration.authentication.view']);
+      expect((await requestDirectory(path, payload)).statusCode).toBe(403);
+      expect(searchUsersMock).not.toHaveBeenCalled();
+      expect(importUsersMock).not.toHaveBeenCalled();
+    },
+  );
 
   test.each(['', 'a', '  ', 'a'.repeat(101)])('rejects invalid query %j', async (query) => {
     expect((await requestDirectory('search', { query })).statusCode).toBe(400);
@@ -317,22 +316,22 @@ describe('manual LDAP directory import routes', () => {
     expect(importUsersMock).not.toHaveBeenCalled();
   });
 
-  test.each([
-    'search',
-    'import',
-  ])('returns 503 for directory connection errors during %s', async (path) => {
-    searchUsersMock.mockRejectedValue(new Error('bind failed with secret'));
-    importUsersMock.mockRejectedValue(new Error('bind failed with secret'));
-    const response = await requestDirectory(
-      path,
-      path === 'search'
-        ? { query: 'alice' }
-        : { users: selections, directoryVersion: 'a'.repeat(64) },
-    );
-    expect(response.statusCode).toBe(503);
-    expect(response.body).not.toContain('secret');
-    expect(logAuditMock).not.toHaveBeenCalled();
-  });
+  test.each(['search', 'import'])(
+    'returns 503 for directory connection errors during %s',
+    async (path) => {
+      searchUsersMock.mockRejectedValue(new Error('bind failed with secret'));
+      importUsersMock.mockRejectedValue(new Error('bind failed with secret'));
+      const response = await requestDirectory(
+        path,
+        path === 'search'
+          ? { query: 'alice' }
+          : { users: selections, directoryVersion: 'a'.repeat(64) },
+      );
+      expect(response.statusCode).toBe(503);
+      expect(response.body).not.toContain('secret');
+      expect(logAuditMock).not.toHaveBeenCalled();
+    },
+  );
 });
 
 const putConfig = (payload: object): Promise<LightMyRequestResponse> =>

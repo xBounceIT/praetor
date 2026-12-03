@@ -41,7 +41,7 @@ describe('RIL Excel export', () => {
     });
     const worksheet = workbook.getWorksheet('Prospetto Presenze');
 
-    expect(worksheet).toBeDefined();
+    if (!worksheet) throw new Error('Expected the Prospetto Presenze worksheet');
 
     // Header block above the day grid.
     expect(worksheet?.getCell('A1').value).toBe('Dipendente:');
@@ -53,7 +53,7 @@ describe('RIL Excel export', () => {
     expect(String(worksheet?.getCell('B4').value)).toContain('26');
 
     // Column headers on row 6 (Note/Cod carry the legend markers).
-    expect((worksheet?.getRow(6).values as unknown[]).slice(1, 11)).toEqual([
+    expect((worksheet.getRow(6).values as unknown[]).slice(1, 11)).toEqual([
       'Giorno',
       'Entrata',
       'Uscita',

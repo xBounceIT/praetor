@@ -3,17 +3,15 @@ import { downloadCsv, escapeCsvCell } from '../../utils/csv';
 import { downloadBlob } from '../../utils/download';
 
 describe('escapeCsvCell - formula injection protection', () => {
-  test.each([
-    '=',
-    '+',
-    '-',
-    '@',
-  ])('prefixes leading "%s" with a single quote to neutralize formulas', (prefix) => {
-    const input = `${prefix}1+1`;
-    // No comma / CR / LF / quote → not wrapped in double quotes; only the
-    // leading apostrophe is added.
-    expect(escapeCsvCell(input)).toBe(`'${input}`);
-  });
+  test.each(['=', '+', '-', '@'])(
+    'prefixes leading "%s" with a single quote to neutralize formulas',
+    (prefix) => {
+      const input = `${prefix}1+1`;
+      // No comma / CR / LF / quote → not wrapped in double quotes; only the
+      // leading apostrophe is added.
+      expect(escapeCsvCell(input)).toBe(`'${input}`);
+    },
+  );
 
   test('prefixes leading whitespace + formula char (catches space-prefix bypass)', () => {
     expect(escapeCsvCell('   =1+1')).toBe(`'   =1+1`);

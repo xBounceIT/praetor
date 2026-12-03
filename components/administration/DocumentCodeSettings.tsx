@@ -1,6 +1,6 @@
 import { Check, FileText, Loader2, RotateCcw, Save, TriangleAlert } from 'lucide-react';
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
+import { useEffect, useMemo, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -16,12 +16,12 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
+import type { Translate } from '../../i18n';
 import api from '../../services/api';
 import type { DocumentCodeModuleId, DocumentCodeTemplate, RevisionCodeTemplate } from '../../types';
 
 type EditableTemplate = DocumentCodeTemplate;
 type TemplateErrorMap = Record<string, string>;
-type SettingsT = (key: string, options?: Record<string, unknown>) => string;
 
 interface DocumentCodeSettingsProps {
   animationClass?: string;
@@ -51,7 +51,7 @@ const renderPreview = (row: EditableTemplate) => {
     .replaceAll('{SEQ}', '1'.padStart(row.sequencePadding || 4, '0'));
 };
 
-const validateTemplates = (rows: EditableTemplate[], t: SettingsT): TemplateErrorMap => {
+const validateTemplates = (rows: EditableTemplate[], t: Translate): TemplateErrorMap => {
   const errors: TemplateErrorMap = {};
   for (const row of rows) {
     const prefix = row.prefix.trim();
@@ -432,7 +432,6 @@ const DocumentCodeSettings: React.FC<DocumentCodeSettingsProps> = ({ animationCl
     { templates, savedTemplates, isLoading, isSaving, isSaved, loadError, saveError },
     dispatchSettings,
   ] = useReducer(documentCodeSettingsReducer, initialDocumentCodeSettingsState);
-  const translate = useCallback<SettingsT>((key, options) => t(key, options), [t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -461,7 +460,7 @@ const DocumentCodeSettings: React.FC<DocumentCodeSettingsProps> = ({ animationCl
     return () => window.clearTimeout(timeoutId);
   }, [isSaved]);
 
-  const errors = useMemo(() => validateTemplates(templates, translate), [templates, translate]);
+  const errors = useMemo(() => validateTemplates(templates, t), [templates, t]);
   const hasErrors = Object.keys(errors).length > 0;
   const templatesShape = useMemo(() => persistedShape(templates), [templates]);
   const savedTemplatesShape = useMemo(() => persistedShape(savedTemplates), [savedTemplates]);

@@ -1,4 +1,5 @@
 import type { Workbook } from 'exceljs';
+import type { Translate } from '../i18n';
 import type { BulkClientCreateInput, ClientProfileOptionsByCategory } from '../types';
 import {
   type ImportFieldDefinition,
@@ -35,7 +36,6 @@ export const REQUIRED_CLIENT_IMPORT_FIELDS = ['clientCode', 'name', 'fiscalCode'
 export const CLIENT_IMPORT_FILENAME = 'praetor-clients-import.xlsx';
 
 type ClientImportField = (typeof CLIENT_IMPORT_FIELDS)[number];
-type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 export const buildClientImportDefinition = (
   profileOptions: ClientProfileOptionsByCategory,

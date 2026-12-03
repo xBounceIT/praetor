@@ -31,6 +31,8 @@ When changing a role, consider the impact on every assigned user. Praetor blocks
 
 Praetor supports local authentication and company integrations such as LDAP or SSO when configured. Keep endpoints, role mappings, and security settings updated.
 
+When deploying behind a custom reverse proxy, set `TRUST_PROXY` to the trusted proxy's IP addresses or CIDRs so Praetor can identify the client IP and public protocol. The bundled Compose configuration identifies its Caddy service automatically.
+
 In the **OpenID Connect** tab, each provider has its own **Enabled** switch in the list. Changes are saved immediately and affect only that provider; only enabled providers appear on the login page. The form below configures provider details and has no general activation switch. Save a new provider first, which creates it disabled, then enable it from its row after configuring at least **Issuer URL**, **Client ID**, and **Username Claim**. If activation fails, the row shows the error and retains its previous state. Saving an existing provider's details does not change its activation. The IdP logout option remains separately configurable in the individual provider's form.
 
 During an OIDC save, the affected controls are temporarily disabled to prevent losing edits. Switching tabs does not cancel the save and preserves any provider errors.

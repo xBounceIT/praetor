@@ -259,19 +259,19 @@ describe('ensureBootstrapAdmin', () => {
     expect(createUserMock).not.toHaveBeenCalled();
   });
 
-  test.each([
-    'password',
-    'change-me-strong-admin-password',
-  ])('refuses to create the bootstrap admin with the known password %s', async (knownPassword) => {
-    process.env[ADMIN_PASSWORD_ENV] = knownPassword;
+  test.each(['password', 'change-me-strong-admin-password'])(
+    'refuses to create the bootstrap admin with the known password %s',
+    async (knownPassword) => {
+      process.env[ADMIN_PASSWORD_ENV] = knownPassword;
 
-    await expect(bootstrapAdmin.ensureBootstrapAdmin()).rejects.toThrow(
-      'ADMIN_DEFAULT_PASSWORD must be set to a non-default value before creating the bootstrap admin.',
-    );
+      await expect(bootstrapAdmin.ensureBootstrapAdmin()).rejects.toThrow(
+        'ADMIN_DEFAULT_PASSWORD must be set to a non-default value before creating the bootstrap admin.',
+      );
 
-    expect(bcryptHashMock).not.toHaveBeenCalled();
-    expect(createUserMock).not.toHaveBeenCalled();
-  });
+      expect(bcryptHashMock).not.toHaveBeenCalled();
+      expect(createUserMock).not.toHaveBeenCalled();
+    },
+  );
 
   test('does not require ADMIN_DEFAULT_PASSWORD when the bootstrap admin already exists', async () => {
     delete process.env[ADMIN_PASSWORD_ENV];

@@ -24,14 +24,13 @@ const runNodemailer = async (moduleFormat: ModuleFormat, script: string) => {
   expect(exitCode, stderr || 'Nodemailer regression process timed out').toBe(0);
 };
 
-describe.each([
-  'import',
-  'require',
-] as const)('Nodemailer security regressions (%s)', (moduleFormat) => {
-  test('parses adversarial free text without blocking (GHSA-v53p-9fqp-m79j)', async () => {
-    await runNodemailer(
-      moduleFormat,
-      `
+describe.each(['import', 'require'] as const)(
+  'Nodemailer security regressions (%s)',
+  (moduleFormat) => {
+    test('parses adversarial free text without blocking (GHSA-v53p-9fqp-m79j)', async () => {
+      await runNodemailer(
+        moduleFormat,
+        `
       const addressparser = await load('nodemailer/lib/addressparser');
       const run = '[x]'.repeat(40_000);
       for (const payload of [' >' + '>[x][x]'.repeat(40_000), run, run + '@', '@' + run]) {
@@ -44,13 +43,13 @@ describe.each([
         { name: 'Praetor', address: 'sender@example.test' },
       ]);
     `,
-    );
-  }, 10_000);
+      );
+    }, 10_000);
 
-  test('flattens deeply nested recipients without stack exhaustion (GHSA-8vvx-rff5-p5rq)', async () => {
-    await runNodemailer(
-      moduleFormat,
-      `
+    test('flattens deeply nested recipients without stack exhaustion (GHSA-8vvx-rff5-p5rq)', async () => {
+      await runNodemailer(
+        moduleFormat,
+        `
       const nodemailer = await load('nodemailer');
       const depth = 25_000;
       const recipient = JSON.parse(
@@ -82,13 +81,13 @@ describe.each([
         }
       }
     `,
-    );
-  }, 10_000);
+      );
+    }, 10_000);
 
-  test('handles cyclic recipient arrays without recursion or input mutation', async () => {
-    await runNodemailer(
-      moduleFormat,
-      `
+    test('handles cyclic recipient arrays without recursion or input mutation', async () => {
+      await runNodemailer(
+        moduleFormat,
+        `
       const nodemailer = await load('nodemailer');
       const recipient = [];
       recipient.push(recipient, { name: 'Recipient', address: 'recipient@example.test' });
@@ -103,13 +102,13 @@ describe.each([
       assert.equal(recipient[0], recipient);
       assert.equal(recipient.length, 2);
     `,
-    );
-  }, 10_000);
+      );
+    }, 10_000);
 
-  test('keeps TLS identities separate on DNS cache hits (GHSA-6vj9-mwq6-2f5v)', async () => {
-    await runNodemailer(
-      moduleFormat,
-      `
+    test('keeps TLS identities separate on DNS cache hits (GHSA-6vj9-mwq6-2f5v)', async () => {
+      await runNodemailer(
+        moduleFormat,
+        `
       const { promisify } = require('node:util');
       const shared = await load('nodemailer/lib/shared');
       const host = 'smtp.gateway.example.test';
@@ -125,13 +124,13 @@ describe.each([
       const defaultIdentity = await resolve({ host });
       assert.equal(defaultIdentity.servername, host);
     `,
-    );
-  }, 10_000);
+      );
+    }, 10_000);
 
-  test('preserves the TLS identity when DNS falls back to an expired cache entry', async () => {
-    await runNodemailer(
-      moduleFormat,
-      `
+    test('preserves the TLS identity when DNS falls back to an expired cache entry', async () => {
+      await runNodemailer(
+        moduleFormat,
+        `
       const { promisify } = require('node:util');
       const dns = require('node:dns');
       // Simulate a stalled DNS lookup without accessing the network.
@@ -157,13 +156,13 @@ describe.each([
       assert.equal(tenantB.servername, 'tenant-b.example.test');
       assert.equal(tenantB.error.code, dns.TIMEOUT);
     `,
-    );
-  }, 10_000);
+      );
+    }, 10_000);
 
-  test('preserves ordinary Praetor email composition with the real transport', async () => {
-    await runNodemailer(
-      moduleFormat,
-      `
+    test('preserves ordinary Praetor email composition with the real transport', async () => {
+      await runNodemailer(
+        moduleFormat,
+        `
       const nodemailer = await load('nodemailer');
       const transport = nodemailer.createTransport({ streamTransport: true, buffer: true });
       const info = await transport.sendMail({
@@ -185,6 +184,7 @@ describe.each([
       assert.ok(message.includes('Plain text body'));
       assert.ok(message.includes('<p>HTML body</p>'));
     `,
-    );
-  }, 10_000);
-});
+      );
+    }, 10_000);
+  },
+);

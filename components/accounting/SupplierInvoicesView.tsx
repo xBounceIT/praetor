@@ -63,13 +63,11 @@ const EMPTY_SUPPLIER_INVOICE_ITEMS: SupplierInvoiceItem[] = [];
 const SUPPLIER_INVOICE_ITEM_NUMBER_INPUT_CLASSNAME =
   'h-9 max-w-[5rem] flex-none text-right font-medium';
 
-const getStatusOptions = (t: (key: string, options?: Record<string, unknown>) => string) =>
+const getStatusOptions = (t: (key: string) => string) =>
   Object.entries(statusLabelMap).map(([id, key]) => ({ id, name: t(key) }));
 
-const getStatusLabel = (
-  status: SupplierInvoice['status'],
-  t: (key: string, options?: Record<string, unknown>) => string,
-) => t(statusLabelMap[status] ?? String(status));
+const getStatusLabel = (status: SupplierInvoice['status'], t: (key: string) => string) =>
+  t(statusLabelMap[status] ?? String(status));
 
 const calculateTotals = (items: SupplierInvoiceItem[]) => {
   const { grossSubtotal, subtotal } = calculatePricingTotals(items, 0);
