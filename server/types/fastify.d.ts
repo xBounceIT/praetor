@@ -9,7 +9,6 @@ declare module 'fastify' {
     auth?: {
       userId: string;
       sessionId?: string;
-      twoFactorEnabled?: boolean;
       expiresAt?: Date;
       source?: 'session' | 'personalAccessToken' | 'mcpToken';
       tokenScope?: 'full' | 'read_only';

@@ -53,24 +53,6 @@
         }
       }
     },
-    "/api/auth/mfa-policy": {
-      "get": {
-        "summary": "Read the current two-factor policy",
-        "tags": [
-          "auth"
-        ],
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Default Response"
-          }
-        }
-      }
-    },
     "/api/auth/activity": {
       "post": {
         "summary": "Record activity for the current browser session",
@@ -173,88 +155,6 @@
     "/api/auth/change-password": {
       "post": {
         "summary": "Change the account password",
-        "tags": [
-          "auth"
-        ],
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/auth/two-factor/enable": {
-      "post": {
-        "summary": "Begin authenticator enrollment",
-        "tags": [
-          "auth"
-        ],
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/auth/two-factor/disable": {
-      "post": {
-        "summary": "Disable optional two-factor authentication",
-        "tags": [
-          "auth"
-        ],
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/auth/two-factor/verify-totp": {
-      "post": {
-        "summary": "Verify an authenticator code",
-        "tags": [
-          "auth"
-        ],
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/auth/two-factor/verify-backup-code": {
-      "post": {
-        "summary": "Verify a recovery code",
-        "tags": [
-          "auth"
-        ],
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/auth/two-factor/generate-backup-codes": {
-      "post": {
-        "summary": "Regenerate recovery codes",
         "tags": [
           "auth"
         ],
@@ -1691,196 +1591,6 @@
         }
       }
     },
-    "/api/users/totp-exemption-options": {
-      "get": {
-        "summary": "List users for MFA exemption options",
-        "tags": [
-          "users"
-        ],
-        "responses": {
-          "200": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "username": {
-                        "type": "string"
-                      },
-                      "avatarInitials": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "name",
-                      "username",
-                      "avatarInitials"
-                    ]
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "errorCode": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "errorCode": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "errorCode": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "errorCode": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "errorCode": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "errorCode": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "errorCode": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/users/responsible-options": {
       "get": {
         "summary": "List responsible user options",
@@ -2932,170 +2642,6 @@
                     "authProviderName",
                     "hasTopManagerRole",
                     "isAdminOnly"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "errorCode": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "errorCode": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "errorCode": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "errorCode": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "errorCode": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "errorCode": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/users/{id}/2fa/reset": {
-      "post": {
-        "summary": "Reset another user's two-factor authentication",
-        "tags": [
-          "users"
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "in": "path",
-            "name": "id",
-            "required": true
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "ok"
                   ]
                 }
               }
@@ -21297,36 +20843,6 @@
                         "type": "string"
                       }
                     },
-                    "enableTotp": {
-                      "type": "boolean"
-                    },
-                    "enforceTotp": {
-                      "type": "boolean"
-                    },
-                    "totpEnforcedRoleIds": {
-                      "type": "array",
-                      "maxItems": 100,
-                      "items": {
-                        "type": "string",
-                        "maxLength": 50
-                      }
-                    },
-                    "totpExemptRoleIds": {
-                      "type": "array",
-                      "maxItems": 100,
-                      "items": {
-                        "type": "string",
-                        "maxLength": 50
-                      }
-                    },
-                    "totpExemptUserIds": {
-                      "type": "array",
-                      "maxItems": 100,
-                      "items": {
-                        "type": "string",
-                        "maxLength": 50
-                      }
-                    },
                     "sessionIdleTimeoutMinutes": {
                       "type": "integer"
                     }
@@ -21357,10 +20873,6 @@
                     "rilLunchBreakMinutes",
                     "rilNoteOptions",
                     "rilTransferOptions",
-                    "enableTotp",
-                    "enforceTotp",
-                    "totpEnforcedRoleIds",
-                    "totpExemptRoleIds",
                     "sessionIdleTimeoutMinutes"
                   ]
                 }
@@ -21628,36 +21140,6 @@
                       "type": "string"
                     }
                   },
-                  "enableTotp": {
-                    "type": "boolean"
-                  },
-                  "enforceTotp": {
-                    "type": "boolean"
-                  },
-                  "totpEnforcedRoleIds": {
-                    "type": "array",
-                    "maxItems": 100,
-                    "items": {
-                      "type": "string",
-                      "maxLength": 50
-                    }
-                  },
-                  "totpExemptRoleIds": {
-                    "type": "array",
-                    "maxItems": 100,
-                    "items": {
-                      "type": "string",
-                      "maxLength": 50
-                    }
-                  },
-                  "totpExemptUserIds": {
-                    "type": "array",
-                    "maxItems": 100,
-                    "items": {
-                      "type": "string",
-                      "maxLength": 50
-                    }
-                  },
                   "sessionIdleTimeoutMinutes": {
                     "type": "integer"
                   }
@@ -21773,36 +21255,6 @@
                         "type": "string"
                       }
                     },
-                    "enableTotp": {
-                      "type": "boolean"
-                    },
-                    "enforceTotp": {
-                      "type": "boolean"
-                    },
-                    "totpEnforcedRoleIds": {
-                      "type": "array",
-                      "maxItems": 100,
-                      "items": {
-                        "type": "string",
-                        "maxLength": 50
-                      }
-                    },
-                    "totpExemptRoleIds": {
-                      "type": "array",
-                      "maxItems": 100,
-                      "items": {
-                        "type": "string",
-                        "maxLength": 50
-                      }
-                    },
-                    "totpExemptUserIds": {
-                      "type": "array",
-                      "maxItems": 100,
-                      "items": {
-                        "type": "string",
-                        "maxLength": 50
-                      }
-                    },
                     "sessionIdleTimeoutMinutes": {
                       "type": "integer"
                     }
@@ -21833,10 +21285,6 @@
                     "rilLunchBreakMinutes",
                     "rilNoteOptions",
                     "rilTransferOptions",
-                    "enableTotp",
-                    "enforceTotp",
-                    "totpEnforcedRoleIds",
-                    "totpExemptRoleIds",
                     "sessionIdleTimeoutMinutes"
                   ]
                 }

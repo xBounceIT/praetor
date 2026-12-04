@@ -1,6 +1,6 @@
 import { and, eq, gt, ne, sql } from 'drizzle-orm';
 import { type DbExecutor, db } from '../db/drizzle.ts';
-import { authSession, authTwoFactor, authUser } from '../db/schema/betterAuth.ts';
+import { authSession, authUser } from '../db/schema/betterAuth.ts';
 import { type UserAuthMethod, users } from '../db/schema/users.ts';
 
 export const findSsoUser = async (
@@ -28,33 +28,8 @@ export const findSsoUser = async (
   return user ?? null;
 };
 
-export const getTwoFactorEnabled = async (id: string, exec: DbExecutor = db) => {
-  const [row] = await exec
-    .select({ enabled: authUser.twoFactorEnabled })
-    .from(authUser)
-    .where(eq(authUser.id, id))
-    .limit(1);
-  return row?.enabled ?? false;
-};
-
-export const clearTwoFactorEnrollment = async (id: string, exec: DbExecutor) => {
-  await exec.update(authUser).set({ twoFactorEnabled: false }).where(eq(authUser.id, id));
-  await exec.delete(authTwoFactor).where(eq(authTwoFactor.userId, id));
-};
-
-export const revokeSessionsForUser = async (
-  userId: string,
-  exec: DbExecutor = db,
-  exceptSessionId?: string,
-) => {
-  await exec
-    .delete(authSession)
-    .where(
-      and(
-        eq(authSession.userId, userId),
-        exceptSessionId ? ne(authSession.id, exceptSessionId) : undefined,
-      ),
-    );
+export const revokeSessionsForUser = async (userId: string, exec: DbExecutor = db) => {
+  await exec.delete(authSession).where(eq(authSession.userId, userId));
 };
 
 export const getPortalActivity = async (

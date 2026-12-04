@@ -291,11 +291,6 @@ const baseGeneralSettings: GeneralSettings = {
   startOfWeek: 'Monday',
   treatSaturdayAsHoliday: false,
   enableAiReporting: false,
-  enableTotp: true,
-  enforceTotp: false,
-  totpEnforcedRoleIds: [],
-  totpExemptRoleIds: [],
-  totpExemptUserIds: [],
   sessionIdleTimeoutMinutes: 30,
   allowWeekendSelection: false,
   rilCompanyName: '',
@@ -1225,23 +1220,6 @@ describe('normalizeGeneralSettings', () => {
     });
   });
 
-  test('preserves provided 2FA policy fields', () => {
-    const settings = make<GeneralSettings>(baseGeneralSettings, {
-      enableTotp: false,
-      enforceTotp: true,
-      totpEnforcedRoleIds: ['admin'],
-      totpExemptRoleIds: ['service-account'],
-      totpExemptUserIds: ['u1'],
-    });
-    expect(normalizeGeneralSettings(settings)).toMatchObject({
-      enableTotp: false,
-      enforceTotp: true,
-      totpEnforcedRoleIds: ['admin'],
-      totpExemptRoleIds: ['service-account'],
-      totpExemptUserIds: ['u1'],
-    });
-  });
-
   test('normalizes sessionIdleTimeoutMinutes and falls back to 30 for invalid values', () => {
     expect(
       normalizeGeneralSettings(
@@ -1258,23 +1236,6 @@ describe('normalizeGeneralSettings', () => {
         make<GeneralSettings>(baseGeneralSettings, { sessionIdleTimeoutMinutes: 4 }),
       ).sessionIdleTimeoutMinutes,
     ).toBe(30);
-  });
-
-  test('defaults missing 2FA policy fields (enableTotp true, enforceTotp false, id lists [])', () => {
-    const settings = make<GeneralSettings>(baseGeneralSettings, {
-      enableTotp: undefined,
-      enforceTotp: undefined,
-      totpEnforcedRoleIds: undefined,
-      totpExemptRoleIds: undefined,
-      totpExemptUserIds: undefined,
-    });
-    expect(normalizeGeneralSettings(settings)).toMatchObject({
-      enableTotp: true,
-      enforceTotp: false,
-      totpEnforcedRoleIds: [],
-      totpExemptRoleIds: [],
-      totpExemptUserIds: [],
-    });
   });
 });
 

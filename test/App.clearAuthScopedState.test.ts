@@ -41,6 +41,5 @@ describe('App.tsx auth-scoped reset defaults', () => {
     const body = source.slice(start, end);
     expect(body).toContain('setGeneralSettings(INITIAL_GENERAL_SETTINGS)');
     expect(body).toContain('setEmailConfig(INITIAL_EMAIL_CONFIG)');
-    expect(body).toContain("mfaExemptionUsers: () => setModuleState('mfaExemptionUsers', [])");
   });
 });

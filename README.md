@@ -16,7 +16,7 @@ Praetor is a modern, AI-enhanced ERP application inspired by the simplicity of t
   - **User**: Personal time tracking and reporting.
 - **Hierarchical Management**: Manage Clients, Projects, and Tasks with dependency filtering.
 - **Recurring Tasks**: Automate time entry placeholders for daily, weekly, or monthly tasks.
-- **Authentication**: Self-hosted Better Auth with email sign-in, authenticator MFA, and configured OIDC or SAML providers.
+- **Authentication**: Self-hosted Better Auth with email sign-in and configured OIDC or SAML providers. Identity providers manage their own MFA for SSO.
 
 ## Tech Stack
 

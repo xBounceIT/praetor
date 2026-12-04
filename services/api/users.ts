@@ -1,7 +1,6 @@
 import type {
   Client,
   HourlyCostPeriod,
-  MfaExemptionUser,
   Project,
   ProjectTask,
   ResponsibleUserOption,
@@ -11,13 +10,8 @@ import type { TrackerCatalogs } from '../../utils/trackerCatalogs';
 import { fetchApi } from './client';
 import { normalizeClient, normalizeProject, normalizeTask, normalizeUser } from './normalizers';
 
-export type TotpExemptionUserOption = MfaExemptionUser;
-
 export const usersApi = {
   list: (): Promise<User[]> => fetchApi<User[]>('/users').then((users) => users.map(normalizeUser)),
-
-  listTotpExemptionOptions: (): Promise<TotpExemptionUserOption[]> =>
-    fetchApi<TotpExemptionUserOption[]>('/users/totp-exemption-options'),
 
   getResponsibleOptions: (): Promise<ResponsibleUserOption[]> =>
     fetchApi<ResponsibleUserOption[]>('/users/responsible-options'),
@@ -85,7 +79,4 @@ export const usersApi = {
       method: 'PUT',
       body: JSON.stringify({ roleIds, primaryRoleId }),
     }),
-
-  resetTotp: (userId: string): Promise<{ ok: true }> =>
-    fetchApi<{ ok: true }>(`/users/${userId}/2fa/reset`, { method: 'POST' }),
 };

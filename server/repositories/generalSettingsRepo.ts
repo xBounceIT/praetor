@@ -14,11 +14,6 @@ export type GeneralSettings = {
   startOfWeek: string;
   treatSaturdayAsHoliday: boolean;
   enableAiReporting: boolean | null;
-  enableTotp: boolean | null;
-  enforceTotp: boolean | null;
-  totpEnforcedRoleIds: string[] | null;
-  totpExemptRoleIds: string[] | null;
-  totpExemptUserIds: string[] | null;
   sessionIdleTimeoutMinutes: number;
   geminiApiKey: string | null;
   aiProvider: string | null;
@@ -48,11 +43,6 @@ export type GeneralSettingsPatch = {
   startOfWeek?: string | null;
   treatSaturdayAsHoliday?: boolean | null;
   enableAiReporting?: boolean | null;
-  enableTotp?: boolean | null;
-  enforceTotp?: boolean | null;
-  totpEnforcedRoleIds?: string[] | null;
-  totpExemptRoleIds?: string[] | null;
-  totpExemptUserIds?: string[] | null;
   sessionIdleTimeoutMinutes?: number | null;
   geminiApiKey?: string | null;
   aiProvider?: string | null;
@@ -82,11 +72,6 @@ const GENERAL_SETTINGS_PROJECTION = {
   startOfWeek: generalSettings.startOfWeek,
   treatSaturdayAsHoliday: generalSettings.treatSaturdayAsHoliday,
   enableAiReporting: generalSettings.enableAiReporting,
-  enableTotp: generalSettings.enableTotp,
-  enforceTotp: generalSettings.enforceTotp,
-  totpEnforcedRoleIds: generalSettings.totpEnforcedRoleIds,
-  totpExemptRoleIds: generalSettings.totpExemptRoleIds,
-  totpExemptUserIds: generalSettings.totpExemptUserIds,
   sessionIdleTimeoutMinutes: generalSettings.sessionIdleTimeoutMinutes,
   geminiApiKey: generalSettings.geminiApiKey,
   aiProvider: generalSettings.aiProvider,
@@ -116,11 +101,6 @@ type GeneralSettingsRow = {
   startOfWeek: string | null;
   treatSaturdayAsHoliday: boolean | null;
   enableAiReporting: boolean | null;
-  enableTotp: boolean | null;
-  enforceTotp: boolean | null;
-  totpEnforcedRoleIds: string[] | null;
-  totpExemptRoleIds: string[] | null;
-  totpExemptUserIds: string[] | null;
   sessionIdleTimeoutMinutes: number | null;
   geminiApiKey: string | null;
   aiProvider: string | null;
@@ -189,11 +169,6 @@ const mapRow = (row: GeneralSettingsRow, decryptProvider?: AiProvider): GeneralS
   startOfWeek: row.startOfWeek ?? DEFAULT_FALLBACKS.startOfWeek,
   treatSaturdayAsHoliday: row.treatSaturdayAsHoliday ?? DEFAULT_FALLBACKS.treatSaturdayAsHoliday,
   enableAiReporting: row.enableAiReporting,
-  enableTotp: row.enableTotp,
-  enforceTotp: row.enforceTotp,
-  totpEnforcedRoleIds: row.totpEnforcedRoleIds,
-  totpExemptRoleIds: row.totpExemptRoleIds,
-  totpExemptUserIds: row.totpExemptUserIds,
   sessionIdleTimeoutMinutes: normalizeSessionIdleTimeoutMinutes(
     row.sessionIdleTimeoutMinutes ?? DEFAULT_FALLBACKS.sessionIdleTimeoutMinutes,
   ),
@@ -330,12 +305,6 @@ export const update = async (
     patch.rilNoteOptions == null ? null : JSON.stringify(patch.rilNoteOptions);
   const rilTransferOptionsParam =
     patch.rilTransferOptions == null ? null : JSON.stringify(patch.rilTransferOptions);
-  const totpEnforcedRoleIdsParam =
-    patch.totpEnforcedRoleIds == null ? null : JSON.stringify(patch.totpEnforcedRoleIds);
-  const totpExemptRoleIdsParam =
-    patch.totpExemptRoleIds == null ? null : JSON.stringify(patch.totpExemptRoleIds);
-  const totpExemptUserIdsParam =
-    patch.totpExemptUserIds == null ? null : JSON.stringify(patch.totpExemptUserIds);
 
   const result = await exec
     .update(generalSettings)
@@ -345,11 +314,6 @@ export const update = async (
       startOfWeek: sql`COALESCE(${patch.startOfWeek ?? null}, ${generalSettings.startOfWeek})`,
       treatSaturdayAsHoliday: sql`COALESCE(${patch.treatSaturdayAsHoliday ?? null}, ${generalSettings.treatSaturdayAsHoliday})`,
       enableAiReporting: sql`COALESCE(${patch.enableAiReporting ?? null}, ${generalSettings.enableAiReporting})`,
-      enableTotp: sql`COALESCE(${patch.enableTotp ?? null}, ${generalSettings.enableTotp})`,
-      enforceTotp: sql`COALESCE(${patch.enforceTotp ?? null}, ${generalSettings.enforceTotp})`,
-      totpEnforcedRoleIds: sql`COALESCE(${totpEnforcedRoleIdsParam}::jsonb, ${generalSettings.totpEnforcedRoleIds})`,
-      totpExemptRoleIds: sql`COALESCE(${totpExemptRoleIdsParam}::jsonb, ${generalSettings.totpExemptRoleIds})`,
-      totpExemptUserIds: sql`COALESCE(${totpExemptUserIdsParam}::jsonb, ${generalSettings.totpExemptUserIds})`,
       sessionIdleTimeoutMinutes: sql`COALESCE(${patch.sessionIdleTimeoutMinutes ?? null}, ${generalSettings.sessionIdleTimeoutMinutes})`,
       geminiApiKey: sql`COALESCE(${encryptApiKeyPatch(patch.geminiApiKey)}, ${generalSettings.geminiApiKey})`,
       aiProvider: sql`COALESCE(${patch.aiProvider ?? null}, ${generalSettings.aiProvider})`,

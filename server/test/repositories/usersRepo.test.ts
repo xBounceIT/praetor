@@ -72,89 +72,12 @@ describe('findAuthUserById', () => {
   });
 });
 
-describe('revokeTokensForUnenrolledEnforcedUsers', () => {
-  test('bumps the machine token version for unenrolled local users subject to MFA', async () => {
-    // RETURNING id yields one row per revoked user; the count is the return value.
-    exec.enqueue({ rows: [{ id: 'a1' }, { id: 'a2' }, { id: 'a3' }] });
-    const count = await usersRepo.revokeTokensForUnenrolledEnforcedUsers(['admin'], [], [], testDb);
-    expect(count).toBe(3);
-
-    const sql = exec.calls[0].sql;
-    // Only non-interactive PAT/MCP tokens (token_version) rotate. Interactive sessions are left
-    // intact on purpose: enforcement happens at next login, so bumping session_version would
-    // abruptly log out enforced users (including the admin toggling the policy) for no security gain.
-    expect(sql).toContain('token_version = token_version + 1');
-    // Restrict revocation to unenrolled local users.
-    expect(sql).toContain('two_factor_enabled = false');
-    expect(sql).toContain("auth_method = 'local'");
-  });
-
-  test('restricts to the enforced role ids (primary role and user_roles) and binds them as params', async () => {
-    exec.enqueue({ rows: [{ id: 'a1' }] });
-    await usersRepo.revokeTokensForUnenrolledEnforcedUsers(
-      ['admin', 'top_manager'],
-      [],
-      [],
-      testDb,
-    );
-
-    const sql = exec.calls[0].sql;
-    // A non-empty enforced list restricts to users holding one of those roles, matched against
-    // the primary role column AND the user_roles join (multi-role assignments).
-    expect(sql).toContain('role IN');
-    expect(sql).toContain('FROM user_roles ur');
-    // The enforced role ids are passed as bound parameters (once for the primary-role IN, once
-    // for the user_roles EXISTS subquery).
-    expect(exec.calls[0].params).toContain('admin');
-    expect(exec.calls[0].params).toContain('top_manager');
-  });
-
-  test('excludes exempt role ids (exempt wins) and binds them as params', async () => {
-    exec.enqueue({ rows: [{ id: 'a1' }] });
-    await usersRepo.revokeTokensForUnenrolledEnforcedUsers(['admin'], ['contractor'], [], testDb);
-
-    const sql = exec.calls[0].sql;
-    // A non-empty exempt list carves out users whose primary role OR any assigned role is exempt.
-    expect(sql).toContain('role NOT IN');
-    expect(sql).toContain('NOT EXISTS');
-    expect(exec.calls[0].params).toContain('contractor');
-  });
-  test('excludes exempt user ids and binds them as params', async () => {
-    exec.enqueue({ rows: [{ id: 'a1' }] });
-    await usersRepo.revokeTokensForUnenrolledEnforcedUsers(['admin'], [], ['u-exempt'], testDb);
-
-    const sql = exec.calls[0].sql;
-    expect(sql).toContain('id NOT IN');
-    expect(exec.calls[0].params).toContain('u-exempt');
-  });
-
-  test('adds no enforced-role restriction when the enforced list is empty (the "everyone" case)', async () => {
-    exec.enqueue({ rows: [{ id: 'a1' }, { id: 'a2' }] });
-    const count = await usersRepo.revokeTokensForUnenrolledEnforcedUsers([], [], [], testDb);
-    expect(count).toBe(2);
-
-    const sql = exec.calls[0].sql;
-    // An empty enforced-role list applies to all local users except those explicitly exempted.
-    expect(sql).not.toContain('role IN');
-    // With no exempt list either, the only conditions are the scope guards.
-    expect(sql).not.toContain('role NOT IN');
-    expect(sql).not.toContain('NOT EXISTS');
-  });
-
-  test('returns 0 when no unenrolled enforced user matched', async () => {
-    exec.enqueue({ rows: [] });
-    expect(await usersRepo.revokeTokensForUnenrolledEnforcedUsers(['admin'], [], [], testDb)).toBe(
-      0,
-    );
-  });
-});
-
 describe('revokeUserCredentials', () => {
   test('revokes browser sessions and machine credentials for the target user', async () => {
     exec.enqueue({ rows: [], rowCount: 1 });
     await usersRepo.revokeUserCredentials('user-1', testDb);
     const sql = exec.calls[0].sql.toLowerCase();
-    // A privilege/2FA change must invalidate interactive sessions AND non-interactive PAT/MCP
+    // Credential revocation must invalidate interactive sessions AND non-interactive PAT/MCP
     // tokens — bumping session_version alone would leave a pre-existing token validating.
     expect(sql).toContain('"token_version"');
     expect(exec.calls[0].params).toContain('user-1');

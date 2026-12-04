@@ -52,11 +52,6 @@ export const INITIAL_GENERAL_SETTINGS = deepFreeze<GeneralSettingsState>({
   rilLunchBreakMinutes: 60,
   rilNoteOptions: DEFAULT_RIL_NOTE_OPTIONS.map((option) => ({ ...option })),
   rilTransferOptions: [...DEFAULT_RIL_TRANSFER_OPTIONS],
-  enableTotp: true,
-  enforceTotp: false,
-  totpEnforcedRoleIds: [],
-  totpExemptRoleIds: [],
-  totpExemptUserIds: [],
   sessionIdleTimeoutMinutes: DEFAULT_SESSION_IDLE_TIMEOUT_MINUTES,
 });
 

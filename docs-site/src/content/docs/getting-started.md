@@ -7,9 +7,9 @@ sidebar:
 
 ## Accesso
 
-Accedi con l'email e la password fornite dall'amministratore oppure scegli il provider di identità aziendale indicato nella pagina di accesso. Se il tuo account usa il secondo fattore, inserisci il codice dell'app di autenticazione o un codice di recupero.
+Accedi con l'email e la password fornite dall'amministratore oppure scegli il provider di identità aziendale indicato nella pagina di accesso. Se il provider richiede una verifica aggiuntiva, completala nella sua pagina di accesso.
 
-Per il primo avvio su un database vuoto, l'operatore imposta `BOOTSTRAP_ADMIN_EMAIL` e `BOOTSTRAP_ADMIN_PASSWORD`. Dopo la creazione dell'amministratore può rimuoverli entrambi. Consulta **Amministrazione → Autenticazione** per i provider e la regola del secondo fattore.
+Per il primo avvio su un database vuoto, l'operatore imposta `BOOTSTRAP_ADMIN_EMAIL` e `BOOTSTRAP_ADMIN_PASSWORD`. Dopo la creazione dell'amministratore può rimuoverli entrambi. Consulta **Amministrazione → Autenticazione** per i provider configurati e il timeout di inattività.
 
 ## Navigazione
 

@@ -45,7 +45,7 @@ bun run start        # Run compiled server
 - The legacy `server/db/add_*.ts` scripts and `server/db/schema.sql` are frozen historical artifacts — see `server/db/README.md` for the full workflow.
 
 ### Authentication
-- Better Auth handles interactive email sign-in, optional OIDC or SAML, authenticator MFA, and browser sessions.
+- Better Auth handles interactive email sign-in, optional OIDC or SAML, and browser sessions. Identity providers manage MFA for SSO.
 - Praetor permissions authorize application access. Personal access tokens and scoped MCP tokens remain available on eligible endpoints.
 
 ### Internationalization

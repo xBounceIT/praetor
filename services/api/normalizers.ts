@@ -548,11 +548,6 @@ export const normalizeGeneralSettings = (s: GeneralSettings): GeneralSettings =>
   rilLunchBreakMinutes: Number(s.rilLunchBreakMinutes ?? 60),
   rilNoteOptions: normalizeRilNoteOptions(s.rilNoteOptions),
   rilTransferOptions: normalizeRilTransferOptions(s.rilTransferOptions),
-  enableTotp: s.enableTotp ?? true,
-  enforceTotp: s.enforceTotp ?? false,
-  totpEnforcedRoleIds: Array.isArray(s.totpEnforcedRoleIds) ? s.totpEnforcedRoleIds : [],
-  totpExemptRoleIds: Array.isArray(s.totpExemptRoleIds) ? s.totpExemptRoleIds : [],
-  totpExemptUserIds: Array.isArray(s.totpExemptUserIds) ? s.totpExemptUserIds : [],
   sessionIdleTimeoutMinutes: normalizeSessionIdleTimeoutMinutes(s.sessionIdleTimeoutMinutes),
 });
 

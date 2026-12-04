@@ -102,7 +102,6 @@ import type {
   EmailConfig,
   GeneralSettings as IGeneralSettings,
   Invoice,
-  MfaExemptionUser,
   Notification,
   Product,
   Project,
@@ -186,7 +185,6 @@ import { mergeTrackerEntryPage } from './utils/trackerEntryPageMerge';
 
 type AppModuleState = {
   users: User[];
-  mfaExemptionUsers: MfaExemptionUser[];
   clients: Client[];
   projects: Project[];
   projectTasks: ProjectTask[];
@@ -210,7 +208,6 @@ type AppModuleState = {
 
 const INITIAL_APP_MODULE_STATE: AppModuleState = {
   users: [],
-  mfaExemptionUsers: [],
   clients: [],
   projects: [],
   projectTasks: [],
@@ -1268,7 +1265,6 @@ const useAppContentController = () => {
   );
   const {
     users,
-    mfaExemptionUsers,
     clients,
     projects,
     projectTasks,
@@ -1293,9 +1289,6 @@ const useAppContentController = () => {
     (value) => dispatchModuleState({ type: 'set', key: 'users', value }),
     [],
   );
-  const setMfaExemptionUsers = useCallback<
-    React.Dispatch<React.SetStateAction<MfaExemptionUser[]>>
-  >((value) => dispatchModuleState({ type: 'set', key: 'mfaExemptionUsers', value }), []);
   const setClients = useCallback<React.Dispatch<React.SetStateAction<Client[]>>>(
     (value) => dispatchModuleState({ type: 'set', key: 'clients', value }),
     [],
@@ -1671,7 +1664,6 @@ const useAppContentController = () => {
       },
       roles: () => setLocalState('roles', []),
       users: () => setModuleState('users', []),
-      mfaExemptionUsers: () => setModuleState('mfaExemptionUsers', []),
       clients: () => setModuleState('clients', []),
       projects: () => setModuleState('projects', []),
       projectTasks: () => setModuleState('projectTasks', []),
@@ -1703,7 +1695,6 @@ const useAppContentController = () => {
   const {
     currentUser,
     isAuthenticated,
-    enrollmentRequired,
     isLoading,
     logoutReason,
     clearLogoutReason,
@@ -1983,20 +1974,6 @@ const useAppContentController = () => {
 
   const invoiceHandlers = useMemo(() => makeInvoiceHandlers({ setInvoices }), [setInvoices]);
 
-  const refreshMfaExemptionUsers = useCallback(async () => {
-    const permissions = currentUser?.permissions || [];
-    const canRefreshMfaExemptions =
-      hasPermission(permissions, VIEW_PERMISSION_MAP['administration/authentication']) &&
-      hasPermission(permissions, 'administration.general.update');
-    if (!canRefreshMfaExemptions) return;
-
-    try {
-      const options = await api.users.listTotpExemptionOptions();
-      setMfaExemptionUsers(options);
-    } catch (err) {
-      console.error('Failed to refresh MFA exemption users:', err);
-    }
-  }, [currentUser?.permissions, setMfaExemptionUsers]);
   const supplierHandlers = useMemo(() => makeSupplierHandlers({ setSuppliers }), [setSuppliers]);
 
   const supplierInvoiceHandlers = useMemo(
@@ -2017,17 +1994,8 @@ const useAppContentController = () => {
         setRoles,
         setWorkUnits,
         setViewingUserId,
-        refreshMfaExemptionUsers,
       }),
-    [
-      currentUser,
-      viewingUserId,
-      setUsers,
-      setRoles,
-      setWorkUnits,
-      setViewingUserId,
-      refreshMfaExemptionUsers,
-    ],
+    [currentUser, viewingUserId, setUsers, setRoles, setWorkUnits, setViewingUserId],
   );
 
   const quoteIdsWithOffers = useMemo(() => {
@@ -2436,10 +2404,6 @@ const useAppContentController = () => {
           permissions,
           buildPermission('administration.authentication', 'view'),
         );
-        const canManageMfa = hasPermission(
-          permissions,
-          buildPermission('administration.general', 'update'),
-        );
         const canViewEmail = hasPermission(
           permissions,
           buildPermission('administration.email', 'view'),
@@ -2636,8 +2600,7 @@ const useAppContentController = () => {
           case 'administration': {
             if (!canViewConfiguration) return;
             const shouldLoadUsers = canViewUserManagement;
-            const shouldLoadMfaExemptionUsers = canViewAuthentication && canManageMfa;
-            const shouldLoadRoles = canViewRoles || canViewAuthentication || canViewUserManagement;
+            const shouldLoadRoles = canViewRoles || canViewUserManagement;
 
             failedDatasets = await loadDatasets(
               module,
@@ -2647,12 +2610,6 @@ const useAppContentController = () => {
                   shouldLoadUsers && canListUsers,
                   () => api.users.list(),
                   setUsers,
-                ),
-                listRequest(
-                  'MFA exemption users',
-                  shouldLoadMfaExemptionUsers,
-                  () => api.users.listTotpExemptionOptions(),
-                  setMfaExemptionUsers,
                 ),
               ],
               { shouldApply: isCurrentModuleLoad },
@@ -2941,7 +2898,6 @@ const useAppContentController = () => {
     setProjects,
     setProjectTasks,
     setUsers,
-    setMfaExemptionUsers,
     setWorkUnits,
     setSuppliers,
     setQuotes,
@@ -3442,7 +3398,6 @@ const useAppContentController = () => {
   return {
     tApp,
     users,
-    mfaExemptionUsers,
     clients,
     projects,
     projectTasks,
@@ -3502,7 +3457,6 @@ const useAppContentController = () => {
     serverUnreachable,
     dismissServerUnreachable,
     handleLogin,
-    enrollmentRequired,
     handleLogout,
     handleSwitchRole,
     supplierQuoteHandlers,
@@ -3685,14 +3639,12 @@ const LoginRoute: React.FC<{ controller: AppContentController }> = ({ controller
     clearLogoutReason,
     dismissServerUnreachable,
     handleLogin,
-    enrollmentRequired,
     logoutReason,
     serverUnreachable,
   } = controller;
   return (
     <Login
       onLogin={handleLogin}
-      enrollmentRequired={enrollmentRequired}
       logoutReason={logoutReason}
       onClearLogoutReason={clearLogoutReason}
       serverUnreachable={serverUnreachable}
@@ -4626,7 +4578,6 @@ const AdministrationRoutes: React.FC<{ controller: AuthenticatedAppContentContro
     roles,
     ssoProviders,
     users,
-    mfaExemptionUsers,
   } = controller;
 
   return (
@@ -4642,7 +4593,6 @@ const AdministrationRoutes: React.FC<{ controller: AuthenticatedAppContentContro
             onDeleteUser={handleDeleteUser}
             onUpdateUser={handleUpdateUser}
             onUpdateUserRoles={handleUpdateUserRoles}
-            onResetUserTotp={(userId) => api.users.resetTotp(userId).then(() => undefined)}
             currentUserId={currentUser.id}
             permissions={currentUser.permissions || []}
             roles={roles}
@@ -4664,30 +4614,11 @@ const AdministrationRoutes: React.FC<{ controller: AuthenticatedAppContentContro
       ) &&
         activeView === 'administration/authentication' && (
           <AuthSettings
-            roles={roles}
-            users={mfaExemptionUsers}
             providers={ssoProviders}
-            enableTotp={generalSettings.enableTotp}
-            onSetEnableTotp={(value) => handleUpdateGeneralSettings({ enableTotp: value })}
-            enforceTotp={generalSettings.enforceTotp}
-            onSetEnforceTotp={(value) => handleUpdateGeneralSettings({ enforceTotp: value })}
-            enforcedRoleIds={generalSettings.totpEnforcedRoleIds}
-            onSetEnforcedRoleIds={(value) =>
-              handleUpdateGeneralSettings({ totpEnforcedRoleIds: value })
-            }
-            exemptRoleIds={generalSettings.totpExemptRoleIds}
-            exemptUserIds={generalSettings.totpExemptUserIds}
-            onSetExemptRoleIds={(value) =>
-              handleUpdateGeneralSettings({ totpExemptRoleIds: value })
-            }
-            onSetExemptUserIds={(value) =>
-              handleUpdateGeneralSettings({ totpExemptUserIds: value })
-            }
             sessionIdleTimeoutMinutes={generalSettings.sessionIdleTimeoutMinutes}
             onSetSessionIdleTimeoutMinutes={(value) =>
               handleUpdateGeneralSettingsStrict({ sessionIdleTimeoutMinutes: value })
             }
-            canManageMfa={hasPermission(currentUser.permissions, 'administration.general.update')}
             canManageSession={hasPermission(
               currentUser.permissions,
               'administration.general.update',
@@ -4769,13 +4700,6 @@ const SettingsAndReportsRoutes: React.FC<{
           onSelectedTabChange={setUserSettingsTab}
           onUpdate={handleUpdateUserSettings}
           onUpdatePassword={handleUpdateUserPassword}
-          onTotpSetup={(password: string) => api.auth.totpSetup(password)}
-          onTotpConfirm={(code) => api.auth.totpConfirm(code).then(() => undefined)}
-          onTotpDisable={(password, code) =>
-            api.auth.totpDisable(password, code).then(() => undefined)
-          }
-          onRegenerateTotpBackupCodes={api.auth.regenerateTotpBackupCodes}
-          onGetTotpStatus={() => api.auth.getTotpStatus()}
           onListMcpTokens={handleListMcpTokens}
           onCreateMcpToken={handleCreateMcpToken}
           onRevokeMcpToken={handleRevokeMcpToken}

@@ -40,15 +40,11 @@ Set `BETTER_AUTH_SSO_PROVIDERS` to a JSON array in the backend environment, then
 
 To provision an SSO user, choose the configured provider and enter the IdP subject (OIDC `sub` or SAML NameID) when creating the app user. The binding requires user-creation permission and **Authentication → Update**. The email you enter identifies the Praetor account. Role assignments come from Praetor. A directory can connect through your configured IdP.
 
+The identity provider manages any multi-factor authentication required during SSO.
+
 ### Browser sessions
 
 Set the inactivity timeout under **Authentication**. The backend applies a changed policy on the next authenticated request. Activity in the application extends the idle window. Automatic notification checks leave it unchanged. The absolute limit defaults to eight hours and can be set with `SESSION_MAX_DURATION_MS`. Signing out revokes the user's Praetor browser sessions. An IdP can keep its own session active.
-
-### Two-factor authentication
-
-Password users set up an authenticator app from **Settings → Security**. Confirm the current password, scan the QR code or enter the setup key, and enter a six-digit code. Save the single-use backup codes securely. Enrollment retires the user's other sessions and machine credentials. Regenerating backup codes requires the password and an authenticator code. To disable optional MFA, enter the password and either an authenticator or a backup code. A permitted administrator can reset another account's MFA and revoke its sessions and tokens.
-
-Use **Allow two-factor enrollment** and **Enforce two-factor authentication** to set the organization policy. Leaving the enforced-role list empty covers all password accounts. An exempt role or exempt user takes precedence. Enforcement covers every assigned role and takes effect on the next app request. Affected password users must enroll before continuing. Broader enforcement also revokes machine credentials for affected users who have yet to enroll. Enrolled accounts still use their second factor when enrollment is turned off. SSO users follow their IdP's MFA policy.
 
 ## General and email settings
 

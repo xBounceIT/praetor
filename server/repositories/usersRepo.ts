@@ -14,7 +14,6 @@ import { revokeSessionsForUser } from './authRepo.ts';
 export type EmployeeType = 'app_user' | 'internal' | 'external';
 export type AuthMethod = UserAuthMethod;
 
-export const isTotpApplicable = (authMethod: AuthMethod): boolean => authMethod === 'local';
 export type ContractType = UserContractType;
 export type EmploymentStatus = UserEmploymentStatus;
 export type WorkLocation = UserWorkLocation;
@@ -117,51 +116,6 @@ export const revokeUserCredentials = async (userId: string, exec: DbExecutor): P
 
 export const currentTokenVersionSubquery = (userId: string) =>
   sql<number>`(SELECT ${users.tokenVersion} FROM ${users} WHERE ${users.id} = ${userId})`;
-
-export const revokeTokensForUnenrolledEnforcedUsers = async (
-  enforcedRoleIds: string[],
-  exemptRoleIds: string[],
-  exemptUserIds: string[],
-  exec: DbExecutor = db,
-): Promise<number> => {
-  const inList = (ids: string[]) =>
-    sql.join(
-      ids.map((id) => sql`${id}`),
-      sql`, `,
-    );
-
-  const conditions = [
-    sql`EXISTS (SELECT 1 FROM auth_user au WHERE au.id = users.id AND au.two_factor_enabled = false)`,
-    sql`auth_method = 'local'`,
-  ];
-
-  if (exemptUserIds.length > 0) {
-    conditions.push(sql`id NOT IN (${inList(exemptUserIds)})`);
-  }
-
-  // Exempt wins: skip users whose primary role OR any assigned role is exempt. Omitted when the
-  // exempt list is empty (an empty `NOT IN ()` is invalid SQL and would exclude no one anyway).
-  if (exemptRoleIds.length > 0) {
-    conditions.push(sql`role NOT IN (${inList(exemptRoleIds)})`);
-    conditions.push(
-      sql`NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = users.id AND ur.role_id IN (${inList(exemptRoleIds)}))`,
-    );
-  }
-
-  // Enforced scope: a non-empty list restricts to its members (primary or assigned role); an empty
-  // list means "everyone" (local, minus the exempt carve-out above), so no clause is added.
-  if (enforcedRoleIds.length > 0) {
-    conditions.push(
-      sql`(role IN (${inList(enforcedRoleIds)}) OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = users.id AND ur.role_id IN (${inList(enforcedRoleIds)})))`,
-    );
-  }
-
-  const rows = await executeRows<{ id: string }>(
-    exec,
-    sql`UPDATE users SET token_version = token_version + 1 WHERE ${sql.join(conditions, sql` AND `)} RETURNING id`,
-  );
-  return rows.length;
-};
 
 export const findCostPerHour = async (userId: string, exec: DbExecutor = db): Promise<number> => {
   const rows = await exec
@@ -679,13 +633,6 @@ export const listDirectory = async (exec: DbExecutor = db): Promise<DirectoryUse
     avatarInitials: row.avatarInitials ?? '',
   }));
 };
-
-export type TotpExemptionUserOption = DirectoryUser;
-
-// Same minimal identity shape, permission-scoped to MFA policy administration.
-export const listTotpExemptionOptions = async (
-  exec: DbExecutor = db,
-): Promise<TotpExemptionUserOption[]> => listDirectory(exec);
 
 export const listResponsibleOptions = async (
   exec: DbExecutor = db,

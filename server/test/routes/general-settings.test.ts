@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
-import * as realDrizzle from '../../db/drizzle.ts';
 import * as realGeneralSettingsRepo from '../../repositories/generalSettingsRepo.ts';
 import * as realRolesRepo from '../../repositories/rolesRepo.ts';
 import * as realUsersRepo from '../../repositories/usersRepo.ts';
@@ -19,17 +18,12 @@ const rolesRepoSnap = { ...realRolesRepo };
 const permissionsSnap = { ...realPermissions };
 const generalSettingsRepoSnap = { ...realGeneralSettingsRepo };
 const auditSnap = { ...realAudit };
-const drizzleSnap = { ...realDrizzle };
 
 const findAuthUserByIdMock = mock();
 const userHasRoleMock = mock();
 const getRolePermissionsMock = mock();
 const settingsGetMock = mock();
 const settingsUpdateMock = mock();
-const revokeTokensForUnenrolledEnforcedUsersMock = mock(async () => 0);
-// Run the callback with a throwaway tx so the route's atomic enable-enforcement branch executes its
-// body; the repo calls inside are themselves mocked and ignore the executor.
-const withDbTransactionMock = mock(async (fn: (tx: unknown) => unknown) => fn({}));
 const logAuditMock = mock(async () => undefined);
 
 let routePlugin: FastifyPluginAsync;
@@ -40,7 +34,6 @@ beforeAll(async () => {
   mock.module('../../repositories/usersRepo.ts', () => ({
     ...usersRepoSnap,
     findAuthUserById: findAuthUserByIdMock,
-    revokeTokensForUnenrolledEnforcedUsers: revokeTokensForUnenrolledEnforcedUsersMock,
   }));
   mock.module('../../repositories/rolesRepo.ts', () => ({
     ...rolesRepoSnap,
@@ -59,11 +52,6 @@ beforeAll(async () => {
     ...auditSnap,
     logAudit: logAuditMock,
   }));
-  mock.module('../../db/drizzle.ts', () => ({
-    ...drizzleSnap,
-    withDbTransaction: withDbTransactionMock,
-  }));
-
   routePlugin = (await import('../../routes/general-settings.ts')).default as FastifyPluginAsync;
 });
 
@@ -74,7 +62,6 @@ afterAll(() => {
   mock.module('../../utils/permissions.ts', () => permissionsSnap);
   mock.module('../../repositories/generalSettingsRepo.ts', () => generalSettingsRepoSnap);
   mock.module('../../utils/audit.ts', () => auditSnap);
-  mock.module('../../db/drizzle.ts', () => drizzleSnap);
 });
 
 const HAPPY_USER = {
@@ -118,11 +105,6 @@ const SETTINGS_WITH_KEYS = {
     { value: 'F', label: 'Festivita' },
   ],
   rilTransferOptions: ['In sede', 'Telelavoro'],
-  enableTotp: true,
-  enforceTotp: false,
-  totpEnforcedRoleIds: [],
-  totpExemptRoleIds: [],
-  totpExemptUserIds: [],
   sessionIdleTimeoutMinutes: 30,
 };
 
@@ -132,8 +114,6 @@ const allMocks = [
   getRolePermissionsMock,
   settingsGetMock,
   settingsUpdateMock,
-  revokeTokensForUnenrolledEnforcedUsersMock,
-  withDbTransactionMock,
   logAuditMock,
 ];
 
@@ -145,8 +125,6 @@ beforeEach(async () => {
   userHasRoleMock.mockResolvedValue(true);
   // Default: viewer with admin perms (allowed to PUT; API keys remain write-only)
   getRolePermissionsMock.mockResolvedValue(['administration.general.update']);
-  revokeTokensForUnenrolledEnforcedUsersMock.mockResolvedValue(0);
-  withDbTransactionMock.mockImplementation(async (fn: (tx: unknown) => unknown) => fn({}));
   logAuditMock.mockImplementation(async () => undefined);
 
   testApp = await buildRouteTestApp(routePlugin, '/api/general-settings');
@@ -159,10 +137,9 @@ afterEach(async () => {
 const authHeader = () => ({ authorization: `Bearer ${sessionFixture({ userId: 'u1' })}` });
 
 describe('GET /api/general-settings', () => {
-  test('200 with administration.general.update masks write-only API keys and reveals MFA exemption user IDs', async () => {
+  test('200 with administration.general.update masks write-only API keys', async () => {
     settingsGetMock.mockResolvedValue({
       ...SETTINGS_WITH_KEYS,
-      totpExemptUserIds: ['u2'],
     });
 
     const res = await testApp.inject({
@@ -179,14 +156,12 @@ describe('GET /api/general-settings', () => {
     expect(body.openaiApiKey).toBe(MASKED_SECRET);
     expect(body.localApiKey).toBe(MASKED_SECRET);
     expect(body.localBaseUrl).toBe('http://inference:11434/v1');
-    expect(body.totpExemptUserIds).toEqual(['u2']);
   });
 
   test('200 without admin perm masks API keys', async () => {
     getRolePermissionsMock.mockResolvedValue([]); // no admin perm
     settingsGetMock.mockResolvedValue({
       ...SETTINGS_WITH_KEYS,
-      totpExemptUserIds: ['u2'],
     });
 
     const res = await testApp.inject({
@@ -203,7 +178,6 @@ describe('GET /api/general-settings', () => {
     expect(body.openaiApiKey).toBe(MASKED_SECRET);
     expect(body.localApiKey).toBe(MASKED_SECRET);
     expect(body.localBaseUrl).toBe('');
-    expect(body).not.toHaveProperty('totpExemptUserIds');
   });
 
   test('200 returns DEFAULT_SETTINGS when repo returns null', async () => {
@@ -304,127 +278,6 @@ describe('PUT /api/general-settings', () => {
     expect(JSON.parse(res.body).openaiApiKey).toBe(MASKED_SECRET);
   });
 
-  test('200 enabling 2FA enforcement revokes unenrolled-enforced tokens atomically and audits it', async () => {
-    // false -> true transition: pre-existing PAT/MCP tokens of now-enforced users without TOTP must
-    // be invalidated, or they keep API privileges until expiry. Interactive sessions are left
-    // alone (enforced at next login). The setting write + token revocation must commit in a single
-    // transaction.
-    settingsGetMock.mockResolvedValue({
-      ...SETTINGS_WITH_KEYS,
-      enableTotp: true,
-      enforceTotp: false,
-    });
-    settingsUpdateMock.mockResolvedValue({
-      ...SETTINGS_WITH_KEYS,
-      enableTotp: true,
-      enforceTotp: true,
-    });
-    revokeTokensForUnenrolledEnforcedUsersMock.mockResolvedValue(3);
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/general-settings',
-      headers: authHeader(),
-      payload: { enforceTotp: true },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(revokeTokensForUnenrolledEnforcedUsersMock).toHaveBeenCalledTimes(1);
-    // The update + revocation run inside withDbTransaction so a crash can't persist the policy
-    // while leaving the stale enforced-user tokens valid.
-    expect(withDbTransactionMock).toHaveBeenCalledTimes(1);
-    expect(settingsUpdateMock).toHaveBeenCalledTimes(1);
-    expect(logAuditMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'settings.totp_enforcement_tokens_revoked',
-        entityType: 'settings',
-        details: expect.objectContaining({ secondaryLabel: '3' }),
-      }),
-    );
-  });
-
-  test('200 leaving enforcement already-on does not revoke tokens', async () => {
-    settingsGetMock.mockResolvedValue({
-      ...SETTINGS_WITH_KEYS,
-      enableTotp: true,
-      enforceTotp: true,
-    });
-    settingsUpdateMock.mockResolvedValue({
-      ...SETTINGS_WITH_KEYS,
-      enableTotp: true,
-      enforceTotp: true,
-    });
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/general-settings',
-      headers: authHeader(),
-      payload: { enforceTotp: true },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(revokeTokensForUnenrolledEnforcedUsersMock).not.toHaveBeenCalled();
-  });
-
-  test('200 broadening the enforced role list (enforcement already on) revokes tokens', async () => {
-    // Enforcement stays on but the role scope changes — the change-detection (sameIdSet) must
-    // notice it and revoke the now-enforced users' tokens, passing the NEW enforced/exempt lists.
-    settingsGetMock.mockResolvedValue({
-      ...SETTINGS_WITH_KEYS,
-      enableTotp: true,
-      enforceTotp: true,
-      totpEnforcedRoleIds: ['admin'],
-      totpExemptRoleIds: [],
-    });
-    settingsUpdateMock.mockResolvedValue({
-      ...SETTINGS_WITH_KEYS,
-      enableTotp: true,
-      enforceTotp: true,
-      totpEnforcedRoleIds: ['admin', 'manager'],
-      totpExemptRoleIds: [],
-    });
-    revokeTokensForUnenrolledEnforcedUsersMock.mockResolvedValue(2);
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/general-settings',
-      headers: authHeader(),
-      payload: { totpEnforcedRoleIds: ['admin', 'manager'] },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(revokeTokensForUnenrolledEnforcedUsersMock).toHaveBeenCalledTimes(1);
-    expect(revokeTokensForUnenrolledEnforcedUsersMock).toHaveBeenCalledWith(
-      ['admin', 'manager'],
-      [],
-      [],
-      expect.anything(),
-    );
-  });
-
-  test('200 disabling enforcement does not revoke tokens', async () => {
-    settingsGetMock.mockResolvedValue({
-      ...SETTINGS_WITH_KEYS,
-      enableTotp: true,
-      enforceTotp: true,
-    });
-    settingsUpdateMock.mockResolvedValue({
-      ...SETTINGS_WITH_KEYS,
-      enableTotp: true,
-      enforceTotp: false,
-    });
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/general-settings',
-      headers: authHeader(),
-      payload: { enforceTotp: false },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(revokeTokensForUnenrolledEnforcedUsersMock).not.toHaveBeenCalled();
-  });
-
   test('200 round-trips sessionIdleTimeoutMinutes', async () => {
     settingsUpdateMock.mockResolvedValue({
       ...SETTINGS_WITH_KEYS,
@@ -466,51 +319,6 @@ describe('PUT /api/general-settings', () => {
       url: '/api/general-settings',
       headers: authHeader(),
       payload: { sessionIdleTimeoutMinutes: 30.5 },
-    });
-
-    expect(res.statusCode).toBe(400);
-    expect(settingsUpdateMock).not.toHaveBeenCalled();
-  });
-
-  test('200 round-trips and deduplicates MFA role/user policy ids', async () => {
-    settingsUpdateMock.mockResolvedValue({
-      ...SETTINGS_WITH_KEYS,
-      totpEnforcedRoleIds: ['admin'],
-      totpExemptRoleIds: ['viewer'],
-      totpExemptUserIds: ['u2', 'u3'],
-    });
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/general-settings',
-      headers: authHeader(),
-      payload: {
-        totpEnforcedRoleIds: ['admin'],
-        totpExemptRoleIds: ['viewer'],
-        totpExemptUserIds: ['u2', 'u2', 'u3'],
-      },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(settingsUpdateMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        totpEnforcedRoleIds: ['admin'],
-        totpExemptRoleIds: ['viewer'],
-        totpExemptUserIds: ['u2', 'u3'],
-      }),
-    );
-    const body = JSON.parse(res.body);
-    expect(body.totpEnforcedRoleIds).toEqual(['admin']);
-    expect(body.totpExemptRoleIds).toEqual(['viewer']);
-    expect(body.totpExemptUserIds).toEqual(['u2', 'u3']);
-  });
-
-  test('400 rejects overlong MFA user policy ids', async () => {
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/general-settings',
-      headers: authHeader(),
-      payload: { totpExemptUserIds: ['u'.repeat(51)] },
     });
 
     expect(res.statusCode).toBe(400);

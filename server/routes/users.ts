@@ -9,7 +9,6 @@ import {
   requirePermission,
   requireSessionAuth,
 } from '../middleware/auth.ts';
-import * as authRepo from '../repositories/authRepo.ts';
 import * as clientsRepo from '../repositories/clientsRepo.ts';
 import * as projectsRepo from '../repositories/projectsRepo.ts';
 import * as rolesRepo from '../repositories/rolesRepo.ts';
@@ -23,7 +22,6 @@ import {
   standardErrorResponses,
   standardRateLimitedErrorResponses,
 } from '../schemas/common.ts';
-import { requiresTotpEnrollment } from '../services/totpEnforcement.ts';
 import {
   canManageAllUsersWithPermissions,
   canViewUserEmailWithPermissions,
@@ -161,17 +159,6 @@ const userSchema = {
     'hasTopManagerRole',
     'isAdminOnly',
   ],
-} as const;
-
-const totpExemptionUserSchema = {
-  type: 'object',
-  properties: {
-    id: { type: 'string' },
-    name: { type: 'string' },
-    username: { type: 'string' },
-    avatarInitials: { type: 'string' },
-  },
-  required: ['id', 'name', 'username', 'avatarInitials'],
 } as const;
 
 const userCreateBodySchema = {
@@ -722,30 +709,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           costPerHour: currentCosts.get(user.id) ?? user.costPerHour,
         }),
       );
-    },
-  );
-
-  // GET /totp-exemption-options - Minimal active user list for the MFA exemption picker.
-  fastify.get(
-    '/totp-exemption-options',
-    {
-      onRequest: [
-        fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
-        authenticateToken,
-        requirePermission('administration.general.update'),
-      ],
-      schema: {
-        tags: ['users'],
-        summary: 'List users for MFA exemption options',
-        response: {
-          200: { type: 'array', items: totpExemptionUserSchema },
-          ...standardRateLimitedErrorResponses,
-        },
-      },
-    },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      if (!assertAuthenticated(request, reply)) return;
-      return usersRepo.listTotpExemptionOptions();
     },
   );
 
@@ -1491,27 +1454,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               if (isDisabled === true) await usersRepo.revokeUserCredentials(idResult.value, tx);
               if (roleValue !== null) {
                 await usersRepo.replaceUserRoles(idResult.value, [roleValue], tx);
-                // Atomic with the role grant: if the new role makes this an unenrolled admin under
-                // the mandate, revoke their live credentials (sessions + PAT/MCP tokens) in the same
-                // transaction, so a crash can't leave the admin role granted with credentials still
-                // valid. The enforcement lookups read via `tx`, seeing the just-written role.
-                const [totpState] = await Promise.all([
-                  authRepo.getTwoFactorEnabled(idResult.value, tx),
-                  userAssignmentsRepo.syncTopManagerAssignmentsForUser(idResult.value, tx),
-                ]);
-                if (
-                  await requiresTotpEnrollment(
-                    {
-                      id: idResult.value,
-                      role: roleValue,
-                      authMethod: targetUser.authMethod,
-                      totpEnabled: totpState,
-                    },
-                    tx,
-                  )
-                ) {
-                  await usersRepo.revokeUserCredentials(idResult.value, tx);
-                }
+                await userAssignmentsRepo.syncTopManagerAssignmentsForUser(idResult.value, tx);
               }
             }
             if (needsSettingsUpsert) {
@@ -1616,88 +1559,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       });
 
       return maskUserForRequest(request, fullUser);
-    },
-  );
-
-  // POST /:id/2fa/reset - Admin recovery: clear another user's two-factor enrollment.
-  fastify.post(
-    '/:id/2fa/reset',
-    {
-      // requireSessionAuth: clearing another user's second factor is a security-sensitive action,
-      // so it must use an interactive session — a leaked PAT/MCP token with user-management update
-      // permission must not be able to strip a target's 2FA (mirrors /2fa/disable + regenerate).
-      onRequest: [
-        authenticateToken,
-        requireSessionAuth,
-        requirePermission('administration.user_management.update'),
-      ],
-      schema: {
-        tags: ['users'],
-        summary: "Reset another user's two-factor authentication",
-        params: idParamSchema,
-        response: {
-          200: {
-            type: 'object',
-            properties: { ok: { type: 'boolean' } },
-            required: ['ok'],
-          },
-          ...standardErrorResponses,
-        },
-      },
-    },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      const { id } = request.params as { id: string };
-
-      const idResult = requireNonEmptyString(id, 'id');
-      if (!idResult.ok) return badRequest(reply, idResult.message);
-
-      const targetUser = await usersRepo.findCoreById(idResult.value);
-      if (!targetUser) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'User not found',
-          action: 'user.totp_reset.not_found',
-          entityType: 'user',
-          entityId: idResult.value,
-        });
-      }
-      if (
-        !hasPermission(request, 'administration.user_management_all.view') &&
-        idResult.value !== request.user?.id &&
-        !(await usersRepo.canManageUser(idResult.value, request.user?.id ?? ''))
-      ) {
-        return replyError(request, reply, {
-          statusCode: 403,
-          message: 'Insufficient permissions',
-          action: 'user.totp_reset.denied',
-          entityType: 'user',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'cannot_manage_user' },
-        });
-      }
-      if (idResult.value === request.user?.id) {
-        return badRequest(reply, 'Cannot reset your own two-factor authentication');
-      }
-
-      // Disabling 2FA and revoking the user's live credentials commit together. Both sessions AND
-      // PAT/MCP tokens are revoked: a 2FA reset is a recovery/possible-compromise action, and if the
-      // mandate is on this leaves the target an unenrolled admin — a surviving PAT (keyed off
-      // token_version) would otherwise keep admin API access with no second factor.
-      await withDbTransaction(async (tx) => {
-        await usersRepo.lockById(idResult.value, tx);
-        await authRepo.clearTwoFactorEnrollment(idResult.value, tx);
-        await usersRepo.revokeUserCredentials(idResult.value, tx);
-      });
-
-      await logAudit({
-        request,
-        action: 'user.totp_reset',
-        entityType: 'user',
-        entityId: idResult.value,
-        details: { targetLabel: targetUser.name, secondaryLabel: 'admin_reset' },
-      });
-
-      return { ok: true };
     },
   );
 
@@ -1849,32 +1710,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         );
         // Sync runs inside the transaction so the role updates and the resulting
         // top-manager auto-assignments commit (or roll back) together.
-        const [rolesTotpState] = await Promise.all([
-          authRepo.getTwoFactorEnabled(idResult.value, tx),
-          userAssignmentsRepo.syncTopManagerAssignmentsForUser(idResult.value, tx),
-        ]);
-
-        // If the new role set makes this user an admin without 2FA while the mandate is on, revoke
-        // their live credentials so they must re-login and enrol before acting as an admin — the
-        // login gate can't catch an admin role granted to an already authenticated user. Sessions
-        // AND PAT/MCP tokens are revoked (a pre-existing token keys off token_version and would
-        // otherwise keep admin API access with no second factor). This runs INSIDE the transaction
-        // so the role grant and the revocation commit (or roll back) together — a crash between
-        // them must not leave the new admin role granted with credentials still valid. The
-        // enforcement lookups read via `tx`, so they see the just-written role set.
-        if (
-          await requiresTotpEnrollment(
-            {
-              id: idResult.value,
-              role: primaryRoleIdResult.value,
-              authMethod: user.authMethod,
-              totpEnabled: rolesTotpState,
-            },
-            tx,
-          )
-        ) {
-          await usersRepo.revokeUserCredentials(idResult.value, tx);
-        }
+        await userAssignmentsRepo.syncTopManagerAssignmentsForUser(idResult.value, tx);
       });
 
       await logAudit({

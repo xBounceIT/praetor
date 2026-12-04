@@ -1,8 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { REGEXP_ONLY_DIGITS } from 'input-otp';
 import {
   AlertCircle,
-  ArrowLeft,
   ArrowRight,
   Building2,
   Clock,
@@ -14,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type React from 'react';
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer } from 'react';
 import { Controller, type UseFormReturn, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -22,19 +20,16 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Separator } from '@/components/ui/separator';
 import { getShadcnThemeClassName, useBrowserTheme } from '@/components/ui/use-shadcn-theme';
 import { cn } from '@/lib/utils';
 import type { ResolvedTheme } from '@/utils/theme';
-import api, { ApiError } from '../services/api';
+import api from '../services/api';
 import type { LogoutNotice, PublicSsoProvider, User } from '../types';
 import { initialLoginUiState, loginUiReducer } from './loginUiReducer';
-import TotpSetupWizard, { type TotpSetupResult } from './TotpSetupWizard';
 
 export interface LoginProps {
   onLogin: (user: User) => void;
-  enrollmentRequired?: boolean;
   logoutReason?: LogoutNotice | null;
   onClearLogoutReason?: () => void;
   serverUnreachable?: boolean;
@@ -47,8 +42,6 @@ interface LoginFormValues {
   email: string;
   password: string;
 }
-
-const OTP_LENGTH = 6;
 
 // Faint dotted-grid overlay from the shadcn login-02 block; driven by the theme's
 // `--card-foreground` token so it adapts to every theme.
@@ -75,7 +68,6 @@ const gridOverlayStyle: React.CSSProperties = {
 
 const Login: React.FC<LoginProps> = ({
   onLogin,
-  enrollmentRequired,
   logoutReason,
   onClearLogoutReason,
   serverUnreachable,
@@ -91,32 +83,13 @@ const Login: React.FC<LoginProps> = ({
   // to solid white (`brightness-0` blacks every pixel, `invert` flips it to white)
   // so it reads cleanly on the dark card. Light mode keeps the original artwork.
   const isDark = browserTheme === 'dark';
-  const [
-    {
-      showPassword,
-      error,
-      isLoading,
-      ssoProviders,
-      failedLogoUrl,
-      phase,
-      totpCode,
-      useBackupCode,
-      totpError,
-      verifyingTotp,
-    },
-    dispatchLoginUi,
-  ] = useReducer(loginUiReducer, initialLoginUiState, (state) =>
-    enrollmentRequired ? { ...state, phase: 'enroll' as const } : state,
-  );
+  const [{ showPassword, error, isLoading, ssoProviders, failedLogoUrl }, dispatchLoginUi] =
+    useReducer(loginUiReducer, initialLoginUiState);
   // Fall back to the bundled logo if a custom logoUrl fails to load (the server returns 404 for a
   // logo whose file is missing on disk). Tracking the failed URL (vs a boolean + reset effect)
   // retries automatically when logoUrl changes and can't loop on a failing fallback.
   const usingCustomLogo = Boolean(logoUrl) && logoUrl !== failedLogoUrl;
   const resolvedLogoUrl = logoUrl && logoUrl !== failedLogoUrl ? logoUrl : '/praetor-logo.png';
-
-  const pendingRef = useRef<User | null>(null);
-  const [enrollmentPassword, setEnrollmentPassword] = useState('');
-  const [confirmedPassword, setConfirmedPassword] = useState('');
 
   const formSchema = useMemo(
     () =>
@@ -156,29 +129,11 @@ const Login: React.FC<LoginProps> = ({
     };
   }, [t]);
 
-  const finishSignIn = async (password?: string) => {
-    try {
-      onLogin(await api.auth.me());
-    } catch (err) {
-      if (err instanceof ApiError && err.errorCode === 'totp_enrollment_required') {
-        pendingRef.current = null;
-        setConfirmedPassword(password ?? '');
-        dispatchLoginUi({ type: 'beginEnrollment' });
-        return;
-      }
-      throw err;
-    }
-  };
-
   const submitLogin = form.handleSubmit(async ({ email, password }) => {
     try {
-      const result = await api.auth.login(email, password);
+      await api.auth.login(email, password);
       form.resetField('password');
-      if (result.twoFactorRequired) {
-        dispatchLoginUi({ type: 'beginTotpChallenge' });
-        return;
-      }
-      await finishSignIn(password);
+      onLogin(await api.auth.me());
     } catch (err) {
       dispatchLoginUi({
         type: 'setError',
@@ -190,68 +145,6 @@ const Login: React.FC<LoginProps> = ({
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     dispatchLoginUi({ type: 'setError', error: '' });
     void submitLogin(e);
-  };
-
-  const resetToCredentials = async () => {
-    pendingRef.current = null;
-    setEnrollmentPassword('');
-    setConfirmedPassword('');
-    if (phase === 'enroll') {
-      try {
-        await api.auth.logout();
-      } catch {
-        dispatchLoginUi({
-          type: 'resetCredentials',
-          error: t('auth:session.logoutIncompleteMessage'),
-        });
-        return;
-      }
-    }
-    dispatchLoginUi({ type: 'resetCredentials', error: '' });
-  };
-
-  const submitTotpChallenge = async (submittedCode: string) => {
-    const code = submittedCode.trim();
-    if (verifyingTotp || !code) return;
-    dispatchLoginUi({ type: 'setVerifyingTotp', verifying: true });
-    dispatchLoginUi({ type: 'setTotpError', error: '' });
-    try {
-      await api.auth.verifyTwoFactor(code, useBackupCode);
-      await finishSignIn();
-    } catch (err) {
-      if (err instanceof ApiError && err.errorCode === 'INVALID_TWO_FACTOR_COOKIE') {
-        dispatchLoginUi({ type: 'resetCredentials', error: t('auth:totpChallenge.expired') });
-      } else {
-        dispatchLoginUi({
-          type: 'setTotpError',
-          error: (err as Error).message || t('auth:totpChallenge.invalidCode'),
-        });
-        dispatchLoginUi({ type: 'setTotpCode', code: '' });
-      }
-    } finally {
-      dispatchLoginUi({ type: 'setVerifyingTotp', verifying: false });
-    }
-  };
-
-  const onTotpSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    void submitTotpChallenge(totpCode);
-  };
-
-  // Toggle between the 6-digit authenticator code and a recovery backup code.
-  // The two inputs have different shapes, so reset the entry on every switch.
-  const toggleBackupCode = () => {
-    dispatchLoginUi({ type: 'toggleBackupCode' });
-  };
-
-  const handleEnrollConfirm = async (code: string) => {
-    await api.auth.totpConfirm(code);
-    pendingRef.current = await api.auth.me();
-    setEnrollmentPassword('');
-  };
-
-  const handleEnrollFinished = () => {
-    if (pendingRef.current) onLogin(pendingRef.current);
   };
 
   const handleSsoLogin = async (provider: PublicSsoProvider) => {
@@ -286,51 +179,16 @@ const Login: React.FC<LoginProps> = ({
         onDismissServerUnreachable={onDismissServerUnreachable}
       />
 
-      {phase === 'credentials' && (
-        <CredentialsLoginPanel
-          form={form}
-          ssoProviders={ssoProviders}
-          busy={busy}
-          showPassword={showPassword}
-          error={error}
-          onSubmit={onSubmit}
-          onSsoLogin={handleSsoLogin}
-          onTogglePassword={() => dispatchLoginUi({ type: 'togglePassword' })}
-        />
-      )}
-
-      {phase === 'totp' && (
-        <TotpChallengePanel
-          totpCode={totpCode}
-          useBackupCode={useBackupCode}
-          totpError={totpError}
-          verifyingTotp={verifyingTotp}
-          onSubmit={onTotpSubmit}
-          onCodeChange={(code) =>
-            dispatchLoginUi({
-              type: 'setTotpCode',
-              code,
-              clearError: Boolean(totpError),
-            })
-          }
-          onComplete={(code) => void submitTotpChallenge(code)}
-          onToggleBackupCode={toggleBackupCode}
-          onBack={() => resetToCredentials()}
-        />
-      )}
-
-      {phase === 'enroll' && (
-        <TotpEnrollmentPanel
-          password={confirmedPassword}
-          passwordInput={enrollmentPassword}
-          onPasswordChange={setEnrollmentPassword}
-          onPasswordSubmit={() => setConfirmedPassword(enrollmentPassword)}
-          onSetup={() => api.auth.totpSetup(confirmedPassword)}
-          onConfirm={handleEnrollConfirm}
-          onFinished={handleEnrollFinished}
-          onCancel={() => void resetToCredentials()}
-        />
-      )}
+      <CredentialsLoginPanel
+        form={form}
+        ssoProviders={ssoProviders}
+        busy={busy}
+        showPassword={showPassword}
+        error={error}
+        onSubmit={onSubmit}
+        onSsoLogin={handleSsoLogin}
+        onTogglePassword={() => dispatchLoginUi({ type: 'togglePassword' })}
+      />
     </LoginShell>
   );
 };
@@ -614,204 +472,6 @@ const CredentialsLoginPanel: React.FC<CredentialsLoginPanelProps> = ({
         </Button>
       </form>
     </>
-  );
-};
-
-interface TotpChallengePanelProps {
-  totpCode: string;
-  useBackupCode: boolean;
-  totpError: string;
-  verifyingTotp: boolean;
-  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
-  onCodeChange: (code: string) => void;
-  onComplete: (code: string) => void;
-  onToggleBackupCode: () => void;
-  onBack: () => void;
-}
-
-const TotpChallengePanel: React.FC<TotpChallengePanelProps> = ({
-  totpCode,
-  useBackupCode,
-  totpError,
-  verifyingTotp,
-  onSubmit,
-  onCodeChange,
-  onComplete,
-  onToggleBackupCode,
-  onBack,
-}) => {
-  const { t } = useTranslation('auth');
-
-  return (
-    <div className="mt-8 w-full space-y-5">
-      <div className="space-y-1 text-center">
-        <h2 className="text-lg font-semibold text-foreground">{t('totpChallenge.title')}</h2>
-        <p className="text-sm text-muted-foreground">{t('totpChallenge.description')}</p>
-      </div>
-
-      <form onSubmit={onSubmit} className="w-full space-y-5">
-        {useBackupCode ? (
-          <Field>
-            <FieldLabel className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              {t('totpChallenge.useBackupCode')}
-            </FieldLabel>
-            <Input
-              type="text"
-              autoComplete="one-time-code"
-              autoFocus
-              value={totpCode}
-              onChange={(event) => onCodeChange(event.target.value)}
-              aria-invalid={totpError ? true : undefined}
-              aria-label={t('totpChallenge.useBackupCode')}
-              disabled={verifyingTotp}
-            />
-          </Field>
-        ) : (
-          <div className="flex flex-col items-center gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              {t('totpChallenge.codeLabel')}
-            </span>
-            <InputOTP
-              maxLength={OTP_LENGTH}
-              value={totpCode}
-              onChange={onCodeChange}
-              onComplete={onComplete}
-              pattern={REGEXP_ONLY_DIGITS}
-              disabled={verifyingTotp}
-              autoFocus
-              aria-invalid={totpError ? true : undefined}
-              aria-label={t('totpChallenge.codeLabel')}
-              containerClassName="justify-center"
-            >
-              <InputOTPGroup>
-                {Array.from({ length: OTP_LENGTH }, (_, index) => (
-                  <InputOTPSlot
-                    key={index}
-                    index={index}
-                    aria-invalid={totpError ? true : undefined}
-                  />
-                ))}
-              </InputOTPGroup>
-            </InputOTP>
-          </div>
-        )}
-
-        {totpError && (
-          <div className="flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-xs font-bold text-destructive animate-in fade-in slide-in-from-top-1">
-            <AlertCircle aria-hidden="true" className="size-4" />
-            {totpError}
-          </div>
-        )}
-
-        <Button
-          type="submit"
-          className="w-full"
-          disabled={
-            verifyingTotp ||
-            (useBackupCode ? totpCode.trim().length === 0 : totpCode.length !== OTP_LENGTH)
-          }
-        >
-          {verifyingTotp ? (
-            <>
-              <Loader2 aria-hidden="true" className="animate-spin" />
-              {t('totpChallenge.verifying')}
-            </>
-          ) : (
-            t('totpChallenge.verify')
-          )}
-        </Button>
-      </form>
-
-      <div className="flex flex-col items-center gap-3">
-        <Button
-          type="button"
-          variant="link"
-          className="h-auto p-0 text-sm"
-          onClick={onToggleBackupCode}
-          disabled={verifyingTotp}
-        >
-          {t(useBackupCode ? 'totpChallenge.useAuthenticator' : 'totpChallenge.useBackupCode')}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          className="text-sm text-muted-foreground"
-          onClick={onBack}
-          disabled={verifyingTotp}
-        >
-          <ArrowLeft aria-hidden="true" />
-          {t('totpChallenge.back')}
-        </Button>
-      </div>
-    </div>
-  );
-};
-
-interface TotpEnrollmentPanelProps {
-  password: string;
-  passwordInput: string;
-  onPasswordChange: (value: string) => void;
-  onPasswordSubmit: () => void;
-  onSetup: () => Promise<TotpSetupResult>;
-  onConfirm: (code: string) => Promise<void>;
-  onFinished: () => void;
-  onCancel: () => void;
-}
-
-const TotpEnrollmentPanel: React.FC<TotpEnrollmentPanelProps> = ({
-  password,
-  passwordInput,
-  onPasswordChange,
-  onPasswordSubmit,
-  onSetup,
-  onConfirm,
-  onFinished,
-  onCancel,
-}) => {
-  const { t } = useTranslation('auth');
-
-  return (
-    <div className="mt-8 w-full space-y-5">
-      <div className="space-y-1 text-center">
-        <h2 className="text-lg font-semibold text-foreground">{t('totpEnroll.title')}</h2>
-        <p className="text-sm text-muted-foreground">{t('totpEnroll.description')}</p>
-      </div>
-
-      {password ? (
-        <TotpSetupWizard
-          onSetup={onSetup}
-          onConfirm={onConfirm}
-          onFinished={onFinished}
-          onCancel={onCancel}
-        />
-      ) : (
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onPasswordSubmit();
-          }}
-        >
-          <Field>
-            <FieldLabel htmlFor="enrollment-password">{t('common:labels.password')}</FieldLabel>
-            <Input
-              id="enrollment-password"
-              type="password"
-              autoComplete="current-password"
-              value={passwordInput}
-              onChange={(event) => onPasswordChange(event.target.value)}
-              required
-            />
-          </Field>
-          <div className="flex gap-2">
-            <Button type="submit">{t('totpEnroll.title')}</Button>
-            <Button type="button" variant="outline" onClick={onCancel}>
-              {t('totpChallenge.back')}
-            </Button>
-          </div>
-        </form>
-      )}
-    </div>
   );
 };
 

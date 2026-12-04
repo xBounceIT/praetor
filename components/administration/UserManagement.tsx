@@ -43,7 +43,7 @@ import type {
   UserAuthMethod,
 } from '../../types';
 import { buildPermission, hasPermission, TOP_MANAGER_ROLE_ID } from '../../utils/permissions';
-import { toastError, toastSuccess } from '../../utils/toast';
+import { toastError } from '../../utils/toast';
 import HeaderAddButton from '../shared/HeaderAddButton';
 import Modal from '../shared/Modal';
 import SelectControl from '../shared/SelectControl';
@@ -131,7 +131,6 @@ export interface UserManagementProps {
   onDeleteUser: (id: string) => void;
   onUpdateUser: (id: string, updates: Partial<User>) => void;
   onUpdateUserRoles: (id: string, roleIds: string[], primaryRoleId: string) => Promise<void>;
-  onResetUserTotp: (userId: string) => Promise<void>;
   currentUserId: string;
   permissions: string[];
   roles: Role[];
@@ -191,10 +190,6 @@ interface UserManagementState {
   editFormErrors: Record<string, string>;
   editIsDisabled: boolean;
   // Auth-method dialog
-  // TOTP reset dialog
-  totpResetUser: User | null;
-  totpResetError: string;
-  isResettingTotp: boolean;
 }
 
 const getInitialUserManagementState = (defaultRole: string): UserManagementState => ({
@@ -233,9 +228,6 @@ const getInitialUserManagementState = (defaultRole: string): UserManagementState
   editRolesError: '',
   editFormErrors: {},
   editIsDisabled: false,
-  totpResetUser: null,
-  totpResetError: '',
-  isResettingTotp: false,
 });
 
 type UserManagementAction =
@@ -279,7 +271,6 @@ const useUserManagementController = ({
   onDeleteUser,
   onUpdateUser,
   onUpdateUserRoles,
-  onResetUserTotp,
   currentUserId,
   permissions,
   roles,
@@ -338,8 +329,6 @@ const useUserManagementController = ({
     initialEditAssignedRoleIds,
     initialEditPrimaryRoleId,
     editIsDisabled,
-    totpResetUser,
-    isResettingTotp,
   } = state;
 
   const canCreateUsers = hasPermission(
@@ -683,32 +672,6 @@ const useUserManagementController = ({
       .finally(() => {
         dispatch({ type: 'set', values: { isLoadingEditRoles: false } });
       });
-  };
-
-  const openTotpResetDialog = (user: User) => {
-    dispatch({ type: 'set', values: { totpResetUser: user, totpResetError: '' } });
-  };
-
-  const closeTotpResetDialog = () => {
-    if (isResettingTotp) return;
-    dispatch({ type: 'set', values: { totpResetUser: null, totpResetError: '' } });
-  };
-
-  const confirmTotpReset = async () => {
-    if (!totpResetUser) return;
-    dispatch({ type: 'set', values: { isResettingTotp: true, totpResetError: '' } });
-    try {
-      await onResetUserTotp(totpResetUser.id);
-      dispatch({ type: 'set', values: { totpResetUser: null } });
-      toastSuccess(t('hr:totpReset.success'));
-    } catch (err) {
-      dispatch({
-        type: 'set',
-        values: { totpResetError: (err as Error).message || t('common:messages.errorOccurred') },
-      });
-    } finally {
-      dispatch({ type: 'set', values: { isResettingTotp: false } });
-    }
   };
 
   const closeEditModal = () => {
@@ -1086,27 +1049,6 @@ const useUserManagementController = ({
                   </TooltipTrigger>
                   <TooltipContent>{t('hr:workforce.editUser')}</TooltipContent>
                 </Tooltip>
-                {row.employeeType === 'app_user' && !isProviderManagedIdentity(row) && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="inline-flex">
-                        <button
-                          type="button"
-                          aria-label={t('hr:totpReset.action')}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openTotpResetDialog(row);
-                          }}
-                          disabled={row.id === currentUserId}
-                          className="text-zinc-400 hover:text-praetor disabled:opacity-0 transition-colors p-2"
-                        >
-                          <i className="fa-solid fa-shield-halved"></i>
-                        </button>
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent>{t('hr:totpReset.action')}</TooltipContent>
-                  </Tooltip>
-                )}
                 {row.isDisabled ? (
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -1187,8 +1129,6 @@ const useUserManagementController = ({
     closeAssignments,
     closeCreateModal,
     closeEditModal,
-    closeTotpResetDialog,
-    confirmTotpReset,
     currentUserId,
     dispatch,
     editIdentityReadOnly,
@@ -1233,7 +1173,6 @@ const UserManagementLayout: React.FC<{ controller: UserManagementController }> =
 }) => (
   <div className="space-y-6">
     <UserDeleteDialog controller={controller} />
-    <UserTotpResetDialog controller={controller} />
     <UserEditModal controller={controller} />
     <UserCreateDialog controller={controller} />
     <UserCreateButton controller={controller} />
@@ -1268,45 +1207,6 @@ const UserDeleteDialog: React.FC<{ controller: UserManagementController }> = ({ 
         <Button type="button" variant="destructive" onClick={controller.handleDelete}>
           <Trash2 data-icon="inline-start" aria-hidden="true" />
           {controller.t('hr:workforce.yesDelete')}
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
-);
-
-const UserTotpResetDialog: React.FC<{ controller: UserManagementController }> = ({
-  controller,
-}) => (
-  <Dialog
-    open={Boolean(controller.state.totpResetUser)}
-    onOpenChange={(open) => {
-      if (!open) controller.closeTotpResetDialog();
-    }}
-  >
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>{controller.t('hr:totpReset.confirmTitle')}</DialogTitle>
-        <DialogDescription>
-          {controller.t('hr:totpReset.confirmDescription', {
-            name: controller.state.totpResetUser?.name,
-          })}
-        </DialogDescription>
-      </DialogHeader>
-      {controller.state.totpResetError && (
-        <p className="text-sm text-destructive">{controller.state.totpResetError}</p>
-      )}
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={controller.closeTotpResetDialog}>
-          {controller.t('common:buttons.cancel')}
-        </Button>
-        <Button
-          type="button"
-          onClick={controller.confirmTotpReset}
-          disabled={controller.state.isResettingTotp}
-        >
-          {controller.state.isResettingTotp
-            ? controller.t('common:buttons.saving')
-            : controller.t('hr:totpReset.confirm')}
         </Button>
       </DialogFooter>
     </DialogContent>

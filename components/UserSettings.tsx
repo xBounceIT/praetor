@@ -1,4 +1,3 @@
-import { REGEXP_ONLY_DIGITS } from 'input-otp';
 import {
   AlertCircle,
   CalendarDays,
@@ -16,7 +15,6 @@ import {
   RefreshCw,
   Save,
   Shield,
-  ShieldCheck,
   Sun,
   SunMoon,
   Trash2,
@@ -26,9 +24,6 @@ import type React from 'react';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { siModelcontextprotocol } from 'simple-icons';
-import TotpSetupWizard from '@/components/TotpSetupWizard';
-import { Alert, AlertTitle } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -52,7 +47,6 @@ import {
 } from '@/components/ui/dialog';
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Select,
@@ -64,7 +58,6 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { ApiError } from '@/services/api/client';
 import praetorFaviconUrl from '../praetor-favicon.png';
 import type {
   CreatedMcpToken,
@@ -76,7 +69,6 @@ import type {
   Settings,
 } from '../services/api';
 import type { UserAuthMethod } from '../types';
-import { downloadTextFile } from '../utils/download';
 import { applyLanguagePreference } from '../utils/language';
 import { applyTheme, getTheme, THEMES, type Theme } from '../utils/theme';
 
@@ -93,34 +85,12 @@ export interface UserSettingsProps {
   onSelectedTabChange?: (tab: UserSettingsTab) => void;
   onUpdate: (updates: Partial<Settings>) => void;
   onUpdatePassword: (currentPassword: string, newPassword: string) => Promise<void>;
-  // Takes the account password for step-up re-auth (a logged-in caller must re-confirm their
-  // identity before enrolling a second factor).
-  onTotpSetup: (password: string) => Promise<{
-    secret: string;
-    otpauthUri: string;
-    qrDataUri: string;
-    backupCodes: string[];
-  }>;
-  onTotpConfirm: (code: string) => Promise<void>;
-  onTotpDisable: (password: string, code: string) => Promise<void>;
-  onRegenerateTotpBackupCodes: (
-    password: string,
-    code: string,
-  ) => Promise<{ backupCodes: string[] }>;
-  onGetTotpStatus: () => Promise<{
-    enabled: boolean;
-    applicable: boolean;
-    featureEnabled: boolean;
-    required: boolean;
-  }>;
   onListMcpTokens: () => Promise<McpToken[]>;
   onCreateMcpToken: (name: string, scope: McpTokenScope) => Promise<CreatedMcpToken>;
   onRevokeMcpToken: (id: string) => Promise<unknown>;
   onGetPersonalAccessToken: () => Promise<PersonalAccessToken>;
   onRenewPersonalAccessToken: () => Promise<PersonalAccessToken>;
 }
-
-const TOTP_CODE_LENGTH = 6;
 
 type LanguagePreference = NonNullable<Settings['language']>;
 type ThemeSwatchVariant = 'default' | 'praetor';
@@ -254,13 +224,6 @@ const RIL_WEEKDAY_KEYS: readonly RilWeekday[] = [
 
 export type UserSettingsTab = 'profile' | 'appearance' | 'language' | 'security' | 'mcp' | 'ril';
 
-type TotpStatus = {
-  enabled: boolean;
-  applicable: boolean;
-  featureEnabled: boolean;
-  required: boolean;
-};
-
 type StateUpdate<T> = T | ((prev: T) => T);
 
 type UserSettingsState = {
@@ -290,23 +253,6 @@ type UserSettingsState = {
   isLoadingToken: boolean;
   isRenewingToken: boolean;
   tokenError: string;
-  totpStatus: TotpStatus | null;
-  isLoadingTotpStatus: boolean;
-  totpStatusError: string;
-  isTotpSetupOpen: boolean;
-  totpSetupPassword: string;
-  totpSetupReauthDone: boolean;
-  isDisableDialogOpen: boolean;
-  disablePassword: string;
-  disableCode: string;
-  isDisablingTotp: boolean;
-  disableError: string;
-  isRegenerateDialogOpen: boolean;
-  regenerateCode: string;
-  regeneratePassword: string;
-  isRegeneratingCodes: boolean;
-  regenerateError: string;
-  regeneratedBackupCodes: string[] | null;
 };
 
 type UserSettingsStateValue = UserSettingsState[keyof UserSettingsState];
@@ -319,13 +265,6 @@ type UserSettingsAction =
       update: UserSettingsStateUpdater;
     }
   | { type: 'patch'; values: Partial<UserSettingsState> };
-
-type TwoFactorViewState = {
-  isFeatureDisabled: boolean;
-  isIdpManagedTotp: boolean;
-  isTotpEnabled: boolean;
-  isTotpRequired: boolean;
-};
 
 const resolveStateUpdate = <T,>(current: T, update: StateUpdate<T>): T =>
   typeof update === 'function' ? (update as (prev: T) => T)(current) : update;
@@ -357,23 +296,6 @@ const createUserSettingsInitialState = (settings: Settings): UserSettingsState =
   isLoadingToken: false,
   isRenewingToken: false,
   tokenError: '',
-  totpStatus: null,
-  isLoadingTotpStatus: false,
-  totpStatusError: '',
-  isTotpSetupOpen: false,
-  totpSetupPassword: '',
-  totpSetupReauthDone: false,
-  isDisableDialogOpen: false,
-  disablePassword: '',
-  disableCode: '',
-  isDisablingTotp: false,
-  disableError: '',
-  isRegenerateDialogOpen: false,
-  regenerateCode: '',
-  regeneratePassword: '',
-  isRegeneratingCodes: false,
-  regenerateError: '',
-  regeneratedBackupCodes: null,
 });
 
 const userSettingsReducer = (
@@ -405,11 +327,6 @@ const useUserSettingsController = ({
   onSelectedTabChange,
   onUpdate,
   onUpdatePassword,
-  onTotpSetup,
-  onTotpConfirm,
-  onTotpDisable,
-  onRegenerateTotpBackupCodes,
-  onGetTotpStatus,
   onListMcpTokens,
   onCreateMcpToken,
   onRevokeMcpToken,
@@ -461,23 +378,6 @@ const useUserSettingsController = ({
     isLoadingToken,
     isRenewingToken,
     tokenError,
-    totpStatus,
-    isLoadingTotpStatus,
-    totpStatusError,
-    isTotpSetupOpen,
-    totpSetupPassword,
-    totpSetupReauthDone,
-    isDisableDialogOpen,
-    disablePassword,
-    disableCode,
-    isDisablingTotp,
-    disableError,
-    isRegenerateDialogOpen,
-    regenerateCode,
-    regeneratePassword,
-    isRegeneratingCodes,
-    regenerateError,
-    regeneratedBackupCodes,
   } = userSettingsState;
   const activeTab = selectedTab ?? internalActiveTab;
   const setFullName = useCallback(
@@ -586,76 +486,6 @@ const useUserSettingsController = ({
     (update: StateUpdate<string>) => setUserSettingsField('tokenError', update),
     [setUserSettingsField],
   );
-  const setTotpStatus = useCallback(
-    (update: StateUpdate<TotpStatus | null>) => setUserSettingsField('totpStatus', update),
-    [setUserSettingsField],
-  );
-  const setIsLoadingTotpStatus = useCallback(
-    (update: StateUpdate<boolean>) => setUserSettingsField('isLoadingTotpStatus', update),
-    [setUserSettingsField],
-  );
-  const setTotpStatusError = useCallback(
-    (update: StateUpdate<string>) => setUserSettingsField('totpStatusError', update),
-    [setUserSettingsField],
-  );
-  const setIsTotpSetupOpen = useCallback(
-    (update: StateUpdate<boolean>) => setUserSettingsField('isTotpSetupOpen', update),
-    [setUserSettingsField],
-  );
-  const setTotpSetupPassword = useCallback(
-    (update: StateUpdate<string>) => setUserSettingsField('totpSetupPassword', update),
-    [setUserSettingsField],
-  );
-  const setTotpSetupReauthDone = useCallback(
-    (update: StateUpdate<boolean>) => setUserSettingsField('totpSetupReauthDone', update),
-    [setUserSettingsField],
-  );
-  const setIsDisableDialogOpen = useCallback(
-    (update: StateUpdate<boolean>) => setUserSettingsField('isDisableDialogOpen', update),
-    [setUserSettingsField],
-  );
-  const setDisablePassword = useCallback(
-    (update: StateUpdate<string>) => setUserSettingsField('disablePassword', update),
-    [setUserSettingsField],
-  );
-  const setDisableCode = useCallback(
-    (update: StateUpdate<string>) => setUserSettingsField('disableCode', update),
-    [setUserSettingsField],
-  );
-  const setIsDisablingTotp = useCallback(
-    (update: StateUpdate<boolean>) => setUserSettingsField('isDisablingTotp', update),
-    [setUserSettingsField],
-  );
-  const setDisableError = useCallback(
-    (update: StateUpdate<string>) => setUserSettingsField('disableError', update),
-    [setUserSettingsField],
-  );
-  const setIsRegenerateDialogOpen = useCallback(
-    (update: StateUpdate<boolean>) => setUserSettingsField('isRegenerateDialogOpen', update),
-    [setUserSettingsField],
-  );
-  const setRegenerateCode = useCallback(
-    (update: StateUpdate<string>) => setUserSettingsField('regenerateCode', update),
-    [setUserSettingsField],
-  );
-  const setRegeneratePassword = useCallback(
-    (update: StateUpdate<string>) => setUserSettingsField('regeneratePassword', update),
-    [setUserSettingsField],
-  );
-  const setIsRegeneratingCodes = useCallback(
-    (update: StateUpdate<boolean>) => setUserSettingsField('isRegeneratingCodes', update),
-    [setUserSettingsField],
-  );
-  const setRegenerateError = useCallback(
-    (update: StateUpdate<string>) => setUserSettingsField('regenerateError', update),
-    [setUserSettingsField],
-  );
-  const setRegeneratedBackupCodes = useCallback(
-    (update: StateUpdate<string[] | null>) =>
-      setUserSettingsField('regeneratedBackupCodes', update),
-    [setUserSettingsField],
-  );
-
   const showRilPreferences = rilTransferOptions.length > 0;
   // Tail of the weekday-default save chain: each update waits for the previous one so two quick
   // edits can't land out of order and overwrite the server with a stale map.
@@ -694,9 +524,6 @@ const useUserSettingsController = ({
   const tokenLoadInFlightRef = useRef(false);
   const isMountedRef = useRef(true);
 
-  // Two-factor authentication state. Status is loaded lazily when the Security
-  // tab opens (mirroring the PAT loader below).
-  const totpStatusInFlightRef = useRef(false);
   useEffect(
     () => () => {
       isMountedRef.current = false;
@@ -738,126 +565,6 @@ const useUserSettingsController = ({
     setPersonalAccessToken,
     setTokenError,
   ]);
-
-  const loadTotpStatus = useCallback(async () => {
-    if (totpStatusInFlightRef.current) return;
-    totpStatusInFlightRef.current = true;
-    setIsLoadingTotpStatus(true);
-    setTotpStatusError('');
-    try {
-      const status = await onGetTotpStatus();
-      if (isMountedRef.current) setTotpStatus(status);
-    } catch (err: unknown) {
-      console.error('Failed to load two-factor status:', err);
-      if (isMountedRef.current) {
-        setTotpStatusError(
-          (err as Error).message || translateRef.current('security.tokenLoadFailed'),
-        );
-      }
-    } finally {
-      totpStatusInFlightRef.current = false;
-      if (isMountedRef.current) setIsLoadingTotpStatus(false);
-    }
-  }, [onGetTotpStatus, setIsLoadingTotpStatus, setTotpStatus, setTotpStatusError]);
-
-  // Lazily load the 2FA status the first time the Security tab is opened.
-  useEffect(() => {
-    if (activeTab !== 'security' || totpStatus || totpStatusInFlightRef.current) return;
-    void loadTotpStatus();
-  }, [activeTab, totpStatus, loadTotpStatus]);
-
-  const handleTotpSetupFinished = useCallback(() => {
-    setIsTotpSetupOpen(false);
-    setTotpStatus((prev) => (prev ? { ...prev, enabled: true } : prev));
-    void loadTotpStatus();
-  }, [loadTotpStatus, setIsTotpSetupOpen, setTotpStatus]);
-
-  const handleDisableTotp = useCallback(
-    (event: React.FormEvent) => {
-      event.preventDefault();
-      if (isDisablingTotp) return;
-      setIsDisablingTotp(true);
-      setDisableError('');
-      void onTotpDisable(disablePassword, disableCode.trim())
-        .then(() => {
-          if (!isMountedRef.current) return;
-          setIsDisableDialogOpen(false);
-          setDisablePassword('');
-          setDisableCode('');
-          setTotpStatus((prev) => (prev ? { ...prev, enabled: false } : prev));
-          void loadTotpStatus();
-        })
-        .catch((err: unknown) => {
-          console.error('Failed to disable two-factor authentication:', err);
-          if (!isMountedRef.current) return;
-          const isInvalidCode = err instanceof ApiError && err.errorCode === 'invalid_totp_code';
-          setDisableError(
-            isInvalidCode
-              ? t('twoFactor.invalidCode')
-              : (err as Error).message || t('common:messages.errorOccurred'),
-          );
-        })
-        .finally(() => {
-          if (isMountedRef.current) setIsDisablingTotp(false);
-        });
-    },
-    [
-      disableCode,
-      disablePassword,
-      isDisablingTotp,
-      loadTotpStatus,
-      onTotpDisable,
-      setDisableCode,
-      setDisableError,
-      setDisablePassword,
-      setIsDisableDialogOpen,
-      setIsDisablingTotp,
-      setTotpStatus,
-      t,
-    ],
-  );
-
-  const handleRegenerateBackupCodes = useCallback(
-    async (event: React.FormEvent) => {
-      event.preventDefault();
-      if (isRegeneratingCodes) return;
-      if (!regeneratePassword || regenerateCode.length !== TOTP_CODE_LENGTH) return;
-      setIsRegeneratingCodes(true);
-      setRegenerateError('');
-      try {
-        const result = await onRegenerateTotpBackupCodes(regeneratePassword, regenerateCode);
-        if (isMountedRef.current) setRegeneratedBackupCodes(result.backupCodes);
-      } catch (err: unknown) {
-        console.error('Failed to regenerate backup codes:', err);
-        if (!isMountedRef.current) return;
-        const isInvalidCode = err instanceof ApiError && err.errorCode === 'invalid_totp_code';
-        setRegenerateError(
-          isInvalidCode
-            ? t('twoFactor.invalidCode')
-            : (err as Error).message || t('common:messages.errorOccurred'),
-        );
-        setRegenerateCode('');
-      } finally {
-        if (isMountedRef.current) setIsRegeneratingCodes(false);
-      }
-    },
-    [
-      isRegeneratingCodes,
-      onRegenerateTotpBackupCodes,
-      regenerateCode,
-      regeneratePassword,
-      setIsRegeneratingCodes,
-      setRegenerateCode,
-      setRegeneratedBackupCodes,
-      setRegenerateError,
-      t,
-    ],
-  );
-
-  const downloadBackupCodes = useCallback((codes: string[]) => {
-    if (codes.length === 0) return;
-    downloadTextFile('praetor-backup-codes.txt', `${codes.join('\n')}\n`);
-  }, []);
 
   const handleThemeChange = (theme: Theme) => {
     if (theme === currentTheme) return;
@@ -1072,44 +779,30 @@ const useUserSettingsController = ({
     confirmPassword,
     currentPassword,
     currentTheme,
-    disableCode,
-    disableError,
-    disablePassword,
-    downloadBackupCodes,
     email,
     formatPersonalAccessTokenDate,
     fullName,
     handleCreateMcpToken,
-    handleDisableTotp,
     handleLanguageChange,
     handlePasswordUpdate,
-    handleRegenerateBackupCodes,
     handleRenewPersonalAccessToken,
     handleRevokeMcpToken,
     handleSave,
     handleTabChange,
     handleThemeChange,
-    handleTotpSetupFinished,
     handleWeekdayTransferChange,
     hasChanges,
     identityProviderLabel,
     isCreatingMcpToken,
-    isDisableDialogOpen,
-    isDisablingTotp,
     isLoading,
     isLoadingMcpTokens,
     isLoadingToken,
-    isLoadingTotpStatus,
     isLocalAuth,
-    isRegenerateDialogOpen,
-    isRegeneratingCodes,
     isRenewingToken,
     isSaved,
     isSaving,
     isSavingPassword,
-    isTotpSetupOpen,
     language,
-    loadTotpStatus,
     mcpEndpointUrl,
     mcpError,
     mcpSetupPrompt,
@@ -1117,48 +810,26 @@ const useUserSettingsController = ({
     mcpTokenScope,
     mcpTokens,
     newPassword,
-    onTotpConfirm,
-    onTotpSetup,
     passwordError,
     passwordSuccess,
     personalAccessToken,
     rawMcpToken,
-    regenerateCode,
-    regeneratePassword,
-    regenerateError,
-    regeneratedBackupCodes,
     revokingMcpTokenId,
     rilTransferOptions,
     rilWeekdayDefs,
     rilWeekdayTransferDefaults,
     setConfirmPassword,
     setCurrentPassword,
-    setDisableCode,
-    setDisableError,
-    setDisablePassword,
     setEmail,
     setFullName,
-    setIsDisableDialogOpen,
-    setIsRegenerateDialogOpen,
-    setIsTotpSetupOpen,
     setMcpTokenName,
     setMcpTokenScope,
     setNewPassword,
-    setRegenerateCode,
-    setRegeneratePassword,
-    setRegenerateError,
-    setRegeneratedBackupCodes,
     setTokenError,
-    setTotpSetupPassword,
-    setTotpSetupReauthDone,
     showRilPreferences,
     t,
     tokenDisplayValue,
     tokenError,
-    totpSetupPassword,
-    totpSetupReauthDone,
-    totpStatus,
-    totpStatusError,
   };
 };
 
@@ -1501,7 +1172,6 @@ const SecuritySettingsPanel: React.FC<{ controller: UserSettingsController }> = 
 }) => (
   <div className="space-y-6">
     <PasswordSettingsCard controller={controller} />
-    <TwoFactorSettingsCard controller={controller} />
     <PersonalAccessTokenCard controller={controller} />
   </div>
 );
@@ -1608,489 +1278,6 @@ const PasswordSubmitButton: React.FC<{ controller: UserSettingsController }> = (
     </Button>
   );
 };
-
-const TwoFactorSettingsCard: React.FC<{ controller: UserSettingsController }> = ({
-  controller,
-}) => {
-  const twoFactorView: TwoFactorViewState = {
-    isIdpManagedTotp:
-      controller.authMethod === 'oidc' ||
-      controller.authMethod === 'saml' ||
-      controller.totpStatus?.applicable === false,
-    isTotpEnabled: controller.totpStatus?.enabled === true,
-    isFeatureDisabled:
-      controller.totpStatus?.featureEnabled === false && !controller.totpStatus.enabled,
-    isTotpRequired: controller.totpStatus?.required === true,
-  };
-
-  return (
-    <Card className="gap-0 overflow-hidden rounded-lg border-border bg-background py-0">
-      <CardHeader className="border-b border-border bg-muted/40 px-6 py-4 [.border-b]:pb-4">
-        <CardTitle className="flex items-center gap-3 text-base">
-          <ShieldCheck aria-hidden="true" className="size-4 text-praetor" />
-          {controller.t('twoFactor.title')}
-        </CardTitle>
-        <CardDescription>{controller.t('twoFactor.description')}</CardDescription>
-        {controller.totpStatus &&
-          !twoFactorView.isIdpManagedTotp &&
-          !twoFactorView.isFeatureDisabled && (
-            <CardAction>
-              <Badge variant={twoFactorView.isTotpEnabled ? 'default' : 'secondary'}>
-                {twoFactorView.isTotpEnabled
-                  ? controller.t('twoFactor.statusEnabled')
-                  : controller.t('twoFactor.statusDisabled')}
-              </Badge>
-            </CardAction>
-          )}
-      </CardHeader>
-      <CardContent className="space-y-4 p-6">
-        <TwoFactorCardContent controller={controller} view={twoFactorView} />
-      </CardContent>
-    </Card>
-  );
-};
-
-const TwoFactorCardContent: React.FC<{
-  controller: UserSettingsController;
-  view: TwoFactorViewState;
-}> = ({ controller, view }) => {
-  if (view.isIdpManagedTotp) return <TwoFactorInfo controller={controller} kind="idp" />;
-  if (controller.isLoadingTotpStatus && !controller.totpStatus) {
-    return (
-      <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-        <Loader2 aria-hidden="true" className="size-4 animate-spin" />
-        {controller.t('common:states.loading')}
-      </div>
-    );
-  }
-  if (controller.totpStatusError) return <TwoFactorStatusError controller={controller} />;
-  if (view.isFeatureDisabled) return <TwoFactorInfo controller={controller} kind="disabled" />;
-  if (view.isTotpEnabled) {
-    return <TwoFactorEnabledActions controller={controller} isTotpRequired={view.isTotpRequired} />;
-  }
-  return <TwoFactorSetupAction controller={controller} isTotpRequired={view.isTotpRequired} />;
-};
-
-const TwoFactorInfo: React.FC<{ controller: UserSettingsController; kind: 'idp' | 'disabled' }> = ({
-  controller,
-  kind,
-}) => (
-  <output
-    aria-live="polite"
-    className="flex w-full items-start gap-3 rounded-md border border-border bg-muted/40 p-4 text-sm text-muted-foreground"
-  >
-    <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-    <div className="space-y-1">
-      <p className="font-medium text-foreground">
-        {kind === 'idp'
-          ? controller.t('twoFactor.idpManagedTitle')
-          : controller.t('twoFactor.disabledByAdminTitle', 'Two-factor authentication is off')}
-      </p>
-      <p>
-        {kind === 'idp'
-          ? controller.t('twoFactor.idpManagedDescription')
-          : controller.t(
-              'twoFactor.disabledByAdminDescription',
-              'Two-factor authentication is currently turned off for your organization. It cannot be set up until an administrator enables it.',
-            )}
-      </p>
-    </div>
-  </output>
-);
-
-const TwoFactorStatusError: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <div className="space-y-3">
-    <div className="rounded-md border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive">
-      {controller.totpStatusError}
-    </div>
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      onClick={() => void controller.loadTotpStatus()}
-      disabled={controller.isLoadingTotpStatus}
-    >
-      <RefreshCw
-        aria-hidden="true"
-        className={controller.isLoadingTotpStatus ? 'animate-spin' : undefined}
-      />
-      {controller.t('common:buttons.retry', { defaultValue: 'Retry' })}
-    </Button>
-  </div>
-);
-
-const TwoFactorEnabledActions: React.FC<{
-  controller: UserSettingsController;
-  isTotpRequired: boolean;
-}> = ({ controller, isTotpRequired }) => (
-  <div className="space-y-4">
-    {isTotpRequired && (
-      <p className="text-sm text-muted-foreground">
-        {controller.t(
-          'twoFactor.requiredByOrg',
-          'Two-factor authentication is required for your role. You can regenerate backup codes, but it cannot be turned off.',
-        )}
-      </p>
-    )}
-    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-      {!isTotpRequired && <DisableTotpDialog controller={controller} />}
-      <RegenerateBackupCodesDialog controller={controller} />
-    </div>
-  </div>
-);
-
-const DisableTotpDialog: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <Dialog
-    open={controller.isDisableDialogOpen}
-    onOpenChange={(open) => {
-      controller.setIsDisableDialogOpen(open);
-      if (!open) {
-        controller.setDisablePassword('');
-        controller.setDisableCode('');
-        controller.setDisableError('');
-      }
-    }}
-  >
-    <DialogTrigger asChild>
-      <Button type="button" variant="destructive">
-        <Lock aria-hidden="true" />
-        {controller.t('twoFactor.disable')}
-      </Button>
-    </DialogTrigger>
-    <DialogContent>
-      <form onSubmit={controller.handleDisableTotp}>
-        <DialogHeader>
-          <DialogTitle>{controller.t('twoFactor.disableTitle')}</DialogTitle>
-          <DialogDescription>{controller.t('twoFactor.disableDescription')}</DialogDescription>
-        </DialogHeader>
-        <DisableTotpFields controller={controller} />
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline" disabled={controller.isDisablingTotp}>
-              {controller.t('twoFactor.cancel')}
-            </Button>
-          </DialogClose>
-          <Button
-            type="submit"
-            variant="destructive"
-            disabled={
-              controller.isDisablingTotp ||
-              !controller.disableCode.trim() ||
-              (controller.isLocalAuth && !controller.disablePassword.trim())
-            }
-          >
-            {controller.isDisablingTotp ? (
-              <>
-                <Loader2 aria-hidden="true" className="animate-spin" />
-                {controller.t('twoFactor.verifying')}
-              </>
-            ) : (
-              controller.t('twoFactor.confirmDisable')
-            )}
-          </Button>
-        </DialogFooter>
-      </form>
-    </DialogContent>
-  </Dialog>
-);
-
-const DisableTotpFields: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <div className="space-y-4 py-4">
-    {controller.disableError && (
-      <Alert variant="destructive">
-        <AlertCircle aria-hidden="true" />
-        <AlertTitle>{controller.disableError}</AlertTitle>
-      </Alert>
-    )}
-    {controller.isLocalAuth && (
-      <Field>
-        <FieldLabel htmlFor="totp-disable-password" required>
-          {controller.t('twoFactor.disablePasswordLabel')}
-        </FieldLabel>
-        <Input
-          id="totp-disable-password"
-          type="password"
-          value={controller.disablePassword}
-          onChange={(event) => {
-            controller.setDisablePassword(event.target.value);
-            if (controller.disableError) controller.setDisableError('');
-          }}
-          placeholder="••••••••"
-          autoComplete="current-password"
-        />
-      </Field>
-    )}
-    <Field>
-      <FieldLabel htmlFor="totp-disable-code" required>
-        {controller.t('twoFactor.disableCodeLabel')}
-      </FieldLabel>
-      <Input
-        id="totp-disable-code"
-        autoComplete="one-time-code"
-        value={controller.disableCode}
-        onChange={(event) => {
-          controller.setDisableCode(event.target.value);
-          if (controller.disableError) controller.setDisableError('');
-        }}
-        placeholder="123456"
-        className="font-mono tracking-[0.3em]"
-      />
-    </Field>
-  </div>
-);
-
-const RegenerateBackupCodesDialog: React.FC<{ controller: UserSettingsController }> = ({
-  controller,
-}) => (
-  <Dialog
-    open={controller.isRegenerateDialogOpen}
-    onOpenChange={(open) => {
-      controller.setIsRegenerateDialogOpen(open);
-      if (!open) {
-        controller.setRegenerateCode('');
-        controller.setRegeneratePassword('');
-        controller.setRegenerateError('');
-        controller.setRegeneratedBackupCodes(null);
-      }
-    }}
-  >
-    <DialogTrigger asChild>
-      <Button type="button" variant="outline">
-        <RefreshCw aria-hidden="true" />
-        {controller.t('twoFactor.regenerateBackupCodes')}
-      </Button>
-    </DialogTrigger>
-    <DialogContent>
-      {controller.regeneratedBackupCodes ? (
-        <RegeneratedBackupCodes controller={controller} />
-      ) : (
-        <RegenerateBackupCodesForm controller={controller} />
-      )}
-    </DialogContent>
-  </Dialog>
-);
-
-const RegeneratedBackupCodes: React.FC<{ controller: UserSettingsController }> = ({
-  controller,
-}) => {
-  const codes = controller.regeneratedBackupCodes ?? [];
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2">
-          <ShieldCheck aria-hidden="true" className="size-5 text-primary" />
-          {controller.t('twoFactor.backupTitle')}
-        </DialogTitle>
-        <DialogDescription>{controller.t('twoFactor.backupInstructions')}</DialogDescription>
-      </DialogHeader>
-      <ul className="my-2 grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/40 p-4">
-        {codes.map((backupCode) => (
-          <li
-            key={backupCode}
-            className="rounded-md border border-border bg-background px-3 py-2 text-center font-mono text-sm tracking-[0.15em] text-foreground"
-          >
-            {backupCode}
-          </li>
-        ))}
-      </ul>
-      <DialogFooter>
-        <CopyButton
-          variant="outline"
-          value={codes.join('\n')}
-          label={controller.t('twoFactor.copyCodes')}
-          copiedLabel={controller.t('twoFactor.copyCodes')}
-        />
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => controller.downloadBackupCodes(codes)}
-        >
-          {controller.t('twoFactor.downloadCodes')}
-        </Button>
-        <DialogClose asChild>
-          <Button type="button">{controller.t('twoFactor.done')}</Button>
-        </DialogClose>
-      </DialogFooter>
-    </>
-  );
-};
-
-const RegenerateBackupCodesForm: React.FC<{ controller: UserSettingsController }> = ({
-  controller,
-}) => (
-  <form onSubmit={controller.handleRegenerateBackupCodes}>
-    <DialogHeader>
-      <DialogTitle>{controller.t('twoFactor.regenerateBackupCodes')}</DialogTitle>
-      <DialogDescription>{controller.t('twoFactor.enterCodeLabel')}</DialogDescription>
-    </DialogHeader>
-    <div className="flex flex-col items-center gap-4 py-4">
-      <Field>
-        <FieldLabel htmlFor="regenerate-password" required>
-          {controller.t('twoFactor.disablePasswordLabel')}
-        </FieldLabel>
-        <Input
-          id="regenerate-password"
-          type="password"
-          autoComplete="current-password"
-          value={controller.regeneratePassword}
-          onChange={(event) => controller.setRegeneratePassword(event.target.value)}
-        />
-      </Field>
-      <InputOTP
-        maxLength={TOTP_CODE_LENGTH}
-        value={controller.regenerateCode}
-        onChange={(value) => {
-          controller.setRegenerateCode(value);
-          if (controller.regenerateError) controller.setRegenerateError('');
-        }}
-        pattern={REGEXP_ONLY_DIGITS}
-        disabled={controller.isRegeneratingCodes}
-        aria-invalid={controller.regenerateError ? true : undefined}
-        aria-label={controller.t('twoFactor.enterCodeLabel')}
-        containerClassName="justify-center"
-      >
-        <InputOTPGroup>
-          {Array.from({ length: TOTP_CODE_LENGTH }, (_, index) => (
-            <InputOTPSlot
-              key={index}
-              index={index}
-              aria-invalid={controller.regenerateError ? true : undefined}
-            />
-          ))}
-        </InputOTPGroup>
-      </InputOTP>
-      {controller.regenerateError && (
-        <Alert variant="destructive">
-          <AlertCircle aria-hidden="true" />
-          <AlertTitle>{controller.regenerateError}</AlertTitle>
-        </Alert>
-      )}
-    </div>
-    <DialogFooter>
-      <DialogClose asChild>
-        <Button type="button" variant="outline" disabled={controller.isRegeneratingCodes}>
-          {controller.t('twoFactor.cancel')}
-        </Button>
-      </DialogClose>
-      <Button
-        type="submit"
-        disabled={
-          controller.isRegeneratingCodes ||
-          !controller.regeneratePassword ||
-          controller.regenerateCode.length !== TOTP_CODE_LENGTH
-        }
-      >
-        {controller.isRegeneratingCodes ? (
-          <>
-            <Loader2 aria-hidden="true" className="animate-spin" />
-            {controller.t('twoFactor.verifying')}
-          </>
-        ) : (
-          controller.t('twoFactor.regenerate')
-        )}
-      </Button>
-    </DialogFooter>
-  </form>
-);
-
-const TwoFactorSetupAction: React.FC<{
-  controller: UserSettingsController;
-  isTotpRequired: boolean;
-}> = ({ controller, isTotpRequired }) => (
-  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-    <p className="text-sm text-muted-foreground">
-      {isTotpRequired
-        ? controller.t(
-            'twoFactor.requiredByOrgSetup',
-            'Two-factor authentication is required for your role. Set it up now — you will be asked to complete it at your next sign-in otherwise.',
-          )
-        : controller.t('twoFactor.scanInstructions')}
-    </p>
-    <TotpSetupDialog controller={controller} />
-  </div>
-);
-
-const TotpSetupDialog: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <Dialog
-    open={controller.isTotpSetupOpen}
-    onOpenChange={(open) => {
-      controller.setIsTotpSetupOpen(open);
-      if (!open) {
-        controller.setTotpSetupPassword('');
-        controller.setTotpSetupReauthDone(false);
-      }
-    }}
-  >
-    <DialogTrigger asChild>
-      <Button type="button">
-        <ShieldCheck aria-hidden="true" />
-        {controller.t('twoFactor.setUp')}
-      </Button>
-    </DialogTrigger>
-    <DialogContent className="sm:max-w-md">
-      {controller.isTotpSetupOpen && !controller.totpSetupReauthDone ? (
-        <TotpSetupReauthForm controller={controller} />
-      ) : (
-        <TotpSetupWizardPane controller={controller} />
-      )}
-    </DialogContent>
-  </Dialog>
-);
-
-const TotpSetupReauthForm: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <form
-    onSubmit={(event) => {
-      event.preventDefault();
-      if (!controller.totpSetupPassword.trim()) return;
-      controller.setTotpSetupReauthDone(true);
-    }}
-  >
-    <DialogHeader>
-      <DialogTitle>{controller.t('twoFactor.reauthTitle')}</DialogTitle>
-      <DialogDescription>{controller.t('twoFactor.reauthDescription')}</DialogDescription>
-    </DialogHeader>
-    <div className="space-y-4 py-4">
-      <Field>
-        <FieldLabel htmlFor="totp-setup-password" required>
-          {controller.t('twoFactor.reauthPasswordLabel')}
-        </FieldLabel>
-        <Input
-          id="totp-setup-password"
-          type="password"
-          value={controller.totpSetupPassword}
-          onChange={(event) => controller.setTotpSetupPassword(event.target.value)}
-          placeholder="••••••••"
-          autoComplete="current-password"
-        />
-      </Field>
-    </div>
-    <DialogFooter>
-      <Button type="button" variant="outline" onClick={() => controller.setIsTotpSetupOpen(false)}>
-        {controller.t('twoFactor.cancel')}
-      </Button>
-      <Button type="submit" disabled={!controller.totpSetupPassword.trim()}>
-        {controller.t('twoFactor.continue')}
-      </Button>
-    </DialogFooter>
-  </form>
-);
-
-const TotpSetupWizardPane: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <>
-    <DialogHeader className="sr-only">
-      <DialogTitle>{controller.t('twoFactor.setupTitle')}</DialogTitle>
-      <DialogDescription>{controller.t('twoFactor.scanInstructions')}</DialogDescription>
-    </DialogHeader>
-    {controller.isTotpSetupOpen && (
-      <TotpSetupWizard
-        onSetup={() => controller.onTotpSetup(controller.totpSetupPassword)}
-        onConfirm={controller.onTotpConfirm}
-        onFinished={controller.handleTotpSetupFinished}
-        onCancel={() => controller.setIsTotpSetupOpen(false)}
-      />
-    )}
-  </>
-);
 
 const PersonalAccessTokenCard: React.FC<{ controller: UserSettingsController }> = ({
   controller,

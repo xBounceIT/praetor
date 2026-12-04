@@ -2,9 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, tes
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import * as realBetterAuth from '../../auth/betterAuth.ts';
 import * as realDrizzle from '../../db/drizzle.ts';
-import * as realAuthRepo from '../../repositories/authRepo.ts';
 import * as realClientsRepo from '../../repositories/clientsRepo.ts';
-import * as realGeneralSettingsRepo from '../../repositories/generalSettingsRepo.ts';
 import * as realPersonalAccessTokensRepo from '../../repositories/personalAccessTokensRepo.ts';
 import * as realProjectsRepo from '../../repositories/projectsRepo.ts';
 import * as realRolesRepo from '../../repositories/rolesRepo.ts';
@@ -32,7 +30,6 @@ process.env.ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || 'test-encryption-key-
 
 const usersRepoSnap = { ...realUsersRepo };
 const clientsRepoSnap = { ...realClientsRepo };
-const generalSettingsRepoSnap = { ...realGeneralSettingsRepo };
 const personalAccessTokensRepoSnap = { ...realPersonalAccessTokensRepo };
 const projectsRepoSnap = { ...realProjectsRepo };
 const tasksRepoSnap = { ...realTasksRepo };
@@ -56,7 +53,6 @@ const markPatUsedMock = mock(async () => undefined);
 // usersRepo
 const listAllForAdminMock = mock();
 const listScopedForManagerMock = mock();
-const listTotpExemptionOptionsMock = mock();
 const listResponsibleOptionsMock = mock();
 const isActiveAppUserMock = mock();
 const findCoreByIdMock = mock();
@@ -73,21 +69,8 @@ const getUserRoleIdsMock = mock();
 const canManageUserMock = mock();
 const lockByIdMock = mock();
 const getAssignmentsMock = mock();
-const disableTotpMock = mock();
 const betterAuthSnap = { ...realBetterAuth };
-const authRepoSnap = { ...realAuthRepo };
 const revokeUserCredentialsMock = mock();
-const getTotpStateMock = mock();
-const generalSettingsGetMock = mock<
-  () => Promise<{
-    enableTotp?: boolean;
-    enforceTotp?: boolean;
-    totpEnforcedRoleIds?: string[];
-    totpExemptRoleIds?: string[];
-    totpExemptUserIds?: string[];
-  } | null>
->(async () => null);
-
 // tracker catalog repos
 const listClientsMock = mock();
 const listClientsByIdsMock = mock();
@@ -104,9 +87,6 @@ const recalculateHourlyCostTimeEntriesMock = mock();
 // rolesRepo
 const rolesFindByIdMock = mock();
 const rolesFindExistingIdsMock = mock();
-// totpEnforcement (real service) gathers a user's assignable roles via this lookup; mock it so the
-// 2FA-enforcement decision is driven by the test's primary role/policy fixtures, not the live DB.
-const rolesListAvailableRolesForUserMock = mock();
 
 // ssoProvidersRepo
 
@@ -134,24 +114,15 @@ let routePlugin: FastifyPluginAsync;
 beforeAll(async () => {
   installAuthMiddlewareMock();
   const currentAuth = { ...realBetterAuth };
-  const currentAuthRepo = { ...realAuthRepo };
   mock.module('../../auth/betterAuth.ts', () => ({
     ...currentAuth,
     provisionAuthUser: async () => undefined,
   }));
-  mock.module('../../repositories/authRepo.ts', () => ({
-    ...currentAuthRepo,
-    clearTwoFactorEnrollment: disableTotpMock,
-    getTwoFactorEnabled: async (id: string, tx: unknown) =>
-      (await getTotpStateMock(id, tx))?.totpEnabled ?? false,
-  }));
-
   mock.module('../../repositories/usersRepo.ts', () => ({
     ...usersRepoSnap,
     findAuthUserById: findAuthUserByIdMock,
     listAllForAdmin: listAllForAdminMock,
     listScopedForManager: listScopedForManagerMock,
-    listTotpExemptionOptions: listTotpExemptionOptionsMock,
     listResponsibleOptions: listResponsibleOptionsMock,
     isActiveAppUser: isActiveAppUserMock,
     findCoreById: findCoreByIdMock,
@@ -201,11 +172,6 @@ beforeAll(async () => {
     userHasRole: userHasRoleMock,
     findById: rolesFindByIdMock,
     findExistingIds: rolesFindExistingIdsMock,
-    listAvailableRolesForUser: rolesListAvailableRolesForUserMock,
-  }));
-  mock.module('../../repositories/generalSettingsRepo.ts', () => ({
-    ...generalSettingsRepoSnap,
-    get: generalSettingsGetMock,
   }));
   mock.module('../../repositories/settingsRepo.ts', () => ({
     ...settingsRepoSnap,
@@ -243,13 +209,11 @@ beforeAll(async () => {
 afterAll(() => {
   restoreAuthMiddlewareMock();
   mock.module('../../auth/betterAuth.ts', () => betterAuthSnap);
-  mock.module('../../repositories/authRepo.ts', () => authRepoSnap);
   mock.module('../../repositories/usersRepo.ts', () => usersRepoSnap);
   mock.module('../../repositories/clientsRepo.ts', () => clientsRepoSnap);
   mock.module('../../repositories/projectsRepo.ts', () => projectsRepoSnap);
   mock.module('../../repositories/tasksRepo.ts', () => tasksRepoSnap);
   mock.module('../../repositories/rolesRepo.ts', () => rolesRepoSnap);
-  mock.module('../../repositories/generalSettingsRepo.ts', () => generalSettingsRepoSnap);
   mock.module('../../repositories/personalAccessTokensRepo.ts', () => personalAccessTokensRepoSnap);
   mock.module('../../repositories/settingsRepo.ts', () => settingsRepoSnap);
   mock.module(
@@ -367,7 +331,6 @@ const allMocks = [
   getRolePermissionsMock,
   listAllForAdminMock,
   listScopedForManagerMock,
-  listTotpExemptionOptionsMock,
   listResponsibleOptionsMock,
   isActiveAppUserMock,
   findCoreByIdMock,
@@ -388,10 +351,7 @@ const allMocks = [
   getUserRoleIdsMock,
   canManageUserMock,
   getAssignmentsMock,
-  disableTotpMock,
   revokeUserCredentialsMock,
-  getTotpStateMock,
-  generalSettingsGetMock,
   listClientsMock,
   listClientsByIdsMock,
   listProjectsForUserMock,
@@ -399,7 +359,6 @@ const allMocks = [
   listTasksForUserMock,
   rolesFindByIdMock,
   rolesFindExistingIdsMock,
-  rolesListAvailableRolesForUserMock,
   settingsUpsertForUserMock,
   userHasTopManagerRoleMock,
   syncTopManagerAssignmentsForUserMock,
@@ -433,11 +392,7 @@ beforeEach(async () => {
   recalculateHourlyCostTimeEntriesMock.mockResolvedValue(0);
   resetWithDbTransactionMock();
   logAuditMock.mockImplementation(async () => undefined);
-  getTotpStateMock.mockResolvedValue(null);
-  generalSettingsGetMock.mockResolvedValue(null);
   replaceUserRolesAndSetPrimaryMock.mockResolvedValue(undefined);
-  // No extra assignable roles by default — enforcement is driven by the user's primary role.
-  rolesListAvailableRolesForUserMock.mockResolvedValue([]);
   filterAssignedClientIdsMock.mockResolvedValue(new Set(['c1']));
   filterAssignedProjectIdsMock.mockResolvedValue(new Set(['p1']));
   filterAssignedTaskIdsMock.mockResolvedValue(new Set(['t1']));
@@ -697,56 +652,6 @@ describe('GET /api/users', () => {
       headers: adminAuth(),
     });
     expect(res.statusCode).toBe(403);
-  });
-});
-
-// =========================================================================
-// GET /api/users/totp-exemption-options - MFA exemption picker users
-// =========================================================================
-
-describe('GET /api/users/totp-exemption-options', () => {
-  test('200 with MFA settings update permission returns only minimal option fields', async () => {
-    getRolePermissionsMock.mockResolvedValue(['administration.general.update']);
-    const options = [
-      { id: 'u1', name: 'Alice Admin', username: 'alice', avatarInitials: 'AA' },
-      { id: 'u2', name: 'Bob User', username: 'bob', avatarInitials: 'BU' },
-    ];
-    listTotpExemptionOptionsMock.mockResolvedValue(options);
-
-    const res = await testApp.inject({
-      method: 'GET',
-      url: '/api/users/totp-exemption-options',
-      headers: adminAuth(),
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(JSON.parse(res.body)).toEqual(options);
-    expect(listTotpExemptionOptionsMock).toHaveBeenCalledTimes(1);
-    expect(listAllForAdminMock).not.toHaveBeenCalled();
-    expect(listScopedForManagerMock).not.toHaveBeenCalled();
-  });
-
-  test('403 without MFA settings update permission', async () => {
-    getRolePermissionsMock.mockResolvedValue(['administration.authentication.view']);
-
-    const res = await testApp.inject({
-      method: 'GET',
-      url: '/api/users/totp-exemption-options',
-      headers: adminAuth(),
-    });
-
-    expect(res.statusCode).toBe(403);
-    expect(listTotpExemptionOptionsMock).not.toHaveBeenCalled();
-  });
-
-  test('401 missing token', async () => {
-    const res = await testApp.inject({
-      method: 'GET',
-      url: '/api/users/totp-exemption-options',
-    });
-
-    expect(res.statusCode).toBe(401);
-    expect(listTotpExemptionOptionsMock).not.toHaveBeenCalled();
   });
 });
 
@@ -1895,46 +1800,6 @@ describe('PUT /api/users/:id', () => {
     expect(replaceUserRolesMock).not.toHaveBeenCalled();
   });
 
-  test('200 promoting to an admin role via PUT /:id revokes sessions when 2FA is enforced', async () => {
-    // The legacy single-role update path must also revoke a newly-admin user's sessions under
-    // enforcement — otherwise their pre-existing token keeps admin access without enrolling.
-    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
-    rolesFindByIdMock.mockResolvedValue({
-      id: 'admin',
-      name: 'Admin',
-      isSystem: true,
-      isAdmin: true,
-    });
-    updateUserDynamicMock.mockResolvedValue({ ...SAMPLE_USER_CORE, role: 'admin' });
-    findByIdMock.mockResolvedValue({ ...SAMPLE_USER_ROW, role: 'admin' });
-    generalSettingsGetMock.mockResolvedValue({
-      enableTotp: true,
-      enforceTotp: true,
-      totpEnforcedRoleIds: ['admin'],
-      totpExemptRoleIds: [],
-      totpExemptUserIds: [],
-    });
-    getTotpStateMock.mockResolvedValue({
-      totpSecret: null,
-      totpEnabled: false,
-      totpConfirmedAt: null,
-      totpBackupCodes: null,
-    });
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/users/u-target',
-      headers: adminAuth(),
-      payload: { role: 'admin' },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(replaceUserRolesMock).toHaveBeenCalledWith('u-target', ['admin'], TX_SENTINEL);
-    // Revocation runs inside the role-grant transaction (shared TX sentinel) so the grant and the
-    // credential revocation commit or roll back together.
-    expect(revokeUserCredentialsMock).toHaveBeenCalledWith('u-target', TX_SENTINEL);
-  });
-
   test('403 cannot change own role (audits the denial)', async () => {
     findCoreByIdMock.mockResolvedValue({
       ...SAMPLE_USER_CORE,
@@ -2613,174 +2478,6 @@ describe('PUT /api/users/:id', () => {
 });
 
 // =========================================================================
-// PUT /api/users/:id/auth-method
-// =========================================================================
-
-describe('POST /api/users/:id/2fa/reset', () => {
-  test('200 admin with all-scope resets TOTP: disables + revokes all credentials atomically', async () => {
-    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
-    disableTotpMock.mockResolvedValue(undefined);
-    revokeUserCredentialsMock.mockResolvedValue(undefined);
-
-    const res = await testApp.inject({
-      method: 'POST',
-      url: '/api/users/u-target/2fa/reset',
-      headers: adminAuth(),
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ ok: true });
-
-    // Recovery clears the target's enrollment AND revokes every live credential — both interactive
-    // sessions and PAT/MCP tokens (revokeUserCredentials bumps session_version AND token_version),
-    // so a surviving token can't keep admin API access if the reset leaves an enforced admin
-    // unenrolled. Both run inside the same withDbTransaction, landing with the shared TX sentinel.
-    expect(disableTotpMock).toHaveBeenCalledWith('u-target', TX_SENTINEL);
-    expect(revokeUserCredentialsMock).toHaveBeenCalledWith('u-target', TX_SENTINEL);
-
-    // Caller already holds administration.user_management_all.view, so the
-    // manager-scope fallback is short-circuited.
-    expect(canManageUserMock).not.toHaveBeenCalled();
-
-    expect(logAuditMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'user.totp_reset',
-        entityType: 'user',
-        entityId: 'u-target',
-        details: expect.objectContaining({ secondaryLabel: 'admin_reset' }),
-      }),
-    );
-  });
-
-  test('200 manager with scope over the target can reset (canManageUser consulted)', async () => {
-    findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
-    // No administration.user_management_all.view → falls through to canManageUser.
-    getRolePermissionsMock.mockResolvedValue([
-      'administration.user_management.update',
-      'administration.user_management.view',
-    ]);
-    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
-    canManageUserMock.mockResolvedValue(true);
-    disableTotpMock.mockResolvedValue(undefined);
-    revokeUserCredentialsMock.mockResolvedValue(undefined);
-
-    const res = await testApp.inject({
-      method: 'POST',
-      url: '/api/users/u-target/2fa/reset',
-      headers: managerAuth(),
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ ok: true });
-    expect(canManageUserMock).toHaveBeenCalledWith('u-target', MANAGER_USER.id);
-    expect(disableTotpMock).toHaveBeenCalledWith('u-target', TX_SENTINEL);
-    expect(revokeUserCredentialsMock).toHaveBeenCalledWith('u-target', TX_SENTINEL);
-  });
-
-  test('404 when the target user does not exist', async () => {
-    findCoreByIdMock.mockResolvedValue(null);
-
-    const res = await testApp.inject({
-      method: 'POST',
-      url: '/api/users/missing/2fa/reset',
-      headers: adminAuth(),
-    });
-
-    expect(res.statusCode).toBe(404);
-    expect(disableTotpMock).not.toHaveBeenCalled();
-    expect(revokeUserCredentialsMock).not.toHaveBeenCalled();
-    expect(logAuditMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'user.totp_reset.not_found',
-        entityType: 'user',
-        entityId: 'missing',
-      }),
-    );
-  });
-
-  test('403 caller lacking administration.user_management.update permission', async () => {
-    getRolePermissionsMock.mockResolvedValue(['administration.user_management.view']);
-
-    const res = await testApp.inject({
-      method: 'POST',
-      url: '/api/users/u-target/2fa/reset',
-      headers: adminAuth(),
-    });
-
-    expect(res.statusCode).toBe(403);
-    // Permission gate (requirePermission) rejects before the handler body runs.
-    expect(findCoreByIdMock).not.toHaveBeenCalled();
-    expect(disableTotpMock).not.toHaveBeenCalled();
-    expect(revokeUserCredentialsMock).not.toHaveBeenCalled();
-  });
-
-  test('403 non-all-scope caller without canManageUser over the target', async () => {
-    findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
-    getRolePermissionsMock.mockResolvedValue([
-      'administration.user_management.update',
-      'administration.user_management.view',
-    ]);
-    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
-    canManageUserMock.mockResolvedValue(false);
-
-    const res = await testApp.inject({
-      method: 'POST',
-      url: '/api/users/u-target/2fa/reset',
-      headers: managerAuth(),
-    });
-
-    expect(res.statusCode).toBe(403);
-    expect(disableTotpMock).not.toHaveBeenCalled();
-    expect(revokeUserCredentialsMock).not.toHaveBeenCalled();
-    expect(logAuditMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'user.totp_reset.denied',
-        entityType: 'user',
-        entityId: 'u-target',
-        details: expect.objectContaining({ secondaryLabel: 'cannot_manage_user' }),
-      }),
-    );
-  });
-
-  test('400 cannot reset your own two-factor authentication', async () => {
-    findCoreByIdMock.mockResolvedValue({ ...SAMPLE_USER_CORE, id: ADMIN_USER.id });
-
-    const res = await testApp.inject({
-      method: 'POST',
-      url: `/api/users/${ADMIN_USER.id}/2fa/reset`,
-      headers: adminAuth(),
-    });
-
-    expect(res.statusCode).toBe(400);
-    expect(JSON.parse(res.body).error).toBe('Cannot reset your own two-factor authentication');
-    expect(disableTotpMock).not.toHaveBeenCalled();
-    expect(revokeUserCredentialsMock).not.toHaveBeenCalled();
-  });
-
-  test('401 missing token', async () => {
-    const res = await testApp.inject({ method: 'POST', url: '/api/users/u-target/2fa/reset' });
-    expect(res.statusCode).toBe(401);
-  });
-
-  test('403 (PAT): a personal-access token cannot reset another user’s 2FA — session auth required', async () => {
-    // Clearing a target's second factor is a sensitive 2FA management action; a leaked PAT with
-    // user-management update permission must not be able to do it (mirrors /2fa/disable + regen).
-    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
-
-    const res = await testApp.inject({
-      method: 'POST',
-      url: '/api/users/u-target/2fa/reset',
-      headers: patHeader(),
-    });
-
-    expect(res.statusCode).toBe(403);
-    expect(JSON.parse(res.body).error).toBe('Session authentication required');
-    expect(disableTotpMock).not.toHaveBeenCalled();
-    expect(revokeUserCredentialsMock).not.toHaveBeenCalled();
-  });
-});
-
-// =========================================================================
 // GET /api/users/:id/roles
 // =========================================================================
 
@@ -2932,53 +2629,9 @@ describe('PUT /api/users/:id/roles', () => {
     expect(replaceUserRolesAndSetPrimaryMock).not.toHaveBeenCalled();
   });
 
-  test('200 granting an admin role to an unenrolled user revokes sessions when 2FA is enforced', async () => {
+  test('200 role change preserves existing sessions', async () => {
     findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
     rolesFindExistingIdsMock.mockResolvedValue(new Set(['user', 'admin']));
-    generalSettingsGetMock.mockResolvedValue({
-      enableTotp: true,
-      enforceTotp: true,
-      totpEnforcedRoleIds: ['admin'],
-      totpExemptRoleIds: [],
-      totpExemptUserIds: [],
-    });
-    getTotpStateMock.mockResolvedValue({
-      totpSecret: null,
-      totpEnabled: false,
-      totpConfirmedAt: null,
-      totpBackupCodes: null,
-    });
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/users/u-target/roles',
-      headers: adminAuth(),
-      payload: { roleIds: ['user', 'admin'], primaryRoleId: 'admin' },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(replaceUserRolesAndSetPrimaryMock).toHaveBeenCalledWith(
-      'u-target',
-      ['user', 'admin'],
-      'admin',
-      TX_SENTINEL,
-    );
-    // Primary role is now admin, the mandate is on, and they have no TOTP → revoke their
-    // credentials. This runs inside the same transaction as the role replacement (shared TX
-    // sentinel) so the grant and revocation commit or roll back together.
-    expect(revokeUserCredentialsMock).toHaveBeenCalledWith('u-target', TX_SENTINEL);
-  });
-
-  test('200 role change without enforcement does not revoke sessions', async () => {
-    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
-    rolesFindExistingIdsMock.mockResolvedValue(new Set(['user', 'admin']));
-    // generalSettingsGetMock defaults to null (enforcement off) — no revocation.
-    getTotpStateMock.mockResolvedValue({
-      totpSecret: null,
-      totpEnabled: false,
-      totpConfirmedAt: null,
-      totpBackupCodes: null,
-    });
 
     const res = await testApp.inject({
       method: 'PUT',

@@ -26,7 +26,6 @@ export const authUser = pgTable('auth_user', {
   banned: boolean('banned').default(false),
   banReason: text('ban_reason'),
   banExpires: authDate('ban_expires'),
-  twoFactorEnabled: boolean('two_factor_enabled').notNull().default(false),
 });
 
 export const authSession = pgTable(
@@ -44,7 +43,6 @@ export const authSession = pgTable(
     userAgent: text('user_agent'),
     impersonatedBy: text('impersonated_by'),
     activeRole: text('active_role'),
-    secondFactorVerified: boolean('second_factor_verified').notNull().default(false),
     lastActivityAt: authDate('last_activity_at').notNull().defaultNow(),
   },
   (table) => [index('auth_session_user_idx').on(table.userId)],
@@ -87,19 +85,6 @@ export const authVerification = pgTable(
   },
   (table) => [index('auth_verification_identifier_idx').on(table.identifier)],
 );
-
-export const authTwoFactor = pgTable('auth_two_factor', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .unique()
-    .references(() => authUser.id, { onDelete: 'cascade' }),
-  secret: text('secret').notNull(),
-  backupCodes: text('backup_codes').notNull(),
-  verified: boolean('verified').default(true),
-  failedVerificationCount: integer('failed_verification_count').default(0),
-  lockedUntil: authDate('locked_until'),
-});
 
 export const authRateLimit = pgTable('auth_rate_limit', {
   id: text('id').primaryKey(),

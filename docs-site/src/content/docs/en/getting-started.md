@@ -7,9 +7,9 @@ sidebar:
 
 ## Sign in
 
-Sign in with the email and password issued by your administrator, or choose the identity provider shown on the sign-in page. If your account uses two-factor authentication, enter the code from your authenticator app or one of your recovery codes.
+Sign in with the email and password issued by your administrator, or choose the identity provider shown on the sign-in page. If your provider requires an additional verification step, complete it on the provider’s sign-in page.
 
-For first startup on an empty database, the operator sets `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. Both variables can be cleared after the administrator has been created. See **Administration → Authentication** for provider and two-factor policies.
+For first startup on an empty database, the operator sets `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. Both variables can be cleared after the administrator has been created. See **Administration → Authentication** for configured providers and the inactivity timeout.
 
 ## Navigation
 

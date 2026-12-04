@@ -1,4 +1,3 @@
-import { APIError } from 'better-auth/api';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   authConfiguration,
@@ -19,7 +18,6 @@ import * as authRepo from '../repositories/authRepo.ts';
 import * as rolesRepo from '../repositories/rolesRepo.ts';
 import * as usersRepo from '../repositories/usersRepo.ts';
 import { recordFirstInteractiveLogin } from '../services/firstLogin.ts';
-import { isTotpFeatureEnabled, isTotpMandatory } from '../services/totpEnforcement.ts';
 import { logAudit } from '../utils/audit.ts';
 import { getRolePermissions, requestHasPermission } from '../utils/permissions.ts';
 import { LOGIN_RATE_LIMIT } from '../utils/rate-limit.ts';
@@ -30,11 +28,6 @@ const libraryRoutes = [
   ['POST', '/sign-in/email', 'Sign in with email and password'],
   ['POST', '/sign-out', 'Sign out and revoke browser sessions'],
   ['POST', '/change-password', 'Change the account password'],
-  ['POST', '/two-factor/enable', 'Begin authenticator enrollment'],
-  ['POST', '/two-factor/disable', 'Disable optional two-factor authentication'],
-  ['POST', '/two-factor/verify-totp', 'Verify an authenticator code'],
-  ['POST', '/two-factor/verify-backup-code', 'Verify a recovery code'],
-  ['POST', '/two-factor/generate-backup-codes', 'Regenerate recovery codes'],
   ['POST', '/sign-in/sso', 'Start single sign-on'],
   ['GET', '/sso/callback/:providerId', 'Complete OIDC sign-in'],
   ['GET', '/sso/saml2/sp/metadata', 'Read SAML service provider metadata'],
@@ -52,14 +45,6 @@ const publicDocumentation = (summary: string) => ({
   summary,
   security: [],
 });
-
-const needsSession = new Set([
-  '/change-password',
-  '/two-factor/enable',
-  '/two-factor/disable',
-  '/two-factor/generate-backup-codes',
-]);
-const verifiesFactor = new Set(['/two-factor/verify-totp', '/two-factor/verify-backup-code']);
 
 const isSsoConfiguredForPath = (path: string) => {
   const providers = publicSsoProviders();
@@ -82,7 +67,6 @@ const getDomainSessionUser = async (request: FastifyRequest) => {
     ...user,
     availableRoles,
     loginEmail,
-    twoFactorEnabled: request.auth?.twoFactorEnabled ?? false,
   };
 };
 
@@ -113,25 +97,6 @@ export default async function (fastify: FastifyInstance) {
         });
       }
       return getDomainSessionUser(request);
-    },
-  );
-
-  fastify.get(
-    '/mfa-policy',
-    {
-      schema: protectedDocumentation('Read the current two-factor policy'),
-      onRequest: [authenticateToken, requireSessionAuth],
-    },
-    async (request, reply) => {
-      const user = request.user;
-      if (!user) return reply.code(401).send({ error: 'Authentication required' });
-      const applicable = user.authMethod === 'local';
-      return {
-        enabled: request.auth?.twoFactorEnabled ?? false,
-        applicable,
-        featureEnabled: await isTotpFeatureEnabled(),
-        required: applicable && (await isTotpMandatory({ ...user, authMethod: 'local' })),
-      };
     },
   );
 
@@ -191,18 +156,13 @@ export default async function (fastify: FastifyInstance) {
 
   // Keep the existing longer window alongside Better Auth's short-window limits.
   const limitLogin = fastify.rateLimit(LOGIN_RATE_LIMIT);
-  const limitReauthentication = fastify.rateLimit(LOGIN_RATE_LIMIT);
   for (const [method, route, summary] of libraryRoutes) {
-    const requiresSession = needsSession.has(route);
-    const needsStepUp =
-      route === '/two-factor/disable' || route === '/two-factor/generate-backup-codes';
-    const rateLimit = route === '/sign-in/email' ? limitLogin : limitReauthentication;
-    const limitRequests = route === '/sign-in/email' || verifiesFactor.has(route) || needsStepUp;
+    const requiresSession = route === '/change-password';
     fastify.route({
       method,
       url: route,
       schema: requiresSession ? protectedDocumentation(summary) : publicDocumentation(summary),
-      onRequest: limitRequests ? rateLimit : undefined,
+      onRequest: route === '/sign-in/email' ? limitLogin : undefined,
       handler: async (request, reply) => {
         const url = new URL(authConfiguration().origin + request.url);
         const path = url.pathname.slice(AUTH_BASE_PATH.length);
@@ -219,32 +179,20 @@ export default async function (fastify: FastifyInstance) {
         }
 
         let actorId: string | undefined;
-        if (requiresSession || verifiesFactor.has(path) || path === '/get-session') {
-          const access = await checkBrowserAccess(request, reply, {
-            optional: !requiresSession,
-            allowEnrollment:
-              path === '/two-factor/enable' || verifiesFactor.has(path) || path === '/get-session',
-          });
+        if (requiresSession || path === '/get-session') {
+          const access = await checkBrowserAccess(request, reply, { optional: !requiresSession });
           if (reply.sent) return;
-          if (access) {
-            actorId = access.user.id;
-            if (
-              (requiresSession || verifiesFactor.has(path)) &&
-              access.user.authMethod !== 'local'
-            ) {
-              return reply
-                .code(403)
-                .send({ error: 'Credentials are managed by the identity provider' });
-            }
+          if (requiresSession && access?.user.authMethod !== 'local') {
+            return reply
+              .code(403)
+              .send({ error: 'Credentials are managed by the identity provider' });
           }
+          actorId = access?.user.id;
         }
 
-        const suppliedBody = request.body as { code?: string; providerId?: string } | undefined;
         let browserBody = request.body;
-        if (verifiesFactor.has(path))
-          browserBody = { code: suppliedBody?.code, trustDevice: false };
         if (path === '/sign-in/sso') {
-          const providerId = suppliedBody?.providerId;
+          const providerId = (request.body as { providerId?: string } | undefined)?.providerId;
           if (!publicSsoProviders().some(({ id }) => id === providerId)) {
             return reply.code(400).send({ error: 'Select a configured identity provider' });
           }
@@ -261,52 +209,15 @@ export default async function (fastify: FastifyInstance) {
                 : JSON.stringify(browserBody),
         });
         const auth = getAuth();
-        const sessionMutation = actorId && (requiresSession || verifiesFactor.has(path));
         let response: Response;
-        if (sessionMutation && actorId) {
+        if (requiresSession && actorId) {
           const userId = actorId;
           response = await withDbTransaction(async (tx) => {
             if (!(await usersRepo.lockById(userId, tx))) {
               return Response.json({ error: 'User not found' }, { status: 401 });
             }
-            if (path === '/two-factor/enable' && !(await isTotpFeatureEnabled(tx))) {
-              return Response.json({ error: 'Two-factor enrollment is disabled' }, { status: 403 });
-            }
-            if (path === '/two-factor/disable') {
-              const user = await usersRepo.findAuthUserById(userId, tx);
-              if (!user || (await isTotpMandatory(user, tx))) {
-                return Response.json(
-                  { error: 'Two-factor authentication is required' },
-                  { status: 403 },
-                );
-              }
-            }
-            const transactionAuth = authInTransaction(tx);
-            if (needsStepUp) {
-              if (typeof suppliedBody?.code !== 'string') {
-                return Response.json(
-                  { code: 'INVALID_CODE', message: 'Enter the authenticator code' },
-                  { status: 400 },
-                );
-              }
-              try {
-                const verification = {
-                  headers: authHeaders(request),
-                  body: { code: suppliedBody.code },
-                };
-                if (path === '/two-factor/disable' && !/^\d{6}$/.test(suppliedBody.code)) {
-                  await transactionAuth.api.verifyBackupCode(verification);
-                } else {
-                  await transactionAuth.api.verifyTOTP(verification);
-                }
-              } catch (error) {
-                if (error instanceof APIError)
-                  return Response.json(error.body, { status: error.statusCode });
-                throw error;
-              }
-            }
-            const result = await transactionAuth.handler(authRequest);
-            if (result.status >= 500 || (needsStepUp && !result.ok)) throw result;
+            const result = await authInTransaction(tx).handler(authRequest);
+            if (result.status >= 500) throw result;
             return result;
           }).catch((failure: unknown) => {
             if (failure instanceof Response) return failure;
@@ -351,9 +262,7 @@ export default async function (fastify: FastifyInstance) {
               ? 'user.logout'
               : path === '/change-password'
                 ? 'password.updated'
-                : path === '/two-factor/disable'
-                  ? 'user.totp_disabled'
-                  : null;
+                : null;
           if (action)
             await logAudit({
               request,

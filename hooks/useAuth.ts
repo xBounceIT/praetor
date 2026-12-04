@@ -26,7 +26,6 @@ export function useAuth(opts: UseAuthOptions = {}) {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [logoutReason, setLogoutReason] = useState<LogoutNotice | null>(null);
-  const [enrollmentRequired, setEnrollmentRequired] = useState(false);
   const [userSettings, setUserSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [serverUnreachable, setServerUnreachable] = useState(false);
 
@@ -86,9 +85,6 @@ export function useAuth(opts: UseAuthOptions = {}) {
         } catch (err) {
           if (cancelled) return;
           if (isAuthRejection(err)) {
-            setEnrollmentRequired(
-              err instanceof ApiError && err.errorCode === 'totp_enrollment_required',
-            );
             setServerUnreachable(false);
             break;
           }
@@ -118,7 +114,6 @@ export function useAuth(opts: UseAuthOptions = {}) {
       logoutAttemptRef.current += 1;
       logoutStartedRef.current = false;
       setLogoutReason(null);
-      setEnrollmentRequired(false);
       // Run the consumer's reset BEFORE flipping currentUser so any effects keyed on
       // currentUser see the cleaned auth-scoped state in the same render batch - otherwise
       // a login or role-switch can briefly resurface the previous session's data.
@@ -144,7 +139,6 @@ export function useAuth(opts: UseAuthOptions = {}) {
       if (logoutAttemptRef.current !== logoutAttempt) return;
       clearSessionExpiry();
       logoutStartedRef.current = false;
-      setEnrollmentRequired(false);
       setCurrentUser(null);
       setLogoutReason(finalReason);
       onLogoutRef.current?.(reason ?? null);
@@ -157,7 +151,6 @@ export function useAuth(opts: UseAuthOptions = {}) {
       const code = (event as CustomEvent<string>).detail;
       clearSessionExpiry();
       setCurrentUser(null);
-      setEnrollmentRequired(code === 'totp_enrollment_required');
       const reason = code === 'session_expired' ? 'inactivity' : null;
       setLogoutReason(reason);
       onLogoutRef.current?.(reason);
@@ -179,7 +172,6 @@ export function useAuth(opts: UseAuthOptions = {}) {
 
   return {
     currentUser,
-    enrollmentRequired,
     setCurrentUser,
     isAuthenticated: currentUser !== null,
     isLoading,

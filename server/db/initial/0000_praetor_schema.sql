@@ -60,7 +60,6 @@ CREATE TABLE "auth_session" (
 	"user_agent" text,
 	"impersonated_by" text,
 	"active_role" text,
-	"second_factor_verified" boolean DEFAULT false NOT NULL,
 	"last_activity_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "auth_session_token_unique" UNIQUE("token")
 );
@@ -77,17 +76,6 @@ CREATE TABLE "auth_sso_provider" (
 	CONSTRAINT "auth_sso_provider_provider_id_unique" UNIQUE("provider_id")
 );
 --> statement-breakpoint
-CREATE TABLE "auth_two_factor" (
-	"id" text PRIMARY KEY NOT NULL,
-	"user_id" text NOT NULL,
-	"secret" text NOT NULL,
-	"backup_codes" text NOT NULL,
-	"verified" boolean DEFAULT true,
-	"failed_verification_count" integer DEFAULT 0,
-	"locked_until" timestamp with time zone,
-	CONSTRAINT "auth_two_factor_user_id_unique" UNIQUE("user_id")
-);
---> statement-breakpoint
 CREATE TABLE "auth_user" (
 	"id" text PRIMARY KEY NOT NULL,
 	"name" text NOT NULL,
@@ -100,7 +88,6 @@ CREATE TABLE "auth_user" (
 	"banned" boolean DEFAULT false,
 	"ban_reason" text,
 	"ban_expires" timestamp with time zone,
-	"two_factor_enabled" boolean DEFAULT false NOT NULL,
 	CONSTRAINT "auth_user_email_unique" UNIQUE("email")
 );
 --> statement-breakpoint
@@ -257,11 +244,6 @@ CREATE TABLE "general_settings" (
 	"start_of_week" varchar(10) DEFAULT 'Monday',
 	"treat_saturday_as_holiday" boolean DEFAULT true,
 	"enable_ai_reporting" boolean DEFAULT false,
-	"enable_totp" boolean DEFAULT true NOT NULL,
-	"enforce_totp_for_admins" boolean DEFAULT false NOT NULL,
-	"totp_enforced_role_ids" jsonb DEFAULT '[]'::jsonb,
-	"totp_exempt_role_ids" jsonb DEFAULT '[]'::jsonb,
-	"totp_exempt_user_ids" jsonb DEFAULT '[]'::jsonb,
 	"session_idle_timeout_minutes" integer DEFAULT 30 NOT NULL,
 	"gemini_api_key" text,
 	"ai_provider" varchar(20) DEFAULT 'gemini',
@@ -292,9 +274,6 @@ CREATE TABLE "general_settings" (
 	CONSTRAINT "general_settings_ril_lunch_break_minutes_check" CHECK ("general_settings"."ril_lunch_break_minutes" >= 0 AND "general_settings"."ril_lunch_break_minutes" <= 240),
 	CONSTRAINT "general_settings_ril_note_options_array_check" CHECK (jsonb_typeof("general_settings"."ril_note_options") = 'array'),
 	CONSTRAINT "general_settings_ril_transfer_options_array_check" CHECK (jsonb_typeof("general_settings"."ril_transfer_options") = 'array'),
-	CONSTRAINT "general_settings_totp_enforced_role_ids_array_check" CHECK (jsonb_typeof("general_settings"."totp_enforced_role_ids") = 'array'),
-	CONSTRAINT "general_settings_totp_exempt_role_ids_array_check" CHECK (jsonb_typeof("general_settings"."totp_exempt_role_ids") = 'array'),
-	CONSTRAINT "general_settings_totp_exempt_user_ids_array_check" CHECK (jsonb_typeof("general_settings"."totp_exempt_user_ids") = 'array'),
 	CONSTRAINT "general_settings_session_idle_timeout_minutes_check" CHECK ("general_settings"."session_idle_timeout_minutes" >= 5 AND "general_settings"."session_idle_timeout_minutes" <= 1440)
 );
 --> statement-breakpoint
@@ -1188,7 +1167,6 @@ ALTER TABLE "audit_logs" ADD CONSTRAINT "audit_logs_user_id_users_id_fk" FOREIGN
 ALTER TABLE "auth_account" ADD CONSTRAINT "auth_account_user_id_auth_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."auth_user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "auth_session" ADD CONSTRAINT "auth_session_user_id_auth_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."auth_user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "auth_sso_provider" ADD CONSTRAINT "auth_sso_provider_user_id_auth_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."auth_user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "auth_two_factor" ADD CONSTRAINT "auth_two_factor_user_id_auth_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."auth_user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "auth_user" ADD CONSTRAINT "auth_user_id_users_id_fk" FOREIGN KEY ("id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "user_clients" ADD CONSTRAINT "user_clients_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "user_clients" ADD CONSTRAINT "user_clients_client_id_clients_id_fk" FOREIGN KEY ("client_id") REFERENCES "public"."clients"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

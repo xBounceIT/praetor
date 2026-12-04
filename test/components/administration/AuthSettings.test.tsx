@@ -9,24 +9,9 @@ const AuthSettings = (await import('../../../components/administration/AuthSetti
 
 const renderAuthSettings = (overrides: Partial<AuthSettingsProps> = {}) => {
   const props: AuthSettingsProps = {
-    roles: [],
-    users: [
-      { id: 'u2', name: 'Bob User', username: 'bob', avatarInitials: 'BU', isDisabled: false },
-    ],
     providers: [],
-    enableTotp: true,
-    enforceTotp: false,
-    enforcedRoleIds: [],
-    exemptRoleIds: [],
-    exemptUserIds: [],
     sessionIdleTimeoutMinutes: 30,
-    canManageMfa: true,
     canManageSession: true,
-    onSetEnableTotp: () => {},
-    onSetEnforceTotp: () => {},
-    onSetEnforcedRoleIds: () => {},
-    onSetExemptRoleIds: () => {},
-    onSetExemptUserIds: () => {},
     onSetSessionIdleTimeoutMinutes: () => {},
     ...overrides,
   };
@@ -38,103 +23,6 @@ describe('Authentication settings', () => {
     renderAuthSettings({ providers: [{ id: 'fixture', name: 'Example SSO', protocol: 'oidc' }] });
     expect(screen.getByText('Example SSO')).toBeInTheDocument();
     expect(screen.getByText('OIDC')).toBeInTheDocument();
-  });
-
-  describe('MFA policy', () => {
-    test('reflects enforceTotp=true on the Enforce switch', () => {
-      renderAuthSettings({ enforceTotp: true });
-
-      const enforceSwitch = document.getElementById('enforce-totp') as HTMLInputElement;
-      expect(enforceSwitch.getAttribute('aria-checked')).toBe('true');
-    });
-
-    test('toggling the Enable switch calls onSetEnableTotp(false)', () => {
-      const onSetEnableTotp = mock((_value: boolean) => {});
-      renderAuthSettings({ enableTotp: true, onSetEnableTotp });
-
-      const enableSwitch = document.getElementById('enable-totp') as HTMLInputElement;
-      fireEvent.click(enableSwitch);
-
-      expect(onSetEnableTotp).toHaveBeenCalledTimes(1);
-      expect(onSetEnableTotp).toHaveBeenCalledWith(false);
-    });
-
-    test('toggling the Enforce switch calls onSetEnforceTotp(true)', () => {
-      const onSetEnforceTotp = mock((_value: boolean) => {});
-      renderAuthSettings({ enableTotp: true, enforceTotp: false, onSetEnforceTotp });
-
-      const enforceSwitch = document.getElementById('enforce-totp') as HTMLInputElement;
-      fireEvent.click(enforceSwitch);
-
-      expect(onSetEnforceTotp).toHaveBeenCalledTimes(1);
-      expect(onSetEnforceTotp).toHaveBeenCalledWith(true);
-    });
-
-    test('disables the Enforce switch while the feature kill-switch is off', () => {
-      renderAuthSettings({ enableTotp: false });
-
-      const enforceSwitch = document.getElementById('enforce-totp') as HTMLInputElement;
-      const exemptUsersSelect = document.getElementById('totp-exempt-users') as HTMLButtonElement;
-      expect(enforceSwitch).toBeDisabled();
-      expect(exemptUsersSelect).toBeDisabled();
-    });
-
-    test('disables the exempt users select while enforcement is off', () => {
-      renderAuthSettings({ enableTotp: true, enforceTotp: false });
-
-      const exemptUsersSelect = document.getElementById('totp-exempt-users') as HTMLButtonElement;
-      expect(exemptUsersSelect).toBeDisabled();
-    });
-
-    test('selecting an exempt user calls onSetExemptUserIds with active user ids only', () => {
-      const onSetExemptUserIds = mock((_value: string[]) => {});
-      renderAuthSettings({ enforceTotp: true, onSetExemptUserIds });
-
-      const exemptUsersSelect = document.getElementById('totp-exempt-users') as HTMLButtonElement;
-      fireEvent.click(exemptUsersSelect);
-      expect(screen.queryByText('Disabled User (disabled)')).not.toBeInTheDocument();
-
-      fireEvent.click(screen.getByText('Bob User (bob)'));
-      expect(onSetExemptUserIds).toHaveBeenCalledTimes(1);
-      expect(onSetExemptUserIds).toHaveBeenCalledWith(['u2']);
-    });
-    test('shows usernames for duplicate exempt user display names', () => {
-      renderAuthSettings({
-        enforceTotp: true,
-        users: [
-          {
-            id: 'u1',
-            name: 'Shared Name',
-            avatarInitials: 'SN',
-            username: 'shared.one',
-            isDisabled: false,
-          },
-          {
-            id: 'u2',
-            name: 'Shared Name',
-            avatarInitials: 'SN',
-            username: 'shared.two',
-            isDisabled: false,
-          },
-        ],
-      });
-
-      const exemptUsersSelect = document.getElementById('totp-exempt-users') as HTMLButtonElement;
-      fireEvent.click(exemptUsersSelect);
-
-      expect(screen.getByText('Shared Name (shared.one)')).toBeInTheDocument();
-      expect(screen.getByText('Shared Name (shared.two)')).toBeInTheDocument();
-    });
-
-    test('hides the MFA tab when the user lacks general-settings update permission', () => {
-      // The policy persists via the general-settings endpoint; a user who can view auth settings
-      // but not update general settings must not see controls that would 403 on save.
-      renderAuthSettings({ canManageMfa: false });
-
-      expect(screen.queryByRole('button', { name: 'admin.tabs.mfa' })).not.toBeInTheDocument();
-      expect(document.getElementById('enable-totp')).toBeNull();
-      expect(document.getElementById('enforce-totp')).toBeNull();
-    });
   });
 
   describe('session policy', () => {

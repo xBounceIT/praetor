@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { base32 } from '@better-auth/utils/base32';
-import { createOTP } from '@better-auth/utils/otp';
 import { eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../app.ts';
@@ -428,61 +426,36 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     expect(await db.select().from(authSession).where(eq(authSession.userId, 'u1'))).toHaveLength(0);
   });
 
-  test('enrolls and verifies two-factor authentication through the official session flow', async () => {
-    // The test HTTP requests share one loopback address and therefore one auth rate window.
+  test('signs in directly and leaves retired authentication endpoints unregistered', async () => {
     await db.delete(authRateLimit);
-    const headers = await signIn(ownerId);
-    const setup = await request<{ totpURI: string; backupCodes: string[] }>(
-      '/api/auth/two-factor/enable',
-      {
-        method: 'POST',
-        headers,
-        payload: { password },
-      },
-    );
-    expect(setup.status).toBe(200);
-    const secret = new URL(setup.body.totpURI).searchParams.get('secret');
-    if (!secret) throw new Error('The authenticator URI did not contain a secret');
-    const otp = createOTP(base32.decode(secret), { digits: 6, period: 30 });
-    const enrolled = await request('/api/auth/two-factor/verify-totp', {
-      method: 'POST',
-      headers,
-      payload: { code: await otp.totp() },
-    });
-    expect(enrolled.status).toBe(200);
-    const enrolledSession = cookie(enrolled.cookies);
-    expect((await request('/api/auth/me', { headers: enrolledSession })).body).toMatchObject({
-      twoFactorEnabled: true,
-    });
-    expect((await request('/api/auth/me', { headers })).status).toBe(401);
-    await request('/api/auth/sign-out', { method: 'POST', headers: enrolledSession });
-    const challenge = await request('/api/auth/sign-in/email', {
+    const signedIn = await request('/api/auth/sign-in/email', {
       method: 'POST',
       payload: { email: loginEmail(ownerId), password },
     });
-    expect(challenge.body).toMatchObject({ twoFactorRedirect: true });
-    const pending = cookie(challenge.cookies);
-    expect((await request('/api/auth/me', { headers: pending })).status).toBe(401);
-    const recovered = await request('/api/auth/two-factor/verify-backup-code', {
-      method: 'POST',
-      headers: pending,
-      payload: { code: setup.body.backupCodes[0] },
-    });
-    expect(recovered.status).toBe(200);
-    expect(
-      (await request('/api/auth/me', { headers: cookie(recovered.cookies) })).body,
-    ).toMatchObject({ id: ownerId, twoFactorEnabled: true });
-    const disable = async (suppliedPassword: string) =>
-      request('/api/auth/two-factor/disable', {
-        method: 'POST',
-        headers: cookie(recovered.cookies),
-        payload: { password: suppliedPassword, code: setup.body.backupCodes[1] },
-      });
-    expect((await disable('incorrect fixture password')).status).toBe(400);
-    const disabled = await disable(password);
-    expect(disabled.status).toBe(200);
-    expect(
-      (await request('/api/auth/me', { headers: cookie(disabled.cookies) })).body,
-    ).toMatchObject({ id: ownerId, twoFactorEnabled: false });
+    expect(signedIn.status).toBe(200);
+    expect(signedIn.body).not.toHaveProperty('twoFactorRedirect');
+    expect(signedIn.body).not.toHaveProperty('user.twoFactorEnabled');
+    const headers = cookie(signedIn.cookies);
+    const me = await request('/api/auth/me', { headers });
+    expect(me.status).toBe(200);
+    expect(me.body).toMatchObject({ id: ownerId });
+    expect(me.body).not.toHaveProperty('twoFactorEnabled');
+
+    const admin = await signIn('u1');
+    for (const path of ['/api/auth/mfa-policy', '/api/users/totp-exemption-options']) {
+      expect((await request(path, { headers: admin })).status).toBe(404);
+    }
+    for (const path of [
+      '/api/auth/two-factor/enable',
+      '/api/auth/two-factor/disable',
+      '/api/auth/two-factor/verify-totp',
+      '/api/auth/two-factor/verify-backup-code',
+      '/api/auth/two-factor/generate-backup-codes',
+      `/api/users/${ownerId}/2fa/reset`,
+    ]) {
+      expect((await request(path, { method: 'POST', headers: admin, payload: {} })).status).toBe(
+        404,
+      );
+    }
   });
 });

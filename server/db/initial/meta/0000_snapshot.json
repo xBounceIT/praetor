@@ -1,5 +1,5 @@
 {
-  "id": "76bf34c2-b11c-4ce5-b820-fde783cf4f2b",
+  "id": "87e09f06-7db1-4369-abec-42a18d458866",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -456,13 +456,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "second_factor_verified": {
-          "name": "second_factor_verified",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "last_activity_at": {
           "name": "last_activity_at",
           "type": "timestamp with time zone",
@@ -588,79 +581,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.auth_two_factor": {
-      "name": "auth_two_factor",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "secret": {
-          "name": "secret",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "backup_codes": {
-          "name": "backup_codes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "verified": {
-          "name": "verified",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false,
-          "default": true
-        },
-        "failed_verification_count": {
-          "name": "failed_verification_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "default": 0
-        },
-        "locked_until": {
-          "name": "locked_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "auth_two_factor_user_id_auth_user_id_fk": {
-          "name": "auth_two_factor_user_id_auth_user_id_fk",
-          "tableFrom": "auth_two_factor",
-          "tableTo": "auth_user",
-          "columnsFrom": ["user_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "auth_two_factor_user_id_unique": {
-          "name": "auth_two_factor_user_id_unique",
-          "nullsNotDistinct": false,
-          "columns": ["user_id"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.auth_user": {
       "name": "auth_user",
       "schema": "",
@@ -732,13 +652,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "two_factor_enabled": {
-          "name": "two_factor_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {},
@@ -1972,41 +1885,6 @@
           "notNull": false,
           "default": false
         },
-        "enable_totp": {
-          "name": "enable_totp",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "enforce_totp_for_admins": {
-          "name": "enforce_totp_for_admins",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "totp_enforced_role_ids": {
-          "name": "totp_enforced_role_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false,
-          "default": "'[]'::jsonb"
-        },
-        "totp_exempt_role_ids": {
-          "name": "totp_exempt_role_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false,
-          "default": "'[]'::jsonb"
-        },
-        "totp_exempt_user_ids": {
-          "name": "totp_exempt_user_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false,
-          "default": "'[]'::jsonb"
-        },
         "session_idle_timeout_minutes": {
           "name": "session_idle_timeout_minutes",
           "type": "integer",
@@ -2188,18 +2066,6 @@
         "general_settings_ril_transfer_options_array_check": {
           "name": "general_settings_ril_transfer_options_array_check",
           "value": "jsonb_typeof(\"general_settings\".\"ril_transfer_options\") = 'array'"
-        },
-        "general_settings_totp_enforced_role_ids_array_check": {
-          "name": "general_settings_totp_enforced_role_ids_array_check",
-          "value": "jsonb_typeof(\"general_settings\".\"totp_enforced_role_ids\") = 'array'"
-        },
-        "general_settings_totp_exempt_role_ids_array_check": {
-          "name": "general_settings_totp_exempt_role_ids_array_check",
-          "value": "jsonb_typeof(\"general_settings\".\"totp_exempt_role_ids\") = 'array'"
-        },
-        "general_settings_totp_exempt_user_ids_array_check": {
-          "name": "general_settings_totp_exempt_user_ids_array_check",
-          "value": "jsonb_typeof(\"general_settings\".\"totp_exempt_user_ids\") = 'array'"
         },
         "general_settings_session_idle_timeout_minutes_check": {
           "name": "general_settings_session_idle_timeout_minutes_check",

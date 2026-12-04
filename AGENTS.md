@@ -59,7 +59,7 @@ bun run db:ready     # Verify applied migrations and schema readiness
 - PRs with upgrade impact must document deployment order, compatibility window, backfill, checks, risks, and rollback/roll-forward. If the previous image cannot run after migration, require an explicit backup/restoration plan.
 
 ### Authentication
-- Interactive sign-in uses self-hosted Better Auth with email/password, optional configured OIDC or SAML, and optional or required authenticator MFA. See `server/auth/`. Personal access tokens and scoped MCP tokens are also supported for eligible endpoints.
+- Interactive sign-in uses self-hosted Better Auth with email/password or configured OIDC or SAML. The identity provider manages any MFA during SSO. See `server/auth/`. Personal access tokens and scoped MCP tokens are also supported for eligible endpoints.
 - Authorization is permission-based and supports multiple/custom roles. Built-in system roles include `admin`, `top_manager`, `manager`, and `user`; do not infer access from a role name when a permission guard is appropriate.
 
 ### Internationalization

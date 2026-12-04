@@ -45,9 +45,8 @@ export const installAuthMiddlewareMock = () => {
                 session: {
                   id: fixture.userId,
                   activeRole: fixture.activeRole,
-                  secondFactorVerified: true,
                 },
-                user: { id: fixture.userId, twoFactorEnabled: true },
+                user: { id: fixture.userId },
               }
             : null;
         },

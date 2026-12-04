@@ -2,7 +2,7 @@ import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { type SSOOptions, sso } from '@better-auth/sso';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
-import { admin, twoFactor } from 'better-auth/plugins';
+import { admin } from 'better-auth/plugins/admin';
 import { type DbExecutor, db } from '../db/drizzle.ts';
 import * as schema from '../db/schema/betterAuth.ts';
 import * as authRepo from '../repositories/authRepo.ts';
@@ -21,7 +21,6 @@ const authSchema = {
   session: schema.authSession,
   account: schema.authAccount,
   verification: schema.authVerification,
-  twoFactor: schema.authTwoFactor,
   rateLimit: schema.authRateLimit,
   ssoProvider: schema.authSsoProvider,
 };
@@ -105,12 +104,6 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
       cookieCache: { enabled: false },
       additionalFields: {
         activeRole: { type: 'string', required: false, input: false, returned: true },
-        secondFactorVerified: {
-          type: 'boolean',
-          defaultValue: false,
-          input: false,
-          returned: true,
-        },
       },
     },
     rateLimit: {
@@ -126,7 +119,6 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
     logger: { disabled: true },
     plugins: [
       admin(),
-      twoFactor({ issuer: 'Praetor', trustDeviceMaxAge: 0 }),
       sso({
         providersLimit: 0,
         defaultSSO,
@@ -166,28 +158,8 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
               matcher: () => true,
               handler: createAuthMiddleware(async (ctx) => {
                 const session = ctx.context.newSession;
-                const result = ctx.context.returned;
-                if (!session || result instanceof APIError) return;
-                const path = ctx.path ?? '';
-                if (
-                  path === '/two-factor/verify-totp' &&
-                  ctx.context.session?.user.twoFactorEnabled === false
-                ) {
-                  await usersRepo.bumpMachineTokenVersion(session.user.id, exec);
-                  await authRepo.revokeSessionsForUser(session.user.id, exec, session.session.id);
-                  return;
-                }
-                if (path === '/two-factor/disable') {
-                  await usersRepo.bumpMachineTokenVersion(session.user.id, exec);
-                  await authRepo.revokeSessionsForUser(session.user.id, exec, session.session.id);
-                  return;
-                }
-                if (typeof result === 'object' && result && 'twoFactorRedirect' in result) return;
-                if (
-                  path === '/sign-in/email' ||
-                  path.startsWith('/sso/') ||
-                  path.startsWith('/two-factor/verify-')
-                ) {
+                if (!session || ctx.context.returned instanceof APIError) return;
+                if (ctx.path === '/sign-in/email' || ctx.path?.startsWith('/sso/')) {
                   await logAudit({
                     request: { ip: ctx.headers?.get('x-praetor-client-ip') ?? '' },
                     action: 'user.login',
@@ -213,12 +185,7 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
                 message: 'Account disabled',
               });
             }
-            const path = context?.path;
-            const verified =
-              path === '/two-factor/verify-totp' || path === '/two-factor/verify-backup-code';
             const previous = context?.context.session?.session;
-            const keepVerification =
-              path === '/change-password' && previous?.secondFactorVerified === true;
             const createdAt = previous?.createdAt ?? session.createdAt;
             const expiresAt = new Date(
               Math.min(session.expiresAt.getTime(), createdAt.getTime() + sessionMaxSeconds * 1000),
@@ -228,7 +195,6 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
                 ...session,
                 createdAt,
                 expiresAt,
-                secondFactorVerified: verified || keepVerification,
               },
             };
           },

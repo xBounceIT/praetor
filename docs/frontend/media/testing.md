@@ -11,7 +11,7 @@ bun install --cwd server --frozen-lockfile
 | --- | --- | --- |
 | `bun run test:rules` | Fast iteration on backend and frontend utility contracts: pricing, date/range rules, permissions, recurrence, normalization and similar deterministic logic. This is a subset, not a release gate. | None |
 | `bun run test` | Full offline gate, including routes with controlled dependencies, repositories with fake SQL executors, UI interactions, production bundle verifier fixtures, and deployment configuration contracts. | None |
-| `bun run test:postgres` | Clean Better Auth schema and Fastify HTTP contracts for stored credentials, roles, MFA, assignments, tracker entries and cost data. Historical business-only migration fixtures also run in private schemas. | A freshly migrated disposable PostgreSQL database |
+| `bun run test:postgres` | Clean Better Auth schema and Fastify HTTP contracts for stored credentials, roles, browser sessions, assignments, tracker entries and cost data. Historical business-only migration fixtures also run in private schemas. | A freshly migrated disposable PostgreSQL database |
 | `bun run build` | Build user docs and production frontend and run the bundle boot smoke. | None after dependencies are installed |
 
 Frontend and backend are run in different Bun processes because their preloads differ. The full

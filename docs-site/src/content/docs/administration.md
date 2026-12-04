@@ -40,15 +40,11 @@ Imposta `BETTER_AUTH_SSO_PROVIDERS` come array JSON nell'ambiente del backend e 
 
 Quando crei un utente SSO, seleziona il provider e inserisci l'identificativo dell'IdP (OIDC `sub` o SAML NameID). L'operazione richiede i permessi di creazione utente e modifica dell'autenticazione. L'indirizzo email identifica l'account Praetor. I ruoli si assegnano in Praetor. Una directory aziendale può integrarsi tramite l'IdP configurato.
 
+L'eventuale autenticazione a più fattori per l'accesso SSO è gestita dal provider di identità.
+
 ### Sessioni nel browser
 
 Imposta il timeout di inattività in **Autenticazione**. Il backend applica il nuovo valore alla successiva richiesta autenticata. L'attività nell'applicazione estende il periodo di inattività consentito. Il controllo automatico delle notifiche lascia invariato il termine. Il limite assoluto predefinito è di otto ore e si configura con `SESSION_MAX_DURATION_MS`. L'uscita revoca le sessioni browser di Praetor dell'utente. L'IdP può mantenere attiva la propria sessione.
-
-### Autenticazione a due fattori
-
-Gli utenti con password configurano l'app di autenticazione in **Impostazioni → Sicurezza**. Conferma la password, scansiona il QR o inserisci la chiave e digita il codice a sei cifre. Conserva i codici di recupero monouso. La configurazione revoca le altre sessioni e i token dell'utente. Per rigenerare i codici di recupero servono password e codice dell'app. Per disattivare la 2FA facoltativa, inserisci la password e un codice dell'app o di recupero. Un amministratore autorizzato può azzerare la 2FA di un altro account e revocarne sessioni e token.
-
-Usa **Consenti la configurazione del secondo fattore** e **Richiedi l'autenticazione a due fattori** per impostare la regola aziendale. Senza ruoli selezionati, la regola copre tutti gli account con password. Le esenzioni per ruolo o utente hanno precedenza. La regola considera tutti i ruoli assegnati e si applica alla richiesta successiva. Gli account interessati devono completare la configurazione prima di continuare. Se estendi la regola, Praetor revoca i token degli utenti interessati che devono ancora configurare la 2FA. Gli utenti già configurati continuano a usare il secondo fattore anche quando disattivi la configurazione. Gli utenti SSO seguono le regole del loro IdP.
 
 ## Impostazioni generali ed email
 

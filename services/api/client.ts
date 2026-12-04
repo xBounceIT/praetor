@@ -83,9 +83,7 @@ export const fetchApi = async <T>(endpoint: string, options: FetchApiOptions = {
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: 'Request failed' }));
-    if (
-      ['session_expired', 'account_disabled', 'totp_enrollment_required'].includes(error.errorCode)
-    ) {
+    if (['session_expired', 'account_disabled'].includes(error.errorCode)) {
       window.dispatchEvent(new CustomEvent('praetor-session-ended', { detail: error.errorCode }));
     }
     throw new ApiError(

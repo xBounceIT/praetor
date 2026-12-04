@@ -6,7 +6,6 @@ import * as generalSettingsRepo from '../repositories/generalSettingsRepo.ts';
 import * as personalAccessTokensRepo from '../repositories/personalAccessTokensRepo.ts';
 import * as rolesRepo from '../repositories/rolesRepo.ts';
 import * as usersRepo from '../repositories/usersRepo.ts';
-import { isTotpMandatory } from '../services/totpEnforcement.ts';
 import { logAudit } from '../utils/audit.ts';
 import {
   equivalentPermissionsFor,
@@ -54,7 +53,7 @@ export const readBrowserSession = (request: FastifyRequest) =>
 export const checkBrowserAccess = async (
   request: FastifyRequest,
   reply: FastifyReply,
-  options: { allowEnrollment?: boolean; optional?: boolean } = {},
+  options: { optional?: boolean } = {},
 ) => {
   const identity = request.headers.cookie ? await readBrowserSession(request) : null;
   if (!identity) {
@@ -83,13 +82,6 @@ export const checkBrowserAccess = async (
     return null;
   }
 
-  if (identity.user.twoFactorEnabled && !identity.session.secondFactorVerified) {
-    await reply
-      .code(401)
-      .send({ error: 'Sign in with two-factor authentication', errorCode: 'session_expired' });
-    return null;
-  }
-
   const idleMs = sessionIdleTimeoutMinutesToMs(await getConfiguredSessionIdleTimeoutMinutes());
   const activity = await authRepo.getPortalActivity(
     identity.session.id,
@@ -98,18 +90,6 @@ export const checkBrowserAccess = async (
   );
   if (!activity) {
     await reply.code(401).send({ error: 'Session expired', errorCode: 'session_expired' });
-    return null;
-  }
-
-  if (
-    !options.allowEnrollment &&
-    !identity.user.twoFactorEnabled &&
-    (await isTotpMandatory(user))
-  ) {
-    await reply.code(403).send({
-      error: 'Two-factor enrollment is required',
-      errorCode: 'totp_enrollment_required',
-    });
     return null;
   }
 
@@ -201,7 +181,6 @@ export const authenticateToken = async (request: FastifyRequest, reply: FastifyR
     userId: user.id,
     sessionId: identity.session.id,
     source: 'session',
-    twoFactorEnabled: identity.user.twoFactorEnabled ?? false,
     expiresAt,
   };
   reply.header('x-session-expires-at', String(expiresAt.getTime()));

@@ -6,13 +6,12 @@ import { installI18nMock } from '../helpers/i18n';
 installI18nMock();
 
 const user = { id: 'u1', name: 'Test User' };
-const login = mock(async (_email: string, _password: string) => ({ twoFactorRequired: false }));
+const login = mock(async (_email: string, _password: string) => ({}));
 const me = mock(async () => user);
 const providers = mock(
   async (): Promise<Array<{ id: string; protocol: 'oidc' | 'saml'; name: string }>> => [],
 );
 const sso = mock(async (_providerId: string) => {});
-const verify = mock(async (_code: string, _backup: boolean) => {});
 
 mock.module('../../services/api', () => ({
   default: {
@@ -21,7 +20,6 @@ mock.module('../../services/api', () => ({
       me: () => me(),
       listProviders: () => providers(),
       signInWithSso: (id: string) => sso(id),
-      verifyTwoFactor: (code: string, backup: boolean) => verify(code, backup),
     },
   },
   ApiError: ApiErrorStub,
@@ -31,13 +29,12 @@ const Login = (await import('../../components/Login')).default;
 
 beforeEach(() => {
   login.mockReset();
-  login.mockResolvedValue({ twoFactorRequired: false });
+  login.mockResolvedValue({});
   me.mockReset();
   me.mockResolvedValue(user);
   providers.mockReset();
   providers.mockResolvedValue([]);
   sso.mockClear();
-  verify.mockClear();
 });
 
 const submit = () => {
@@ -57,16 +54,6 @@ test('signs in with email and obtains the permission-bearing Praetor user', asyn
   await waitFor(() => expect(onLogin).toHaveBeenCalledWith(user));
   expect(login).toHaveBeenCalledWith('user@praetor.test', 'fixture password');
   expect(me).toHaveBeenCalledTimes(1);
-});
-
-test('keeps the user signed out during a Better Auth second-factor challenge', async () => {
-  login.mockResolvedValue({ twoFactorRequired: true });
-  const onLogin = mock();
-  render(<Login onLogin={onLogin} />);
-  submit();
-  await screen.findByText('totpChallenge.title');
-  expect(onLogin).not.toHaveBeenCalled();
-  expect(me).not.toHaveBeenCalled();
 });
 
 test('shows a configured provider and starts its sign-in flow', async () => {
