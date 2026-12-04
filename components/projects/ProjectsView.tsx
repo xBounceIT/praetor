@@ -2,6 +2,8 @@ import { Folder, ListChecks } from 'lucide-react';
 import type React from 'react';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
+import { PageTabsBar } from '@/components/shared/PageTabsBar';
 import { Button } from '@/components/ui/button';
 import {
   Field,
@@ -11,7 +13,7 @@ import {
   RequiredMark,
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useBillingFrequencyOptions, useBillingTypeOptions } from '@/hooks/useBillingOptions';
@@ -1669,53 +1671,57 @@ const ProjectAssignmentDialog: React.FC<{ controller: ProjectsController }> = ({
   />
 );
 
-const ProjectsTabs: React.FC<{ controller: ProjectsController }> = ({ controller }) => (
-  <Tabs
-    value={controller.selectedTab}
-    onValueChange={controller.handleTabChange}
-    className="space-y-6"
-  >
-    <TabsList
-      variant="line"
-      className="w-full justify-start overflow-x-auto overflow-y-hidden border-b px-0"
-    >
-      {controller.canViewCommissions && (
-        <TabsTrigger value="commissions" className="flex-none rounded-none pb-3">
-          <Folder className="size-4" aria-hidden="true" />
-          {controller.t('projects:tabs.commissions')}
-        </TabsTrigger>
-      )}
-      {controller.canViewTasks && (
-        <TabsTrigger value="tasks" className="flex-none rounded-none pb-3">
-          <ListChecks className="size-4" aria-hidden="true" />
-          {controller.t('projects:tabs.tasks')}
-        </TabsTrigger>
-      )}
-    </TabsList>
-    {controller.canViewCommissions && <ProjectsCommissionsTab controller={controller} />}
-    {controller.canViewTasks && <ProjectsTasksTab controller={controller} />}
-  </Tabs>
-);
+const ProjectsTabs: React.FC<{ controller: ProjectsController }> = ({ controller }) => {
+  const [taskActionOutlet, setTaskActionOutlet] = useState<HTMLDivElement | null>(null);
 
-const ProjectsCommissionsTab: React.FC<{ controller: ProjectsController }> = ({ controller }) => (
-  <TabsContent value="commissions" className="mt-0 space-y-8">
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h2 className="text-2xl font-semibold text-zinc-800">
-            {controller.t('projects:projects.title')}
-          </h2>
-          <p className="text-zinc-500 text-sm">{controller.t('projects:projects.subtitle')}</p>
-        </div>
-        <div className="flex items-center gap-3">
-          {controller.canCreateProjects && (
+  return (
+    <Tabs
+      value={controller.selectedTab}
+      onValueChange={controller.handleTabChange}
+      className="space-y-6"
+    >
+      <PageTabsBar
+        actionRef={setTaskActionOutlet}
+        action={
+          controller.selectedTab === 'commissions' &&
+          controller.canViewCommissions &&
+          controller.canCreateProjects && (
             <HeaderAddButton onClick={controller.openAddModal}>
               {controller.t('projects:projects.addProject')}
             </HeaderAddButton>
-          )}
-        </div>
-      </div>
-    </div>
+          )
+        }
+      >
+        {controller.canViewCommissions && (
+          <TabsTrigger value="commissions" className="flex-none rounded-none">
+            <Folder className="size-4" aria-hidden="true" />
+            {controller.t('projects:tabs.commissions')}
+          </TabsTrigger>
+        )}
+        {controller.canViewTasks && (
+          <TabsTrigger value="tasks" className="flex-none rounded-none">
+            <ListChecks className="size-4" aria-hidden="true" />
+            {controller.t('projects:tabs.tasks')}
+          </TabsTrigger>
+        )}
+      </PageTabsBar>
+      {controller.canViewCommissions && <ProjectsCommissionsTab controller={controller} />}
+      {controller.canViewTasks && (
+        <ProjectsTasksTab
+          controller={controller}
+          actionOutlet={controller.selectedTab === 'tasks' ? taskActionOutlet : null}
+        />
+      )}
+    </Tabs>
+  );
+};
+
+const ProjectsCommissionsTab: React.FC<{ controller: ProjectsController }> = ({ controller }) => (
+  <TabsContent value="commissions" className="mt-0 space-y-8">
+    <PageHeader
+      title={controller.t('projects:projects.title')}
+      subtitle={controller.t('projects:projects.subtitle')}
+    />
     <StandardTable<Project>
       title={controller.t('projects:projects.projectsDirectory')}
       viewKey="projects.directory"
@@ -1732,7 +1738,10 @@ const ProjectsCommissionsTab: React.FC<{ controller: ProjectsController }> = ({ 
   </TabsContent>
 );
 
-const ProjectsTasksTab: React.FC<{ controller: ProjectsController }> = ({ controller }) => (
+const ProjectsTasksTab: React.FC<{
+  controller: ProjectsController;
+  actionOutlet: HTMLDivElement | null;
+}> = ({ controller, actionOutlet }) => (
   <TabsContent value="tasks" className="mt-0">
     <TasksView
       tasks={controller.tasks}
@@ -1742,6 +1751,7 @@ const ProjectsTasksTab: React.FC<{ controller: ProjectsController }> = ({ contro
       users={controller.users}
       roles={controller.roles}
       currency={controller.currency}
+      actionOutlet={actionOutlet}
       onAddTask={controller.onAddTask}
       onUpdateTask={controller.onUpdateTask}
       onDeleteTask={controller.onDeleteTask}

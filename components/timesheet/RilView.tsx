@@ -2,6 +2,7 @@ import { Check, CircleAlert, Download, Loader2, RotateCcw } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -814,16 +815,32 @@ const RilLoadingState: React.FC<{ controller: RilController }> = ({ controller }
 );
 
 const RilHeader: React.FC<{ controller: RilController }> = ({ controller }) => (
-  <div className="flex flex-col gap-4 border-b border-border pb-5 lg:flex-row lg:items-end lg:justify-between">
-    <div>
-      <h2 className="text-2xl font-semibold text-foreground">{controller.t('ril.title')}</h2>
-      <p className="mt-1 text-sm text-muted-foreground">{controller.t('ril.subtitle')}</p>
-      <output aria-live="polite" className="mt-2 block min-h-4 text-xs">
+  <>
+    <PageHeader
+      title={controller.t('ril.title')}
+      subtitle={controller.t('ril.subtitle')}
+      primaryAction={
+        <Button
+          type="button"
+          onClick={controller.handleExport}
+          disabled={controller.isLoading || controller.isExporting}
+        >
+          {controller.isExporting ? (
+            <Loader2 aria-hidden="true" className="animate-spin" />
+          ) : (
+            <Download />
+          )}
+          {controller.t('ril.exportExcel')}
+        </Button>
+      }
+    />
+    <div className="flex flex-col gap-4 border-b border-border pb-5 lg:flex-row lg:items-end lg:justify-between">
+      <RilHeaderControls controller={controller} />
+      <output aria-live="polite" className="block min-h-4 text-xs">
         <RilDraftStatusIndicator controller={controller} />
       </output>
     </div>
-    <RilHeaderControls controller={controller} />
-  </div>
+  </>
 );
 
 const RilDraftStatusIndicator: React.FC<{ controller: RilController }> = ({ controller }) => {
@@ -914,18 +931,6 @@ const RilHeaderControls: React.FC<{ controller: RilController }> = ({ controller
     >
       <RotateCcw aria-hidden="true" />
       {controller.t('ril.reset')}
-    </Button>
-    <Button
-      type="button"
-      onClick={controller.handleExport}
-      disabled={controller.isLoading || controller.isExporting}
-    >
-      {controller.isExporting ? (
-        <Loader2 aria-hidden="true" className="animate-spin" />
-      ) : (
-        <Download />
-      )}
-      {controller.t('ril.exportExcel')}
     </Button>
   </div>
 );

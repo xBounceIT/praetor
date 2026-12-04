@@ -2,6 +2,7 @@ import { Pen, Plus, Trash2, Webhook as WebhookIcon, X } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -816,19 +817,17 @@ const WebhooksView: React.FC<WebhooksViewProps> = ({ permissions }) => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">
-            {t('administration:webhooks.title')}
-          </h2>
-          <p className="text-sm text-muted-foreground">{t('administration:webhooks.subtitle')}</p>
-        </div>
-        {canCreate && (
-          <HeaderAddButton actionSize="wide" onClick={() => dispatch({ type: 'openCreate' })}>
-            {t('administration:webhooks.createWebhook')}
-          </HeaderAddButton>
-        )}
-      </div>
+      <PageHeader
+        title={t('administration:webhooks.title')}
+        subtitle={t('administration:webhooks.subtitle')}
+        primaryAction={
+          canCreate && (
+            <HeaderAddButton actionSize="wide" onClick={() => dispatch({ type: 'openCreate' })}>
+              {t('administration:webhooks.createWebhook')}
+            </HeaderAddButton>
+          )
+        }
+      />
 
       {status === 'loading' && (
         <div className="flex items-center justify-center rounded-lg border border-dashed border-border py-16 text-sm text-muted-foreground">

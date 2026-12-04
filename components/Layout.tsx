@@ -32,13 +32,13 @@ import {
   Webhook,
 } from 'lucide-react';
 import type React from 'react';
-import { useLayoutEffect, useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppSidebar } from '@/components/app-sidebar';
 import type { SidebarModuleItem, SidebarRouteItem } from '@/components/nav-main';
-import { Separator } from '@/components/ui/separator';
-import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
+import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
 import { getShadcnThemeClassName, useResolvedShadcnTheme } from '@/components/ui/use-shadcn-theme';
+import { PageHeaderOutletContext } from '@/contexts/PageHeaderOutletContext';
 import { cn } from '@/lib/utils';
 import type { Notification, User as PraetorUser, Role, View } from '../types';
 import { buildPermission, hasPermission, hasViewAccess } from '../utils/permissions';
@@ -115,6 +115,7 @@ export interface LayoutProps {
 
 interface LayoutHeaderProps {
   pageTitle: string;
+  setPageHeaderOutlet: (outlet: HTMLDivElement | null) => void;
   todayLabel: string;
   canViewNotifications: boolean;
   notifications: Notification[];
@@ -127,6 +128,7 @@ interface LayoutHeaderProps {
 
 const LayoutHeader: React.FC<LayoutHeaderProps> = ({
   pageTitle,
+  setPageHeaderOutlet,
   todayLabel,
   canViewNotifications,
   notifications,
@@ -135,32 +137,39 @@ const LayoutHeader: React.FC<LayoutHeaderProps> = ({
   onMarkAllNotificationsAsRead,
   onDeleteNotification,
   onOpenRilPreferences,
-}) => (
-  <header className="sticky top-0 z-40 flex items-center justify-between border-b border-zinc-200 bg-white/80 px-4 py-4 backdrop-blur-md md:px-8">
-    <div className="flex min-w-0 items-center gap-2">
-      <SidebarTrigger className="-ml-1" />
-      <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
-      <h2 className="truncate text-lg font-semibold capitalize text-zinc-800">{pageTitle}</h2>
-    </div>
-    <div className="flex items-center gap-6">
-      <span className="hidden text-sm font-medium text-zinc-400 lg:inline">{todayLabel}</span>
+}) => {
+  const { isMobile } = useSidebar();
 
-      {canViewNotifications &&
-        onMarkNotificationAsRead &&
-        onMarkAllNotificationsAsRead &&
-        onDeleteNotification && (
-          <NotificationBell
-            notifications={notifications}
-            unreadCount={unreadNotificationCount}
-            onMarkAsRead={onMarkNotificationAsRead}
-            onMarkAllAsRead={onMarkAllNotificationsAsRead}
-            onDelete={onDeleteNotification}
-            onOpenRilPreferences={onOpenRilPreferences}
-          />
-        )}
-    </div>
-  </header>
-);
+  return (
+    <header className="relative z-40 grid min-h-22 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-3 md:flex md:gap-x-5 md:px-8">
+      {isMobile && <SidebarTrigger className="size-9 text-sidebar-foreground" />}
+      <div className="col-span-2 row-start-2 min-w-0 md:flex-1">
+        <div ref={setPageHeaderOutlet} className="peer empty:hidden" />
+        <h1 className="hidden text-xl font-semibold capitalize wrap-anywhere peer-empty:block md:text-2xl">
+          {pageTitle}
+        </h1>
+      </div>
+      <div className="col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-3 md:shrink-0">
+        <span className="text-right text-sm font-medium text-sidebar-foreground/80">
+          {todayLabel}
+        </span>
+        {canViewNotifications &&
+          onMarkNotificationAsRead &&
+          onMarkAllNotificationsAsRead &&
+          onDeleteNotification && (
+            <NotificationBell
+              notifications={notifications}
+              unreadCount={unreadNotificationCount}
+              onMarkAsRead={onMarkNotificationAsRead}
+              onMarkAllAsRead={onMarkAllNotificationsAsRead}
+              onDelete={onDeleteNotification}
+              onOpenRilPreferences={onOpenRilPreferences}
+            />
+          )}
+      </div>
+    </header>
+  );
+};
 
 const useRoleLabel = (currentUser: PraetorUser, roles: Role[]) => {
   const { t } = useTranslation(['layout', 'hr']);
@@ -180,35 +189,22 @@ const useLayoutTheme = () => {
   }, []);
 
   return {
-    resolvedTheme,
+    themeScope: {
+      'data-shadcn-theme-scope': true,
+      'data-shadcn-theme': resolvedTheme,
+    },
     shadcnThemeClassName: getShadcnThemeClassName(resolvedTheme),
   };
 };
 
-const Layout: React.FC<LayoutProps> = ({
-  children,
-  activeView,
-  onViewChange,
-  currentUser,
-  onLogout,
-  onSwitchRole,
-  roles,
-  isNotFound,
-  isAiReportingEnabled = false,
-  companyName,
-  logoUrl,
-  notifications = EMPTY_NOTIFICATIONS,
-  unreadNotificationCount = 0,
-  onMarkNotificationAsRead,
-  onMarkAllNotificationsAsRead,
-  onDeleteNotification,
-  onOpenRilPreferences,
-}) => {
-  const { t, i18n } = useTranslation(['layout', 'hr']);
-  const { resolvedTheme, shadcnThemeClassName } = useLayoutTheme();
-
+const useSidebarNavigation = (
+  permissions: PraetorUser['permissions'],
+  activeView: View,
+  isAiReportingEnabled: boolean,
+) => {
+  const { t } = useTranslation('layout');
   const modules: Module[] = useMemo(() => {
-    const commissionsView: View = hasViewAccess(currentUser.permissions, 'projects/manage')
+    const commissionsView: View = hasViewAccess(permissions, 'projects/manage')
       ? 'projects/manage'
       : 'projects/tasks';
 
@@ -374,13 +370,11 @@ const Layout: React.FC<LayoutProps> = ({
         ],
       },
     ];
-  }, [currentUser.permissions, t]);
-
-  const roleLabel = useRoleLabel(currentUser, roles);
+  }, [permissions, t]);
 
   const activeModuleId = getModuleFromRoute(activeView);
 
-  const { activeRoute, navItems } = useMemo(() => {
+  return useMemo(() => {
     let matchedRoute: RouteConfig | undefined;
     const items: SidebarModuleItem[] = [];
 
@@ -391,7 +385,7 @@ const Layout: React.FC<LayoutProps> = ({
         const isRouteActive = route.view === activeView || route.activeViews?.[activeView] === true;
         if (isRouteActive) matchedRoute = route;
 
-        if (!hasViewAccess(currentUser.permissions, route.view)) continue;
+        if (!hasViewAccess(permissions, route.view)) continue;
         const isDisabledAiReporting =
           route.view === 'reports/ai-reporting' && !isAiReportingEnabled;
 
@@ -417,7 +411,44 @@ const Layout: React.FC<LayoutProps> = ({
     }
 
     return { activeRoute: matchedRoute, navItems: items };
-  }, [activeModuleId, activeView, currentUser.permissions, isAiReportingEnabled, modules, t]);
+  }, [activeModuleId, activeView, permissions, isAiReportingEnabled, modules, t]);
+};
+
+const Layout: React.FC<LayoutProps> = ({
+  children,
+  activeView,
+  onViewChange,
+  currentUser,
+  onLogout,
+  onSwitchRole,
+  roles,
+  isNotFound,
+  isAiReportingEnabled = false,
+  companyName,
+  logoUrl,
+  notifications = EMPTY_NOTIFICATIONS,
+  unreadNotificationCount = 0,
+  onMarkNotificationAsRead,
+  onMarkAllNotificationsAsRead,
+  onDeleteNotification,
+  onOpenRilPreferences,
+}) => {
+  const { t, i18n } = useTranslation(['layout', 'hr']);
+  const { themeScope, shadcnThemeClassName } = useLayoutTheme();
+  const [pageHeaderOutlet, setPageHeaderOutlet] = useState<HTMLDivElement | null>(null);
+  const canvasScrollRef = useRef<HTMLDivElement>(null);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Changing routes resets the dedicated page scroller.
+  useLayoutEffect(() => {
+    canvasScrollRef.current?.scrollTo(0, 0);
+  }, [activeView, isNotFound]);
+
+  const { activeRoute, navItems } = useSidebarNavigation(
+    currentUser.permissions,
+    activeView,
+    isAiReportingEnabled,
+  );
+  const roleLabel = useRoleLabel(currentUser, roles);
 
   const canViewNotifications = hasPermission(
     currentUser.permissions,
@@ -437,10 +468,12 @@ const Layout: React.FC<LayoutProps> = ({
   const todayLabel = useMemo(() => formatTodayLabel(i18n.language), [i18n.language]);
 
   return (
-    <SidebarProvider>
+    <SidebarProvider
+      {...themeScope}
+      className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] bg-sidebar md:grid-cols-[auto_minmax(0,1fr)]"
+    >
       <AppSidebar
-        data-shadcn-theme-scope
-        data-shadcn-theme={resolvedTheme}
+        {...themeScope}
         navItems={navItems}
         currentUser={currentUser}
         roleLabel={roleLabel}
@@ -456,18 +489,18 @@ const Layout: React.FC<LayoutProps> = ({
         onViewChange={onViewChange}
         onLogout={onLogout}
         onSwitchRole={onSwitchRole}
-        className={cn('z-50', shadcnThemeClassName)}
+        className={cn('z-50 border-none', shadcnThemeClassName)}
       />
       <SidebarInset
-        data-shadcn-theme-scope
-        data-shadcn-theme={resolvedTheme}
+        {...themeScope}
         className={cn(
-          'shadcn-theme-bridge h-screen overflow-y-auto text-foreground',
+          'shadcn-theme-bridge col-start-1 row-span-2 row-start-1 grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-subgrid bg-transparent text-sidebar-foreground md:col-start-2',
           shadcnThemeClassName,
         )}
       >
         <LayoutHeader
           pageTitle={pageTitle}
+          setPageHeaderOutlet={setPageHeaderOutlet}
           todayLabel={todayLabel}
           canViewNotifications={canViewNotifications}
           notifications={notifications}
@@ -477,7 +510,18 @@ const Layout: React.FC<LayoutProps> = ({
           onDeleteNotification={onDeleteNotification}
           onOpenRilPreferences={onOpenRilPreferences}
         />
-        <div className="p-4 md:p-8">{children}</div>
+        <div
+          data-slot="page-canvas"
+          className="isolate min-h-0 overflow-clip rounded-tl-2xl bg-background text-foreground"
+        >
+          <div ref={canvasScrollRef} data-slot="page-scroll" className="h-full overflow-auto">
+            <div className="p-4 md:p-8">
+              <PageHeaderOutletContext.Provider value={pageHeaderOutlet}>
+                {children}
+              </PageHeaderOutletContext.Provider>
+            </div>
+          </div>
+        </div>
       </SidebarInset>
     </SidebarProvider>
   );

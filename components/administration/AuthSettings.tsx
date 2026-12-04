@@ -21,6 +21,7 @@ import type React from 'react';
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { siOpenid } from 'simple-icons';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { cn } from '@/lib/utils';
 import { useSecretReplaceState } from '../../hooks/useSecretReplaceState';
 import { ldapApi } from '../../services/api/ldap';
@@ -930,18 +931,18 @@ const AuthSettingsLayout: React.FC<{ controller: AuthSettingsController }> = ({ 
 );
 
 const AuthSettingsHeader: React.FC<{ controller: AuthSettingsController }> = ({ controller }) => (
-  <div className="flex justify-between items-center">
-    <div>
-      <h2 className="text-2xl font-semibold text-foreground">{controller.t('admin.title')}</h2>
-      <p className="text-sm text-muted-foreground mt-1">{controller.t('admin.subtitle')}</p>
-    </div>
-    {controller.isSaved && (
-      <div className="bg-emerald-500 text-white px-4 py-2 rounded-lg shadow-md animate-in fade-in slide-in-from-right-4 flex items-center gap-2">
-        <Check aria-hidden="true" className="size-4" />{' '}
-        {controller.t('admin.ldap.changesSaved', 'Changes Saved')}
-      </div>
-    )}
-  </div>
+  <PageHeader
+    title={controller.t('admin.title')}
+    subtitle={controller.t('admin.subtitle')}
+    actions={
+      controller.isSaved && (
+        <div className="bg-emerald-500 text-white px-4 py-2 rounded-lg shadow-md animate-in fade-in slide-in-from-right-4 flex items-center gap-2">
+          <Check aria-hidden="true" className="size-4" />{' '}
+          {controller.t('admin.ldap.changesSaved', 'Changes Saved')}
+        </div>
+      )
+    }
+  />
 );
 
 const AuthSettingsTabs: React.FC<{ controller: AuthSettingsController }> = ({ controller }) => (

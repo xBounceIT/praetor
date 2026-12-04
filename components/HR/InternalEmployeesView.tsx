@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { usersApi } from '../../services/api/users';
 import type {
@@ -635,17 +636,17 @@ const InternalEmployeesView: React.FC<InternalEmployeesViewProps> = ({
       />
 
       {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h2 className="text-2xl font-semibold text-foreground">{t('internalEmployees.title')}</h2>
-          <p className="text-muted-foreground">{t('internalEmployees.subtitle')}</p>
-        </div>
-        {canCreateEmployees && (
-          <HeaderAddButton actionSize="tall" onClick={openAddModal}>
-            {t('internalEmployees.addEmployee')}
-          </HeaderAddButton>
-        )}
-      </div>
+      <PageHeader
+        title={t('internalEmployees.title')}
+        subtitle={t('internalEmployees.subtitle')}
+        primaryAction={
+          canCreateEmployees && (
+            <HeaderAddButton actionSize="tall" onClick={openAddModal}>
+              {t('internalEmployees.addEmployee')}
+            </HeaderAddButton>
+          )
+        }
+      />
 
       <InternalEmployeesTable
         employees={allEmployees}

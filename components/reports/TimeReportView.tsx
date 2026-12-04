@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -591,10 +592,7 @@ const TimeReportView = ({
 
   return (
     <div className="mx-auto max-w-5xl space-y-8" data-testid="time-report-layout">
-      <div>
-        <h1 className="text-2xl font-semibold text-foreground">{t('timeReport.title')}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t('timeReport.description')}</p>
-      </div>
+      <PageHeader title={t('timeReport.title')} subtitle={t('timeReport.description')} />
 
       {error && (
         <Alert variant="destructive">

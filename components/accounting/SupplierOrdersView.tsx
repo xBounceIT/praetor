@@ -2,6 +2,7 @@ import type React from 'react';
 import { useCallback, useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LinkedRecordHeaderButton } from '@/components/shared/LinkedRecordHeaderButton';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -814,18 +815,10 @@ const SupplierOrdersLayout: React.FC<{ controller: SupplierOrdersController }> =
 const SupplierOrdersHeader: React.FC<{ controller: SupplierOrdersController }> = ({
   controller,
 }) => (
-  <div className="space-y-4">
-    <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-      <div>
-        <h2 className="text-2xl font-semibold text-foreground">
-          {controller.t('accounting:supplierOrders.title')}
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          {controller.t('accounting:supplierOrders.subtitle')}
-        </p>
-      </div>
-    </div>
-  </div>
+  <PageHeader
+    title={controller.t('accounting:supplierOrders.title')}
+    subtitle={controller.t('accounting:supplierOrders.subtitle')}
+  />
 );
 
 const SupplierOrderModal: React.FC<{ controller: SupplierOrdersController }> = ({ controller }) => (

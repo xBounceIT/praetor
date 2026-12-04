@@ -58,7 +58,7 @@ const resale: Resale = {
   ],
 };
 
-const renderResalesView = (resales: Resale[] = []) =>
+const renderResalesView = (resales: Resale[] = [], permissions = ['projects.resales.view']) =>
   render(
     React.createElement(
       TooltipProvider,
@@ -67,7 +67,7 @@ const renderResalesView = (resales: Resale[] = []) =>
         resales,
         categories: [{ id: 'cat-1', name: 'Licenses' }],
         orderOptions: [],
-        permissions: ['projects.resales.view'],
+        permissions,
         currency: 'EUR',
         onAddResale: async () => null,
         onDeleteResale: async () => {},
@@ -97,11 +97,11 @@ describe('ResalesView wiring', () => {
 
     expect(activitiesTab).not.toHaveAttribute('disabled');
     expect(screen.getByText('License renewal')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'resales.addActivity' })).toBeNull();
   });
 
   test('organizes resales and selected resale activities as internal tabs', async () => {
     const source = await readSource();
-    expect(source).toContain('import { Tabs, TabsContent, TabsList, TabsTrigger }');
     expect(source).toContain('ShoppingCart');
     expect(source).toContain('ListChecks');
     expect(source).toContain("type ResalesViewTab = 'archive' | 'activities'");
@@ -118,12 +118,23 @@ describe('ResalesView wiring', () => {
     expect(source).toContain('resales.selectResaleForActivities');
   });
 
-  test('keeps the resales tab bar horizontally scrollable without vertical overflow', async () => {
-    const source = await readSource();
+  test('keeps the current resale creation action on the tab row and opens the corresponding form', async () => {
+    const user = userEvent.setup();
+    renderResalesView([resale], ['projects.resales.view', 'projects.resales.create']);
 
-    expect(source).toContain(
-      'className="w-full justify-start overflow-x-auto overflow-y-hidden border-b px-0"',
-    );
+    const tabRow = screen.getByRole('tablist').closest('[data-slot="page-action-row"]');
+    const addResale = screen.getByRole('button', { name: 'resales.addResale' });
+    expect(tabRow).toContainElement(addResale);
+    await user.click(addResale);
+    expect(await screen.findByRole('heading', { name: 'resales.createTitle' })).toBeVisible();
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByText('CO-1'));
+    expect(screen.queryByRole('button', { name: 'resales.addResale' })).toBeNull();
+    const addActivity = screen.getByRole('button', { name: 'resales.addActivity' });
+    expect(tabRow).toContainElement(addActivity);
+    await user.click(addActivity);
+    expect(await screen.findByRole('dialog')).toBeVisible();
   });
 
   test('opens the activities tab after a resale is created', async () => {
