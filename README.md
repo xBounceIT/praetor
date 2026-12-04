@@ -131,7 +131,7 @@ The single listener serves HTTP on container port `8080`. It opens after databas
 and migrations complete, and `/api/health` is the readiness probe. For a native run after
 `VITE_API_URL=/api bun run build`, set `PRAETOR_STATIC_ROOT` to the absolute `dist` path
 and start `bun run start` from `server/`. Keep the static root read-only during service
-operation. Set `HOST=127.0.0.1` for a loopback-only run.
+operation. With `PRAETOR_STATIC_ROOT` set, use `HOST=127.0.0.1` for a loopback-only run.
 
 For direct access, leave `TRUST_PROXY` unset or set it to `false`. To retain client IPs
 behind an external proxy, list only its addresses or dedicated CIDRs in `TRUST_PROXY`.

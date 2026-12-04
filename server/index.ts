@@ -23,10 +23,11 @@ import {
 } from './utils/runtimeConfig.ts';
 
 const PORT = Number(process.env.PORT ?? 3001);
-const HOST = process.env.HOST || '0.0.0.0';
+const staticRoot = process.env.PRAETOR_STATIC_ROOT;
+const HOST = (staticRoot && process.env.HOST) || '0.0.0.0';
 const logger = createChildLogger({ module: 'startup' });
 
-const fastify = await buildApp({ staticRoot: process.env.PRAETOR_STATIC_ROOT });
+const fastify = await buildApp({ staticRoot });
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const parseBooleanEnv = (value: string | undefined): boolean => {

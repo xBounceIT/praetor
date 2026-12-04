@@ -60,6 +60,22 @@ test('requires a complete static build and explicit proxy trust in combined mode
   }
 });
 
+test('rejects a documentation directory in place of its built entry file', async () => {
+  const incompleteRoot = await mkdtemp(join(tmpdir(), 'praetor-static-incomplete-'));
+  try {
+    await mkdir(join(incompleteRoot, 'docs/frontend/index.html'), { recursive: true });
+    await Promise.all([
+      writeFile(join(incompleteRoot, 'index.html'), shell),
+      writeFile(join(incompleteRoot, 'docs/index.html'), guide),
+    ]);
+    await expect(buildApp({ staticRoot: incompleteRoot })).rejects.toThrow(
+      'docs/frontend/index.html',
+    );
+  } finally {
+    await rm(incompleteRoot, { recursive: true, force: true });
+  }
+});
+
 test('loads SPA routes and both documentation surfaces', async () => {
   for (const url of ['/', '/projects/deep-link', '/docs/api', '/docs/api/']) {
     const response = await app.inject(url);

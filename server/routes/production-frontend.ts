@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { access } from 'node:fs/promises';
+import { access, stat } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import compress from '@fastify/compress';
 import staticFiles from '@fastify/static';
@@ -10,9 +10,13 @@ const spaRoute = { schema: { hide: true } };
 const productionFrontend: FastifyPluginAsync<{ root: string }> = async (fastify, options) => {
   const root = resolve(options.root);
   await Promise.all(
-    ['index.html', 'docs/index.html', 'docs/frontend/index.html'].map((entry) =>
-      access(join(root, entry), constants.R_OK),
-    ),
+    ['index.html', 'docs/index.html', 'docs/frontend/index.html'].map(async (entry) => {
+      const file = join(root, entry);
+      if (!(await stat(file)).isFile()) {
+        throw new Error(`Production frontend entry is not a file: ${file}`);
+      }
+      await access(file, constants.R_OK);
+    }),
   );
 
   await fastify.register(compress, {
