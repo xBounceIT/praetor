@@ -140,6 +140,8 @@ jobs:
       - name: Refresh canonical demo data on migrated schema
         working-directory: server
         env:
+          NODE_ENV: test
+          LOG_LEVEL: error
           BOOTSTRAP_ADMIN_EMAIL: ci-admin@praetor.test
           BOOTSTRAP_ADMIN_PASSWORD: ci-migration-admin-password
           DEMO_USER_PASSWORD: ci-migration-demo-password
