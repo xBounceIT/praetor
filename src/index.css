@@ -106,6 +106,20 @@ input[type="number"] {
   -moz-appearance: textfield;
 }
 
+/* Keep the form select surface visible over tinted or hovered table rows. */
+:where(tbody td) [data-slot="select-trigger"]:not(:where(.dark *)) {
+  background-color: var(--color-background);
+}
+
+:where(tbody td) [data-slot="select-trigger"]:not(:where(.dark *, [data-placeholder])) {
+  color: var(--color-foreground);
+}
+
+:where(tbody td) :is([data-slot="select-trigger"], [data-select-trigger]):focus-visible {
+  outline: 2px solid var(--color-foreground);
+  outline-offset: -3px;
+}
+
 /* StandardTable's text-size control also changes row density. Inline editors in
    document tables otherwise keep their fixed h-9 sizing and prevent the row
    from growing or shrinking with the selected font size. */

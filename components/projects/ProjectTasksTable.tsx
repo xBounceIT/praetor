@@ -127,14 +127,14 @@ const useProjectTaskColumns = ({
         id: 'billingType',
         accessorKey: 'billingType',
         disableFiltering: true,
+        minWidth: 212,
         cell: ({ row }) => (
           <SelectControl
             options={translatedBillingTypeOptions}
             value={row.billingType ?? DEFAULT_BILLING_TYPE}
             onChange={(val) => onUpdateTask(row.id, { billingType: val as StoredBillingType })}
             disabled={!canUpdate}
-            className="min-w-[140px]"
-            buttonClassName="h-8 text-xs"
+            buttonClassName="h-8 px-2 text-xs"
             searchable={false}
           />
         ),
@@ -151,7 +151,7 @@ const useProjectTaskColumns = ({
             onChange={(val) => onUpdateTask(row.id, { billingFrequency: val as BillingFrequency })}
             disabled={!canUpdate}
             className="min-w-[120px]"
-            buttonClassName="h-8 text-xs"
+            buttonClassName="h-8 px-2 text-xs"
             searchable={false}
           />
         ),

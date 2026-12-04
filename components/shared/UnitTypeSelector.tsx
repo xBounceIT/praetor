@@ -43,7 +43,7 @@ const UnitTypeSelector: React.FC<UnitTypeSelectorProps> = ({
       disabled={disabled}
       searchable={false}
       className="shrink-0"
-      buttonClassName="p-2 bg-white border border-zinc-200 rounded-lg text-xs min-w-[4rem]"
+      buttonClassName="p-2 text-xs min-w-[4rem]"
     />
   );
 };
