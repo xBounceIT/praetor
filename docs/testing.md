@@ -51,7 +51,7 @@ access to other users' entries, visibility of cost fields, role-based writes, an
 locking. Tests remove their own synthetic rows and schemas; the database itself remains
 disposable.
 
-CI also checks Drizzle file drift and demo-seed readiness, and builds/smoke-tests the actual deployment images once in **Docker Stack Deploy &
+CI also checks Drizzle file drift and demo-seed readiness, and builds and smoke-tests the Praetor image in **Docker Stack Deploy &
 Health**. If branch protection still requires the old standalone **Frontend Build** check,
 replace it with **Docker Stack Deploy & Health** before merging the CI change.
 

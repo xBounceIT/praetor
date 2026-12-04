@@ -20,6 +20,7 @@ import invoicesRoutes from './routes/invoices.ts';
 import logsRoutes from './routes/logs.ts';
 import mcpRoutes from './routes/mcp.ts';
 import notificationsRoutes from './routes/notifications.ts';
+import productionFrontend from './routes/production-frontend.ts';
 import productsRoutes from './routes/products.ts';
 import projectRulesRoutes from './routes/project-rules.ts';
 import projectsRoutes from './routes/projects.ts';
@@ -45,7 +46,7 @@ import { APP_VERSION } from './utils/app-version.ts';
 import { logger, serializeError } from './utils/logger.ts';
 import { PATH_PARAMETER_MAX_LENGTH } from './utils/path-segments.ts';
 import { GLOBAL_RATE_LIMIT } from './utils/rate-limit.ts';
-import { createTrustProxySettings } from './utils/trust-proxy.ts';
+import { parseTrustProxyEnv } from './utils/trust-proxy.ts';
 
 dotenv.config({ quiet: true });
 
@@ -93,15 +94,11 @@ export const registerErrorHandler = (fastify: FastifyInstance) => {
   });
 };
 
-export const buildApp = async () => {
-  const { trustProxy, refreshProxyAddresses } = createTrustProxySettings(
-    process.env.TRUST_PROXY,
-    process.env.TRUST_PROXY_HOST,
-  );
+export const buildApp = async ({ staticRoot }: { staticRoot?: string } = {}) => {
   const fastify = Fastify({
     loggerInstance: logger as FastifyBaseLogger,
     routerOptions: { maxParamLength: PATH_PARAMETER_MAX_LENGTH },
-    trustProxy,
+    trustProxy: parseTrustProxyEnv(process.env.TRUST_PROXY),
     // Register `ajv-formats` so JSON-schema `format` keywords (`date-time`, `date`, `email`, ...)
     // are actually validated. Without this, schemas like `{ type: 'string', format: 'date-time' }`
     // silently accept any string. See server/utils/ajv-formats.ts for the plugin wiring.
@@ -110,10 +107,6 @@ export const buildApp = async () => {
       plugins: [[ajvFormatsPlugin, ajvFormatsPluginOptions]],
     },
   });
-
-  if (refreshProxyAddresses) {
-    fastify.addHook('onRequest', refreshProxyAddresses);
-  }
 
   fastify.register(cors, {
     // Use the configured browser origin, with localhost as the development default.
@@ -225,6 +218,8 @@ export const buildApp = async () => {
   );
 
   registerErrorHandler(fastify);
+
+  if (staticRoot) await fastify.register(productionFrontend, { root: staticRoot });
 
   await fastify.ready();
 

@@ -21,7 +21,7 @@ Praetor is a modern, AI-enhanced ERP application inspired by the simplicity of t
 ## Tech Stack
 
 - **Frontend**: React 19, TypeScript
-- **Backend**: Fastify (API)
+- **Production server**: Bun and Fastify serve the SPA, documentation, and API on one origin
 - **Database**: PostgreSQL with Drizzle ORM
 - **Styling**: Tailwind CSS
 - **Charts**: Recharts
@@ -53,7 +53,7 @@ Praetor is a modern, AI-enhanced ERP application inspired by the simplicity of t
 
 ### Developer Compose (builds from source)
 
-Use this when you have the repository checked out and want local builds.
+Build and run Praetor from source with a fresh PostgreSQL 18 database.
 
 ```bash
 cp .env.example .env
@@ -68,17 +68,15 @@ docker compose up -d --build
 ```
 
 Open the configured origin and sign in with the bootstrap administrator's email and password.
+The app publishes HTTP on `127.0.0.1:3000` by default. For production, put your HTTPS ingress
+in front of that listener and set `BETTER_AUTH_URL` to the public origin. See the
+[deployment guide](deploy/README.md#external-tls-ingress) for forwarding and proxy trust.
 
-The bundled database now targets fresh PostgreSQL 18 installs and pins `PGDATA` to the
-official PG18 container layout. Do not point this compose file at an existing PostgreSQL 17
-data volume.
+Compose initializes a fresh PostgreSQL 18 database using the official container layout.
 
-The Compose setup defaults to `TRUST_PROXY=1` and verifies the backend's immediate peer
-against the bundled Caddy service (`frontend`). For a different proxy, set `TRUST_PROXY`
-to its IP or CIDR. Non-Compose deployments also need explicit proxy addresses.
 Set `DEMO_SEEDING=true`, a unique `DEMO_USER_PASSWORD`, and `NODE_ENV` to a non-production
 value (for example `development`) in `.env` when you want the stack to provision the
-canonical demo users and demo business data. The backend image defaults to
+canonical demo users and demo business data. The Praetor image defaults to
 `NODE_ENV=production`; demo seeding is refused in that mode. The demo refresh also fails
 before cleaning or reseeding demo data when the password is blank or matches the published
 legacy default.
@@ -101,9 +99,10 @@ cd server
 bun run seed:demo
 ```
 
-### Customer Compose (pulls prebuilt images)
+### Customer Compose (pulls the prebuilt image)
 
-Use this when deploying from a container registry (GHCR by default), without cloning source.
+Use the prebuilt `praetor` image from GHCR or your registry. Download the customer Compose
+file and environment template from the selected release's source tree.
 
 ```bash
 cp deploy/.env.customer.example .env
@@ -113,30 +112,18 @@ docker compose --env-file .env -f deploy/docker-compose.customer.yml pull
 docker compose --env-file .env -f deploy/docker-compose.customer.yml up -d
 ```
 
-This deployment defaults to PostgreSQL 18 for fresh installs only. The documented `pull` and
-`up -d` flow is an application rollout path, not an in-place PostgreSQL major-version upgrade
-procedure for an existing volume.
-
-That deployment uses the same proxy trust settings.
-
-For complete customer deployment details, see `deploy/README.md`.
+The stack starts Praetor and PostgreSQL. See the [customer deployment guide](deploy/README.md)
+for first startup and external TLS ingress.
 
 ### Build cache
 
-The Dockerfiles use BuildKit. Application and user-guide changes are built independently:
-a frontend edit reuses the documentation and Bun installs; a guide edit reuses the SPA
-bundle. Backend-only changes do not invalidate the frontend. Bun downloads are cached
-separately for each image; changing a manifest or lockfile still reruns the frozen install.
-CI checks these cache boundaries on Docker build changes, and release builds retain distinct
-GitHub Actions cache scopes for the frontend and backend.
+The Dockerfile builds the SPA and user guide in independent stages and uses separate frozen
+installs for frontend and server dependencies. CI checks the cache boundaries on Docker build
+changes.
 
-### Publishing release images
+### Publishing the release image
 
-This repository includes GitHub Actions workflow `create-release.yml` that pushes:
-
-- `ghcr.io/<owner>/praetor-frontend:<version>`
-- `ghcr.io/<owner>/praetor-backend:<version>`
-- `latest` tags for both images
+The `create-release.yml` workflow publishes `ghcr.io/<owner>/praetor` with the version and `latest` tags.
 
 The workflow runs on `v*` git tags and can also be run manually. The resolved version must use
 `vMAJOR.MINOR.PATCH` with an optional `-prerelease` suffix and cannot exceed 128 characters; invalid

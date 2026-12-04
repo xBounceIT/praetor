@@ -8,11 +8,11 @@ README.md
 Dockerfile
 .dockerignore
 *.log
-.env
-.env.*
+**/.env
+**/.env.*
 
-# The frontend does not build or ship these separate contexts.
-server/
+server/test/
+server/uploads/
 test/
 deploy/
 .github/
@@ -20,3 +20,6 @@ deploy/
 AGENTS.md
 CLAUDE.md
 PUBLISH_PACKAGE.md
+.agents
+.codex
+.aws

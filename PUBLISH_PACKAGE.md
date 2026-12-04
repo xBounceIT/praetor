@@ -1,14 +1,7 @@
 # Publish Packages (GHCR Images)
 
-This guide explains how developers publish Praetor Docker images to GitHub Container Registry (GHCR).
-
-Published images:
-
-- `ghcr.io/<owner>/praetor-frontend:<version>`
-- `ghcr.io/<owner>/praetor-backend:<version>`
-- `latest` tags for both
-
-Workflow file: `.github/workflows/publish-images.yml`
+The **Release & Publish Images** workflow (`.github/workflows/create-release.yml`) publishes
+`ghcr.io/<owner>/praetor` with a version tag and `latest`.
 
 ## Prerequisites
 
@@ -37,30 +30,29 @@ git tag v1.0.1
 git push origin v1.0.1
 ```
 
-3. Open GitHub Actions and confirm `Publish Docker Images` succeeded.
+3. Open GitHub Actions and confirm `Release & Publish Images` succeeded.
 
 ## Option B: Publish Manually (workflow_dispatch)
 
 Use this for republishing or emergency builds.
 
-1. Go to GitHub -> Actions -> `Publish Docker Images`.
+1. Go to GitHub -> Actions -> `Release & Publish Images`.
 2. Click `Run workflow`.
 3. Enter `version` (example: `v1.0.1`).
 4. Run it on the desired branch (normally `main`).
 
 ## Verify Images Were Published
 
-After workflow success, verify images exist:
+After workflow success, verify the image exists:
 
 1. GitHub -> Packages for this repo/org.
 2. Or pull directly:
 
 ```bash
-docker pull ghcr.io/xbounceit/praetor-frontend:v1.0.1
-docker pull ghcr.io/xbounceit/praetor-backend:v1.0.1
+docker pull ghcr.io/xbounceit/praetor:v1.0.1
 ```
 
-If packages are private, authenticate first:
+If the package is private, authenticate first:
 
 ```bash
 echo <GH_TOKEN> | docker login ghcr.io -u <GITHUB_USERNAME> --password-stdin

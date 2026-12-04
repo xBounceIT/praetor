@@ -1,7 +1,6 @@
 services:
   postgres:
     image: postgres:18-alpine
-    container_name: praetor-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
@@ -9,20 +8,16 @@ services:
       PGDATA: /var/lib/postgresql/18/docker
     volumes:
       - postgres_data:/var/lib/postgresql
-    expose:
-      - '5432'
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}']
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
       interval: 5s
       timeout: 5s
       retries: 5
     restart: unless-stopped
 
-  backend:
-    image: ${PRAETOR_IMAGE_PREFIX:-ghcr.io/xbounceit}/praetor-backend:${PRAETOR_VERSION:?PRAETOR_VERSION is required}
-    container_name: praetor-backend
+  app:
+    image: ${PRAETOR_IMAGE_PREFIX:-ghcr.io/xbounceit}/praetor:${PRAETOR_VERSION:?PRAETOR_VERSION is required}
     environment:
-      PORT: 3001
       NODE_ENV: ${NODE_ENV:-production}
       DB_HOST: postgres
       DB_PORT: 5432
@@ -36,8 +31,7 @@ services:
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       SESSION_MAX_DURATION_MS: ${SESSION_MAX_DURATION_MS:-28800000}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY is required}
-      TRUST_PROXY: ${TRUST_PROXY:-1}
-      TRUST_PROXY_HOST: frontend
+      TRUST_PROXY: '${TRUST_PROXY:-false}'
       DEMO_SEEDING: ${DEMO_SEEDING:-false}
       DEMO_USER_PASSWORD: '${DEMO_USER_PASSWORD:-}'
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -48,20 +42,17 @@ services:
     volumes:
       - ssl_certs:/app/certs
       - uploads_data:/app/uploads
-    expose:
-      - '3001'
+    ports:
+      - '${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:8080'
+    healthcheck:
+      test: ['CMD', 'bun', '-e', 'if (!(await fetch("http://127.0.0.1:8080/api/health")).ok) process.exit(1)']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
     depends_on:
       postgres:
         condition: service_healthy
-    restart: unless-stopped
-
-  frontend:
-    image: ${PRAETOR_IMAGE_PREFIX:-ghcr.io/xbounceit}/praetor-frontend:${PRAETOR_VERSION:?PRAETOR_VERSION is required}
-    container_name: praetor-frontend
-    ports:
-      - '${FRONTEND_PORT:-3000}:8080'
-    depends_on:
-      - backend
     restart: unless-stopped
 
 volumes:
