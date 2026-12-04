@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import swagger from '@fastify/swagger';
@@ -72,6 +73,23 @@ const parseTrustProxyEnv = (value: string | undefined): boolean | string | numbe
   return value.trim();
 };
 
+const getTrustProxy = (servesFrontend: boolean) => {
+  const trustProxy = parseTrustProxyEnv(process.env.TRUST_PROXY);
+  if (!servesFrontend || trustProxy === false) return trustProxy;
+
+  const proxies = typeof trustProxy === 'string' ? trustProxy.split(',') : [];
+  if (
+    proxies.length === 0 ||
+    proxies.some((proxy) => {
+      const [address, prefix] = proxy.trim().split('/');
+      return !isIP(address) || (prefix !== undefined && !(Number(prefix) > 0));
+    })
+  ) {
+    throw new Error('Production frontend requires TRUST_PROXY=false or explicit proxy IPs/CIDRs');
+  }
+  return trustProxy;
+};
+
 // Exported for testing. Sanitize 5xx response bodies by default so a missing or incorrect
 // NODE_ENV cannot expose internal details. Local development can opt in explicitly, while
 // production always stays masked. The full error is still recorded via request.log.error.
@@ -116,11 +134,11 @@ export const registerErrorHandler = (fastify: FastifyInstance) => {
   });
 };
 
-export const buildApp = async () => {
+export const buildApp = async ({ staticRoot }: { staticRoot?: string } = {}) => {
   const fastify = Fastify({
     loggerInstance: logger as FastifyBaseLogger,
     routerOptions: { maxParamLength: PATH_PARAMETER_MAX_LENGTH },
-    trustProxy: parseTrustProxyEnv(process.env.TRUST_PROXY),
+    trustProxy: getTrustProxy(Boolean(staticRoot)),
     // Register `ajv-formats` so JSON-schema `format` keywords (`date-time`, `date`, `email`, ...)
     // are actually validated. Without this, schemas like `{ type: 'string', format: 'date-time' }`
     // silently accept any string. See server/utils/ajv-formats.ts for the plugin wiring.
@@ -129,6 +147,11 @@ export const buildApp = async () => {
       plugins: [[ajvFormatsPlugin, ajvFormatsPluginOptions]],
     },
   });
+
+  // Keep the frontend outside the API's CORS and rate-limit hooks, as in the split stack.
+  if (staticRoot) {
+    fastify.register(import('./routes/production-frontend.ts'), { root: staticRoot });
+  }
 
   fastify.register(cors, {
     // Default to the documented Praetor dev frontend port (3000). Anything else (legacy

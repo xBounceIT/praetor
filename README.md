@@ -113,6 +113,38 @@ procedure for an existing volume.
 
 That deployment also defaults backend `TRUST_PROXY=1`; override it if your proxy chain differs.
 
+### Single-process Bun build
+
+The opt-in `bun-app` image target serves the production SPA, user docs, TypeDoc, and API
+from the Bun-hosted Fastify server. Use the local Docker Buildx driver to build both
+images from the same checkout.
+
+```bash
+docker buildx build --load -t praetor-backend:bun-app-base ./server
+docker buildx build --load --target bun-app \
+  --build-context praetor-backend-base=docker-image://praetor-backend:bun-app-base \
+  --build-arg VITE_API_URL=/api -t praetor-bun-app:local .
+```
+
+Supply the backend's database and application environment and reuse its uploads volume.
+The single listener serves HTTP on container port `8080`. It opens after database startup
+and migrations complete, and `/api/health` is the readiness probe. For a native run after
+`VITE_API_URL=/api bun run build`, set `PRAETOR_STATIC_ROOT` to the absolute `dist` path
+and start `bun run start` from `server/`. Keep the static root read-only during service
+operation. Set `HOST=127.0.0.1` for a loopback-only run.
+
+For direct access, leave `TRUST_PROXY` unset or set it to `false`. To retain client IPs
+behind an external proxy, list only its addresses or dedicated CIDRs in `TRUST_PROXY`.
+Restrict access to the listener to those proxies and configure the public edge to overwrite
+client-supplied forwarding headers. Replace any previous `TRUST_PROXY=1` setting before
+using `bun-app`.
+
+The bundled frontend listener and `bun-app` both serve HTTP. For a public HTTPS origin,
+provide TLS termination and certificate management at the site's HTTPS ingress. Configure
+`FRONTEND_URL` and, when needed, `SSO_CALLBACK_BASE_URL` with the public HTTPS origins, and
+retain the registered IdP callback URLs. Customer Compose and published image tags use
+the existing split stack.
+
 For complete customer deployment details, see `deploy/README.md`.
 
 ### Build cache

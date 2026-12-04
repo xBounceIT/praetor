@@ -23,9 +23,10 @@ import {
 } from './utils/runtimeConfig.ts';
 
 const PORT = Number(process.env.PORT ?? 3001);
+const HOST = process.env.HOST || '0.0.0.0';
 const logger = createChildLogger({ module: 'startup' });
 
-const fastify = await buildApp();
+const fastify = await buildApp({ staticRoot: process.env.PRAETOR_STATIC_ROOT });
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const parseBooleanEnv = (value: string | undefined): boolean => {
@@ -115,7 +116,7 @@ try {
   // SIEM starts only after migrations/readiness so bootstrap logs remain stdout-only.
   await siemService.initialize();
 
-  await fastify.listen({ port: PORT, host: '0.0.0.0' });
+  await fastify.listen({ port: PORT, host: HOST });
 
   logger.info({ port: PORT }, 'Praetor API server running with HTTP/1.1 over HTTP');
 
