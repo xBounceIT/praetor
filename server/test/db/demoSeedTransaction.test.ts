@@ -164,20 +164,20 @@ describe('demo seed transaction finalization', () => {
     expect(connectMock).not.toHaveBeenCalled();
   });
 
-  test.each([
-    'password',
-    'change-me-strong-demo-password',
-  ])('refuses to seed with the known demo password %s', async (knownPassword) => {
-    process.env[DEMO_PASSWORD_ENV] = knownPassword;
+  test.each(['password', 'change-me-strong-demo-password'])(
+    'refuses to seed with the known demo password %s',
+    async (knownPassword) => {
+      process.env[DEMO_PASSWORD_ENV] = knownPassword;
 
-    await expect(demoSeed.runDemoSeedRefresh({ source: 'startup' })).rejects.toThrow(
-      'DEMO_USER_PASSWORD must be set to a non-default value.',
-    );
+      await expect(demoSeed.runDemoSeedRefresh({ source: 'startup' })).rejects.toThrow(
+        'DEMO_USER_PASSWORD must be set to a non-default value.',
+      );
 
-    expect(provisionAuthUserMock).not.toHaveBeenCalled();
-    expect(ensureBootstrapAdminMock).not.toHaveBeenCalled();
-    expect(connectMock).not.toHaveBeenCalled();
-  });
+      expect(provisionAuthUserMock).not.toHaveBeenCalled();
+      expect(ensureBootstrapAdminMock).not.toHaveBeenCalled();
+      expect(connectMock).not.toHaveBeenCalled();
+    },
+  );
 
   test('provisions Better Auth credentials for app users only and revokes machine credentials on refresh', async () => {
     await demoSeed.runDemoSeedRefresh({ source: 'manual' });

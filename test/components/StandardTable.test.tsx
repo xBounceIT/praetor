@@ -898,7 +898,7 @@ describe('<StandardTable />', () => {
 
     act(() => {
       fireEvent.mouseDown(resizeHandle, { clientX: 128 });
-      fireEvent.mouseUp(document);
+      fireEvent.mouseUp(document, { clientX: 128 });
     });
 
     await waitFor(() => expect(headerCell.style.width).toBe(initialWidth));
@@ -929,7 +929,7 @@ describe('<StandardTable />', () => {
 
     act(() => {
       fireEvent.mouseMove(document, { clientX: initialNameWidth + 60 });
-      fireEvent.mouseUp(document);
+      fireEvent.mouseUp(document, { clientX: initialNameWidth + 60 });
     });
 
     await waitFor(() =>

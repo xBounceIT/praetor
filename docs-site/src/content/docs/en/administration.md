@@ -31,6 +31,8 @@ When changing a role, consider the impact on every assigned user. Praetor blocks
 
 Praetor runs Better Auth on its own server. Password accounts sign in with their **sign-in email** and password. Add each account from **Administration → User Management**, select its Praetor role, and share the initial password securely. The sign-in email is independent of the contact email in **Settings → Profile**. The username remains a directory and audit label.
 
+When deploying behind a custom reverse proxy, set `TRUST_PROXY` to the trusted proxy's IP addresses or CIDRs so Praetor can identify the client IP and public protocol. The bundled Compose configuration identifies its Caddy service automatically.
+
 ### Identity providers
 
 Set `BETTER_AUTH_SSO_PROVIDERS` to a JSON array in the backend environment, then restart Praetor. Each provider needs a distinct `id`, a display `name`, a `domain`, and `protocol` set to `oidc` or `saml`. Use HTTPS for the application origin and provider endpoints outside isolated loopback development. Set `BETTER_AUTH_URL` to the public origin that serves both the app and its API.

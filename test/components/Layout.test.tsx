@@ -108,7 +108,15 @@ describe('<Layout />', () => {
 
     expect(within(header).getByRole('heading', { level: 1, name: 'docsHub.title' })).toBeVisible();
     expect(within(canvas).queryByRole('heading', { level: 1 })).toBeNull();
-    expect(within(canvas).getAllByRole('link')).toHaveLength(3);
+    expect(within(canvas).getAllByRole('link')).toHaveLength(2);
+    expect(within(canvas).getByRole('link', { name: 'Backend' })).toHaveAttribute(
+      'href',
+      '/docs/api',
+    );
+    expect(within(canvas).getByRole('link', { name: 'App' })).toHaveAttribute(
+      'href',
+      '/docs/index.html',
+    );
   });
 
   test('keeps a tabless primary action in the canvas and clears its row on navigation', () => {
@@ -457,7 +465,7 @@ describe('<Layout />', () => {
 
     await user.hover(aiReportingButton.parentElement as HTMLElement);
 
-    expect(await screen.findAllByText('sidebar.aiReportingDisabled')).toHaveLength(2);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('sidebar.aiReportingDisabled');
     const tooltipContent = document.body.querySelector('[data-slot="tooltip-content"]');
     expect(tooltipContent?.getAttribute('data-shadcn-theme')).toBe('dark');
     expect(tooltipContent?.className).toContain('dark');

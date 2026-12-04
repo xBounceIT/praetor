@@ -80,18 +80,21 @@ describe('time report grouping', () => {
       { projectId: 'p1', projectName: 'Portal' },
       { projectId: 'p2', projectName: 'Portal' },
     ],
-  ] as const)('keeps distinct %s entities with duplicate display names in separate groups', (group, firstPatch, secondPatch) => {
-    const rows = buildTimeReportRows(
-      [entry('e1', { ...firstPatch, duration: 2 }), entry('e2', { ...secondPatch, duration: 3 })],
-      definition({ groupBy: [group] }),
-      false,
-    );
+  ] as const)(
+    'keeps distinct %s entities with duplicate display names in separate groups',
+    (group, firstPatch, secondPatch) => {
+      const rows = buildTimeReportRows(
+        [entry('e1', { ...firstPatch, duration: 2 }), entry('e2', { ...secondPatch, duration: 3 })],
+        definition({ groupBy: [group] }),
+        false,
+      );
 
-    expect(rows.filter((row) => row.kind === 'subtotal')).toEqual([
-      expect.objectContaining({ duration: 2 }),
-      expect.objectContaining({ duration: 3 }),
-    ]);
-  });
+      expect(rows.filter((row) => row.kind === 'subtotal')).toEqual([
+        expect.objectContaining({ duration: 2 }),
+        expect.objectContaining({ duration: 3 }),
+      ]);
+    },
+  );
 
   test('totalsOnly omits details and preserves group totals', () => {
     const rows = buildTimeReportRows(

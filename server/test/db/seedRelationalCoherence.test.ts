@@ -62,16 +62,16 @@ describe('seed.sql stays aligned with the complete Drizzle schema', () => {
     expect(new Set(insertTargets.map((target) => target.table)).size).toBeGreaterThanOrEqual(35);
   });
 
-  test.each(insertTargets)('$table INSERT only names columns from the live table', ({
-    table,
-    columns,
-  }) => {
-    // demo_document_codes is a transaction-local temp table created inside seed.sql.
-    if (table === 'demo_document_codes') return;
-    const columnsForTable = tableColumns.get(table);
-    expect(columnsForTable, `${table} is missing from db/schema/index.ts`).toBeDefined();
-    expect(columns.filter((column) => !columnsForTable?.has(column))).toEqual([]);
-  });
+  test.each(insertTargets)(
+    '$table INSERT only names columns from the live table',
+    ({ table, columns }) => {
+      // demo_document_codes is a transaction-local temp table created inside seed.sql.
+      if (table === 'demo_document_codes') return;
+      const columnsForTable = tableColumns.get(table);
+      expect(columnsForTable, `${table} is missing from db/schema/index.ts`).toBeDefined();
+      expect(columns.filter((column) => !columnsForTable?.has(column))).toEqual([]);
+    },
+  );
 });
 
 describe('seed.sql commercial document ownership is relationally coherent', () => {
@@ -220,19 +220,20 @@ describe('seed.sql time entries derive denormalized identity from their foreign 
     expect(SEED_SQL).not.toContain('UPDATE time_entries te');
   });
 
-  test.each(
-    timeEntries,
-  )('$id references an assigned project/task and a known demo user', (entry) => {
-    const project = projects.get(entry.project_id);
-    const task = Array.from(tasks.values()).find(
-      (candidate) => candidate.project_id === entry.project_id && candidate.name === entry.task,
-    );
-    expect(project, `${entry.id} references an unknown project`).toBeDefined();
-    expect(task, `${entry.id} references an unknown task`).toBeDefined();
-    expect(demoUserIds.has(entry.user_id), `${entry.id} references an unknown user`).toBe(true);
-    expect(userProjects.has(`${entry.user_id}\0${entry.project_id}`)).toBe(true);
-    expect(userTasks.has(`${entry.user_id}\0${task?.id}`)).toBe(true);
-  });
+  test.each(timeEntries)(
+    '$id references an assigned project/task and a known demo user',
+    (entry) => {
+      const project = projects.get(entry.project_id);
+      const task = Array.from(tasks.values()).find(
+        (candidate) => candidate.project_id === entry.project_id && candidate.name === entry.task,
+      );
+      expect(project, `${entry.id} references an unknown project`).toBeDefined();
+      expect(task, `${entry.id} references an unknown task`).toBeDefined();
+      expect(demoUserIds.has(entry.user_id), `${entry.id} references an unknown user`).toBe(true);
+      expect(userProjects.has(`${entry.user_id}\0${entry.project_id}`)).toBe(true);
+      expect(userTasks.has(`${entry.user_id}\0${task?.id}`)).toBe(true);
+    },
+  );
 
   test('every referenced product and document parent exists', () => {
     for (const [table, parentColumn, parents] of [

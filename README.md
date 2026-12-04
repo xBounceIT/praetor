@@ -73,7 +73,9 @@ The bundled database now targets fresh PostgreSQL 18 installs and pins `PGDATA` 
 official PG18 container layout. Do not point this compose file at an existing PostgreSQL 17
 data volume.
 
-The compose setup defaults backend `TRUST_PROXY=1` for the bundled Caddy -> API hop.
+The Compose setup defaults to `TRUST_PROXY=1` and verifies the backend's immediate peer
+against the bundled Caddy service (`frontend`). For a different proxy, set `TRUST_PROXY`
+to its IP or CIDR. Non-Compose deployments also need explicit proxy addresses.
 Set `DEMO_SEEDING=true`, a unique `DEMO_USER_PASSWORD`, and `NODE_ENV` to a non-production
 value (for example `development`) in `.env` when you want the stack to provision the
 canonical demo users and demo business data. The backend image defaults to
@@ -115,7 +117,7 @@ This deployment defaults to PostgreSQL 18 for fresh installs only. The documente
 `up -d` flow is an application rollout path, not an in-place PostgreSQL major-version upgrade
 procedure for an existing volume.
 
-That deployment also defaults backend `TRUST_PROXY=1`; override it if your proxy chain differs.
+That deployment uses the same proxy trust settings.
 
 For complete customer deployment details, see `deploy/README.md`.
 

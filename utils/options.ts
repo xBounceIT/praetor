@@ -1,6 +1,4 @@
-export const getPaymentTermsOptions = (
-  t: (key: string, options?: Record<string, unknown>) => string,
-) => [
+export const getPaymentTermsOptions = (t: (key: string) => string) => [
   { id: 'immediate', name: t('crm:paymentTerms.immediate') },
   { id: '15gg', name: t('crm:paymentTerms.15gg') },
   { id: '21gg', name: t('crm:paymentTerms.21gg') },

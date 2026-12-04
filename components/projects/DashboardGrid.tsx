@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useLatestRef } from '../../hooks/useLatestRef';
+import type { Translate } from '../../i18n';
 import {
   bottom,
   DASHBOARD_COLS,
@@ -384,7 +385,7 @@ interface SingleColumnDashboardGridProps {
   layout: DashboardLayout;
   itemsById: Map<string, ResolvedItem>;
   onToggleHidden: (id: string) => void;
-  t: TFn;
+  t: Translate;
 }
 
 const SingleColumnDashboardGrid: React.FC<SingleColumnDashboardGridProps> = ({
@@ -464,7 +465,7 @@ interface DashboardGridPlacedItemProps {
   beginDrag: BeginDragHandler;
   onItemKeyDown: ItemKeyDownHandler;
   onToggleHidden: (id: string) => void;
-  t: TFn;
+  t: Translate;
 }
 
 const DashboardGridPlacedItem: React.FC<DashboardGridPlacedItemProps> = ({
@@ -534,7 +535,7 @@ const DashboardGridItemHeader: React.FC<{
   beginDrag: BeginDragHandler;
   onItemKeyDown: ItemKeyDownHandler;
   onToggleHidden: (id: string) => void;
-  t: TFn;
+  t: Translate;
 }> = ({ item, state, beginDrag, onItemKeyDown, onToggleHidden, t }) => (
   <div className="flex shrink-0 items-center gap-1 border-b border-dashed border-primary/40 bg-muted/50 px-1.5 py-1">
     <button
@@ -564,7 +565,7 @@ const DashboardGridItemHeader: React.FC<{
 const DashboardResizeHandles: React.FC<{
   item: ResolvedItem;
   beginDrag: BeginDragHandler;
-  t: TFn;
+  t: Translate;
 }> = ({ item, beginDrag, t }) => (
   <>
     <button
@@ -596,13 +597,11 @@ const DashboardResizeHandles: React.FC<{
   </>
 );
 
-type TFn = (key: string, opts?: Record<string, unknown>) => string;
-
 const HideButton: React.FC<{
   hidden: boolean;
   title: string;
   onToggle: () => void;
-  t: TFn;
+  t: Translate;
 }> = ({ hidden, title, onToggle, t }) => (
   <Button
     type="button"
@@ -622,7 +621,7 @@ const HideButton: React.FC<{
   </Button>
 );
 
-const HiddenPlaceholder: React.FC<{ title: string; onUnhide: () => void; t: TFn }> = ({
+const HiddenPlaceholder: React.FC<{ title: string; onUnhide: () => void; t: Translate }> = ({
   title,
   onUnhide,
   t,

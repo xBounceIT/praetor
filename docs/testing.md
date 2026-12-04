@@ -1,6 +1,6 @@
 # Praetor test stack
 
-Run with Bun 1.3.14 and the two checked-in lockfiles:
+Run with Bun 1.4.5 and the two checked-in lockfiles:
 
 ```sh
 bun install --frozen-lockfile
@@ -20,6 +20,11 @@ isolated batch. The shared suite and both separately run client quote suites all
 test. The quote suites run in separate processes so a slow React update cannot leave unrelated
 component tests with an unfinished `act` scope. Use scoped mocks or fixtures in new tests and
 assert observable outputs. Run the PostgreSQL tests separately using a disposable loopback database.
+
+The docs build pins Astro 7.4.12, its compatible compiler and Vite plugin, and Pagefind 1.5.2.
+The newer Linux x64 compiler and Pagefind binaries terminate with an illegal instruction on the
+tested host without AVX2. Before removing these pins, run `bun run build` on such a host and confirm that
+Starlight completes its search index.
 
 ## Real PostgreSQL checks
 

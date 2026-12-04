@@ -204,9 +204,10 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       body: payload ? JSON.stringify(payload) : undefined,
     });
     const cookies = response.headers.getSetCookie();
+    const body = await response.text();
     return {
       status: response.status,
-      body: (await response.json()) as Body,
+      body: (response.status === 204 ? body : JSON.parse(body)) as Body,
       cookies,
       headers: response.headers,
     };
@@ -360,7 +361,9 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     const priorActivity = await storedActivity();
     expect((await request('/api/notifications', { headers })).status).toBe(200);
     expect(await storedActivity()).toEqual(priorActivity);
-    expect((await request('/api/auth/activity', { method: 'POST', headers })).status).toBe(204);
+    const activity = await request<string>('/api/auth/activity', { method: 'POST', headers });
+    expect(activity.status).toBe(204);
+    expect(activity.body).toBe('');
     expect((await storedActivity()).getTime()).toBeGreaterThan(priorActivity.getTime());
     await db
       .update(authSession)
@@ -429,19 +432,18 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     expect(authorization.searchParams.get('code_challenge_method')).toBe('S256');
   });
 
-  test.each(
-    privateProvidersWithoutTrust,
-  )('keeps private endpoint restrictions for $id even when another provider uses the same endpoints', async ({
-    id,
-  }) => {
-    const response = await request('/api/auth/sign-in/sso', {
-      method: 'POST',
-      payload: { providerId: id },
-    });
-    expect(response.status).toBe(400);
-    expect(response.body).toHaveProperty('code', 'discovery_private_host');
-    expect(response.cookies).toEqual([]);
-  });
+  test.each(privateProvidersWithoutTrust)(
+    'keeps private endpoint restrictions for $id even when another provider uses the same endpoints',
+    async ({ id }) => {
+      const response = await request('/api/auth/sign-in/sso', {
+        method: 'POST',
+        payload: { providerId: id },
+      });
+      expect(response.status).toBe(400);
+      expect(response.body).toHaveProperty('code', 'discovery_private_host');
+      expect(response.cookies).toEqual([]);
+    },
+  );
 
   test('keeps the Praetor browser origin requirement when a private OIDC provider opts in', async () => {
     const response = await request('/api/auth/sign-in/sso', {

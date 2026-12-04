@@ -29,60 +29,64 @@ const SUPPLIER_TABLES = [
 ];
 
 describe('migration 0033: financial-doc FKs use ON DELETE RESTRICT', () => {
-  test.each(CLIENT_TABLES)('migration installs RESTRICT on $dbTable.client_id → clients(id)', ({
-    dbTable,
-  }) => {
-    const constraint = `${dbTable}_client_id_clients_id_fk`;
-    expect(MIGRATION).toContain(constraint);
-    // Confirm the ADD CONSTRAINT clause for this FK is RESTRICT (not CASCADE / SET NULL).
-    const addPattern = new RegExp(
-      `ADD CONSTRAINT "${constraint}"[\\s\\S]*?FOREIGN KEY \\("client_id"\\)[\\s\\S]*?ON DELETE RESTRICT`,
-      'i',
-    );
-    expect(MIGRATION).toMatch(addPattern);
-    // And we drop the old (cascade) form before adding the new one.
-    expect(MIGRATION).toContain(
-      `ALTER TABLE "${dbTable}" DROP CONSTRAINT IF EXISTS "${constraint}"`,
-    );
-  });
+  test.each(CLIENT_TABLES)(
+    'migration installs RESTRICT on $dbTable.client_id → clients(id)',
+    ({ dbTable }) => {
+      const constraint = `${dbTable}_client_id_clients_id_fk`;
+      expect(MIGRATION).toContain(constraint);
+      // Confirm the ADD CONSTRAINT clause for this FK is RESTRICT (not CASCADE / SET NULL).
+      const addPattern = new RegExp(
+        `ADD CONSTRAINT "${constraint}"[\\s\\S]*?FOREIGN KEY \\("client_id"\\)[\\s\\S]*?ON DELETE RESTRICT`,
+        'i',
+      );
+      expect(MIGRATION).toMatch(addPattern);
+      // And we drop the old (cascade) form before adding the new one.
+      expect(MIGRATION).toContain(
+        `ALTER TABLE "${dbTable}" DROP CONSTRAINT IF EXISTS "${constraint}"`,
+      );
+    },
+  );
 
-  test.each(
-    SUPPLIER_TABLES,
-  )('migration installs RESTRICT on $dbTable.supplier_id → suppliers(id)', ({ dbTable }) => {
-    const constraint = `${dbTable}_supplier_id_suppliers_id_fk`;
-    expect(MIGRATION).toContain(constraint);
-    const addPattern = new RegExp(
-      `ADD CONSTRAINT "${constraint}"[\\s\\S]*?FOREIGN KEY \\("supplier_id"\\)[\\s\\S]*?ON DELETE RESTRICT`,
-      'i',
-    );
-    expect(MIGRATION).toMatch(addPattern);
-  });
+  test.each(SUPPLIER_TABLES)(
+    'migration installs RESTRICT on $dbTable.supplier_id → suppliers(id)',
+    ({ dbTable }) => {
+      const constraint = `${dbTable}_supplier_id_suppliers_id_fk`;
+      expect(MIGRATION).toContain(constraint);
+      const addPattern = new RegExp(
+        `ADD CONSTRAINT "${constraint}"[\\s\\S]*?FOREIGN KEY \\("supplier_id"\\)[\\s\\S]*?ON DELETE RESTRICT`,
+        'i',
+      );
+      expect(MIGRATION).toMatch(addPattern);
+    },
+  );
 });
 
 describe('schema definitions match the migration intent', () => {
-  test.each(CLIENT_TABLES)("$schemaFile declares clientId FK with onDelete: 'restrict'", ({
-    schemaFile,
-  }) => {
-    const content = readSchemaFile(schemaFile);
-    // Pin the clientId .references(...) options block to onDelete: 'restrict'.
-    const referencesPattern =
-      /clientId:[\s\S]*?\.references\(\(\) => clients\.id,\s*\{\s*onDelete:\s*'restrict'\s*\}\)/;
-    expect(content).toMatch(referencesPattern);
-    // Negative: no `onDelete: 'cascade'` survives on the clientId column.
-    expect(content).not.toMatch(
-      /clientId:[\s\S]*?\.references\(\(\) => clients\.id,\s*\{\s*onDelete:\s*'cascade'/,
-    );
-  });
+  test.each(CLIENT_TABLES)(
+    "$schemaFile declares clientId FK with onDelete: 'restrict'",
+    ({ schemaFile }) => {
+      const content = readSchemaFile(schemaFile);
+      // Pin the clientId .references(...) options block to onDelete: 'restrict'.
+      const referencesPattern =
+        /clientId:[\s\S]*?\.references\(\(\) => clients\.id,\s*\{\s*onDelete:\s*'restrict'\s*\}\)/;
+      expect(content).toMatch(referencesPattern);
+      // Negative: no `onDelete: 'cascade'` survives on the clientId column.
+      expect(content).not.toMatch(
+        /clientId:[\s\S]*?\.references\(\(\) => clients\.id,\s*\{\s*onDelete:\s*'cascade'/,
+      );
+    },
+  );
 
-  test.each(SUPPLIER_TABLES)("$schemaFile declares supplierId FK with onDelete: 'restrict'", ({
-    schemaFile,
-  }) => {
-    const content = readSchemaFile(schemaFile);
-    const referencesPattern =
-      /supplierId:[\s\S]*?\.references\(\(\) => suppliers\.id,\s*\{\s*onDelete:\s*'restrict'\s*\}\)/;
-    expect(content).toMatch(referencesPattern);
-    expect(content).not.toMatch(
-      /supplierId:[\s\S]*?\.references\(\(\) => suppliers\.id,\s*\{\s*onDelete:\s*'cascade'/,
-    );
-  });
+  test.each(SUPPLIER_TABLES)(
+    "$schemaFile declares supplierId FK with onDelete: 'restrict'",
+    ({ schemaFile }) => {
+      const content = readSchemaFile(schemaFile);
+      const referencesPattern =
+        /supplierId:[\s\S]*?\.references\(\(\) => suppliers\.id,\s*\{\s*onDelete:\s*'restrict'\s*\}\)/;
+      expect(content).toMatch(referencesPattern);
+      expect(content).not.toMatch(
+        /supplierId:[\s\S]*?\.references\(\(\) => suppliers\.id,\s*\{\s*onDelete:\s*'cascade'/,
+      );
+    },
+  );
 });

@@ -45,12 +45,12 @@ describe('seed.sql demo time entries (issue #423)', () => {
     ]);
   });
 
-  test.each(entries)('time entry $id resolves task_id (project=$projectId, task="$task")', ({
-    projectId,
-    task,
-  }) => {
-    expect(taskKeys.has(`${projectId}::${task}`)).toBe(true);
-  });
+  test.each(entries)(
+    'time entry $id resolves task_id (project=$projectId, task="$task")',
+    ({ projectId, task }) => {
+      expect(taskKeys.has(`${projectId}::${task}`)).toBe(true);
+    },
+  );
 });
 
 describe('seed.sql demo time entries (first block)', () => {
@@ -81,10 +81,10 @@ describe('seed.sql demo time entries (first block)', () => {
     ]);
   });
 
-  test.each(entries)('time entry $id resolves task_id (project=$projectId, task="$task")', ({
-    projectId,
-    task,
-  }) => {
-    expect(taskKeys.has(`${projectId}::${task}`)).toBe(true);
-  });
+  test.each(entries)(
+    'time entry $id resolves task_id (project=$projectId, task="$task")',
+    ({ projectId, task }) => {
+      expect(taskKeys.has(`${projectId}::${task}`)).toBe(true);
+    },
+  );
 });

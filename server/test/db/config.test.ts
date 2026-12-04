@@ -70,15 +70,16 @@ describe('getDbConnectionConfig', () => {
     expect(getDbConnectionConfig().password).toBe('production-secret');
   });
 
-  test.each([
-    'praetor',
-    'tempo',
-    'change-me-strong-password',
-  ])('rejects the published DB_PASSWORD default %s in production', (password) => {
-    process.env.NODE_ENV = 'production';
-    process.env.DB_PASSWORD = password;
-    expect(() => getDbConnectionConfig()).toThrow('DB_PASSWORD must be set to a non-default value');
-  });
+  test.each(['praetor', 'tempo', 'change-me-strong-password'])(
+    'rejects the published DB_PASSWORD default %s in production',
+    (password) => {
+      process.env.NODE_ENV = 'production';
+      process.env.DB_PASSWORD = password;
+      expect(() => getDbConnectionConfig()).toThrow(
+        'DB_PASSWORD must be set to a non-default value',
+      );
+    },
+  );
 
   test('rejects a whitespace-only DB_PASSWORD in production', () => {
     process.env.NODE_ENV = 'production';

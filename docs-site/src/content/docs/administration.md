@@ -31,6 +31,8 @@ Quando modifichi un ruolo, considera l'impatto su tutti gli utenti assegnati. Pr
 
 Praetor esegue Better Auth sul proprio server. Gli account con password accedono con **email di accesso** e password. Crea ogni account in **Amministrazione → Gestione utenti**, seleziona il ruolo Praetor e comunica la password iniziale in modo sicuro. L'email di accesso è distinta dall'indirizzo di contatto in **Impostazioni → Profilo**. Lo username rimane visibile nell'elenco e nei log.
 
+Se usi un reverse proxy personalizzato, imposta `TRUST_PROXY` con gli indirizzi IP o i CIDR del proxy attendibile. Praetor usa questa configurazione per identificare l'IP del client e il protocollo pubblico. La configurazione Compose inclusa identifica automaticamente il servizio Caddy.
+
 ### Provider di identità
 
 Imposta `BETTER_AUTH_SSO_PROVIDERS` come array JSON nell'ambiente del backend e riavvia Praetor. Ogni provider richiede un `id` univoco, il nome visualizzato `name`, il dominio `domain` e `protocol` con valore `oidc` o `saml`. Usa HTTPS per l'applicazione e gli endpoint dei provider, eccetto in sviluppo isolato su loopback. Imposta `BETTER_AUTH_URL` sull'origine pubblica che serve app e API.

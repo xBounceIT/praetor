@@ -1,9 +1,0 @@
-{
-  "$schema": "https://typedoc.org/schema.json",
-  "entryPoints": ["App.tsx", "src/main.tsx", "components", "services", "utils", "types.ts"],
-  "entryPointStrategy": "expand",
-  "tsconfig": "tsconfig.json",
-  "out": "docs/frontend",
-  "excludeExternals": true,
-  "includeVersion": false
-}

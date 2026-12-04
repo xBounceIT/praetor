@@ -1319,24 +1319,24 @@ describe('POST /api/tasks/:id/users', () => {
     expect(res.statusCode).toBe(403);
   });
 
-  test.each([
-    'projects.tasks.update',
-    'projects.tasks_all.update',
-  ])('403: %s cannot mutate task assignments without assignments.update', async (permission) => {
-    getRolePermissionsMock.mockResolvedValue([permission]);
-    findNameAndProjectIdMock.mockResolvedValue({ name: 'Implement feature', projectId: 'p-1' });
+  test.each(['projects.tasks.update', 'projects.tasks_all.update'])(
+    '403: %s cannot mutate task assignments without assignments.update',
+    async (permission) => {
+      getRolePermissionsMock.mockResolvedValue([permission]);
+      findNameAndProjectIdMock.mockResolvedValue({ name: 'Implement feature', projectId: 'p-1' });
 
-    const res = await testApp.inject({
-      method: 'POST',
-      url: '/api/tasks/t-1/users',
-      headers: authHeader(),
-      payload: { userIds: ['u2'] },
-    });
+      const res = await testApp.inject({
+        method: 'POST',
+        url: '/api/tasks/t-1/users',
+        headers: authHeader(),
+        payload: { userIds: ['u2'] },
+      });
 
-    expect(res.statusCode).toBe(403);
-    expect(clearNonTopManagerAssignmentsMock).not.toHaveBeenCalled();
-    expect(addManualAssignmentsMock).not.toHaveBeenCalled();
-  });
+      expect(res.statusCode).toBe(403);
+      expect(clearNonTopManagerAssignmentsMock).not.toHaveBeenCalled();
+      expect(addManualAssignmentsMock).not.toHaveBeenCalled();
+    },
+  );
 
   // Issue #720: the assignments view+update grants (seeded to manager/top_manager) permit editing
   // any activity's assignments regardless of membership.

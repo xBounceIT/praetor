@@ -43,6 +43,7 @@ import {
   toStoredBillingType,
 } from '@/utils/billing';
 import { useCurrentUserId } from '../../contexts/useCurrentUserId';
+import type { Translate } from '../../i18n';
 import { entriesApi, projectsApi, tasksApi } from '../../services/api';
 import type {
   BillingFrequency,
@@ -3091,7 +3092,7 @@ const TaskEffortTooltip: React.FC<{
   payload?: Array<{
     payload?: { task: string; hours: number; expected: number; over: number };
   }>;
-  t: (key: string, opts?: Record<string, unknown>) => string;
+  t: Translate;
 }> = ({ active, payload, t }) => {
   if (!active || !payload?.length) return null;
   const row = payload[0]?.payload;
@@ -3136,7 +3137,7 @@ const UserTaskTooltip: React.FC<{
     payload?: { userName?: string };
   }>;
   series: ReadonlyArray<{ seriesKey: string; name: string; color: string }>;
-  t: (key: string, opts?: Record<string, unknown>) => string;
+  t: Translate;
 }> = ({ active, payload, series, t }) => {
   if (!active || !payload?.length) return null;
   const userName = payload[0]?.payload?.userName;

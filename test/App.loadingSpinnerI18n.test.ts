@@ -24,10 +24,10 @@ describe('App loading spinner translations', () => {
     expect(component).not.toContain('Loading…');
   });
 
-  test('technical documentation lazy chunks render inside a loading boundary', () => {
+  test('the lazy API documentation renders inside a loading boundary', () => {
     const component = getComponentSource('TechnicalDocsRoute', 'LoginRoute');
 
     expect(component).toContain('<Suspense fallback={<AppLoadingScreen />}>');
-    expect(component).toContain("view === 'api' ? <ApiDocsView /> : <FrontendDocsView />");
+    expect(component).toContain('<ApiDocsView />');
   });
 });

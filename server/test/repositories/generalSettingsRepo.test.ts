@@ -278,6 +278,7 @@ describe('update', () => {
     expect(result.dailyLimit).toBe(12);
   });
 
+  // This case derives five encrypted keys and verifies them at the production PBKDF2 cost.
   test('passes scalar patch values as bound parameters', async () => {
     exec.enqueue({ rows: [buildRow()] });
     await generalSettingsRepo.update(
@@ -385,7 +386,7 @@ describe('update', () => {
       noteOptionsJson,
       transferOptionsJson,
     ]);
-  });
+  }, 15_000);
 
   test('binds NULL for omitted patch fields (COALESCE preserves existing column)', async () => {
     exec.enqueue({ rows: [buildRow()] });

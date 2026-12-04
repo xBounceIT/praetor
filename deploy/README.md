@@ -13,6 +13,6 @@ docker compose --env-file .env -f deploy/docker-compose.customer.yml up -d
 
 Check `/api/health` through the public frontend origin. Sign in as the bootstrap administrator and create individually assigned users. The operator can optionally configure first-party SSO later through `BETTER_AUTH_SSO_PROVIDERS`. See the [administration guide](../docs-site/src/content/docs/en/administration.md#identity-providers).
 
-Set `TRUST_PROXY` to match the trusted reverse-proxy topology. The bundled frontend proxies to the backend by one hop. For an external PostgreSQL service, use `DB_SSL=verify-full` with `DB_SSL_CA` or `DB_SSL_CA_FILE`.
+With `TRUST_PROXY=1`, the backend accepts forwarded connection details from the bundled `frontend` service on the Compose network. Set `TRUST_PROXY` to the trusted proxy IP addresses or CIDRs for a custom topology. For an external PostgreSQL service, use `DB_SSL=verify-full` with `DB_SSL_CA` or `DB_SSL_CA_FILE`.
 
 Rolling back a first installation means restoring its matching database backup and image together. Keep the initialized PostgreSQL data and encryption keys in the backup plan.

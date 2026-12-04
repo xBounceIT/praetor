@@ -45,7 +45,6 @@ import NotFound from './components/NotFound';
 // actually navigates to a project detail page — keeps the initial app bundle slim.
 const ProjectDetailView = lazy(() => import('./components/projects/ProjectDetailView'));
 const ApiDocsView = lazy(() => import('./components/docs/ApiDocsView'));
-const FrontendDocsView = lazy(() => import('./components/docs/FrontendDocsView'));
 
 import ProjectsView, { type ProjectsViewTab } from './components/projects/ProjectsView';
 import ResalesView from './components/projects/ResalesView';
@@ -343,7 +342,6 @@ const VALID_INITIAL_VIEWS: readonly View[] = [
   'settings',
   'docs',
   'docs/api',
-  'docs/frontend',
 ];
 
 const resolveInitialActiveView = (initialViewHash: ParsedViewHash): View | '404' => {
@@ -1506,7 +1504,6 @@ const useAppContentController = () => {
       'settings',
       'docs',
       'docs/api',
-      'docs/frontend',
     ],
     [],
   );
@@ -2045,7 +2042,7 @@ const useAppContentController = () => {
   }, [supplierInvoices]);
 
   const isRouteAccessible = useMemo(() => {
-    if (activeView === 'docs' || activeView === 'docs/api' || activeView === 'docs/frontend') {
+    if (activeView === 'docs' || activeView === 'docs/api') {
       return true;
     }
     if (!currentUser) return false;
@@ -2076,10 +2073,9 @@ const useAppContentController = () => {
   // Sync hash with activeView
   useEffect(() => {
     if (isLoading) return;
-    if (activeView === 'docs/api' || activeView === 'docs/frontend') {
-      const targetPath = activeView === 'docs/api' ? '/docs/api' : '/docs/frontend';
-      if (window.location.pathname !== targetPath) {
-        window.history.replaceState(null, '', targetPath);
+    if (activeView === 'docs/api') {
+      if (window.location.pathname !== '/docs/api') {
+        window.history.replaceState(null, '', '/docs/api');
       }
       return;
     }
@@ -3604,10 +3600,7 @@ const AppContentView: React.FC<{ controller: AppContentController }> = ({ contro
   const { activeView, currentUser, isLoading } = controller;
 
   if (isLoading) return <AppLoadingScreen />;
-  if (activeView === 'docs/api') return <TechnicalDocsRoute controller={controller} view="api" />;
-  if (activeView === 'docs/frontend') {
-    return <TechnicalDocsRoute controller={controller} view="frontend" />;
-  }
+  if (activeView === 'docs/api') return <TechnicalDocsRoute controller={controller} />;
   if (!currentUser) return <LoginRoute controller={controller} />;
 
   return <AuthenticatedAppShell controller={controller} />;
@@ -3626,10 +3619,7 @@ const AppLoadingScreen: React.FC = () => {
   );
 };
 
-const TechnicalDocsRoute: React.FC<{
-  controller: AppContentController;
-  view: 'api' | 'frontend';
-}> = ({ controller, view }) => (
+const TechnicalDocsRoute: React.FC<{ controller: AppContentController }> = ({ controller }) => (
   <>
     {controller.currentUser && (
       <SessionTimeoutHandler
@@ -3638,7 +3628,7 @@ const TechnicalDocsRoute: React.FC<{
       />
     )}
     <Suspense fallback={<AppLoadingScreen />}>
-      {view === 'api' ? <ApiDocsView /> : <FrontendDocsView />}
+      <ApiDocsView />
     </Suspense>
   </>
 );

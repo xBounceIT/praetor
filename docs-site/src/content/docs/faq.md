@@ -27,4 +27,4 @@ Il backend applica le migrazioni del database prima di accettare traffico. Se un
 
 ## La documentazione tecnica è ancora disponibile?
 
-Sì. La documentazione API resta su `/docs/api` e la documentazione frontend resta su `/docs/frontend`.
+Sì. La documentazione API Swagger è disponibile su `/docs/api`.

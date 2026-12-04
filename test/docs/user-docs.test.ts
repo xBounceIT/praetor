@@ -48,14 +48,14 @@ describe('Starlight user documentation', () => {
     expect(englishIndex).toContain('link: /docs/en/faq/');
   });
 
-  test('uses base-relative sidebar links for reserved technical docs', () => {
+  test('links only to the API in the technical documentation sidebar', () => {
     expect(astroConfig).toContain("link: '/api'");
-    expect(astroConfig).toContain("link: '/frontend'");
+    expect(astroConfig).not.toContain("link: '/frontend'");
     expect(astroConfig).not.toContain("link: '/docs/api'");
     expect(astroConfig).not.toContain("link: '/docs/frontend'");
   });
 
-  test('does not create Starlight pages for reserved technical docs routes', () => {
+  test('does not create Starlight pages for reserved API docs routes', () => {
     const markdownFiles = walkMarkdownFiles(docsContentDir);
     const relativeMarkdownFiles = markdownFiles.map((file) =>
       path.relative(docsContentDir, file).replaceAll(path.sep, '/'),
@@ -63,9 +63,6 @@ describe('Starlight user documentation', () => {
 
     expect(relativeMarkdownFiles).not.toContain('api.md');
     expect(relativeMarkdownFiles).not.toContain('api.mdx');
-    expect(relativeMarkdownFiles).not.toContain('frontend.md');
-    expect(relativeMarkdownFiles).not.toContain('frontend.mdx');
     expect(relativeMarkdownFiles).not.toContain('en/api.md');
-    expect(relativeMarkdownFiles).not.toContain('en/frontend.md');
   });
 });

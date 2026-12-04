@@ -10,7 +10,6 @@ import { getBuildDate } from './scripts/build-date.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const docsFrontendDir = path.resolve(__dirname, 'docs', 'frontend');
 const docsUserDir = path.resolve(__dirname, 'docs-site', 'dist');
 
 const docsStaticDevPlugin: Plugin = {
@@ -18,19 +17,11 @@ const docsStaticDevPlugin: Plugin = {
   apply: 'serve',
   configureServer(server) {
     server.middlewares.use((req, _res, next) => {
-      if (req.url === '/docs/frontend' || req.url === '/docs/frontend/') {
-        req.url = '/docs/frontend/index.html';
-      } else if (req.url === '/docs' || req.url === '/docs/') {
+      if (req.url === '/docs' || req.url === '/docs/') {
         req.url = '/docs/index.html';
       }
       next();
     });
-    if (existsSync(docsFrontendDir)) {
-      server.middlewares.use(
-        '/docs/frontend',
-        sirv(docsFrontendDir, { dev: true, etag: true, extensions: ['html'] }),
-      );
-    }
     if (existsSync(docsUserDir)) {
       server.middlewares.use(
         '/docs',
@@ -58,7 +49,6 @@ const docsStaticBuildPlugin = (): Plugin => {
     },
     closeBundle() {
       copyDirectoryIfPresent(docsUserDir, path.resolve(rootDir, outDir, 'docs'));
-      copyDirectoryIfPresent(docsFrontendDir, path.resolve(rootDir, outDir, 'docs', 'frontend'));
     },
   };
 };

@@ -679,10 +679,13 @@ describe('deleteInternalCategoryById / countProductsForCategory', () => {
   test.each([
     [1, true],
     [0, false],
-  ] as const)('deleteInternalCategoryById returns %s when rowCount is %s', async (rowCount, expected) => {
-    exec.enqueue({ rows: [], rowCount });
-    expect(await productsRepo.deleteInternalCategoryById('ipc-1', testDb)).toBe(expected);
-  });
+  ] as const)(
+    'deleteInternalCategoryById returns %s when rowCount is %s',
+    async (rowCount, expected) => {
+      exec.enqueue({ rows: [], rowCount });
+      expect(await productsRepo.deleteInternalCategoryById('ipc-1', testDb)).toBe(expected);
+    },
+  );
 
   test('countProductsForCategory parses count and filters supplier_id IS NULL', async () => {
     exec.enqueue({ rows: [['6']] });

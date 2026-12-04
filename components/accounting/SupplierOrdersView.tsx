@@ -62,17 +62,14 @@ import UnitTypeSelector from '../shared/UnitTypeSelector';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
 import SupplierOrderVersionsPanel from './SupplierOrderVersionsPanel';
 
-const getOrderStatusLabel = (
-  status: SupplierSaleOrder['status'],
-  t: (key: string, options?: Record<string, unknown>) => string,
-) => {
+const getOrderStatusLabel = (status: SupplierSaleOrder['status'], t: (key: string) => string) => {
   if (status === 'sent') return t('accounting:supplierOrders.statusSent');
   return t('accounting:supplierOrders.statusDraft');
 };
 
 const getPaymentTermsLabel = (
   paymentTerms: SupplierSaleOrder['paymentTerms'],
-  t: (key: string, options?: Record<string, unknown>) => string,
+  t: (key: string) => string,
 ) => {
   if (paymentTerms === 'immediate') return t('crm:paymentTerms.immediate');
   return paymentTerms;
