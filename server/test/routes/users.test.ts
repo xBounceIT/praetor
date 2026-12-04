@@ -3237,9 +3237,9 @@ describe('POST /api/users/:id/assignments', () => {
     ]);
     // Every write step must run on the tx the wrapper handed us, not `db` —
     // that is the entire rollback contract this PR pins.
-    expect(replaceUserClientsMock.mock.calls[0]?.at(-1)).toBe(TX_SENTINEL);
-    expect(replaceUserProjectsMock.mock.calls[0]?.at(-1)).toBe(TX_SENTINEL);
-    expect(replaceUserTasksMock.mock.calls[0]?.at(-1)).toBe(TX_SENTINEL);
+    expect(replaceUserClientsMock.mock.calls[0]?.[3]).toBe(TX_SENTINEL);
+    expect(replaceUserProjectsMock.mock.calls[0]?.[3]).toBe(TX_SENTINEL);
+    expect(replaceUserTasksMock.mock.calls[0]?.[3]).toBe(TX_SENTINEL);
     expect(clearProjectCascadeAssignmentsMock.mock.calls[0]?.at(-1)).toBe(TX_SENTINEL);
     expect(applyProjectCascadeToClientsMock.mock.calls[0]?.at(-1)).toBe(TX_SENTINEL);
   });

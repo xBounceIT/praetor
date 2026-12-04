@@ -22,6 +22,7 @@ import {
   standardErrorResponses,
   standardRateLimitedErrorResponses,
 } from '../schemas/common.ts';
+import { canReadTrackerEntriesForUser } from '../services/timeEntries.ts';
 import {
   canManageAllUsersWithPermissions,
   canViewUserEmailWithPermissions,
@@ -233,12 +234,43 @@ const responsibleUserOptionSchema = {
   required: ['id', 'name', 'username', 'avatarInitials'],
 } as const;
 
+const assignmentIdProperties = {
+  clientIds: { type: 'array', items: { type: 'string' } },
+  projectIds: { type: 'array', items: { type: 'string' } },
+  taskIds: { type: 'array', items: { type: 'string' } },
+} as const;
+
 const assignmentsSchema = {
   type: 'object',
   properties: {
-    clientIds: { type: 'array', items: { type: 'string' } },
-    projectIds: { type: 'array', items: { type: 'string' } },
-    taskIds: { type: 'array', items: { type: 'string' } },
+    ...assignmentIdProperties,
+    taskDetails: {
+      type: 'array',
+      description: 'Included when includeTaskDetails is true. Rows cover current task assignments.',
+      items: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string' },
+          assignmentSource: {
+            type: 'string',
+            enum: ['manual', 'top_manager_auto', 'project_cascade'],
+          },
+          time: {
+            type: 'object',
+            nullable: true,
+            description:
+              'Non-placeholder entries linked by task ID for the selected user. Null when there are no matching entries or Tracker access is unavailable.',
+            properties: {
+              loggedHours: { type: 'number' },
+              entryCount: { type: 'integer' },
+              lastEntryDate: { type: 'string', format: 'date' },
+            },
+            required: ['loggedHours', 'entryCount', 'lastEntryDate'],
+          },
+        },
+        required: ['taskId', 'assignmentSource', 'time'],
+      },
+    },
   },
   required: ['clientIds', 'projectIds', 'taskIds'],
 } as const;
@@ -295,11 +327,23 @@ const trackerCatalogsSchema = {
 const assignmentsUpdateBodySchema = {
   type: 'object',
   properties: {
-    clientIds: { type: 'array', items: { type: 'string' } },
-    projectIds: { type: 'array', items: { type: 'string' } },
-    taskIds: { type: 'array', items: { type: 'string' } },
+    ...assignmentIdProperties,
+    expectedAssignments: {
+      type: 'object',
+      description:
+        'Previously loaded IDs for each edited group. A stale group returns 409. Unchanged associations retain their source.',
+      properties: assignmentIdProperties,
+    },
   },
 } as const;
+
+type AssignmentGroups = Partial<Record<keyof typeof assignmentIdProperties, string[]>>;
+const assignmentGroupKeys = ['clientIds', 'projectIds', 'taskIds'] as const;
+
+const sameAssignmentIds = (current: string[], expected: string[]) => {
+  const expectedIds = new Set(expected);
+  return current.length === expectedIds.size && current.every((id) => expectedIds.has(id));
+};
 
 const userRolesSchema = {
   type: 'object',
@@ -1738,6 +1782,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['users'],
         summary: 'Get user assignments',
         params: idParamSchema,
+        querystring: {
+          type: 'object',
+          properties: {
+            includeTaskDetails: {
+              type: 'boolean',
+              description:
+                'Include task assignment source and time summaries where Tracker access permits.',
+            },
+          },
+        },
         response: {
           200: assignmentsSchema,
           ...standardErrorResponses,
@@ -1760,7 +1814,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      return await usersRepo.getAssignments(idResult.value);
+      const { includeTaskDetails } = request.query as { includeTaskDetails?: boolean };
+      if (!includeTaskDetails) return await usersRepo.getAssignments(idResult.value);
+
+      const includeTime = await canReadTrackerEntriesForUser(
+        { id: request.user?.id ?? '', permissions: request.user?.permissions ?? [] },
+        idResult.value,
+      );
+      return await usersRepo.getAssignments(idResult.value, undefined, { includeTime });
     },
   );
 
@@ -1862,11 +1923,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id } = request.params as { id: string };
-      const { clientIds, projectIds, taskIds } = request.body as {
-        clientIds?: string[];
-        projectIds?: string[];
-        taskIds?: string[];
-      };
+      const { clientIds, projectIds, taskIds, expectedAssignments } =
+        request.body as AssignmentGroups & {
+          expectedAssignments?: AssignmentGroups;
+        };
       const idResult = requireNonEmptyString(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
 
@@ -1895,11 +1955,19 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!taskIdsResult.ok) return badRequest(reply, taskIdsResult.message);
       const resolvedTaskIds = taskIdsResult.value;
 
-      const assignmentsInScope = await ensureSubmittedAssignmentsInScope(request, {
+      const submitted = {
         clientIds: resolvedClientIds ?? undefined,
         projectIds: resolvedProjectIds ?? undefined,
         taskIds: resolvedTaskIds ?? undefined,
-      });
+      };
+      if (
+        expectedAssignments &&
+        assignmentGroupKeys.some((key) => submitted[key] && !expectedAssignments[key])
+      ) {
+        return badRequest(reply, 'expectedAssignments must include each edited group');
+      }
+
+      const assignmentsInScope = await ensureSubmittedAssignmentsInScope(request, submitted);
       if (!assignmentsInScope) {
         return replyError(request, reply, {
           statusCode: 403,
@@ -1911,10 +1979,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      const [targetUser, isTopManager] = await Promise.all([
-        usersRepo.findCoreById(idResult.value),
-        userAssignmentsRepo.userHasTopManagerRole(idResult.value),
-      ]);
+      const targetUser = await usersRepo.findCoreById(idResult.value);
       if (!targetUser) {
         return replyError(request, reply, {
           statusCode: 404,
@@ -1925,7 +1990,59 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      if (isTopManager) {
+      const result = await withDbTransaction(async (tx) => {
+        if (!(await usersRepo.lockById(idResult.value, tx))) return 'missing';
+        if (await userAssignmentsRepo.userHasTopManagerRole(idResult.value, tx))
+          return 'topManager';
+
+        if (expectedAssignments) {
+          const current = await usersRepo.getAssignments(idResult.value, tx);
+          for (const key of assignmentGroupKeys) {
+            const expected = expectedAssignments[key];
+            if (expected && !sameAssignmentIds(current[key], expected)) return 'stale';
+          }
+        }
+
+        const preserveExisting = expectedAssignments != null;
+        if (submitted.clientIds) {
+          await userAssignmentsRepo.replaceUserClients(
+            idResult.value,
+            submitted.clientIds,
+            userAssignmentsRepo.MANUAL_ASSIGNMENT_SOURCE,
+            tx,
+            preserveExisting,
+          );
+        }
+
+        if (submitted.projectIds) {
+          await userAssignmentsRepo.replaceUserProjects(
+            idResult.value,
+            submitted.projectIds,
+            userAssignmentsRepo.MANUAL_ASSIGNMENT_SOURCE,
+            tx,
+            preserveExisting,
+          );
+        }
+
+        if (submitted.taskIds) {
+          await userAssignmentsRepo.replaceUserTasks(
+            idResult.value,
+            submitted.taskIds,
+            userAssignmentsRepo.MANUAL_ASSIGNMENT_SOURCE,
+            tx,
+            preserveExisting,
+          );
+        }
+
+        if (submitted.projectIds || submitted.clientIds) {
+          await userAssignmentsRepo.clearProjectCascadeAssignments(idResult.value, tx);
+        }
+
+        await userAssignmentsRepo.applyProjectCascadeToClients(idResult.value, tx);
+        return 'saved';
+      });
+
+      if (result === 'topManager') {
         return replyError(request, reply, {
           statusCode: 409,
           message:
@@ -1937,40 +2054,18 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await withDbTransaction(async (tx) => {
-        if (clientIds) {
-          await userAssignmentsRepo.replaceUserClients(
-            idResult.value,
-            resolvedClientIds ?? [],
-            userAssignmentsRepo.MANUAL_ASSIGNMENT_SOURCE,
-            tx,
-          );
-        }
-
-        if (projectIds) {
-          await userAssignmentsRepo.replaceUserProjects(
-            idResult.value,
-            resolvedProjectIds ?? [],
-            userAssignmentsRepo.MANUAL_ASSIGNMENT_SOURCE,
-            tx,
-          );
-        }
-
-        if (taskIds) {
-          await userAssignmentsRepo.replaceUserTasks(
-            idResult.value,
-            resolvedTaskIds ?? [],
-            userAssignmentsRepo.MANUAL_ASSIGNMENT_SOURCE,
-            tx,
-          );
-        }
-
-        if (projectIds || clientIds) {
-          await userAssignmentsRepo.clearProjectCascadeAssignments(idResult.value, tx);
-        }
-
-        await userAssignmentsRepo.applyProjectCascadeToClients(idResult.value, tx);
-      });
+      if (result === 'missing') return reply.code(404).send({ error: 'User not found' });
+      if (result === 'stale') {
+        return replyError(request, reply, {
+          statusCode: 409,
+          errorCode: 'stale_assignments',
+          message: 'Assignments changed since they were loaded',
+          action: 'user.assignments_update.conflict',
+          entityType: 'user',
+          entityId: idResult.value,
+          details: { secondaryLabel: 'stale_assignments' },
+        });
+      }
 
       await logAudit({
         request,

@@ -148,11 +148,11 @@ describe('<QuoteCommunicationChannelField />', () => {
     fireEvent.click(screen.getByRole('button', { name: 'common:buttons.manage' }));
 
     const customActions = screen.getByRole('button', { name: 'table.rowActions' });
-    expect(customActions.querySelector('.fa-ellipsis')).not.toBeNull();
-    expect(screen.queryByRole('button', { name: 'common:buttons.edit' })).not.toBeInTheDocument();
+    expect(customActions.querySelector('svg')).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'common:buttons.edit' })).not.toBeInTheDocument();
 
     await user.click(customActions);
-    const editAction = await screen.findByRole('button', { name: 'common:buttons.edit' });
+    const editAction = await screen.findByRole('menuitem', { name: 'common:buttons.edit' });
     expect(editAction.closest('[data-standard-table-action-menu="true"]')).toHaveStyle({
       zIndex: '110',
     });
@@ -175,7 +175,7 @@ describe('<QuoteCommunicationChannelField />', () => {
     );
 
     await user.click(customActions);
-    await user.click(await screen.findByRole('button', { name: 'common:buttons.delete' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'common:buttons.delete' }));
 
     await waitFor(() => expect(onDelete).toHaveBeenCalledWith('qcc_phone'));
   });

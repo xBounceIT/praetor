@@ -14,16 +14,22 @@ interface HeaderAddButtonProps {
   children: React.ReactNode;
   onClick: React.MouseEventHandler<HTMLButtonElement>;
   actionSize?: HeaderAddButtonSize;
+  disabled?: boolean;
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
 const HeaderAddButton: React.FC<HeaderAddButtonProps> = ({
   children,
   onClick,
   actionSize = 'default',
+  disabled,
+  ref,
 }) => (
   <Button
+    ref={ref}
     type="button"
     variant="default"
+    disabled={disabled}
     onClick={onClick}
     className={`${sizeClasses[actionSize]} max-w-full rounded-lg whitespace-normal text-center`}
   >

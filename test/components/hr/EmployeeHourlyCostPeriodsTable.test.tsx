@@ -94,7 +94,7 @@ describe('<EmployeeHourlyCostPeriodsTable />', () => {
     expect(effectiveTo).toHaveTextContent('12/28/2024');
 
     await user.click(screen.getAllByRole('button', { name: 'table.rowActions' })[0]);
-    await user.click(await screen.findByRole('button', { name: 'common:buttons.edit' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'common:buttons.edit' }));
 
     const costInput = screen.getByLabelText('employeeProfile.costPeriods.costPerHour');
     const inputGroup = costInput.closest('[data-slot="input-group"]');
@@ -116,7 +116,7 @@ describe('<EmployeeHourlyCostPeriodsTable />', () => {
     expect(actionMenus).toHaveLength(3);
     await user.click(actionMenus[actionMenus.length - 1]);
     await user.click(
-      await screen.findByRole('button', { name: 'employeeProfile.costPeriods.delete' }),
+      await screen.findByRole('menuitem', { name: 'employeeProfile.costPeriods.delete' }),
     );
     expect(
       screen.queryByLabelText('employeeProfile.costPeriods.costPerHour'),
@@ -125,7 +125,7 @@ describe('<EmployeeHourlyCostPeriodsTable />', () => {
 
     await user.click(screen.getAllByRole('button', { name: 'table.rowActions' })[1]);
     await user.click(
-      await screen.findByRole('button', { name: 'employeeProfile.costPeriods.delete' }),
+      await screen.findByRole('menuitem', { name: 'employeeProfile.costPeriods.delete' }),
     );
     expect(screen.getAllByRole('button', { name: 'table.rowActions' })).toHaveLength(1);
     expect(screen.getAllByText('employeeProfile.costPeriods.toPresent').length).toBeGreaterThan(0);

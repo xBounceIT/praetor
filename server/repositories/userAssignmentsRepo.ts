@@ -315,10 +315,21 @@ const replaceAssignments = (
   ids: string[],
   source: AssignmentSource,
   exec: DbExecutor,
+  preserveExisting: boolean,
 ): Promise<void> =>
   runAtomically(exec, async (tx) => {
     // sql.identifier safely injects the allowlisted table/column from ASSIGNMENT_SPECS.
-    await executeRows(tx, sql`DELETE FROM ${sql.identifier(spec.table)} WHERE user_id = ${userId}`);
+    const retained =
+      preserveExisting && ids.length > 0
+        ? sql`AND ${sql.identifier(spec.fkColumn)} NOT IN (${sql.join(
+            ids.map((id) => sql`${id}`),
+            sql`, `,
+          )})`
+        : sql``;
+    await executeRows(
+      tx,
+      sql`DELETE FROM ${sql.identifier(spec.table)} WHERE user_id = ${userId} ${retained}`,
+    );
     if (ids.length > 0) {
       const valueRows = ids.map((id) => sql`(${userId}, ${id}, ${source})`);
       await executeRows(
@@ -335,18 +346,24 @@ export const replaceUserClients = (
   clientIds: string[],
   source: AssignmentSource,
   exec: DbExecutor = db,
-): Promise<void> => replaceAssignments(ASSIGNMENT_SPECS.clients, userId, clientIds, source, exec);
+  preserveExisting = false,
+): Promise<void> =>
+  replaceAssignments(ASSIGNMENT_SPECS.clients, userId, clientIds, source, exec, preserveExisting);
 
 export const replaceUserProjects = (
   userId: string,
   projectIds: string[],
   source: AssignmentSource,
   exec: DbExecutor = db,
-): Promise<void> => replaceAssignments(ASSIGNMENT_SPECS.projects, userId, projectIds, source, exec);
+  preserveExisting = false,
+): Promise<void> =>
+  replaceAssignments(ASSIGNMENT_SPECS.projects, userId, projectIds, source, exec, preserveExisting);
 
 export const replaceUserTasks = (
   userId: string,
   taskIds: string[],
   source: AssignmentSource,
   exec: DbExecutor = db,
-): Promise<void> => replaceAssignments(ASSIGNMENT_SPECS.tasks, userId, taskIds, source, exec);
+  preserveExisting = false,
+): Promise<void> =>
+  replaceAssignments(ASSIGNMENT_SPECS.tasks, userId, taskIds, source, exec, preserveExisting);

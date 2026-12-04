@@ -188,7 +188,7 @@ describe('<SupplierQuotesView /> Duplicate row action', () => {
     if (!row) throw new Error('Expected supplier quote table row');
     await user.click(within(row).getByRole('button', { name: 'table.rowActions' }));
     await user.click(
-      await screen.findByRole('button', { name: 'sales:supplierQuotes.duplicateQuote' }),
+      await screen.findByRole('menuitem', { name: 'sales:supplierQuotes.duplicateQuote' }),
     );
 
     expect(onAddQuote).not.toHaveBeenCalled();

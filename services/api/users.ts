@@ -10,6 +10,21 @@ import type { TrackerCatalogs } from '../../utils/trackerCatalogs';
 import { fetchApi } from './client';
 import { normalizeClient, normalizeProject, normalizeTask, normalizeUser } from './normalizers';
 
+export interface UserTaskAssignmentDetail {
+  taskId: string;
+  assignmentSource: 'manual' | 'top_manager_auto' | 'project_cascade';
+  time: { loggedHours: number; entryCount: number; lastEntryDate: string } | null;
+}
+
+export interface UserAssignments {
+  clientIds: string[];
+  projectIds: string[];
+  taskIds: string[];
+  taskDetails?: UserTaskAssignmentDetail[];
+}
+
+export type ExpectedUserAssignments = Partial<Omit<UserAssignments, 'taskDetails'>>;
+
 export const usersApi = {
   list: (): Promise<User[]> => fetchApi<User[]>('/users').then((users) => users.map(normalizeUser)),
 
@@ -34,10 +49,8 @@ export const usersApi = {
 
   delete: (id: string): Promise<void> => fetchApi(`/users/${id}`, { method: 'DELETE' }),
 
-  getAssignments: (
-    id: string,
-  ): Promise<{ clientIds: string[]; projectIds: string[]; taskIds: string[] }> =>
-    fetchApi(`/users/${id}/assignments`),
+  getAssignments: (id: string, includeTaskDetails = false): Promise<UserAssignments> =>
+    fetchApi(`/users/${id}/assignments${includeTaskDetails ? '?includeTaskDetails=true' : ''}`),
 
   getTrackerCatalogs: (id: string): Promise<TrackerCatalogs> =>
     fetchApi<{
@@ -52,13 +65,14 @@ export const usersApi = {
 
   updateAssignments: (
     id: string,
-    clientIds: string[],
-    projectIds: string[],
+    clientIds: string[] | undefined,
+    projectIds: string[] | undefined,
     taskIds?: string[],
+    expectedAssignments?: ExpectedUserAssignments,
   ): Promise<void> =>
     fetchApi(`/users/${id}/assignments`, {
       method: 'POST',
-      body: JSON.stringify({ clientIds, projectIds, taskIds }),
+      body: JSON.stringify({ clientIds, projectIds, taskIds, expectedAssignments }),
     }),
 
   update: (id: string, updates: Partial<User>): Promise<User> =>

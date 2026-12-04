@@ -27,6 +27,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Ellipsis,
   FilterX,
   GripVertical,
   Lightbulb,
@@ -60,7 +61,12 @@ import { readTextFromClipboard, writeTextToClipboard } from '../../utils/clipboa
 import { downloadCsv } from '../../utils/csv';
 import { getLocalDateString } from '../../utils/date';
 import { Button } from '../ui/button';
-import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '../ui/context-menu';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from '../ui/context-menu';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -564,6 +570,8 @@ const ACTION_MENU_ITEMS_CLASSNAME = 'flex flex-col gap-0.5';
 const ACTION_MENU_BUTTON_CLASSNAME =
   'flex h-7 w-full items-center justify-start gap-2 rounded-sm px-2 text-xs font-medium whitespace-nowrap text-popover-foreground outline-hidden transition-colors hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50';
 
+type ActionMenuItem = typeof DropdownMenuItem | typeof ContextMenuItem;
+
 const StandardTablePopupZIndexContext = createContext<number | undefined>(undefined);
 
 const useStandardTablePopupStyle = (style: CSSProperties | undefined) => {
@@ -709,6 +717,8 @@ export type Column<T> = {
   filterFormat?: (value: T[keyof T] | string | number | boolean | null | undefined) => string;
   align?: 'left' | 'center' | 'right';
   hidden?: boolean;
+  /** Starts hidden in the default layout and can be shown from the column menu. */
+  defaultHidden?: boolean;
   legacyHiddenColumnIds?: string[];
   legacySortColumnIds?: string[];
   legacyFilterColumnIds?: string[];
@@ -727,6 +737,9 @@ export type Column<T> = {
 
 const getColumnId = <T,>(col: Column<T>) =>
   col.id || (col.accessorKey ? String(col.accessorKey) : undefined) || col.header;
+
+const getDefaultHiddenColumnIds = <T,>(columns: Column<T>[] | undefined) =>
+  (columns ?? []).filter((column) => column.defaultHidden).map(getColumnId);
 
 const isTableActionColumn = <T,>(col: Column<T>) =>
   getColumnId(col) === 'actions' ||
@@ -772,7 +785,7 @@ const getViewApplicationForColumns = <T,>(view: CustomView, columns: Column<T>[]
       }
     }
   }
-  return computeViewApplication(
+  const application = computeViewApplication(
     view,
     gearIds,
     allIds,
@@ -783,6 +796,13 @@ const getViewApplicationForColumns = <T,>(view: CustomView, columns: Column<T>[]
     },
     reorderableIds,
   );
+  // Saved layouts include every known reorderable column, including hidden ones.
+  // New optional columns should start hidden in layouts saved before they existed.
+  const savedColumnIds = new Set(view.columnOrder);
+  for (const id of getDefaultHiddenColumnIds(columns)) {
+    if (gearIds.has(id) && !savedColumnIds.has(id)) application.hiddenColIds.add(id);
+  }
+  return application;
 };
 
 const normalizeViewForColumns = <T,>(
@@ -1014,7 +1034,7 @@ const createInitialTableViewState = <T,>({
     sortState: null,
     filterState:
       initialFilterState ?? (suppressSavedView ? {} : readPersistedFilterState(title, columns)),
-    hiddenColIds: new Set<string>(),
+    hiddenColIds: new Set(getDefaultHiddenColumnIds(columns)),
     columnOrder: getReorderableColumnIds(columns),
     activeViewId,
   };
@@ -1088,6 +1108,7 @@ export type StandardTableProps<T extends object = object> = {
    * stable across empty / sparse / full states. Defaults to 4.
    */
   minBodyRows?: number;
+  getRowId?: (row: T) => string;
   getRowProps?: (row: T) => React.ComponentProps<typeof TableRow>;
   rowClassName?: (row: T) => string;
   disabledRow?: (row: T) => boolean;
@@ -1136,6 +1157,7 @@ const useStandardTableController = <T extends object>({
   autoRevealNewRows = false,
   shouldBypassFilters,
   minBodyRows = 4,
+  getRowId,
   getRowProps,
   rowClassName,
   disabledRow,
@@ -1956,8 +1978,8 @@ const useStandardTableController = <T extends object>({
             if (typeof valA === 'number' && typeof valB === 'number') {
               return valA - valB;
             }
-            const strA = String(valA || '').toLowerCase();
-            const strB = String(valB || '').toLowerCase();
+            const strA = String(valA ?? '').toLowerCase();
+            const strB = String(valB ?? '').toLowerCase();
             if (strA < strB) return -1;
             if (strA > strB) return 1;
             return 0;
@@ -2176,6 +2198,7 @@ const useStandardTableController = <T extends object>({
     features: standardTableFeatures,
     data: shouldRenderTable ? (data ?? []) : [],
     columns: tanStackColumns,
+    getRowId,
     onSortingChange,
     onColumnFiltersChange,
     onPaginationChange,
@@ -2284,7 +2307,12 @@ const useStandardTableController = <T extends object>({
     table.setPageIndex(0);
   };
 
-  const renderActionMenuButton = (node: ReactNode, label: ReactNode, key: number) => {
+  const renderActionMenuButton = (
+    node: ReactNode,
+    label: ReactNode,
+    key: number,
+    MenuItem: ActionMenuItem,
+  ) => {
     const labelText = getNodeText(label);
     const element = getElementLike(node);
     const isQuickViewAction = isQuickViewActionElement(element);
@@ -2331,9 +2359,11 @@ const useStandardTableController = <T extends object>({
       labelText ||
       (typeof explicitLabel === 'string' ? explicitLabel : getNodeText(explicitLabel)) ||
       getNodeText(props.children);
-    const closeMenus = () => {
+    const handleClick = (event: React.MouseEvent<HTMLElement>) => {
+      event.stopPropagation();
       setOpenActionMenuRowId(null);
       setOpenContextMenuRowId(null);
+      props.onClick?.(event);
     };
     const actionIcon = isQuickViewAction ? (
       <i className="fa-solid fa-up-right-from-square" aria-hidden="true"></i>
@@ -2341,58 +2371,45 @@ const useStandardTableController = <T extends object>({
       props.children
     );
 
-    if (isAnchorElement && props.href) {
-      return (
-        <a
-          key={key}
-          href={props.href}
-          target={props.target ?? (isQuickViewAction ? '_blank' : undefined)}
-          rel={props.rel ?? (isQuickViewAction ? 'noopener noreferrer' : undefined)}
-          aria-label={typeof explicitLabel === 'string' ? explicitLabel : undefined}
-          data-testid={testId}
-          className={ACTION_MENU_BUTTON_CLASSNAME}
-          onClick={(event) => {
-            event.stopPropagation();
-            closeMenus();
-            props.onClick?.(event);
-          }}
-        >
-          <span className={`w-3.5 shrink-0 text-center ${getActionIconClassName(actionIcon)}`}>
-            {actionIcon}
-          </span>
-          {text && <span className="whitespace-nowrap">{text}</span>}
-        </a>
-      );
-    }
-
-    return (
-      <button
-        key={key}
-        type="button"
-        aria-label={typeof explicitLabel === 'string' ? explicitLabel : undefined}
-        data-testid={testId}
-        disabled={
-          props.disabled ||
-          props['aria-disabled'] === true ||
-          props['aria-disabled'] === 'true' ||
-          (isQuickViewAction && !props.href)
-        }
-        className={ACTION_MENU_BUTTON_CLASSNAME}
-        onClick={(event) => {
-          event.stopPropagation();
-          closeMenus();
-          props.onClick?.(event);
-        }}
-      >
+    const disabled =
+      props.disabled ||
+      props['aria-disabled'] === true ||
+      props['aria-disabled'] === 'true' ||
+      (isQuickViewAction && !props.href);
+    const actionProps = {
+      'aria-label': typeof explicitLabel === 'string' ? explicitLabel : undefined,
+      'data-testid': testId,
+      onClick: handleClick,
+    };
+    const content = (
+      <>
         <span className={`w-3.5 shrink-0 text-center ${getActionIconClassName(actionIcon)}`}>
           {actionIcon}
         </span>
         {text && <span className="whitespace-nowrap">{text}</span>}
-      </button>
+      </>
+    );
+    return (
+      <MenuItem key={key} asChild disabled={disabled} className={ACTION_MENU_BUTTON_CLASSNAME}>
+        {isAnchorElement && props.href ? (
+          <a
+            {...actionProps}
+            href={props.href}
+            target={props.target ?? (isQuickViewAction ? '_blank' : undefined)}
+            rel={props.rel ?? (isQuickViewAction ? 'noopener noreferrer' : undefined)}
+          >
+            {content}
+          </a>
+        ) : (
+          <button {...actionProps} type="button" disabled={disabled}>
+            {content}
+          </button>
+        )}
+      </MenuItem>
     );
   };
 
-  const renderActionMenuItems = (node: ReactNode) => {
+  const renderActionMenuItems = (node: ReactNode, MenuItem: ActionMenuItem) => {
     const items: ReactNode[] = [];
     const visit = (current: ReactNode) => {
       if (current === null || current === undefined || typeof current === 'boolean') return;
@@ -2426,13 +2443,15 @@ const useStandardTableController = <T extends object>({
           | undefined;
         const actionNode = findActionNode(triggerProps?.children);
         if (actionNode) {
-          items.push(renderActionMenuButton(actionNode, contentProps?.children, items.length));
+          items.push(
+            renderActionMenuButton(actionNode, contentProps?.children, items.length, MenuItem),
+          );
           return;
         }
       }
 
       if (props.label !== undefined && typeof props.children === 'function') {
-        items.push(renderActionMenuButton(props.children(), props.label, items.length));
+        items.push(renderActionMenuButton(props.children(), props.label, items.length, MenuItem));
         return;
       }
 
@@ -2444,7 +2463,7 @@ const useStandardTableController = <T extends object>({
         typeof (props as { href?: unknown }).href === 'string' ||
         typeof (props as { onClick?: unknown }).onClick === 'function'
       ) {
-        items.push(renderActionMenuButton(current, undefined, items.length));
+        items.push(renderActionMenuButton(current, undefined, items.length, MenuItem));
         return;
       }
 
@@ -2522,7 +2541,9 @@ const useStandardTableController = <T extends object>({
   }, []);
 
   const resetColumnVisibility = () => {
-    table.setColumnVisibility({});
+    table.setColumnVisibility(
+      Object.fromEntries(getDefaultHiddenColumnIds(columns).map((id) => [id, false])),
+    );
     table.setColumnOrder(reorderableColumnIds);
     clearSaveColumnLayoutTip();
   };
@@ -4085,9 +4106,7 @@ const StandardTableDataRow = <T extends object>({
       ? rowActionColumn.cell({ getValue: () => rowActionValue, row, value: rowActionValue })
       : flexRender(rowActionCell.column.columnDef.cell, rowActionCell.getContext())
     : null;
-  const rowActionMenuItems = hasActionMenuItems(rowActionContent)
-    ? renderActionMenuItems(rowActionContent)
-    : null;
+  const hasRowActions = hasActionMenuItems(rowActionContent);
   const isActionMenuOpen = openActionMenuRowId === tableRow.id;
   const isContextMenuOpen = openContextMenuRowId === tableRow.id;
   const rowElement = (
@@ -4096,13 +4115,13 @@ const StandardTableDataRow = <T extends object>({
       tableRow={tableRow}
       rowActionCellId={rowActionCell?.id}
       rowActionContent={rowActionContent}
-      rowActionMenuItems={rowActionMenuItems}
+      hasRowActions={hasRowActions}
       isActionMenuOpen={isActionMenuOpen}
       {...getRowProps?.(row)}
     />
   );
 
-  return rowActionMenuItems ? (
+  return hasRowActions ? (
     <ContextMenu onOpenChange={(open) => setOpenContextMenuRowId(open ? tableRow.id : null)}>
       <ContextMenuTrigger
         asChild
@@ -4120,7 +4139,9 @@ const StandardTableDataRow = <T extends object>({
           onClick={(event) => event.stopPropagation()}
           onDoubleClick={(event) => event.stopPropagation()}
         >
-          <div className={ACTION_MENU_ITEMS_CLASSNAME}>{rowActionMenuItems}</div>
+          <div className={ACTION_MENU_ITEMS_CLASSNAME}>
+            {renderActionMenuItems(rowActionContent, ContextMenuItem)}
+          </div>
         </StandardTableContextMenuContent>
       )}
     </ContextMenu>
@@ -4134,7 +4155,7 @@ const StandardTableDataRowElement = <T extends object>({
   tableRow,
   rowActionCellId,
   rowActionContent,
-  rowActionMenuItems,
+  hasRowActions,
   isActionMenuOpen,
   ...rowProps
 }: {
@@ -4142,7 +4163,7 @@ const StandardTableDataRowElement = <T extends object>({
   tableRow: StandardTableRowInstance<T>;
   rowActionCellId: string | undefined;
   rowActionContent: ReactNode;
-  rowActionMenuItems: ReactNode;
+  hasRowActions: boolean;
   isActionMenuOpen: boolean;
 } & React.ComponentProps<typeof TableRow>) => {
   const {
@@ -4167,11 +4188,11 @@ const StandardTableDataRowElement = <T extends object>({
       }}
       onContextMenuCapture={(event) => {
         rowProps.onContextMenuCapture?.(event);
-        if (rowActionMenuItems) setOpenContextMenuRowId(tableRow.id);
+        if (hasRowActions) setOpenContextMenuRowId(tableRow.id);
       }}
       onContextMenu={(event) => {
         rowProps.onContextMenu?.(event);
-        if (rowActionMenuItems) setOpenContextMenuRowId(tableRow.id);
+        if (hasRowActions) setOpenContextMenuRowId(tableRow.id);
       }}
       className={`${rowProps.className ?? ''} group border-border transition-colors ${fontSizeClass} ${
         disabledRow?.(row)
@@ -4191,7 +4212,7 @@ const StandardTableDataRowElement = <T extends object>({
           row={row}
           rowActionCellId={rowActionCellId}
           rowActionContent={rowActionContent}
-          rowActionMenuItems={rowActionMenuItems}
+          hasRowActions={hasRowActions}
           isActionMenuOpen={isActionMenuOpen}
           tableRowId={tableRow.id}
         />
@@ -4215,7 +4236,7 @@ const StandardTableDataCell = <T extends object>({
   row,
   rowActionCellId,
   rowActionContent,
-  rowActionMenuItems,
+  hasRowActions,
   isActionMenuOpen,
   tableRowId,
 }: {
@@ -4226,7 +4247,7 @@ const StandardTableDataCell = <T extends object>({
   row: T;
   rowActionCellId: string | undefined;
   rowActionContent: ReactNode;
-  rowActionMenuItems: ReactNode;
+  hasRowActions: boolean;
   isActionMenuOpen: boolean;
   tableRowId: string;
 }) => {
@@ -4236,6 +4257,7 @@ const StandardTableDataCell = <T extends object>({
     isRowActionColumn,
     shouldAnchorTrailingActionColumn,
     getColumnMinWidth,
+    renderActionMenuItems,
     setOpenActionMenuRowId,
   } = controller;
   const colId = cell.column.id;
@@ -4260,7 +4282,6 @@ const StandardTableDataCell = <T extends object>({
       : col.cell
         ? col.cell({ getValue: () => rawValue, row, value: rawValue })
         : flexRender(cell.column.columnDef.cell, cell.getContext());
-  const actionMenuItems = isActionColumn ? rowActionMenuItems : null;
 
   return (
     <Fragment>
@@ -4301,7 +4322,7 @@ const StandardTableDataCell = <T extends object>({
         } ${col.className || ''}`}
       >
         {isActionColumn ? (
-          actionMenuItems ? (
+          hasRowActions ? (
             <DropdownMenu
               open={isActionMenuOpen}
               onOpenChange={(open) => setOpenActionMenuRowId(open ? tableRowId : null)}
@@ -4315,7 +4336,7 @@ const StandardTableDataCell = <T extends object>({
                   onClick={(event) => event.stopPropagation()}
                   className="rounded-lg"
                 >
-                  <i className="fa-solid fa-ellipsis text-[10px]" aria-hidden="true"></i>
+                  <Ellipsis aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
               {isActionMenuOpen && (
@@ -4326,10 +4347,14 @@ const StandardTableDataCell = <T extends object>({
                   onClick={(event) => event.stopPropagation()}
                   onDoubleClick={(event) => event.stopPropagation()}
                 >
-                  <div className={ACTION_MENU_ITEMS_CLASSNAME}>{actionMenuItems}</div>
+                  <div className={ACTION_MENU_ITEMS_CLASSNAME}>
+                    {renderActionMenuItems(cellContent, DropdownMenuItem)}
+                  </div>
                 </StandardTableDropdownMenuContent>
               )}
             </DropdownMenu>
+          ) : typeof cellContent === 'string' ? (
+            <span className="text-muted-foreground">{cellContent}</span>
           ) : null
         ) : (
           cellContent

@@ -320,7 +320,7 @@ describe('<ClientOffersView /> revision creation', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'table.rowActions' }));
-    await user.click(await screen.findByRole('button', { name: 'sales:clientOffers.markSent' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'sales:clientOffers.markSent' }));
 
     await waitFor(() =>
       expect(onUpdateOffer).toHaveBeenCalledWith('O-TITLE', {
@@ -338,7 +338,7 @@ describe('<ClientOffersView /> terminal status revert action', () => {
     render(<ClientOffersView {...baseProps} offers={[terminalAccepted, terminalDenied]} />);
 
     expect(
-      screen.queryByRole('button', { name: 'sales:clientOffers.revertToDraft' }),
+      screen.queryByRole('menuitem', { name: 'sales:clientOffers.revertToDraft' }),
     ).not.toBeInTheDocument();
   });
 
@@ -354,7 +354,7 @@ describe('<ClientOffersView /> terminal status revert action', () => {
     );
 
     expect(
-      screen.queryByRole('button', { name: 'sales:clientOffers.revertToDraft' }),
+      screen.queryByRole('menuitem', { name: 'sales:clientOffers.revertToDraft' }),
     ).not.toBeInTheDocument();
   });
 
@@ -391,7 +391,7 @@ describe('<ClientOffersView /> sent status revert action', () => {
 
     await user.click(screen.getByRole('button', { name: 'table.rowActions' }));
     await user.click(
-      await screen.findByRole('button', { name: 'sales:clientOffers.revertToDraft' }),
+      await screen.findByRole('menuitem', { name: 'sales:clientOffers.revertToDraft' }),
     );
 
     await waitFor(() =>
@@ -533,7 +533,7 @@ describe('<ClientOffersView /> quick-view shortcuts', () => {
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByLabelText('table.rowActions'));
 
-    const supplierLinks = await screen.findAllByRole('link', {
+    const supplierLinks = await screen.findAllByRole('menuitem', {
       name: 'sales:clientQuotes.openSupplierQuoteInNewTab',
     });
     expect(supplierLinks.length).toBeGreaterThan(0);
@@ -542,7 +542,7 @@ describe('<ClientOffersView /> quick-view shortcuts', () => {
       expect(link).toHaveAttribute('target', '_blank');
     }
 
-    const productLinks = screen.getAllByRole('link', {
+    const productLinks = screen.getAllByRole('menuitem', {
       name: 'sales:clientQuotes.openProductInNewTab',
     });
     expect(productLinks.length).toBeGreaterThan(0);
@@ -581,18 +581,18 @@ describe('<ClientOffersView /> quick-view shortcuts', () => {
 
     // No access → hidden entirely (no active link and no disabled placeholder).
     expect(
-      screen.queryAllByRole('link', { name: 'sales:clientQuotes.openSupplierQuoteInNewTab' }),
+      screen.queryAllByRole('menuitem', { name: 'sales:clientQuotes.openSupplierQuoteInNewTab' }),
     ).toHaveLength(0);
     expect(
-      screen.queryAllByRole('link', { name: 'sales:clientQuotes.openProductInNewTab' }),
+      screen.queryAllByRole('menuitem', { name: 'sales:clientQuotes.openProductInNewTab' }),
     ).toHaveLength(0);
     expect(
-      screen.queryAllByRole('button', {
+      screen.queryAllByRole('menuitem', {
         name: 'sales:clientQuotes.supplierQuoteShortcutUnavailable',
       }),
     ).toHaveLength(0);
     expect(
-      screen.queryAllByRole('button', { name: 'sales:clientQuotes.productShortcutUnavailable' }),
+      screen.queryAllByRole('menuitem', { name: 'sales:clientQuotes.productShortcutUnavailable' }),
     ).toHaveLength(0);
   });
 
@@ -606,14 +606,14 @@ describe('<ClientOffersView /> quick-view shortcuts', () => {
     await user.click(within(dialog).getByLabelText('table.rowActions'));
 
     expect(
-      screen.queryAllByRole('link', { name: 'sales:clientQuotes.openProductInNewTab' }),
+      screen.queryAllByRole('menuitem', { name: 'sales:clientQuotes.openProductInNewTab' }),
     ).toHaveLength(0);
     expect(
-      screen.getAllByRole('button', { name: 'sales:clientQuotes.productShortcutUnavailable' })
+      screen.getAllByRole('menuitem', { name: 'sales:clientQuotes.productShortcutUnavailable' })
         .length,
     ).toBeGreaterThan(0);
     expect(
-      screen.getAllByRole('button', {
+      screen.getAllByRole('menuitem', {
         name: 'sales:clientQuotes.supplierQuoteShortcutUnavailable',
       }).length,
     ).toBeGreaterThan(0);
@@ -1059,7 +1059,7 @@ describe('<ClientOffersView /> expired-offer handling (issue #779)', () => {
     const denyIcon = document.querySelector('.fa-xmark');
     expect(denyIcon).not.toBeNull();
     expect(denyIcon?.closest('button')).toBeDisabled();
-    const revertButton = screen.getByRole('button', {
+    const revertButton = screen.getByRole('menuitem', {
       name: 'sales:clientOffers.revertToDraft',
     });
     expect(revertButton).toBeDisabled();

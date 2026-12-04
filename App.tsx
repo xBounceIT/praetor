@@ -2607,6 +2607,9 @@ const useAppContentController = () => {
             if (!canViewConfiguration) return;
             const shouldLoadUsers = canViewUserManagement;
             const shouldLoadRoles = canViewRoles || canViewUserManagement;
+            const shouldLoadAssignmentOptions =
+              shouldLoadUsers &&
+              hasPermission(permissions, 'administration.user_management.update');
 
             failedDatasets = await loadDatasets(
               module,
@@ -2616,6 +2619,24 @@ const useAppContentController = () => {
                   shouldLoadUsers && canListUsers,
                   () => api.users.list(),
                   setUsers,
+                ),
+                listRequest(
+                  'clients',
+                  shouldLoadAssignmentOptions && canListClients,
+                  () => api.clients.list(),
+                  setClients,
+                ),
+                listRequest(
+                  'projects',
+                  shouldLoadAssignmentOptions && canListProjects,
+                  () => api.projects.list(),
+                  setProjects,
+                ),
+                listRequest(
+                  'tasks',
+                  shouldLoadAssignmentOptions && canManageEmployeeAssignments && canListTasks,
+                  () => api.tasks.list(),
+                  setProjectTasks,
                 ),
               ],
               { shouldApply: isCurrentModuleLoad },

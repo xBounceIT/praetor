@@ -123,6 +123,14 @@ const enforceProjectCanAcceptTimeEntries = (
 
 const canReadTrackerEntries = (actor: AuthenticatedActor) => hasTrackerPermission(actor, 'view');
 
+const canReadTimeEntryOwner = async (actor: AuthenticatedActor, userId: string) =>
+  userId === actor.id ||
+  hasPermission(actor, 'timesheets.tracker_all.view') ||
+  (await workUnitsRepo.isUserManagedBy(actor.id, userId));
+
+export const canReadTrackerEntriesForUser = async (actor: AuthenticatedActor, userId: string) =>
+  canReadTrackerEntries(actor) && (await canReadTimeEntryOwner(actor, userId));
+
 const isFullCalendarMonthRange = (fromDate: string | null, toDate: string | null): boolean => {
   if (!fromDate || !toDate) return false;
   const monthKey = fromDate.slice(0, 7);
@@ -243,9 +251,8 @@ export const listTimeEntries = async (
   }
 
   const canViewAll = hasPermission(actor, 'timesheets.tracker_all.view');
-  if (!canViewAll && userId && userId !== actor.id) {
-    const allowed = await workUnitsRepo.isUserManagedBy(actor.id, userId);
-    if (!allowed) fail(403, 'Not authorized to view entries for this user');
+  if (userId && !(await canReadTimeEntryOwner(actor, userId))) {
+    fail(403, 'Not authorized to view entries for this user');
   }
 
   const decodedCursor = cursor ? entriesRepo.decodeCursor(cursor) : undefined;
