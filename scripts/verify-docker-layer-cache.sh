@@ -3,6 +3,8 @@
 set -euo pipefail
 
 scratch=$(mktemp -d)
+# A prior run may have cached the mutated inputs as well as the normal build.
+probe_id=${scratch##*/}
 frontend=index.html
 backend=server/app.ts
 docs=docs-site/src/content/docs/faq.md
@@ -61,31 +63,30 @@ check_backend() {
   assert_step "$log" 'release' 'COPY server/ ./' "$source_result"
 }
 
-printf '\n<!-- Temporary frontend cache probe. -->\n' >> "$frontend"
+printf '\n<!-- Temporary frontend cache probe: %s -->\n' "$probe_id" >> "$frontend"
 build frontend
 same_dependencies "$scratch/frontend.log"
 check_frontend "$scratch/frontend.log" DONE CACHED
 check_backend "$scratch/frontend.log" CACHED
 restore
 
-printf '\n// Temporary backend cache probe.\n' >> "$backend"
+printf '\n// Temporary backend cache probe: %s\n' "$probe_id" >> "$backend"
 build backend
 same_dependencies "$scratch/backend.log"
 check_frontend "$scratch/backend.log" CACHED CACHED
 check_backend "$scratch/backend.log" DONE
 restore
 
-printf '\nTemporary documentation cache probe.\n' >> "$docs"
+printf '\nTemporary documentation cache probe: %s\n' "$probe_id" >> "$docs"
 build docs
 same_dependencies "$scratch/docs.log"
 check_frontend "$scratch/docs.log" CACHED DONE
 check_backend "$scratch/docs.log" CACHED
 restore
 
-# Changing lockfile bytes invalidates both install layers, even though these
-# whitespace-only edits keep the fixture dependencies and frozen installs valid.
-printf '\n' >> bun.lock
-printf '\n' >> server/bun.lock
+# JSONC comments invalidate both install layers without changing dependencies.
+printf '\n// Temporary lockfile cache probe: %s\n' "$probe_id" >> bun.lock
+printf '\n// Temporary lockfile cache probe: %s\n' "$probe_id" >> server/bun.lock
 build lockfiles
 assert_step "$scratch/lockfiles.log" 'frontend-deps' 'bun install --frozen-lockfile' DONE
 assert_step "$scratch/lockfiles.log" 'server-deps' 'bun install --frozen-lockfile' DONE
