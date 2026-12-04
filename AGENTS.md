@@ -28,7 +28,7 @@ bun run docs         # Generate OpenAPI and user docs
 cd server
 bun run dev          # Dev server with hot reload (port 3001)
 bun run build        # Type-check backend (tsconfig has noEmit)
-bun run start        # Run the TypeScript entrypoint with Bun
+bun run start        # Serve the production SPA, docs, and API with Bun (port 8080)
 bun run db:check     # Check Drizzle schema/migration consistency
 bun run db:ready     # Verify applied migrations and schema readiness
 ```

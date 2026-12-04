@@ -3,6 +3,8 @@
 set -euo pipefail
 
 scratch=$(mktemp -d)
+# A prior run may have cached the mutated inputs as well as the normal build.
+probe_id=${scratch##*/}
 frontend=index.html
 backend=server/app.ts
 docs=docs-site/src/content/docs/faq.md
@@ -35,7 +37,7 @@ build() {
 assert_step() {
   local log=$1 stage=$2 instruction=$3 result=$4
   if ! awk -v stage="$stage" -v instruction="$instruction" -v result="$result" '
-    index($0, "[" stage " ") && index($0, instruction) { match_id[$1] = 1 }
+    (index($0, "[" stage " ") || index($0, "[app " stage " ")) && index($0, instruction) { match_id[$1] = 1 }
     match_id[$1] && $2 == result { ok = 1 }
     END { exit !ok }
   ' "$log"; then
@@ -47,49 +49,48 @@ assert_step() {
 
 same_dependencies() {
   local log=$1
-  assert_step "$log" 'frontend install' 'bun install --frozen-lockfile' CACHED
-  assert_step "$log" 'backend install' 'bun install --frozen-lockfile' CACHED
+  assert_step "$log" 'frontend-deps' 'bun install --frozen-lockfile' CACHED
+  assert_step "$log" 'server-deps' 'bun install --frozen-lockfile' CACHED
 }
 check_frontend() {
   local log=$1 app_result=$2 docs_result=$3
-  assert_step "$log" 'frontend builder' 'bun run vite build' "$app_result"
-  assert_step "$log" 'frontend docs-builder' 'bun run docs:user' "$docs_result"
+  assert_step "$log" 'builder' 'bun run vite build' "$app_result"
+  assert_step "$log" 'docs-builder' 'bun run docs:user' "$docs_result"
 }
 check_backend() {
   local log=$1 source_result=$2
-  assert_step "$log" 'backend release' 'mkdir -p /app/uploads' CACHED
-  assert_step "$log" 'backend release' 'COPY --chown=bun:bun . .' "$source_result"
+  assert_step "$log" 'release' 'mkdir -p /app/uploads' CACHED
+  assert_step "$log" 'release' 'COPY server/ ./' "$source_result"
 }
 
-printf '\n<!-- Temporary frontend cache probe. -->\n' >> "$frontend"
+printf '\n<!-- Temporary frontend cache probe: %s -->\n' "$probe_id" >> "$frontend"
 build frontend
 same_dependencies "$scratch/frontend.log"
 check_frontend "$scratch/frontend.log" DONE CACHED
 check_backend "$scratch/frontend.log" CACHED
 restore
 
-printf '\n// Temporary backend cache probe.\n' >> "$backend"
+printf '\n// Temporary backend cache probe: %s\n' "$probe_id" >> "$backend"
 build backend
 same_dependencies "$scratch/backend.log"
 check_frontend "$scratch/backend.log" CACHED CACHED
 check_backend "$scratch/backend.log" DONE
 restore
 
-printf '\nTemporary documentation cache probe.\n' >> "$docs"
+printf '\nTemporary documentation cache probe: %s\n' "$probe_id" >> "$docs"
 build docs
 same_dependencies "$scratch/docs.log"
 check_frontend "$scratch/docs.log" CACHED DONE
 check_backend "$scratch/docs.log" CACHED
 restore
 
-# Changing lockfile bytes invalidates both install layers, even though these
-# whitespace-only edits keep the fixture dependencies and frozen installs valid.
-printf '\n' >> bun.lock
-printf '\n' >> server/bun.lock
+# JSONC comments invalidate both install layers without changing dependencies.
+printf '\n// Temporary lockfile cache probe: %s\n' "$probe_id" >> bun.lock
+printf '\n// Temporary lockfile cache probe: %s\n' "$probe_id" >> server/bun.lock
 build lockfiles
-assert_step "$scratch/lockfiles.log" 'frontend install' 'bun install --frozen-lockfile' DONE
-assert_step "$scratch/lockfiles.log" 'backend install' 'bun install --frozen-lockfile' DONE
+assert_step "$scratch/lockfiles.log" 'frontend-deps' 'bun install --frozen-lockfile' DONE
+assert_step "$scratch/lockfiles.log" 'server-deps' 'bun install --frozen-lockfile' DONE
 restore
 
-# Leave normal images loaded for the subsequent Compose startup smoke.
+# Leave the normal image loaded for the subsequent Compose startup smoke.
 build restored

@@ -1,18 +1,21 @@
 **/node_modules
 **/dist
 **/.astro
-coverage
+**/coverage
 .git
 .gitignore
 README.md
 Dockerfile
 .dockerignore
-*.log
-.env
-.env.*
+**/*.log
+**/.env
+**/.env.*
 
-# The frontend does not build or ship these separate contexts.
-server/
+server/test/
+server/uploads/
+server/.tmp/
+server/certs/
+certs/
 test/
 deploy/
 .github/
@@ -20,3 +23,6 @@ deploy/
 AGENTS.md
 CLAUDE.md
 PUBLISH_PACKAGE.md
+.agents
+.codex
+.aws

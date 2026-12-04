@@ -22,7 +22,7 @@ bun run format       # Biome formatting
 cd server
 bun run dev          # Dev server with hot reload (port 3001)
 bun run build        # TypeScript compilation
-bun run start        # Run compiled server
+bun run start        # Serve the production SPA, docs, and API with Bun (port 8080)
 ```
 
 ## Architecture
