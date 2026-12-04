@@ -2,6 +2,7 @@ import { Check, Clock, Loader2, Save } from 'lucide-react';
 import type React from 'react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import type { PublicSsoProvider } from '../../types';
 import {
   MAX_SESSION_IDLE_TIMEOUT_MINUTES,
@@ -30,6 +31,7 @@ const AuthSettings: React.FC<AuthSettingsProps> = (props) => {
   };
   return (
     <div className="mx-auto max-w-5xl space-y-8">
+      <PageHeader title={t('admin.title')} subtitle={t('admin.subtitle')} />
       {props.canManageSession && <SessionPolicyPanel controller={controller} />}
       <Card>
         <CardHeader>

@@ -8,7 +8,6 @@ describe('ProjectsView (create-only dialog after detail-page revamp)', () => {
       .text()
       .then((value) => value.replaceAll('\r\n', '\n'));
 
-    expect(source).toContain('import { Tabs, TabsContent, TabsList, TabsTrigger }');
     expect(source).toContain("import { Folder, ListChecks } from 'lucide-react'");
     expect(source).toContain("export type ProjectsViewTab = 'commissions' | 'tasks'");
     expect(source).toContain('activeTab?: ProjectsViewTab');
@@ -25,16 +24,6 @@ describe('ProjectsView (create-only dialog after detail-page revamp)', () => {
     expect(source).toContain('<Folder className="size-4" aria-hidden="true" />');
     expect(source).toContain('<ListChecks className="size-4" aria-hidden="true" />');
     expect(source).toContain('<TasksView');
-  });
-
-  test('keeps the commissions tab bar horizontally scrollable without vertical overflow', async () => {
-    const source = await Bun.file(
-      new URL('../../../components/projects/ProjectsView.tsx', import.meta.url),
-    ).text();
-
-    expect(source).toContain(
-      'className="w-full justify-start overflow-x-auto overflow-y-hidden border-b px-0"',
-    );
   });
 
   test('loads project progress hours only for the commissions tab', async () => {

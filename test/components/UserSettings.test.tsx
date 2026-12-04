@@ -91,6 +91,11 @@ const renderSettings = (
   );
 
 describe('<UserSettings /> profile form', () => {
+  test('renders the page title as the main heading', () => {
+    renderSettings();
+    expect(screen.getByRole('heading', { level: 1, name: 'title' })).toBeInTheDocument();
+  });
+
   test('two rapid submits while save is in flight only call onUpdate once', async () => {
     let resolveSave!: () => void;
     const slowUpdate = mock(

@@ -56,6 +56,8 @@ import ClientOffersView from './components/sales/ClientOffersView';
 import ClientQuotesView from './components/sales/ClientQuotesView';
 import SupplierQuotesView from './components/sales/SupplierQuotesView';
 import Calendar from './components/shared/Calendar';
+import Modal from './components/shared/Modal';
+import { ModalTitle } from './components/shared/ModalLayout';
 import SelectControl from './components/shared/SelectControl';
 import StandardTable, { type Column } from './components/shared/StandardTable';
 import StatusBadge from './components/shared/StatusBadge';
@@ -888,13 +890,20 @@ const RecurringEntryDeleteModal: React.FC<{
   const { t } = useTranslation('timesheets');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-900/50 backdrop-blur-sm animate-in fade-in animation-duration-200">
+    <Modal
+      isOpen
+      onClose={onCancel}
+      ariaLabel={null}
+      backdropClass="bg-zinc-900/50 backdrop-blur-sm"
+      closeOnBackdrop={false}
+      closeOnEsc={false}
+    >
       <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden animate-in zoom-in-95 animation-duration-200">
         <div className="p-6 border-b border-zinc-100">
-          <h3 className="text-lg font-semibold text-zinc-800 flex items-center gap-2">
-            <i className="fa-solid fa-triangle-exclamation text-amber-500"></i>
+          <ModalTitle className="leading-normal text-zinc-800">
+            <i className="fa-solid fa-triangle-exclamation text-amber-500" aria-hidden="true"></i>
             {t('entry.stopRecurringTask')}
-          </h3>
+          </ModalTitle>
           <p className="text-sm text-zinc-500 mt-1">
             {t('entry.howHandleEntries')} <strong className="text-zinc-800">{entry.task}</strong>?
           </p>
@@ -949,6 +958,7 @@ const RecurringEntryDeleteModal: React.FC<{
         <div className="p-4 bg-zinc-50 border-t border-zinc-100 text-right">
           <button
             type="button"
+            data-autofocus
             onClick={onCancel}
             className="px-4 py-2 text-sm font-bold text-zinc-500 hover:text-zinc-800 transition-colors"
           >
@@ -956,7 +966,7 @@ const RecurringEntryDeleteModal: React.FC<{
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 };
 

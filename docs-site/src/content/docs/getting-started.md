@@ -13,6 +13,8 @@ Per il primo avvio su un database vuoto, l'operatore imposta `BOOTSTRAP_ADMIN_EM
 
 ## Navigazione
 
+Il titolo della pagina si trova sopra l'area dei contenuti scorrevole. La data e le notifiche sono in alto a destra. L'azione principale, quando disponibile, si trova a destra nella prima riga dell'area dei contenuti, accanto alle tab nelle pagine che le prevedono.
+
 La barra laterale raggruppa i moduli principali. Le voci disponibili dipendono dal ruolo assegnato:
 
 - **Presenze** per registrare ore e attività ricorrenti.
@@ -41,7 +43,7 @@ Le viste condivise sono gestite dagli endpoint `GET/POST/PUT/DELETE /api/views/*
 
 ## Impostazioni personali
 
-Dal menu utente puoi aprire le impostazioni, cambiare ruolo se hai più profili disponibili, consultare questa documentazione e uscire dall'applicazione.
+Apri il menu in fondo alla barra laterale, dove compaiono il tuo nome e il tuo ruolo, per accedere alle impostazioni, consultare la documentazione, cambiare ruolo se hai più profili o uscire. Quando la barra laterale è compressa, apri lo stesso menu dall’avatar. Il pulsante nella parte superiore della barra laterale la comprime o la espande. Su uno schermo piccolo, aprila dal pulsante in alto a sinistra. Puoi cambiare lingua e tema dalle impostazioni.
 
 Se il logout dal server non può essere confermato, Praetor cancella comunque la sessione locale e mostra un avviso perché le altre sessioni Praetor e quella presso il provider di identità, se usato, potrebbero essere ancora attive. Prima di accedere di nuovo, chiudi il browser o esci direttamente dal provider, soprattutto su un dispositivo condiviso.
 

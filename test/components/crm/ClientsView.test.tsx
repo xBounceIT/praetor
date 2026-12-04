@@ -161,8 +161,12 @@ describe('<ClientsView /> bulk creation actions', () => {
     const user = userEvent.setup();
     renderClientsView();
 
-    expect(screen.getByRole('button', { name: 'crm:clients.addClient' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'crm:clients.bulk.addOptions' })).toBeInTheDocument();
+    const addClient = screen.getByRole('button', { name: 'crm:clients.addClient' });
+    const moreOptions = screen.getByRole('button', { name: 'crm:clients.bulk.addOptions' });
+    const splitButton = addClient.closest('[data-slot="button-group"]');
+    expect(splitButton).toContainElement(moreOptions);
+    expect(splitButton?.closest('[data-slot="page-action-row"]')).toBeVisible();
+    expect(screen.queryByRole('tablist')).toBeNull();
     await openClientCreationMenu(user);
     expect(
       screen.getByRole('menuitem', { name: 'crm:clients.bulk.addMultiple' }),
@@ -174,6 +178,8 @@ describe('<ClientsView /> bulk creation actions', () => {
 
   test('hides every creation action without create permission', () => {
     renderClientsView({ permissions: ['crm.clients.view'] });
+    expect(screen.getByRole('heading', { name: 'crm:clients.title', level: 1 })).toBeVisible();
+    expect(document.querySelector('[data-slot="page-action-row"]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'crm:clients.addClient' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'crm:clients.bulk.addOptions' }),
@@ -691,22 +697,17 @@ describe('<ClientsView /> dark-mode error banners (issue #768 follow-up)', () =>
 });
 
 describe('<ClientsView /> dark-mode form chrome', () => {
-  test('field labels, table containers, and the page header use theme tokens, not light zinc', async () => {
+  test('field labels and table containers use theme tokens', async () => {
     const source = await readComponentSource('CRM/ClientsView.tsx');
-    // Field labels, the manage-values table containers, and the page title/subtitle adapt to the
-    // theme instead of rendering as low-contrast zinc text/borders on the dark surface. The
-    // contact-draft panel must be themed too: its labels resolve to text-muted-foreground, so a
-    // light bg-zinc-50 panel would make them low-contrast in dark mode (PR #798 review).
+    // The contact-draft panel uses muted foreground labels against a theme-aware background.
     expectSourceContainsAll(source, [
       'text-xs font-bold text-muted-foreground',
       'containerClassName="shadow-none border-border rounded-2xl"',
-      '<h2 className="text-2xl font-semibold text-foreground">',
       'p-4 bg-muted/50 rounded-xl border border-border',
     ]);
     expectSourceOmitsAll(source, [
       'text-xs font-bold text-zinc-500',
       'shadow-none border-zinc-200 rounded-2xl',
-      'text-2xl font-semibold text-zinc-800',
       'p-4 bg-zinc-50 rounded-xl border border-zinc-200',
     ]);
   });

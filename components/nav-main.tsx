@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
   SidebarGroup,
-  SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -35,17 +34,15 @@ export interface SidebarModuleItem {
 
 interface NavMainProps {
   items: SidebarModuleItem[];
-  label: string;
   onViewChange: (view: View) => void;
 }
 
-export function NavMain({ items, label, onViewChange }: NavMainProps) {
+export function NavMain({ items, onViewChange }: NavMainProps) {
   const { isMobile, setOpenMobile } = useSidebar();
   const [openOverrides, setOpenOverrides] = useState(() => new Map<string, boolean>());
 
   return (
-    <SidebarGroup>
-      <SidebarGroupLabel>{label}</SidebarGroupLabel>
+    <SidebarGroup className="pt-0">
       <SidebarMenu>
         {items.map((item) => (
           <Collapsible

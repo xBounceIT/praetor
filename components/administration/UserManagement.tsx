@@ -1,6 +1,7 @@
 import { Eye, EyeOff, Trash2, TriangleAlert, UserPen, UserPlus } from 'lucide-react';
 import React, { useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -1175,7 +1176,10 @@ const UserManagementLayout: React.FC<{ controller: UserManagementController }> =
     <UserDeleteDialog controller={controller} />
     <UserEditModal controller={controller} />
     <UserCreateDialog controller={controller} />
-    <UserCreateButton controller={controller} />
+    <PageHeader
+      title={controller.t('hr:workforce.title')}
+      primaryAction={controller.canCreateUsers && <UserCreateButton controller={controller} />}
+    />
     <UserManagementTable controller={controller} />
     <UserAssignmentsModal controller={controller} />
   </div>
@@ -1474,16 +1478,13 @@ const UserCreatePasswordField: React.FC<{ controller: UserManagementController }
   </div>
 );
 
-const UserCreateButton: React.FC<{ controller: UserManagementController }> = ({ controller }) =>
-  controller.canCreateUsers ? (
-    <div className="flex justify-end">
-      <HeaderAddButton
-        onClick={() => controller.dispatch({ type: 'set', values: { isCreateModalOpen: true } })}
-      >
-        {controller.t('hr:workforce.addUser')}
-      </HeaderAddButton>
-    </div>
-  ) : null;
+const UserCreateButton: React.FC<{ controller: UserManagementController }> = ({ controller }) => (
+  <HeaderAddButton
+    onClick={() => controller.dispatch({ type: 'set', values: { isCreateModalOpen: true } })}
+  >
+    {controller.t('hr:workforce.addUser')}
+  </HeaderAddButton>
+);
 
 const UserManagementTable: React.FC<{ controller: UserManagementController }> = ({
   controller,

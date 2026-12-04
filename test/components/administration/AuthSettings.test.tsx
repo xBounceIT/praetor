@@ -19,6 +19,11 @@ const renderAuthSettings = (overrides: Partial<AuthSettingsProps> = {}) => {
 };
 
 describe('Authentication settings', () => {
+  test('renders the page title as the main heading', () => {
+    renderAuthSettings();
+    expect(screen.getByRole('heading', { level: 1, name: 'admin.title' })).toBeInTheDocument();
+  });
+
   test('shows the operator-configured provider without credential controls', () => {
     renderAuthSettings({ providers: [{ id: 'fixture', name: 'Example SSO', protocol: 'oidc' }] });
     expect(screen.getByText('Example SSO')).toBeInTheDocument();
