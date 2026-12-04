@@ -745,7 +745,7 @@ const useProjectsController = ({
           value={row.billingType}
           onChange={(val) => updateDraftTask(row._id, 'billingType', val as string)}
           className="min-w-[140px]"
-          buttonClassName="h-8 text-xs"
+          buttonClassName="h-8 px-2 text-xs"
           searchable={false}
         />
       ),
@@ -761,7 +761,7 @@ const useProjectsController = ({
           value={row.billingFrequency}
           onChange={(val) => updateDraftTask(row._id, 'billingFrequency', val as string)}
           className="min-w-[120px]"
-          buttonClassName="h-8 text-xs"
+          buttonClassName="h-8 px-2 text-xs"
           searchable={false}
         />
       ),
