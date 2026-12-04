@@ -541,16 +541,12 @@ function SidebarMenuButton({
       children: tooltip,
     };
   }
+  const { hidden = state !== 'collapsed' || isMobile, ...tooltipContent } = tooltip;
 
   return (
     <Tooltip>
       <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent
-        side="right"
-        align="center"
-        hidden={state !== 'collapsed' || isMobile}
-        {...tooltip}
-      />
+      {!hidden && <TooltipContent side="right" align="center" {...tooltipContent} />}
     </Tooltip>
   );
 }

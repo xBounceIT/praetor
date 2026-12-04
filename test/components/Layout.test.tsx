@@ -635,6 +635,22 @@ describe('<Layout />', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
   });
+
+  test('closes the mobile drawer on the first Escape when a module has focus', async () => {
+    setMobileViewport(true);
+    const user = userEvent.setup();
+    renderLayout();
+    const trigger = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    await user.click(trigger);
+    const drawer = screen.getByRole('dialog');
+    const module = within(drawer).getByRole('button', { name: 'modules.crm' });
+    await waitFor(() => expect(module).toHaveFocus());
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });
 
 describe('<Layout /> sidebar branding', () => {
