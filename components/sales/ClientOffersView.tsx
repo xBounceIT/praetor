@@ -2831,7 +2831,7 @@ const ClientOffersHeader: React.FC<{ controller: ClientOffersController }> = ({ 
       subtitle={t('sales:clientOffers.subtitle', {
         defaultValue: 'Offers created from customer quotes.',
       })}
-      actions={
+      primaryAction={
         onAddOffer && (
           <HeaderAddButton onClick={openAddModal}>
             {t('sales:clientOffers.addOffer', { defaultValue: 'Add offer' })}

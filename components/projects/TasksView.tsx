@@ -767,7 +767,7 @@ const TasksView: React.FC<TasksViewProps> = ({
       <PageHeader
         title={t('tasks.title')}
         subtitle={t('tasks.subtitle')}
-        actions={actionOutlet === undefined ? addTaskAction : undefined}
+        primaryAction={actionOutlet === undefined ? addTaskAction : undefined}
       />
       {actionOutlet && addTaskAction && createPortal(addTaskAction, actionOutlet)}
 

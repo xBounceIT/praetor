@@ -1,15 +1,17 @@
 import { type ReactNode, use } from 'react';
 import { createPortal } from 'react-dom';
 
+import { PageActionRow } from '@/components/shared/PageActionRow';
 import { PageHeaderOutletContext } from '@/contexts/PageHeaderOutletContext';
 
 interface PageHeaderProps {
   title: ReactNode;
   subtitle?: ReactNode;
+  primaryAction?: ReactNode;
   actions?: ReactNode;
 }
 
-export function PageHeader({ title, subtitle, actions }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, primaryAction, actions }: PageHeaderProps) {
   const outlet = use(PageHeaderOutletContext);
   const heading = (
     <div data-slot="page-header" className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
@@ -31,6 +33,10 @@ export function PageHeader({ title, subtitle, actions }: PageHeaderProps) {
     </div>
   );
 
-  if (outlet === undefined) return heading;
-  return outlet ? createPortal(heading, outlet) : null;
+  return (
+    <>
+      {outlet === undefined ? heading : outlet && createPortal(heading, outlet)}
+      {primaryAction && <PageActionRow action={primaryAction} />}
+    </>
+  );
 }

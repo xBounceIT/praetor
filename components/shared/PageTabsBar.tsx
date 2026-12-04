@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from 'react';
+import { PageActionRow } from '@/components/shared/PageActionRow';
 import { TabsList } from '@/components/ui/tabs';
 
 interface PageTabsBarProps {
@@ -9,10 +10,7 @@ interface PageTabsBarProps {
 
 export function PageTabsBar({ children, action, actionRef }: PageTabsBarProps) {
   return (
-    <div
-      data-slot="page-tabs-bar"
-      className="flex min-w-0 items-center gap-2 border-b border-border pb-1"
-    >
+    <PageActionRow action={action} actionRef={actionRef}>
       <div className="min-w-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain">
         <TabsList
           variant="line"
@@ -21,12 +19,6 @@ export function PageTabsBar({ children, action, actionRef }: PageTabsBarProps) {
           {children}
         </TabsList>
       </div>
-      <div
-        ref={actionRef}
-        className="flex max-w-2/5 shrink-0 justify-end py-1 empty:hidden max-sm:[&>button]:px-3! sm:max-w-3/5"
-      >
-        {action}
-      </div>
-    </div>
+    </PageActionRow>
   );
 }

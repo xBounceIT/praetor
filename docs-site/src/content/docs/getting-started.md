@@ -19,7 +19,7 @@ Se la sessione resta inattiva troppo a lungo, Praetor richiede un nuovo accesso.
 
 ## Navigazione
 
-Il titolo della pagina e l'azione principale, se disponibile, si trovano sopra l'area dei contenuti scorrevole. La data e le notifiche sono in alto a destra.
+Il titolo della pagina si trova sopra l'area dei contenuti scorrevole. La data e le notifiche sono in alto a destra. L'azione principale, quando disponibile, si trova a destra nella prima riga dell'area dei contenuti, accanto alle tab nelle pagine che le prevedono.
 
 La barra laterale raggruppa i moduli principali. Le voci disponibili dipendono dal ruolo assegnato:
 

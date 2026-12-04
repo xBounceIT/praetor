@@ -122,7 +122,7 @@ describe('ResalesView wiring', () => {
     const user = userEvent.setup();
     renderResalesView([resale], ['projects.resales.view', 'projects.resales.create']);
 
-    const tabRow = screen.getByRole('tablist').closest('[data-slot="page-tabs-bar"]');
+    const tabRow = screen.getByRole('tablist').closest('[data-slot="page-action-row"]');
     const addResale = screen.getByRole('button', { name: 'resales.addResale' });
     expect(tabRow).toContainElement(addResale);
     await user.click(addResale);

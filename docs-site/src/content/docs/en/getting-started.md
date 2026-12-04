@@ -19,7 +19,7 @@ If the session stays idle for too long, Praetor asks you to sign in again. This 
 
 ## Navigation
 
-The page title and its main action, when available, sit above the scrollable content area. The date and notifications sit at the top right.
+The page title sits above the scrollable content area. The date and notifications sit at the top right. Look for the main action at the right edge of the first row in the content area, alongside the tabs on pages with tabs.
 
 The sidebar groups the main modules. Available items depend on your role:
 

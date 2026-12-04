@@ -819,7 +819,7 @@ const RilHeader: React.FC<{ controller: RilController }> = ({ controller }) => (
     <PageHeader
       title={controller.t('ril.title')}
       subtitle={controller.t('ril.subtitle')}
-      actions={
+      primaryAction={
         <Button
           type="button"
           onClick={controller.handleExport}

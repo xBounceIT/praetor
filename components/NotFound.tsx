@@ -18,7 +18,7 @@ const NotFound: React.FC<NotFoundProps> = ({ onReturn }) => {
       <PageHeader
         title={t('notFound.title')}
         subtitle={t('notFound.message')}
-        actions={
+        primaryAction={
           <Button size="lg" onClick={onReturn}>
             <House aria-hidden="true" />
             {t('notFound.return')}

@@ -546,7 +546,7 @@ const WorkUnitsHeader: React.FC<{
           )}
         </div>
       }
-      actions={
+      primaryAction={
         canCreate && (
           <HeaderAddButton onClick={onCreate}>
             {t('hr:competenceCenters.newCompetenceCenter')}

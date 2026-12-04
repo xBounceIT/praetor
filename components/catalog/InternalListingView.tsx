@@ -1933,7 +1933,7 @@ const InternalListingHeader: React.FC<{ controller: InternalListingController }>
   <PageHeader
     title={controller.t('crm:internalListing.title')}
     subtitle={controller.t('crm:internalListing.subtitle')}
-    actions={
+    primaryAction={
       <HeaderAddButton onClick={controller.openAddModal}>
         {controller.t('crm:internalListing.addProduct')}
       </HeaderAddButton>

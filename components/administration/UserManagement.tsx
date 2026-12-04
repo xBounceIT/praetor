@@ -1323,7 +1323,7 @@ const UserManagementLayout: React.FC<{ controller: UserManagementController }> =
     <UserCreateDialog controller={controller} />
     <PageHeader
       title={controller.t('hr:workforce.title')}
-      actions={controller.canCreateUsers && <UserCreateButton controller={controller} />}
+      primaryAction={controller.canCreateUsers && <UserCreateButton controller={controller} />}
     />
     <UserManagementTable controller={controller} />
     <UserAssignmentsModal controller={controller} />

@@ -111,7 +111,7 @@ describe('<Layout />', () => {
     expect(within(canvas).getAllByRole('link')).toHaveLength(3);
   });
 
-  test('moves page actions and subtitles with the heading and resets the canvas on navigation', () => {
+  test('keeps a tabless primary action in the canvas and clears its row on navigation', () => {
     const onCreate = mock(() => {});
     const props = {
       currentUser: mockUser,
@@ -121,17 +121,17 @@ describe('<Layout />', () => {
       roles: mockRoles,
     };
     const { container, rerender } = render(
-      <Layout {...props} activeView="projects/manage">
+      <Layout {...props} activeView="crm/clients">
         <PageHeader
-          title="Jobs"
-          subtitle="Manage jobs and their configuration"
-          actions={
+          title="Clients"
+          subtitle="Manage clients"
+          primaryAction={
             <button type="button" onClick={onCreate}>
-              Add Job
+              Add Client
             </button>
           }
         />
-        <p>Jobs directory</p>
+        <p>Clients directory</p>
       </Layout>,
     );
     const header = within(container.querySelector('main > header') as HTMLElement);
@@ -139,12 +139,15 @@ describe('<Layout />', () => {
     const scrollTo = mock(() => {});
     scroll.scrollTo = scrollTo;
 
-    expect(header.getByRole('heading', { name: 'Jobs', level: 1 })).toBeVisible();
-    expect(header.getByText('Manage jobs and their configuration')).toBeVisible();
-    fireEvent.click(header.getByRole('button', { name: 'Add Job' }));
+    expect(header.getByRole('heading', { name: 'Clients', level: 1 })).toBeVisible();
+    expect(header.getByText('Manage clients')).toBeVisible();
+    expect(header.queryByRole('button', { name: 'Add Client' })).toBeNull();
+    expect(within(scroll).queryByRole('tablist')).toBeNull();
+    const addClient = within(scroll).getByRole('button', { name: 'Add Client' });
+    expect(addClient.closest('[data-slot="page-action-row"]')).not.toBeNull();
+    fireEvent.click(addClient);
     expect(onCreate).toHaveBeenCalledTimes(1);
-    expect(within(scroll).getByText('Jobs directory')).toBeVisible();
-    expect(within(scroll).queryByRole('button', { name: 'Add Job' })).toBeNull();
+    expect(within(scroll).getByText('Clients directory')).toBeVisible();
 
     rerender(
       <Layout {...props} activeView="docs">
@@ -153,7 +156,7 @@ describe('<Layout />', () => {
     );
 
     expect(header.getByRole('heading', { name: 'docsHub.title', level: 1 })).toBeVisible();
-    expect(header.queryByRole('button', { name: 'Add Job' })).toBeNull();
+    expect(scroll.querySelector('[data-slot="page-action-row"]')).toBeNull();
     expect(scrollTo).toHaveBeenCalledTimes(1);
     expect(scrollTo).toHaveBeenCalledWith(0, 0);
   });
