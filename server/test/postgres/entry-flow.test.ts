@@ -51,6 +51,7 @@ const fixtureProvider = {
   authorizationEndpoint: 'http://127.0.0.1:38107/authorize',
   tokenEndpoint: 'http://127.0.0.1:38107/token',
   jwksEndpoint: 'http://127.0.0.1:38107/jwks',
+  trustPrivateEndpoints: true,
   clientId: 'fixture-client',
   clientSecret: 'synthetic-only',
 };
@@ -395,6 +396,24 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         .delete(userRoles)
         .where(and(eq(userRoles.userId, ownerId), eq(userRoles.roleId, reviewerRole)));
     }
+  });
+
+  test('starts OIDC sign-in with a configured provider on a separate private origin', async () => {
+    const response = await request<{ url: string; redirect: boolean }>('/api/auth/sign-in/sso', {
+      method: 'POST',
+      payload: { providerId: fixtureProvider.id },
+    });
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(response.body.redirect).toBe(true);
+    const authorization = new URL(response.body.url);
+    expect(authorization.origin + authorization.pathname).toBe(
+      fixtureProvider.authorizationEndpoint,
+    );
+    expect(authorization.searchParams.get('redirect_uri')).toBe(
+      `${authConfiguration().origin}/api/auth/sso/callback/${fixtureProvider.id}`,
+    );
+    expect(authorization.searchParams.get('response_type')).toBe('code');
+    expect(authorization.searchParams.get('code_challenge_method')).toBe('S256');
   });
 
   test('publishes only configured provider labels and protects administration and sign-out', async () => {

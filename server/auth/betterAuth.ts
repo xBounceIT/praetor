@@ -68,12 +68,36 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
     };
   });
 
+  const oidcOrigins = new Set([origin]);
+  for (const provider of providers) {
+    if (provider.protocol !== 'oidc' || !provider.trustPrivateEndpoints) continue;
+    for (const endpoint of [
+      provider.tokenEndpoint,
+      provider.jwksEndpoint,
+      provider.userInfoEndpoint,
+    ]) {
+      if (endpoint) oidcOrigins.add(new URL(endpoint).origin);
+    }
+  }
+  const ssoTrustedOrigins = [...oidcOrigins];
+
   return betterAuth({
     appName: 'Praetor',
     baseURL: origin,
     basePath: AUTH_BASE_PATH,
     secret,
-    trustedOrigins: [origin],
+    trustedOrigins: (request) => {
+      // Better Auth uses this list for private OIDC endpoints. The Fastify route
+      // still requires Praetor's origin on browser POSTs.
+      const path = request && new URL(request.url).pathname;
+      if (
+        path === `${AUTH_BASE_PATH}/sign-in/sso` ||
+        path?.startsWith(`${AUTH_BASE_PATH}/sso/callback/`)
+      ) {
+        return ssoTrustedOrigins;
+      }
+      return [origin];
+    },
     database: drizzleAdapter(exec, {
       provider: 'pg',
       schema: authSchema,
