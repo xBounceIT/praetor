@@ -30,12 +30,6 @@ export const settingsApi = {
       body: JSON.stringify(settings),
     }),
 
-  updatePassword: (currentPassword: string, newPassword: string): Promise<{ message: string }> =>
-    fetchApi('/settings/password', {
-      method: 'PUT',
-      body: JSON.stringify({ currentPassword, newPassword }),
-    }),
-
   listMcpTokens: (): Promise<McpToken[]> => fetchApi('/settings/mcp-tokens'),
 
   createMcpToken: (name: string, scope: McpTokenScope = 'full'): Promise<CreatedMcpToken> =>

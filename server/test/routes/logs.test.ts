@@ -12,7 +12,7 @@ import {
   restoreAuthMiddlewareMock,
 } from '../helpers/authMiddlewareMock.ts';
 import { buildRouteTestApp } from '../helpers/buildRouteTestApp.ts';
-import { signToken } from '../helpers/jwt.ts';
+import { sessionFixture } from '../helpers/sessionFixture.ts';
 
 const usersRepoSnap = { ...realUsersRepo };
 const rolesRepoSnap = { ...realRolesRepo };
@@ -25,7 +25,7 @@ const findAuthUserByIdMock = mock();
 const userHasRoleMock = mock();
 const getRolePermissionsMock = mock();
 const listMock = mock();
-const findLoginUserByNormalizedUsernameMock = mock();
+const findUserIdByUsernameMock = mock();
 const getSiemStatusMock = mock();
 const getSiemConfigMock = mock();
 const saveSiemConfigMock = mock();
@@ -50,7 +50,7 @@ beforeAll(async () => {
   mock.module('../../repositories/usersRepo.ts', () => ({
     ...usersRepoSnap,
     findAuthUserById: findAuthUserByIdMock,
-    findLoginUserByNormalizedUsername: findLoginUserByNormalizedUsernameMock,
+    findUserIdByUsername: findUserIdByUsernameMock,
   }));
   mock.module('../../repositories/rolesRepo.ts', () => ({
     ...rolesRepoSnap,
@@ -140,7 +140,7 @@ const allMocks = [
   userHasRoleMock,
   getRolePermissionsMock,
   listMock,
-  findLoginUserByNormalizedUsernameMock,
+  findUserIdByUsernameMock,
   getSiemStatusMock,
   getSiemConfigMock,
   saveSiemConfigMock,
@@ -172,7 +172,7 @@ afterEach(async () => {
   await testApp.close();
 });
 
-const authHeader = () => ({ authorization: `Bearer ${signToken({ userId: 'u1' })}` });
+const authHeader = () => ({ authorization: `Bearer ${sessionFixture({ userId: 'u1' })}` });
 
 describe('GET /api/logs/audit', () => {
   test('200 returns logs with no filter', async () => {
@@ -234,7 +234,7 @@ describe('GET /api/logs/audit', () => {
   });
 
   test('200 resolves username → userId via usersRepo', async () => {
-    findLoginUserByNormalizedUsernameMock.mockResolvedValue({ id: 'u-77' });
+    findUserIdByUsernameMock.mockResolvedValue({ id: 'u-77' });
     listMock.mockResolvedValue([]);
 
     const res = await testApp.inject({
@@ -244,12 +244,12 @@ describe('GET /api/logs/audit', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(findLoginUserByNormalizedUsernameMock).toHaveBeenCalledWith('alice');
+    expect(findUserIdByUsernameMock).toHaveBeenCalledWith('alice');
     expect(listMock).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-77' }));
   });
 
   test('200 with empty array when username does not resolve to a user', async () => {
-    findLoginUserByNormalizedUsernameMock.mockResolvedValue(null);
+    findUserIdByUsernameMock.mockResolvedValue(null);
 
     const res = await testApp.inject({
       method: 'GET',
@@ -272,7 +272,7 @@ describe('GET /api/logs/audit', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(findLoginUserByNormalizedUsernameMock).not.toHaveBeenCalled();
+    expect(findUserIdByUsernameMock).not.toHaveBeenCalled();
     expect(listMock).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-1' }));
   });
 

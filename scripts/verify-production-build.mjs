@@ -48,7 +48,7 @@ const verifyProductionBuild = async () => {
 
   const rendered = await waitFor(
     () =>
-      document.querySelector('input[name="username"]') !== null &&
+      document.querySelector('input[name="email"]') !== null &&
       document.querySelector('input[name="password"]') !== null,
   );
   if (!rendered) {

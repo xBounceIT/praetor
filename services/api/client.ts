@@ -1,32 +1,42 @@
-import { getTokenSessionVersion } from '../../utils/sessionTimeout';
-
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
 // Without this, a hung server (no TCP reset) leaves the UI on a spinner forever.
 const DEFAULT_TIMEOUT_MS = 30_000;
 
-// react-doctor-disable-next-line react-doctor/auth-token-in-web-storage -- Existing bearer-token API contract; cookie migration requires a coordinated server compatibility window.
-let authToken: string | null = localStorage.getItem('praetor_auth_token');
-let authTokenRevision = 0;
-let nextAuthRequestId = 0;
-let latestAppliedTokenRequestId = 0;
+let sessionExpiry: number | null = null;
+let sessionGeneration = 0;
+let sessionRotation: Promise<unknown> | undefined;
+export const getSessionExpiry = () => sessionExpiry;
+export const clearSessionExpiry = () => {
+  sessionExpiry = null;
+  sessionGeneration += 1;
+};
 
-const persistAuthToken = (token: string | null) => {
-  authToken = token;
-  if (token) {
-    // react-doctor-disable-next-line react-doctor/auth-token-in-web-storage -- Existing bearer-token API contract; cookie migration requires coordinated server support.
-    localStorage.setItem('praetor_auth_token', token);
-  } else {
-    localStorage.removeItem('praetor_auth_token');
+/** @hidden */
+export const rotateSession = async <T>(request: () => Promise<T>) => {
+  const generation = sessionGeneration;
+  const rotation = request().then((result) => {
+    if (generation === sessionGeneration) sessionGeneration += 1;
+    return result;
+  });
+  sessionRotation = rotation;
+  try {
+    return await rotation;
+  } finally {
+    if (sessionRotation === rotation) sessionRotation = undefined;
   }
 };
 
-export const setAuthToken = (token: string | null) => {
-  authTokenRevision += 1;
-  persistAuthToken(token);
+const updateSessionExpiry = (response: Response) => {
+  const absolute = Number(response.headers.get('x-session-expires-at'));
+  const idle = Number(response.headers.get('x-session-idle-expires-at'));
+  if (absolute > 0 && idle > 0) {
+    const next = Math.min(absolute, idle);
+    if (next === sessionExpiry) return;
+    sessionExpiry = next;
+    window.dispatchEvent(new Event('praetor-session-expiry'));
+  }
 };
-
-export const getAuthToken = () => authToken;
 
 export const getApiBase = () => API_BASE;
 
@@ -52,57 +62,46 @@ export interface FetchApiOptions extends RequestInit {
   // that may legitimately take longer (e.g. AI completions) and that supply their
   // own AbortSignal for cancellation.
   timeoutMs?: number | null;
-  // Logout clears the local session before its response settles. Ignoring rotation headers
-  // prevents a delayed or failed logout response from restoring that session token.
-  persistAuthToken?: boolean;
 }
 
-type AuthRequestContext = {
-  requestId: number;
-  tokenRevision: number;
-};
-
-const beginAuthRequest = (): AuthRequestContext => ({
-  requestId: ++nextAuthRequestId,
-  tokenRevision: authTokenRevision,
-});
-
-// Prefer the server's monotonic session version, then preserve request start order for rotations
-// within that version. The revision prevents pre-login/logout responses from restoring stale auth.
-const applyRotatedAuthToken = (response: Response, context: AuthRequestContext) => {
-  const newToken = response.headers.get('x-auth-token');
-  if (!newToken || context.tokenRevision !== authTokenRevision) return;
-
-  const currentSessionVersion = getTokenSessionVersion(authToken);
-  const newSessionVersion = getTokenSessionVersion(newToken);
-  const hasComparableSessionVersions = currentSessionVersion !== null && newSessionVersion !== null;
-  const supersedesCurrentSession =
-    hasComparableSessionVersions && newSessionVersion > currentSessionVersion;
-  const isStaleSession = hasComparableSessionVersions && newSessionVersion < currentSessionVersion;
-
-  if (
-    !isStaleSession &&
-    (supersedesCurrentSession || context.requestId > latestAppliedTokenRequestId)
-  ) {
-    latestAppliedTokenRequestId = Math.max(latestAppliedTokenRequestId, context.requestId);
-    persistAuthToken(newToken);
+const checkResponse = async (response: Response, generation: number) => {
+  if (response.ok) {
+    if (generation === sessionGeneration) updateSessionExpiry(response);
+    return;
   }
+
+  const error = await response.json().catch(() => ({ error: 'Request failed' }));
+  const code = typeof error?.errorCode === 'string' ? error.errorCode : undefined;
+  const sessionEndCode = code ?? (response.status === 401 ? 'session_revoked' : undefined);
+  if (sessionEndCode === 'session_revoked' && generation === sessionGeneration && sessionRotation) {
+    // Rotation can revoke the old cookie before the browser has received its replacement.
+    await sessionRotation.catch(() => undefined);
+  }
+  if (
+    generation === sessionGeneration &&
+    sessionExpiry !== null &&
+    (sessionEndCode === 'session_expired' ||
+      sessionEndCode === 'session_revoked' ||
+      sessionEndCode === 'account_disabled')
+  ) {
+    window.dispatchEvent(new CustomEvent('praetor-session-ended', { detail: sessionEndCode }));
+  }
+  throw new ApiError(
+    error?.message || error?.error || `HTTP ${response.status}`,
+    response.status,
+    false,
+    code,
+  );
 };
 
 export const fetchApi = async <T>(endpoint: string, options: FetchApiOptions = {}): Promise<T> => {
-  const authContext = beginAuthRequest();
-  const {
-    timeoutMs = DEFAULT_TIMEOUT_MS,
-    persistAuthToken: shouldPersistAuthToken = true,
-    signal: callerSignal,
-    ...fetchOptions
-  } = options;
+  const generation = sessionGeneration;
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: callerSignal, ...fetchOptions } = options;
 
   const headers: HeadersInit = {
     ...(fetchOptions.body && !(fetchOptions.body instanceof FormData)
       ? { 'Content-Type': 'application/json' }
       : {}),
-    ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
     ...fetchOptions.headers,
   };
 
@@ -129,19 +128,7 @@ export const fetchApi = async <T>(endpoint: string, options: FetchApiOptions = {
     throw new ApiError(message, 0, true);
   }
 
-  if (shouldPersistAuthToken) {
-    applyRotatedAuthToken(response, authContext);
-  }
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Request failed' }));
-    throw new ApiError(
-      error.message || error.error || `HTTP ${response.status}`,
-      response.status,
-      false,
-      typeof error.errorCode === 'string' ? error.errorCode : undefined,
-    );
-  }
+  await checkResponse(response, generation);
 
   if (response.status === 204) {
     return {} as T;
@@ -154,9 +141,8 @@ export const fetchApiStream = async (
   endpoint: string,
   options: RequestInit = {},
 ): Promise<Response> => {
-  const authContext = beginAuthRequest();
+  const generation = sessionGeneration;
   const headers: HeadersInit = {
-    ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
     ...options.headers,
   };
 
@@ -171,12 +157,6 @@ export const fetchApiStream = async (
     throw new ApiError(message, 0, true);
   }
 
-  applyRotatedAuthToken(response, authContext);
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Request failed' }));
-    throw new ApiError(error.message || error.error || `HTTP ${response.status}`, response.status);
-  }
-
+  await checkResponse(response, generation);
   return response;
 };

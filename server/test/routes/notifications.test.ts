@@ -9,7 +9,7 @@ import {
   restoreAuthMiddlewareMock,
 } from '../helpers/authMiddlewareMock.ts';
 import { buildRouteTestApp } from '../helpers/buildRouteTestApp.ts';
-import { signToken } from '../helpers/jwt.ts';
+import { sessionFixture } from '../helpers/sessionFixture.ts';
 
 const usersRepoSnap = { ...realUsersRepo };
 const rolesRepoSnap = { ...realRolesRepo };
@@ -116,7 +116,7 @@ afterEach(async () => {
   await testApp.close();
 });
 
-const authHeader = () => ({ authorization: `Bearer ${signToken({ userId: 'u1' })}` });
+const authHeader = () => ({ authorization: `Bearer ${sessionFixture({ userId: 'u1' })}` });
 
 describe('GET /api/notifications', () => {
   test('200 returns notifications + unreadCount', async () => {
@@ -141,7 +141,7 @@ describe('GET /api/notifications', () => {
   test('401 missing token', async () => {
     const res = await testApp.inject({ method: 'GET', url: '/api/notifications' });
     expect(res.statusCode).toBe(401);
-    expect(JSON.parse(res.body)).toEqual({ error: 'Access token required' });
+    expect(JSON.parse(res.body)).toEqual({ error: 'Authentication required' });
   });
 
   test('403 missing notifications.view permission', async () => {

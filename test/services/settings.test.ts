@@ -10,11 +10,9 @@ const fetchMock = mock(
 globalThis.fetch = fetchMock as unknown as typeof fetch;
 
 const { settingsApi } = await import('../../services/api/settings');
-const { setAuthToken } = await import('../../services/api/client');
 
 beforeEach(() => {
   fetchMock.mockReset();
-  setAuthToken(null);
 });
 
 afterAll(() => {

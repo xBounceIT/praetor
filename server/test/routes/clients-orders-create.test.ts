@@ -14,7 +14,7 @@ import {
   restoreAuthMiddlewareMock,
 } from '../helpers/authMiddlewareMock.ts';
 import { buildRouteTestApp } from '../helpers/buildRouteTestApp.ts';
-import { signToken } from '../helpers/jwt.ts';
+import { sessionFixture } from '../helpers/sessionFixture.ts';
 import { makeWithDbTransactionMock } from '../helpers/withDbTransactionMock.ts';
 
 const usersRepoSnap = { ...realUsersRepo };
@@ -266,7 +266,7 @@ afterEach(async () => {
   await testApp.close();
 });
 
-const authHeader = () => ({ authorization: `Bearer ${signToken({ userId: 'u1' })}` });
+const authHeader = () => ({ authorization: `Bearer ${sessionFixture({ userId: 'u1' })}` });
 
 describe('POST /api/clients-orders product-less supplier lines (issue #783)', () => {
   for (const status of ['confirmed', 'denied'] as const) {

@@ -14,7 +14,7 @@ import {
   restoreAuthMiddlewareMock,
 } from '../helpers/authMiddlewareMock.ts';
 import { buildRouteTestApp } from '../helpers/buildRouteTestApp.ts';
-import { signToken } from '../helpers/jwt.ts';
+import { sessionFixture } from '../helpers/sessionFixture.ts';
 import { TX_SENTINEL } from '../helpers/txSentinel.ts';
 import { makeWithDbTransactionMock } from '../helpers/withDbTransactionMock.ts';
 
@@ -59,7 +59,7 @@ const USER = {
   tokenVersion: 1,
 };
 
-const authHeaders = () => ({ authorization: `Bearer ${signToken({ userId: USER.id })}` });
+const authHeaders = () => ({ authorization: `Bearer ${sessionFixture({ userId: USER.id })}` });
 
 const SAMPLE_RULE = {
   id: 'pr-1',

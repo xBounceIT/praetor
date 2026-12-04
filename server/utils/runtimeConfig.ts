@@ -1,8 +1,3 @@
-export const INSECURE_DEFAULT_JWT_SECRETS = [
-  'praetor-secret-key-change-in-production',
-  'tempo-secret-key-change-in-production',
-  'change-me-long-random-jwt-secret',
-] as const;
 export const INSECURE_DEFAULT_ENCRYPTION_KEYS = [
   'praetor-encryption-key-change-in-production',
   'change-me-long-random-encryption-key',
@@ -20,7 +15,6 @@ export const INSECURE_DEFAULT_DEMO_USER_PASSWORDS = [
   'password',
   'change-me-strong-demo-password',
 ] as const;
-export const TEST_JWT_SECRET = 'praetor-test-jwt-secret';
 
 type InsecureDefaults = string | readonly string[];
 
@@ -39,8 +33,12 @@ export const validateRequiredNonDefaultEnv = (
     : `${name} must be set to a non-default value.`;
 };
 
-export const resolvePositiveDurationMs = (name: string, fallback: number): number => {
-  const raw = process.env[name]?.trim();
+export const resolvePositiveDurationMs = (
+  name: string,
+  fallback: number,
+  env: NodeJS.ProcessEnv = process.env,
+): number => {
+  const raw = env[name]?.trim();
   if (!raw) return fallback;
   const parsed = Number.parseInt(raw, 10);
   if (!Number.isFinite(parsed) || parsed <= 0) return fallback;

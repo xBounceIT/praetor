@@ -84,10 +84,10 @@ describe.skipIf(SHOULD_SKIP)(
       `);
         await client.query(`
         INSERT INTO "users" (
-          "id", "name", "username", "password_hash", "role", "avatar_initials"
+          "id", "name", "username", "role", "avatar_initials"
         )
         VALUES (
-          'mig0130_user', 'Migration User', 'mig0130_user', 'unused',
+          'mig0130_user', 'Migration User', 'mig0130_user',
           'mig0130_role', 'MU'
         )
         ON CONFLICT ("id") DO NOTHING

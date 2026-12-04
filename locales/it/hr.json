@@ -87,19 +87,15 @@
       "providerMissing": "provider mancante",
       "noProviders": "Nessun provider abilitato disponibile per questo protocollo.",
       "local": "Locale",
-      "ldap": "LDAP",
       "oidc": "OpenID Connect",
-      "saml": "SAML"
+      "saml": "SAML",
+      "loginEmail": "Email di accesso",
+      "subject": "Identificativo utente del provider",
+      "subjectRequired": "Inserisci l’identificativo utente del provider.",
+      "passwordLength": "Usa da 12 a 128 caratteri.",
+      "roleRequired": "Seleziona un ruolo."
     },
     "failedToLoadAssignments": "Impossibile caricare le assegnazioni. Salvare ora potrebbe sovrascrivere i dati esistenti — chiudi e riprova."
-  },
-  "totpReset": {
-    "action": "Reimposta 2FA",
-    "confirmTitle": "Reimpostare l'autenticazione a due fattori?",
-    "confirmDescription": "Questa operazione disattiva l'autenticazione a due fattori per {{name}}. Dovrà configurarla di nuovo al prossimo accesso.",
-    "confirm": "Reimposta 2FA",
-    "success": "L'autenticazione a due fattori è stata reimpostata.",
-    "cannotSelf": "Non puoi reimpostare qui la tua autenticazione a due fattori."
   },
   "competenceCenters": {
     "title": "Competence Center",

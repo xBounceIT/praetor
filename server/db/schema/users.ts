@@ -6,7 +6,6 @@ import {
   date,
   index,
   integer,
-  jsonb,
   numeric,
   pgTable,
   text,
@@ -15,14 +14,8 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 import { roles } from './roles.ts';
-import { ssoProviders } from './ssoProviders.ts';
 
-// A single TOTP backup (recovery) code as stored in `users.totp_backup_codes`. The plaintext
-// code is shown to the user once at generation time; only the bcrypt `hash` is persisted, and
-// `usedAt` is stamped (ISO string) when a code is redeemed so it cannot be reused.
-export type TotpBackupCode = { hash: string; usedAt: string | null };
-
-export type UserAuthMethod = 'local' | 'ldap' | 'oidc' | 'saml';
+export type UserAuthMethod = 'local' | 'oidc' | 'saml';
 export type UserContractType =
   | 'permanent'
   | 'fixed_term'
@@ -38,12 +31,10 @@ export const users = pgTable(
   {
     id: varchar('id', { length: 50 }).primaryKey(),
     name: varchar('name', { length: 255 }).notNull(),
-    // Structured identity parts. `name` remains the required display string; first/last
-    // are optional and, for LDAP/SSO-managed users, populated from the directory.
+    // `name` is the required display string. First and last names are optional.
     firstName: varchar('first_name', { length: 255 }),
     lastName: varchar('last_name', { length: 255 }),
     username: varchar('username', { length: 100 }).notNull().unique(),
-    passwordHash: varchar('password_hash', { length: 255 }).notNull(),
     role: varchar('role', { length: 50 })
       .notNull()
       .references(() => roles.id, { onDelete: 'restrict' }),
@@ -76,31 +67,21 @@ export const users = pgTable(
         onDelete: 'set null',
       },
     ),
-    authMethod: varchar('auth_method', { length: 20 }).$type<UserAuthMethod>().default('local'),
-    authProviderId: varchar('auth_provider_id', { length: 50 }).references(() => ssoProviders.id, {
-      onDelete: 'set null',
-    }),
-    sessionVersion: integer('session_version').notNull().default(1),
-    // Bumped on password rotation (and any future bulk-revocation event). Personal
-    // access tokens and MCP tokens record the value at issue and are rejected when
-    // the user's current `token_version` has moved past it — same mechanism as
-    // `session_version` provides for JWTs, but on the long-lived API credentials.
+    authMethod: varchar('auth_method', { length: 20 })
+      .$type<UserAuthMethod>()
+      .notNull()
+      .default('local'),
+    authProviderId: varchar('auth_provider_id', { length: 64 }),
+    authSubject: text('auth_subject'),
+    authIssuer: text('auth_issuer'),
     tokenVersion: integer('token_version').notNull().default(1),
-    // TOTP two-factor authentication. The secret is stored as AES-256-GCM ciphertext (same
-    // `crypto.ts` helper as `sso_providers.client_secret`) and decrypted only to verify a code;
-    // null means the user has not enrolled. `totp_enabled` flips true only after the user
-    // confirms a code during setup, at which point `totp_confirmed_at` is stamped.
-    totpSecret: text('totp_secret'),
-    totpEnabled: boolean('totp_enabled').notNull().default(false),
-    totpConfirmedAt: timestamp('totp_confirmed_at'),
-    totpBackupCodes: jsonb('totp_backup_codes').$type<TotpBackupCode[]>(),
   },
   (table) => [
     check(
       'users_employee_type_check',
       sql`${table.employeeType} IN ('app_user', 'internal', 'external')`,
     ),
-    check('users_auth_method_check', sql`${table.authMethod} IN ('local', 'ldap', 'oidc', 'saml')`),
+    check('users_auth_method_check', sql`${table.authMethod} IN ('local', 'oidc', 'saml')`),
     check(
       'users_contract_type_check',
       sql`${table.contractType} IS NULL OR ${table.contractType} IN ('permanent', 'fixed_term', 'contractor', 'internship', 'consultant', 'other')`,
@@ -121,8 +102,21 @@ export const users = pgTable(
       'users_responsible_not_self_check',
       sql`${table.responsibleUserId} IS NULL OR ${table.responsibleUserId} <> ${table.id}`,
     ),
+    uniqueIndex('idx_users_username_lower_unique').on(sql`lower(${table.username})`),
     uniqueIndex('idx_users_employee_code_unique').on(table.employeeCode),
     index('idx_users_responsible_user_id').on(table.responsibleUserId),
-    index('idx_users_auth_provider_id').on(table.authProviderId),
+    uniqueIndex('idx_users_sso_identity').on(
+      table.authProviderId,
+      table.authIssuer,
+      table.authSubject,
+    ),
+    check(
+      'users_sso_binding_check',
+      sql`(
+      ${table.authMethod} = 'local' AND ${table.authProviderId} IS NULL AND ${table.authSubject} IS NULL AND ${table.authIssuer} IS NULL
+    ) OR (
+      ${table.authMethod} IN ('oidc', 'saml') AND ${table.authProviderId} IS NOT NULL AND ${table.authSubject} IS NOT NULL AND ${table.authIssuer} IS NOT NULL
+    )`,
+    ),
   ],
 );

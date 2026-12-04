@@ -18,7 +18,6 @@ import {
   type GeneralSettingsState,
   INITIAL_EMAIL_CONFIG,
   INITIAL_GENERAL_SETTINGS,
-  INITIAL_LDAP_CONFIG,
 } from './authScopedDefaults';
 import ClientsInvoicesView from './components/accounting/ClientsInvoicesView';
 import ClientsOrdersView from './components/accounting/ClientsOrdersView';
@@ -76,7 +75,6 @@ import { CurrentUserIdProvider } from './contexts/CurrentUserContext';
 import { makeClientHandlers } from './hooks/handlers/clientHandlers';
 import { type AddBulkResult, makeEntryHandlers } from './hooks/handlers/entryHandlers';
 import { makeInvoiceHandlers } from './hooks/handlers/invoiceHandlers';
-import { makeLdapHandlers } from './hooks/handlers/ldapHandlers';
 import { makeProductHandlers } from './hooks/handlers/productHandlers';
 import { makeProjectHandlers } from './hooks/handlers/projectHandlers';
 import { makeQuoteHandlers } from './hooks/handlers/quoteHandlers';
@@ -106,19 +104,17 @@ import type {
   EmailConfig,
   GeneralSettings as IGeneralSettings,
   Invoice,
-  LdapConfig,
-  MfaExemptionUser,
   Notification,
   Product,
   Project,
   ProjectTask,
+  PublicSsoProvider,
   Quote,
   Resale,
   ResaleCategory,
   ResaleOrderOption,
   ResponsibleUserOption,
   Role,
-  SsoProvider,
   Supplier,
   SupplierInvoice,
   SupplierQuote,
@@ -191,7 +187,6 @@ import { mergeTrackerEntryPage } from './utils/trackerEntryPageMerge';
 
 type AppModuleState = {
   users: User[];
-  mfaExemptionUsers: MfaExemptionUser[];
   clients: Client[];
   projects: Project[];
   projectTasks: ProjectTask[];
@@ -215,7 +210,6 @@ type AppModuleState = {
 
 const INITIAL_APP_MODULE_STATE: AppModuleState = {
   users: [],
-  mfaExemptionUsers: [],
   clients: [],
   projects: [],
   projectTasks: [],
@@ -453,10 +447,9 @@ type NotificationsState = {
 };
 
 type AppLocalState = {
-  ldapConfig: LdapConfig;
   generalSettings: GeneralSettingsState;
   branding: AppBranding;
-  ssoProviders: SsoProvider[];
+  ssoProviders: PublicSsoProvider[];
   emailConfig: EmailConfig;
   roles: Role[];
   notificationsState: NotificationsState;
@@ -464,7 +457,6 @@ type AppLocalState = {
 };
 
 const INITIAL_APP_LOCAL_STATE: AppLocalState = {
-  ldapConfig: INITIAL_LDAP_CONFIG,
   generalSettings: INITIAL_GENERAL_SETTINGS,
   branding: { companyName: null, logoUrl: null },
   ssoProviders: [],
@@ -553,7 +545,7 @@ type TestEmailResult = { success: boolean; code: string; params?: Record<string,
 
 const updateUserPassword = async (currentPassword: string, newPassword: string) => {
   try {
-    await api.settings.updatePassword(currentPassword, newPassword);
+    await api.auth.updatePassword(currentPassword, newPassword);
   } catch (err) {
     console.error('Failed to update password:', err);
     throw err;
@@ -1283,7 +1275,6 @@ const useAppContentController = () => {
   );
   const {
     users,
-    mfaExemptionUsers,
     clients,
     projects,
     projectTasks,
@@ -1308,9 +1299,6 @@ const useAppContentController = () => {
     (value) => dispatchModuleState({ type: 'set', key: 'users', value }),
     [],
   );
-  const setMfaExemptionUsers = useCallback<
-    React.Dispatch<React.SetStateAction<MfaExemptionUser[]>>
-  >((value) => dispatchModuleState({ type: 'set', key: 'mfaExemptionUsers', value }), []);
   const setClients = useCallback<React.Dispatch<React.SetStateAction<Client[]>>>(
     (value) => dispatchModuleState({ type: 'set', key: 'clients', value }),
     [],
@@ -1402,7 +1390,6 @@ const useAppContentController = () => {
     INITIAL_APP_LOCAL_STATE,
   );
   const {
-    ldapConfig,
     generalSettings,
     branding,
     ssoProviders,
@@ -1411,23 +1398,19 @@ const useAppContentController = () => {
     notificationsState,
     viewingUserCatalogState,
   } = localState;
-  const setLdapConfig = useCallback<React.Dispatch<React.SetStateAction<LdapConfig>>>(
-    (value) => dispatchLocalState({ type: 'set', key: 'ldapConfig', value }),
-    [],
-  );
   const setGeneralSettings = useCallback<
     React.Dispatch<React.SetStateAction<GeneralSettingsState>>
   >((value) => dispatchLocalState({ type: 'set', key: 'generalSettings', value }), []);
-  const setBranding = useCallback<React.Dispatch<React.SetStateAction<AppBranding>>>(
+  const setBranding = useCallback<React.Dispatch<React.SetStateAction<AppLocalState['branding']>>>(
     (value) => dispatchLocalState({ type: 'set', key: 'branding', value }),
-    [],
-  );
-  const setSsoProviders = useCallback<React.Dispatch<React.SetStateAction<SsoProvider[]>>>(
-    (value) => dispatchLocalState({ type: 'set', key: 'ssoProviders', value }),
     [],
   );
   const setEmailConfig = useCallback<React.Dispatch<React.SetStateAction<EmailConfig>>>(
     (value) => dispatchLocalState({ type: 'set', key: 'emailConfig', value }),
+    [],
+  );
+  const setSsoProviders = useCallback<React.Dispatch<React.SetStateAction<PublicSsoProvider[]>>>(
+    (value) => dispatchLocalState({ type: 'set', key: 'ssoProviders', value }),
     [],
   );
   const setRoles = useCallback<React.Dispatch<React.SetStateAction<Role[]>>>(
@@ -1456,7 +1439,6 @@ const useAppContentController = () => {
   } = useModuleLoader();
   const hasLoadedGeneralSettingsRef = useRef(false);
   const generalSettingsLoadPromiseRef = useRef<Promise<IGeneralSettings> | null>(null);
-  const hasLoadedLdapConfigRef = useRef(false);
   const hasLoadedSsoProvidersRef = useRef(false);
   const hasLoadedEmailConfigRef = useRef(false);
   const hasLoadedGeneralSettings = hasLoadedGeneralSettingsRef.current;
@@ -1673,22 +1655,12 @@ const useAppContentController = () => {
     const setGeneralSettings = (value: React.SetStateAction<GeneralSettingsState>) => {
       setLocalState('generalSettings', value);
     };
-    const setLdapConfig = (value: React.SetStateAction<LdapConfig>) => {
-      setLocalState('ldapConfig', value);
-    };
-    const setEmailConfig = (value: React.SetStateAction<EmailConfig>) => {
-      setLocalState('emailConfig', value);
-    };
     clearAuthScopedState({
       hasLoadedGeneralSettings: () => {
         hasLoadedGeneralSettingsRef.current = false;
         generalSettingsLoadPromiseRef.current = null;
       },
       generalSettings: () => setGeneralSettings(INITIAL_GENERAL_SETTINGS),
-      hasLoadedLdapConfig: () => {
-        hasLoadedLdapConfigRef.current = false;
-      },
-      ldapConfig: () => setLdapConfig(INITIAL_LDAP_CONFIG),
       hasLoadedEmailConfig: () => {
         hasLoadedEmailConfigRef.current = false;
       },
@@ -1702,7 +1674,6 @@ const useAppContentController = () => {
       },
       roles: () => setLocalState('roles', []),
       users: () => setModuleState('users', []),
-      mfaExemptionUsers: () => setModuleState('mfaExemptionUsers', []),
       clients: () => setModuleState('clients', []),
       projects: () => setModuleState('projects', []),
       projectTasks: () => setModuleState('projectTasks', []),
@@ -1729,7 +1700,7 @@ const useAppContentController = () => {
           isLoading: false,
         }),
     });
-  }, [resetModuleLoader]);
+  }, [resetModuleLoader, setEmailConfig]);
 
   const {
     currentUser,
@@ -2013,22 +1984,6 @@ const useAppContentController = () => {
 
   const invoiceHandlers = useMemo(() => makeInvoiceHandlers({ setInvoices }), [setInvoices]);
 
-  const ldapHandlers = useMemo(() => makeLdapHandlers({ setLdapConfig }), [setLdapConfig]);
-
-  const refreshMfaExemptionUsers = useCallback(async () => {
-    const permissions = currentUser?.permissions || [];
-    const canRefreshMfaExemptions =
-      hasPermission(permissions, VIEW_PERMISSION_MAP['administration/authentication']) &&
-      hasPermission(permissions, 'administration.general.update');
-    if (!canRefreshMfaExemptions) return;
-
-    try {
-      const options = await api.users.listTotpExemptionOptions();
-      setMfaExemptionUsers(options);
-    } catch (err) {
-      console.error('Failed to refresh MFA exemption users:', err);
-    }
-  }, [currentUser?.permissions, setMfaExemptionUsers]);
   const supplierHandlers = useMemo(() => makeSupplierHandlers({ setSuppliers }), [setSuppliers]);
 
   const supplierInvoiceHandlers = useMemo(
@@ -2049,17 +2004,8 @@ const useAppContentController = () => {
         setRoles,
         setWorkUnits,
         setViewingUserId,
-        refreshMfaExemptionUsers,
       }),
-    [
-      currentUser,
-      viewingUserId,
-      setUsers,
-      setRoles,
-      setWorkUnits,
-      setViewingUserId,
-      refreshMfaExemptionUsers,
-    ],
+    [currentUser, viewingUserId, setUsers, setRoles, setWorkUnits, setViewingUserId],
   );
 
   const quoteIdsWithOffers = useMemo(() => {
@@ -2251,26 +2197,13 @@ const useAppContentController = () => {
 
     const loadGeneralSettings = () => loadGeneralSettingsOnce(isCurrentModuleLoad);
 
-    const loadLdapConfig = async () => {
-      if (hasLoadedLdapConfigRef.current) return;
-      const ldap = await api.ldap.getConfig();
-      if (isCurrentModuleLoad()) {
-        setLdapConfig(ldap);
-        hasLoadedLdapConfigRef.current = true;
-      }
-    };
-
-    const loadSsoProviders = async () => {
+    const loadPublicSsoProviders = async () => {
       if (hasLoadedSsoProvidersRef.current) return;
-      const providers = await api.sso.listProviders();
+      const providers = await api.auth.listProviders();
       if (isCurrentModuleLoad()) {
         setSsoProviders(providers);
         hasLoadedSsoProvidersRef.current = true;
       }
-    };
-
-    const loadAuthenticationConfig = async () => {
-      await Promise.all([loadLdapConfig(), loadSsoProviders()]);
     };
 
     const loadEmailConfig = async () => {
@@ -2481,10 +2414,6 @@ const useAppContentController = () => {
           permissions,
           buildPermission('administration.authentication', 'view'),
         );
-        const canManageMfa = hasPermission(
-          permissions,
-          buildPermission('administration.general', 'update'),
-        );
         const canViewEmail = hasPermission(
           permissions,
           buildPermission('administration.email', 'view'),
@@ -2681,8 +2610,7 @@ const useAppContentController = () => {
           case 'administration': {
             if (!canViewConfiguration) return;
             const shouldLoadUsers = canViewUserManagement;
-            const shouldLoadMfaExemptionUsers = canViewAuthentication && canManageMfa;
-            const shouldLoadRoles = canViewRoles || canViewAuthentication || canViewUserManagement;
+            const shouldLoadRoles = canViewRoles || canViewUserManagement;
 
             failedDatasets = await loadDatasets(
               module,
@@ -2692,12 +2620,6 @@ const useAppContentController = () => {
                   shouldLoadUsers && canListUsers,
                   () => api.users.list(),
                   setUsers,
-                ),
-                listRequest(
-                  'MFA exemption users',
-                  shouldLoadMfaExemptionUsers,
-                  () => api.users.listTotpExemptionOptions(),
-                  setMfaExemptionUsers,
                 ),
               ],
               { shouldApply: isCurrentModuleLoad },
@@ -2712,11 +2634,11 @@ const useAppContentController = () => {
             if (shouldLoadRoles) {
               await loadOptionalDataset(module, 'roles', loadRoles, failedDatasets);
             }
-            if (canViewAuthentication) {
+            if (canViewAuthentication || canViewUserManagement) {
               await loadOptionalDataset(
                 module,
                 'authentication',
-                loadAuthenticationConfig,
+                loadPublicSsoProviders,
                 failedDatasets,
               );
             }
@@ -2986,7 +2908,6 @@ const useAppContentController = () => {
     setProjects,
     setProjectTasks,
     setUsers,
-    setMfaExemptionUsers,
     setWorkUnits,
     setSuppliers,
     setQuotes,
@@ -3002,7 +2923,6 @@ const useAppContentController = () => {
     setResaleCategories,
     setResaleOrderOptions,
     loadGeneralSettingsOnce,
-    setLdapConfig,
     setSsoProviders,
     setEmailConfig,
     setRoles,
@@ -3359,7 +3279,6 @@ const useAppContentController = () => {
 
   const handleUpdateUser = userHandlers.updateUser;
   const handleUpdateUserRoles = userHandlers.updateUserRoles;
-  const handleUpdateUserAuthMethod = userHandlers.updateUserAuthMethod;
 
   const handleBrandingChange = (next: AppBranding) => {
     setBranding(next);
@@ -3444,52 +3363,6 @@ const useAppContentController = () => {
     setActiveView(getNotFoundReturnView(currentUser?.permissions || [], VALID_VIEWS));
   };
 
-  const handleSaveLdapConfig = ldapHandlers.saveConfig;
-
-  const handleLdapUsersSynced = useCallback(() => {
-    const permissions = currentUser?.permissions || [];
-    const canRefreshUserManagement = hasViewAccess(permissions, 'administration/user-management');
-
-    if (canRefreshUserManagement) {
-      void api.users
-        .list()
-        .then(setUsers)
-        .catch((err) => {
-          console.error('Failed to refresh users after LDAP sync:', err);
-        });
-    }
-
-    void refreshMfaExemptionUsers();
-  }, [currentUser?.permissions, refreshMfaExemptionUsers, setUsers]);
-
-  const handleSaveSsoProvider = async (provider: Partial<SsoProvider>) => {
-    try {
-      const updated = provider.id
-        ? await api.sso.updateProvider(provider.id, provider)
-        : await api.sso.createProvider(provider);
-      setSsoProviders((current) => {
-        const exists = current.some((item) => item.id === updated.id);
-        return exists
-          ? current.map((item) => (item.id === updated.id ? updated : item))
-          : [...current, updated];
-      });
-      return updated;
-    } catch (err) {
-      console.error('Failed to save SSO provider:', err);
-      throw err;
-    }
-  };
-
-  const handleDeleteSsoProvider = async (id: string) => {
-    try {
-      await api.sso.deleteProvider(id);
-      setSsoProviders((current) => current.filter((provider) => provider.id !== id));
-    } catch (err) {
-      console.error('Failed to delete SSO provider:', err);
-      throw err;
-    }
-  };
-
   const handleSaveEmailConfig = async (config: EmailConfig) => {
     try {
       const updated = await api.email.updateConfig(config);
@@ -3535,7 +3408,6 @@ const useAppContentController = () => {
   return {
     tApp,
     users,
-    mfaExemptionUsers,
     clients,
     projects,
     projectTasks,
@@ -3559,7 +3431,6 @@ const useAppContentController = () => {
     setClientOffers,
     setClientsOrders,
     setSupplierQuotes,
-    ldapConfig,
     generalSettings,
     branding,
     ssoProviders,
@@ -3688,7 +3559,6 @@ const useAppContentController = () => {
     handleDeleteResaleCategory,
     handleUpdateUser,
     handleUpdateUserRoles,
-    handleUpdateUserAuthMethod,
     handleBrandingChange,
     handleUpdateGeneralSettings,
     handleUpdateGeneralSettingsStrict,
@@ -3700,10 +3570,6 @@ const useAppContentController = () => {
     handleGetPersonalAccessToken,
     handleRenewPersonalAccessToken,
     handleNotFoundReturn,
-    handleSaveLdapConfig,
-    handleLdapUsersSynced,
-    handleSaveSsoProvider,
-    handleDeleteSsoProvider,
     handleSaveEmailConfig,
     handleTestEmail,
     handleAddUser,
@@ -4708,27 +4574,20 @@ const AdministrationRoutes: React.FC<{ controller: AuthenticatedAppContentContro
     handleBrandingChange,
     handleCreateRole,
     handleDeleteRole,
-    handleDeleteSsoProvider,
     handleDeleteUser,
     handleRenameRole,
     handleSaveEmailConfig,
-    handleSaveLdapConfig,
-    handleLdapUsersSynced,
-    handleSaveSsoProvider,
     handleTestEmail,
     handleUpdateGeneralSettings,
     handleUpdateGeneralSettingsStrict,
     handleUpdateRolePermissions,
     handleUpdateUser,
-    handleUpdateUserAuthMethod,
     handleUpdateUserRoles,
-    ldapConfig,
     projectTasks,
     projects,
     roles,
     ssoProviders,
     users,
-    mfaExemptionUsers,
   } = controller;
 
   return (
@@ -4744,8 +4603,6 @@ const AdministrationRoutes: React.FC<{ controller: AuthenticatedAppContentContro
             onDeleteUser={handleDeleteUser}
             onUpdateUser={handleUpdateUser}
             onUpdateUserRoles={handleUpdateUserRoles}
-            onUpdateUserAuthMethod={handleUpdateUserAuthMethod}
-            onResetUserTotp={(userId) => api.users.resetTotp(userId).then(() => undefined)}
             currentUserId={currentUser.id}
             permissions={currentUser.permissions || []}
             roles={roles}
@@ -4767,35 +4624,11 @@ const AdministrationRoutes: React.FC<{ controller: AuthenticatedAppContentContro
       ) &&
         activeView === 'administration/authentication' && (
           <AuthSettings
-            config={ldapConfig}
-            onSave={handleSaveLdapConfig}
-            onLdapUsersSynced={handleLdapUsersSynced}
-            roles={roles}
-            users={mfaExemptionUsers}
-            ssoProviders={ssoProviders}
-            onSaveSsoProvider={handleSaveSsoProvider}
-            onDeleteSsoProvider={handleDeleteSsoProvider}
-            enableTotp={generalSettings.enableTotp}
-            onSetEnableTotp={(value) => handleUpdateGeneralSettings({ enableTotp: value })}
-            enforceTotp={generalSettings.enforceTotp}
-            onSetEnforceTotp={(value) => handleUpdateGeneralSettings({ enforceTotp: value })}
-            enforcedRoleIds={generalSettings.totpEnforcedRoleIds}
-            onSetEnforcedRoleIds={(value) =>
-              handleUpdateGeneralSettings({ totpEnforcedRoleIds: value })
-            }
-            exemptRoleIds={generalSettings.totpExemptRoleIds}
-            exemptUserIds={generalSettings.totpExemptUserIds}
-            onSetExemptRoleIds={(value) =>
-              handleUpdateGeneralSettings({ totpExemptRoleIds: value })
-            }
-            onSetExemptUserIds={(value) =>
-              handleUpdateGeneralSettings({ totpExemptUserIds: value })
-            }
+            providers={ssoProviders}
             sessionIdleTimeoutMinutes={generalSettings.sessionIdleTimeoutMinutes}
             onSetSessionIdleTimeoutMinutes={(value) =>
               handleUpdateGeneralSettingsStrict({ sessionIdleTimeoutMinutes: value })
             }
-            canManageMfa={hasPermission(currentUser.permissions, 'administration.general.update')}
             canManageSession={hasPermission(
               currentUser.permissions,
               'administration.general.update',
@@ -4865,6 +4698,7 @@ const SettingsAndReportsRoutes: React.FC<{
       {activeView === 'settings' && (
         <UserSettings
           settings={userSettings}
+          loginEmail={currentUser.loginEmail}
           authMethod={currentUser.authMethod ?? 'local'}
           authProviderName={currentUser.authProviderName ?? null}
           rilTransferOptions={
@@ -4876,11 +4710,6 @@ const SettingsAndReportsRoutes: React.FC<{
           onSelectedTabChange={setUserSettingsTab}
           onUpdate={handleUpdateUserSettings}
           onUpdatePassword={handleUpdateUserPassword}
-          onTotpSetup={(password: string) => api.auth.totpSetup(undefined, password)}
-          onTotpConfirm={(code) => api.auth.totpConfirm(code).then(() => undefined)}
-          onTotpDisable={(payload) => api.auth.totpDisable(payload).then(() => undefined)}
-          onRegenerateTotpBackupCodes={(code) => api.auth.regenerateTotpBackupCodes(code)}
-          onGetTotpStatus={() => api.auth.getTotpStatus()}
           onListMcpTokens={handleListMcpTokens}
           onCreateMcpToken={handleCreateMcpToken}
           onRevokeMcpToken={handleRevokeMcpToken}

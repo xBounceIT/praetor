@@ -14,7 +14,6 @@ export type Role = {
 export type UserHasRoleOptions = {
   exec?: DbExecutor;
   requireEnabledUser?: boolean;
-  expectedSessionVersion?: number;
   expectedTokenVersion?: number;
 };
 
@@ -57,17 +56,12 @@ export const userHasRole = async (
       : optionsOrExec;
   const exec = options.exec ?? db;
   const needsUserStateCheck =
-    options.requireEnabledUser === true ||
-    options.expectedSessionVersion !== undefined ||
-    options.expectedTokenVersion !== undefined;
+    options.requireEnabledUser === true || options.expectedTokenVersion !== undefined;
 
   if (needsUserStateCheck) {
     const conditions: SQL[] = [eq(userRoles.userId, userId), eq(userRoles.roleId, roleId)];
     if (options.requireEnabledUser === true) {
       conditions.push(sql`COALESCE(${users.isDisabled}, false) = false`);
-    }
-    if (options.expectedSessionVersion !== undefined) {
-      conditions.push(eq(users.sessionVersion, options.expectedSessionVersion));
     }
     if (options.expectedTokenVersion !== undefined) {
       conditions.push(eq(users.tokenVersion, options.expectedTokenVersion));

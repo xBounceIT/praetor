@@ -358,7 +358,6 @@ describe('<InternalEmployeesView /> row click', () => {
   });
 
   test.each([
-    'ldap',
     'oidc',
     'saml',
   ] as const)('keeps %s-managed identity disabled while allowing phone edits', async (authMethod) => {

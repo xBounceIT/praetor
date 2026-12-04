@@ -11,7 +11,7 @@ import {
   restoreAuthMiddlewareMock,
 } from '../helpers/authMiddlewareMock.ts';
 import { buildRouteTestApp } from '../helpers/buildRouteTestApp.ts';
-import { signToken } from '../helpers/jwt.ts';
+import { sessionFixture } from '../helpers/sessionFixture.ts';
 
 const usersRepoSnap = { ...realUsersRepo };
 const rolesRepoSnap = { ...realRolesRepo };
@@ -53,7 +53,7 @@ const USER = {
   tokenVersion: 1,
 };
 
-const authHeaders = () => ({ authorization: `Bearer ${signToken({ userId: USER.id })}` });
+const authHeaders = () => ({ authorization: `Bearer ${sessionFixture({ userId: USER.id })}` });
 
 const SAMPLE_ACTIVITY_INPUT = {
   name: 'Setup rivendita',

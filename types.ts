@@ -62,7 +62,7 @@ export type KnownPermissionAction = 'view' | 'create' | 'update' | 'delete';
 export type KnownPermission = `${KnownPermissionResource}.${KnownPermissionAction}`;
 export type Permission = KnownPermission | (string & {});
 export type EmployeeType = 'app_user' | 'internal' | 'external';
-export type UserAuthMethod = 'local' | 'ldap' | 'oidc' | 'saml';
+export type UserAuthMethod = 'local' | 'oidc' | 'saml';
 export type LogoutNotice = 'inactivity' | 'logout-incomplete';
 export type UserContractType =
   | 'permanent'
@@ -117,6 +117,7 @@ export interface HourlyCostPeriod extends HourlyCostPeriodInput {
 }
 
 export interface User {
+  loginEmail?: string;
   id: string;
   name: string;
   firstName?: string | null;
@@ -153,10 +154,6 @@ export interface User {
   authProviderId?: string | null;
   authProviderName?: string | null;
 }
-
-export type MfaExemptionUser = Pick<User, 'id' | 'name' | 'username' | 'avatarInitials'> & {
-  isDisabled?: boolean;
-};
 
 export interface ResponsibleUserOption {
   id: string;
@@ -229,13 +226,6 @@ export interface GeneralSettings {
   rilLunchBreakMinutes?: number;
   rilNoteOptions?: RilNoteOption[];
   rilTransferOptions?: string[];
-  // 2FA org policy. `enableTotp` is the global feature switch; `enforceTotp` the master enforcement
-  // switch; the role/user-id lists scope enforcement (empty enforced list = everyone; exempt wins).
-  enableTotp: boolean;
-  enforceTotp: boolean;
-  totpEnforcedRoleIds: string[];
-  totpExemptRoleIds: string[];
-  totpExemptUserIds: string[];
   sessionIdleTimeoutMinutes: number;
 }
 
@@ -625,139 +615,11 @@ export type TimeEntryDraft = Omit<
   notes: string;
 };
 
-export interface LdapRoleMapping {
-  ldapGroup: string;
-  role: string;
-}
-
-export interface LdapConfig {
-  enabled: boolean;
-  serverUrl: string;
-  baseDn: string;
-  bindDn: string;
-  bindPassword: string;
-  userFilter: string;
-  firstNameAttribute: string;
-  lastNameAttribute: string;
-  emailAttribute: string;
-  groupBaseDn: string;
-  groupFilter: string;
-  roleMappings: LdapRoleMapping[];
-  tlsCaCertificate: string;
-  autoProvisionAll: boolean;
-  provisionOnLogin: boolean;
-}
-
-// Discriminates which branch of the LDAP-login role-assignment logic would fire for the
-// tester input, so the UI can stop misreporting DEFAULT_ROLE_ID for existing users whose
-// admin-assigned role would actually be preserved on real login (#638). `rejected` covers
-// disabled / non-`app_user` rows that real login would reject at the eligibility guard
-// before any role assignment runs.
-export type LdapRoleResolution = 'matched' | 'preserved' | 'default' | 'rejected' | 'none';
-
-export interface LdapTestResponse {
-  success: boolean;
-  authenticated: boolean;
-  username: string;
-  message: string;
-  userDn?: string;
-  firstName?: string;
-  lastName?: string;
-  email?: string;
-  groups: string[];
-  roleIds: string[];
-  roleResolution: LdapRoleResolution;
-}
-
-export interface LdapSyncResponse {
-  success: boolean;
-  synced?: number;
-  created?: number;
-  skipped?: boolean;
-  reason?: string;
-  error?: string;
-}
-
-export interface LdapUserSelection {
-  dn: string;
-  username: string;
-}
-
-export interface LdapDirectoryUser extends LdapUserSelection {
-  name: string;
-  email: string;
-  existing: boolean;
-}
-
-export interface LdapUserSearchResponse {
-  users: LdapDirectoryUser[];
-  truncated: boolean;
-  directoryVersion: string;
-}
-
-export interface LdapUserImportResult extends LdapUserSelection {
-  status: 'created' | 'existing' | 'failed';
-}
-
-export interface LdapUserImportResponse {
-  created: number;
-  existing: number;
-  failed: number;
-  results: LdapUserImportResult[];
-}
-
-export type SsoProtocol = 'oidc' | 'saml';
-
-export interface SsoRoleMapping {
-  externalGroup: string;
-  role: string;
-}
-
-export interface SsoProvider {
+export interface PublicSsoProvider {
   id: string;
-  protocol: SsoProtocol;
-  slug: string;
   name: string;
-  enabled: boolean;
-  issuerUrl: string;
-  clientId: string;
-  clientSecret: string;
-  scopes: string;
-  metadataUrl: string;
-  metadataXml: string;
-  entryPoint: string;
-  idpIssuer: string;
-  idpCert: string;
-  spIssuer: string;
-  privateKey: string;
-  publicCert: string;
-  usernameAttribute: string;
-  nameAttribute: string;
-  emailAttribute: string;
-  groupsAttribute: string;
-  roleMappings: SsoRoleMapping[];
-  endSessionEnabled: boolean;
+  protocol: 'oidc' | 'saml';
 }
-
-export type PublicSsoProvider = Pick<SsoProvider, 'protocol' | 'slug' | 'name'>;
-
-// Stable codes carried by `?sso_error=<code>` after failed SSO startup or callback. The frontend uses this
-// list to allow-list the URL param and look up a translation key.
-// Must stay aligned with `SSO_LOGIN_ERROR_CODES` in `server/services/sso.ts` — the server
-// tsconfig's rootDir prevents importing across the boundary, so the two definitions live
-// side-by-side. An unknown code from the server falls back to the `generic` translation.
-export const SSO_LOGIN_ERROR_CODES = [
-  'invalid_state',
-  'invalid_response',
-  'provider_disabled',
-  'provider_misconfigured',
-  'server_misconfigured',
-  'account_disabled',
-  'identity_conflict',
-  'generic',
-] as const;
-
-export type SsoLoginErrorCode = (typeof SSO_LOGIN_ERROR_CODES)[number];
 
 export type SmtpEncryption = 'insecure' | 'ssl' | 'tls';
 
@@ -1716,8 +1578,6 @@ export const AUDIT_ENTITY_TYPES = [
   'client_quote',
   'email_config',
   'invoice',
-  'ldap',
-  'ldap_config',
   'mcp_token',
   'notification',
   'product',
@@ -1736,7 +1596,6 @@ export const AUDIT_ENTITY_TYPES = [
   'saved_view',
   'settings',
   'siem_config',
-  'sso_provider',
   'supplier',
   'supplier_invoice',
   'supplier_order',

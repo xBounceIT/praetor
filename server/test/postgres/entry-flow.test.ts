@@ -1,13 +1,19 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import bcrypt from 'bcryptjs';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../app.ts';
-import { db } from '../../db/drizzle.ts';
+import { authConfiguration, provisionAuthUser } from '../../auth/betterAuth.ts';
+import { ensureBootstrapAdmin } from '../../db/bootstrapAdmin.ts';
+import { db, withDbTransaction } from '../../db/drizzle.ts';
 import pool from '../../db/index.ts';
 import {
   auditLogs,
+  authAccount,
+  authBootstrap,
+  authRateLimit,
+  authSession,
+  authUser,
   clients,
   projects,
   rolePermissions,
@@ -22,7 +28,6 @@ import {
 } from '../../db/schema/index.ts';
 import { getPostgresTestConfig } from '../helpers/postgresTestConfig.ts';
 
-type SessionResponse = { user: { username: string }; token: string };
 type EntryResponse = { id: string; version: number };
 type EntryListResponse = { entries: EntryResponse[] };
 
@@ -35,6 +40,37 @@ const clientId = `${prefix}-client`;
 const projectId = `${prefix}-project`;
 const taskId = `${prefix}-task`;
 const password = 'Fixture password for disposable database only';
+const adminEmail = 'admin@auth-contract.test';
+const bootstrapEnv = { BOOTSTRAP_ADMIN_EMAIL: adminEmail, BOOTSTRAP_ADMIN_PASSWORD: password };
+const privateProviderDefaults = {
+  domain: 'auth-contract.test',
+  protocol: 'oidc',
+  issuer: 'http://127.0.0.1:38107',
+  authorizationEndpoint: 'http://127.0.0.1:38107/authorize',
+  tokenEndpoint: 'http://127.0.0.1:38107/token',
+  jwksEndpoint: 'http://127.0.0.1:38107/jwks',
+  clientId: 'fixture-client',
+  clientSecret: 'synthetic-only',
+};
+const fixtureProvider = {
+  ...privateProviderDefaults,
+  id: 'auth-fixture',
+  name: 'Local fixture',
+  trustPrivateEndpoints: true,
+};
+const privateProvidersWithoutTrust = [
+  { ...privateProviderDefaults, id: 'auth-default', name: 'Private fixture with default policy' },
+  {
+    ...privateProviderDefaults,
+    id: 'auth-untrusted',
+    name: 'Private fixture with trust disabled',
+    trustPrivateEndpoints: false,
+  },
+];
+const fixtureProviders = [fixtureProvider, ...privateProvidersWithoutTrust];
+const loginEmail = (id: string) => `${id}@auth-contract.test`;
+let bootstrapResults: boolean[] = [];
+
 const entry = {
   date: '2026-06-16',
   clientId,
@@ -52,14 +88,23 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
 
   beforeAll(async () => {
     getPostgresTestConfig();
-    const passwordHash = await bcrypt.hash(password, 4);
-    await db.transaction(async (tx) => {
+    process.env.BETTER_AUTH_SSO_PROVIDERS = JSON.stringify(fixtureProviders);
+    await expect(ensureBootstrapAdmin({})).rejects.toThrow('required');
+    await expect(ensureBootstrapAdmin({ BOOTSTRAP_ADMIN_EMAIL: adminEmail })).rejects.toThrow(
+      'must both',
+    );
+    bootstrapResults = await Promise.all([
+      ensureBootstrapAdmin(bootstrapEnv),
+      ensureBootstrapAdmin(bootstrapEnv),
+    ]);
+    await withDbTransaction(async (tx) => {
       await tx.insert(roles).values([
         { id: memberRole, name: memberRole },
         { id: reviewerRole, name: reviewerRole },
       ]);
       await tx.insert(rolePermissions).values([
         { roleId: memberRole, permission: 'timesheets.tracker.view' },
+        { roleId: memberRole, permission: 'notifications.view' },
         { roleId: memberRole, permission: 'timesheets.tracker.create' },
         { roleId: memberRole, permission: 'timesheets.tracker.update' },
         { roleId: reviewerRole, permission: 'timesheets.tracker_all.view' },
@@ -71,7 +116,6 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           name: 'Test member',
           username: ownerId,
           role: memberRole,
-          passwordHash,
           avatarInitials: 'TM',
           costPerHour: '50.00',
         },
@@ -80,10 +124,17 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           name: 'Test reviewer',
           username: reviewerId,
           role: reviewerRole,
-          passwordHash,
           avatarInitials: 'TR',
         },
       ]);
+      await provisionAuthUser(
+        { id: ownerId, name: 'Test member', email: loginEmail(ownerId), password },
+        tx,
+      );
+      await provisionAuthUser(
+        { id: reviewerId, name: 'Test reviewer', email: loginEmail(reviewerId), password },
+        tx,
+      );
       await tx.insert(userRoles).values([
         { userId: ownerId, roleId: memberRole },
         { userId: reviewerId, roleId: reviewerRole },
@@ -111,7 +162,12 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       await app?.close();
       if (fixtureReady) {
         await db.transaction(async (tx) => {
-          await tx.delete(users).where(inArray(users.id, [ownerId, reviewerId]));
+          const fixtureUserIds = bootstrapResults.includes(true)
+            ? [ownerId, reviewerId, 'u1']
+            : [ownerId, reviewerId];
+          await tx.delete(users).where(inArray(users.id, fixtureUserIds));
+          if (bootstrapResults.includes(true)) await tx.delete(authBootstrap);
+
           await tx.delete(clients).where(eq(clients.id, clientId));
           await tx.delete(roles).where(inArray(roles.id, [memberRole, reviewerRole]));
         });
@@ -121,6 +177,10 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     }
   });
 
+  beforeEach(async () => {
+    await db.delete(authRateLimit);
+  });
+
   async function request<Body = unknown>(
     url: string,
     {
@@ -128,7 +188,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       headers,
       payload,
     }: {
-      method?: 'GET' | 'POST' | 'PUT';
+      method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
       headers?: Record<string, string>;
       payload?: object;
     } = {},
@@ -137,25 +197,62 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       method,
       headers: {
         connection: 'close',
+        origin: authConfiguration().origin,
         ...headers,
         ...(payload ? { 'content-type': 'application/json' } : {}),
       },
       body: payload ? JSON.stringify(payload) : undefined,
     });
-    return { status: response.status, body: (await response.json()) as Body };
+    const cookies = response.headers.getSetCookie();
+    return {
+      status: response.status,
+      body: (await response.json()) as Body,
+      cookies,
+      headers: response.headers,
+    };
   }
 
-  async function signIn(username: string) {
-    const response = await request<SessionResponse>('/api/auth/login', {
+  const cookie = (cookies: string[]) => ({
+    cookie: cookies.map((value) => value.split(';', 1)[0]).join('; '),
+  });
+
+  async function signIn(id: string) {
+    const response = await request('/api/auth/sign-in/email', {
       method: 'POST',
-      payload: { username, password },
+      payload: { email: id === 'u1' ? adminEmail : loginEmail(id), password, rememberMe: false },
     });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
-    const session = response.body;
-    expect(session.user.username).toBe(username);
-    expect(session.token).toBeString();
-    return { authorization: `Bearer ${session.token}` };
+    expect(response.headers.get('x-ratelimit-limit')).toBe('30');
+    expect(response.body).not.toHaveProperty('token');
+    expect(response.cookies.some((header) => header.includes('HttpOnly'))).toBe(true);
+    return cookie(response.cookies);
   }
+
+  test('bootstraps once across concurrent starters and never restores a role or credentials', async () => {
+    expect(bootstrapResults.sort()).toEqual([false, true]);
+    const [credential] = await db.select().from(authAccount).where(eq(authAccount.userId, 'u1'));
+    expect(credential?.providerId).toBe('credential');
+    expect(credential?.password).not.toBe(password);
+    expect(await db.select().from(authBootstrap)).toHaveLength(1);
+
+    await db.delete(userRoles).where(eq(userRoles.userId, 'u1'));
+    try {
+      expect(
+        await ensureBootstrapAdmin({
+          BOOTSTRAP_ADMIN_EMAIL: 'replacement@auth-contract.test',
+          BOOTSTRAP_ADMIN_PASSWORD: 'Another isolated fixture password',
+        }),
+      ).toBe(false);
+      expect(await ensureBootstrapAdmin({})).toBe(false);
+      expect(await db.select().from(userRoles).where(eq(userRoles.userId, 'u1'))).toHaveLength(0);
+      const [after] = await db.select().from(authAccount).where(eq(authAccount.userId, 'u1'));
+      expect(after?.password).toBe(credential?.password);
+      const [identity] = await db.select().from(authUser).where(eq(authUser.id, 'u1'));
+      expect(identity?.email).toBe(adminEmail);
+    } finally {
+      await db.insert(userRoles).values({ userId: 'u1', roleId: 'admin' });
+    }
+  });
 
   test('boots, authenticates against stored credentials, and records the session', async () => {
     const health = await request('/api/health');
@@ -166,6 +263,10 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     const currentUser = await request('/api/auth/me', { headers });
     expect(currentUser.status).toBe(200);
     expect(currentUser.body).toMatchObject({ id: ownerId, role: memberRole });
+    const [session] = await db.select().from(authSession).where(eq(authSession.userId, ownerId));
+    expect(session.expiresAt.getTime() - session.createdAt.getTime()).toBeLessThanOrEqual(
+      authConfiguration().sessionMaxSeconds * 1000,
+    );
     const audit = await db.select().from(auditLogs).where(eq(auditLogs.userId, ownerId));
     expect(audit).toContainEqual(expect.objectContaining({ action: 'user.login' }));
   });
@@ -247,5 +348,215 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     expect(stale.status, JSON.stringify(stale.body)).toBe(409);
     const [stored] = await db.select().from(timeEntries).where(eq(timeEntries.id, id));
     expect(stored).toMatchObject({ duration: '3.50', version: version + 1 });
+  });
+  test('keeps notification polling passive and expires an inactive browser session', async () => {
+    await db.delete(authSession).where(eq(authSession.userId, ownerId));
+    const headers = await signIn(ownerId);
+    const [session] = await db.select().from(authSession).where(eq(authSession.userId, ownerId));
+    const storedActivity = async () => {
+      const [row] = await db.select().from(authSession).where(eq(authSession.id, session.id));
+      return row.lastActivityAt;
+    };
+    const priorActivity = await storedActivity();
+    expect((await request('/api/notifications', { headers })).status).toBe(200);
+    expect(await storedActivity()).toEqual(priorActivity);
+    expect((await request('/api/auth/activity', { method: 'POST', headers })).status).toBe(204);
+    expect((await storedActivity()).getTime()).toBeGreaterThan(priorActivity.getTime());
+    await db
+      .update(authSession)
+      .set({ lastActivityAt: new Date(0) })
+      .where(eq(authSession.id, session.id));
+    expect((await request('/api/notifications', { headers })).status).toBe(401);
+    expect((await request('/api/auth/activity', { method: 'POST', headers })).status).toBe(401);
+  });
+
+  test('keeps the active role when changing a password and reports revoked sessions', async () => {
+    await db.insert(userRoles).values({ userId: ownerId, roleId: reviewerRole });
+    try {
+      const current = await signIn(ownerId);
+      const other = await signIn(ownerId);
+      const switched = await request('/api/auth/switch-role', {
+        method: 'POST',
+        headers: current,
+        payload: { roleId: reviewerRole },
+      });
+      expect(switched.status).toBe(200);
+      const newPassword = `${password} updated`;
+      const changed = await request('/api/auth/change-password', {
+        method: 'POST',
+        headers: current,
+        payload: { currentPassword: password, newPassword },
+      });
+      expect(changed.status).toBe(200);
+      const replacement = cookie(changed.cookies);
+      try {
+        const me = await request('/api/auth/me', { headers: replacement });
+        expect(me.status).toBe(200);
+        expect(me.body).toMatchObject({ role: reviewerRole });
+        const revoked = await request('/api/notifications', { headers: other });
+        expect(revoked.status).toBe(401);
+        expect(revoked.body).toMatchObject({ errorCode: 'session_revoked' });
+      } finally {
+        const restored = await request('/api/auth/change-password', {
+          method: 'POST',
+          headers: replacement,
+          payload: { currentPassword: newPassword, newPassword: password },
+        });
+        expect(restored.status).toBe(200);
+      }
+    } finally {
+      await db
+        .delete(userRoles)
+        .where(and(eq(userRoles.userId, ownerId), eq(userRoles.roleId, reviewerRole)));
+    }
+  });
+
+  test('starts OIDC sign-in with a configured provider on a separate private origin', async () => {
+    const response = await request<{ url: string; redirect: boolean }>('/api/auth/sign-in/sso', {
+      method: 'POST',
+      payload: { providerId: fixtureProvider.id },
+    });
+    expect(response.status, 'configured private OIDC sign-in').toBe(200);
+    expect(response.body.redirect).toBe(true);
+    const authorization = new URL(response.body.url);
+    expect(authorization.origin + authorization.pathname).toBe(
+      fixtureProvider.authorizationEndpoint,
+    );
+    expect(authorization.searchParams.get('redirect_uri')).toBe(
+      `${authConfiguration().origin}/api/auth/sso/callback/${fixtureProvider.id}`,
+    );
+    expect(authorization.searchParams.get('response_type')).toBe('code');
+    expect(authorization.searchParams.get('code_challenge_method')).toBe('S256');
+  });
+
+  test.each(
+    privateProvidersWithoutTrust,
+  )('keeps private endpoint restrictions for $id even when another provider uses the same endpoints', async ({
+    id,
+  }) => {
+    const response = await request('/api/auth/sign-in/sso', {
+      method: 'POST',
+      payload: { providerId: id },
+    });
+    expect(response.status).toBe(400);
+    expect(response.body).toHaveProperty('code', 'discovery_private_host');
+    expect(response.cookies).toEqual([]);
+  });
+
+  test('keeps the Praetor browser origin requirement when a private OIDC provider opts in', async () => {
+    const response = await request('/api/auth/sign-in/sso', {
+      method: 'POST',
+      headers: { origin: new URL(fixtureProvider.issuer).origin },
+      payload: { providerId: fixtureProvider.id },
+    });
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({ error: 'Untrusted origin' });
+    expect(response.cookies).toEqual([]);
+  });
+
+  test('publishes only configured provider labels and protects administration and sign-out', async () => {
+    const providers = await request('/api/auth/providers');
+    expect(providers.body).toEqual(
+      fixtureProviders.map(({ id, name, protocol }) => ({ id, name, protocol })),
+    );
+    const payload = {
+      name: 'Fixture SSO user',
+      username: `${prefix}-sso`,
+      role: 'user',
+      email: `${prefix}-sso@auth-contract.test`,
+      authProviderId: fixtureProvider.id,
+      authSubject: 'fixture-identity',
+    };
+    const signedOut = await request('/api/users', { method: 'POST', payload });
+    expect(signedOut.status).toBe(401);
+    const limited = await signIn(reviewerId);
+    expect(
+      (await request('/api/users', { method: 'POST', headers: limited, payload })).status,
+    ).toBe(403);
+    const admin = await signIn('u1');
+    const deniedOrigin = await request('/api/users', {
+      method: 'POST',
+      headers: { ...admin, origin: 'https://other.example.test' },
+      payload,
+    });
+    expect(deniedOrigin.status).toBe(403);
+
+    expect(
+      (await request('/api/auth/sso/register', { method: 'POST', headers: admin, payload: {} }))
+        .status,
+    ).toBe(404);
+    expect((await request('/api/auth/sign-up/email', { method: 'POST', payload: {} })).status).toBe(
+      404,
+    );
+    expect(
+      (
+        await request('/api/auth/admin/create-user', {
+          method: 'POST',
+          headers: limited,
+          payload: {},
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await request('/api/users', {
+          method: 'POST',
+          headers: admin,
+          payload: { ...payload, authProviderId: 'unknown' },
+        })
+      ).status,
+    ).toBe(400);
+    const created = await request<{ id: string }>('/api/users', {
+      method: 'POST',
+      headers: admin,
+      payload,
+    });
+    expect(created.status).toBe(201);
+    try {
+      expect(
+        await db.select().from(authAccount).where(eq(authAccount.userId, created.body.id)),
+      ).toHaveLength(0);
+      expect(
+        await db.select().from(userRoles).where(eq(userRoles.userId, created.body.id)),
+      ).toMatchObject([{ roleId: 'user' }]);
+    } finally {
+      await db.delete(users).where(eq(users.id, created.body.id));
+    }
+    const signOut = await request('/api/auth/sign-out', { method: 'POST', headers: admin });
+    expect(signOut.status).toBe(200);
+    expect((await request('/api/auth/me', { headers: admin })).status).toBe(401);
+    expect(await db.select().from(authSession).where(eq(authSession.userId, 'u1'))).toHaveLength(0);
+  });
+
+  test('signs in directly and leaves retired authentication endpoints unregistered', async () => {
+    const signedIn = await request('/api/auth/sign-in/email', {
+      method: 'POST',
+      payload: { email: loginEmail(ownerId), password },
+    });
+    expect(signedIn.status).toBe(200);
+    expect(signedIn.body).not.toHaveProperty('twoFactorRedirect');
+    expect(signedIn.body).not.toHaveProperty('user.twoFactorEnabled');
+    const headers = cookie(signedIn.cookies);
+    const me = await request('/api/auth/me', { headers });
+    expect(me.status).toBe(200);
+    expect(me.body).toMatchObject({ id: ownerId });
+    expect(me.body).not.toHaveProperty('twoFactorEnabled');
+
+    const admin = await signIn('u1');
+    for (const path of ['/api/auth/mfa-policy', '/api/users/totp-exemption-options']) {
+      expect((await request(path, { headers: admin })).status).toBe(404);
+    }
+    for (const path of [
+      '/api/auth/two-factor/enable',
+      '/api/auth/two-factor/disable',
+      '/api/auth/two-factor/verify-totp',
+      '/api/auth/two-factor/verify-backup-code',
+      '/api/auth/two-factor/generate-backup-codes',
+      `/api/users/${ownerId}/2fa/reset`,
+    ]) {
+      expect((await request(path, { method: 'POST', headers: admin, payload: {} })).status).toBe(
+        404,
+      );
+    }
   });
 });

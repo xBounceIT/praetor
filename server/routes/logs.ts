@@ -185,7 +185,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       // unrelated rows when the lookup fails.
       let resolvedUserId = userId;
       if (username && !resolvedUserId) {
-        const user = await usersRepo.findLoginUserByNormalizedUsername(username);
+        const user = await usersRepo.findUserIdByUsername(username);
         if (!user) {
           return [];
         }

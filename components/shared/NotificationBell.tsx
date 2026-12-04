@@ -19,7 +19,6 @@ const isRilPreferencesTip = (notification: Notification) =>
   notification.type === 'tip' && notification.data?.tipId === 'ril_preferences';
 
 const getNotificationIconClass = (type: string) => {
-  if (type === 'admin_password_warning') return 'fa-triangle-exclamation';
   if (type === 'project_rule_triggered') return 'fa-bell';
   if (type === 'tip') return 'fa-lightbulb';
   return 'fa-folder-tree';
@@ -125,9 +124,6 @@ const NotificationBell: React.FC<NotificationBellProps> = ({
         hours,
         date,
       });
-    }
-    if (notification.type === 'admin_password_warning') {
-      return t('notifications.adminPasswordWarningTitle');
     }
     if (isRilPreferencesTip(notification)) {
       return t('notifications.rilPreferencesTipTitle');

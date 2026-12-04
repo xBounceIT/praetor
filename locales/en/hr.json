@@ -87,19 +87,15 @@
       "providerMissing": "provider missing",
       "noProviders": "No enabled provider is available for this protocol.",
       "local": "Local",
-      "ldap": "LDAP",
       "oidc": "OpenID Connect",
-      "saml": "SAML"
+      "saml": "SAML",
+      "loginEmail": "Sign-in email",
+      "subject": "Identity provider subject",
+      "subjectRequired": "Enter the identity provider subject.",
+      "passwordLength": "Use 12 to 128 characters.",
+      "roleRequired": "Choose a role."
     },
     "failedToLoadAssignments": "Failed to load assignments. Saving now could overwrite existing data — please close and retry."
-  },
-  "totpReset": {
-    "action": "Reset 2FA",
-    "confirmTitle": "Reset two-factor authentication?",
-    "confirmDescription": "This turns off two-factor authentication for {{name}}. They will need to set it up again on their next sign-in.",
-    "confirm": "Reset 2FA",
-    "success": "Two-factor authentication has been reset.",
-    "cannotSelf": "You cannot reset your own two-factor authentication here."
   },
   "competenceCenters": {
     "title": "Competence Centers",

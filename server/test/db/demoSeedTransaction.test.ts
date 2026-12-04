@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
-import * as realBcrypt from 'bcryptjs';
 import type { PoolClient } from 'pg';
+import * as realAuth from '../../auth/betterAuth.ts';
 import * as realBootstrapAdmin from '../../db/bootstrapAdmin.ts';
 import {
   DEMO_EXPECTED_COUNTS,
+  DEMO_LOGIN_USERS,
   DEMO_PRICING_SEMANTICS_VERSION,
-  DEMO_USERS,
 } from '../../db/demoSeedManifest.ts';
 import * as realDbIndex from '../../db/index.ts';
+import * as realAuthRepo from '../../repositories/authRepo.ts';
 import * as realUserAssignmentsRepo from '../../repositories/userAssignmentsRepo.ts';
 
 type DemoSeedModule = typeof import('../../db/demoSeed.ts');
@@ -16,14 +17,15 @@ type VerificationTable = keyof typeof DEMO_EXPECTED_COUNTS;
 const dbIndexSnap = { ...realDbIndex };
 const bootstrapAdminSnap = { ...realBootstrapAdmin };
 const userAssignmentsRepoSnap = { ...realUserAssignmentsRepo };
-const bcryptSnap = { ...(realBcrypt as Record<string, unknown>) };
+const authSnap = { ...realAuth };
+const authRepoSnap = { ...realAuthRepo };
 
 const connectMock = mock();
 const ensureBootstrapAdminMock = mock();
 const syncTopManagerAssignmentsForUserMock = mock();
 const releaseMock = mock();
 const queryMock = mock();
-const bcryptHashMock = mock();
+const provisionAuthUserMock = mock();
 
 const sqlCalls: string[] = [];
 const events: string[] = [];
@@ -52,9 +54,13 @@ beforeAll(async () => {
     ...userAssignmentsRepoSnap,
     syncTopManagerAssignmentsForUser: syncTopManagerAssignmentsForUserMock,
   }));
-  mock.module('bcryptjs', () => ({
-    default: { hash: bcryptHashMock },
-    hash: bcryptHashMock,
+  mock.module('../../auth/betterAuth.ts', () => ({
+    ...authSnap,
+    provisionAuthUser: provisionAuthUserMock,
+  }));
+  mock.module('../../repositories/authRepo.ts', () => ({
+    ...authRepoSnap,
+    getLoginEmail: async () => null,
   }));
 
   demoSeed = await import('../../db/demoSeed.ts');
@@ -64,7 +70,8 @@ afterAll(() => {
   mock.module('../../db/index.ts', () => dbIndexSnap);
   mock.module('../../db/bootstrapAdmin.ts', () => bootstrapAdminSnap);
   mock.module('../../repositories/userAssignmentsRepo.ts', () => userAssignmentsRepoSnap);
-  mock.module('bcryptjs', () => bcryptSnap);
+  mock.module('../../auth/betterAuth.ts', () => authSnap);
+  mock.module('../../repositories/authRepo.ts', () => authRepoSnap);
   if (originalDemoPasswordEnv === undefined) {
     delete process.env[DEMO_PASSWORD_ENV];
   } else {
@@ -79,7 +86,7 @@ beforeEach(() => {
     syncTopManagerAssignmentsForUserMock,
     releaseMock,
     queryMock,
-    bcryptHashMock,
+    provisionAuthUserMock,
   ]) {
     mockedFn.mockReset();
   }
@@ -90,7 +97,6 @@ beforeEach(() => {
   process.env[DEMO_PASSWORD_ENV] = SECURE_DEMO_PASSWORD;
 
   connectMock.mockResolvedValue(client);
-  bcryptHashMock.mockResolvedValue('$2a$operator-demo-password-hash');
   ensureBootstrapAdminMock.mockResolvedValue(undefined);
   syncTopManagerAssignmentsForUserMock.mockImplementation(async () => {
     events.push('sync-assignments');
@@ -103,6 +109,9 @@ beforeEach(() => {
       /^SELECT COUNT\(\*\)::int AS count FROM ([a-z_]+) /,
     );
     if (verificationMatch) {
+      if (['auth_user', 'auth_account'].includes(verificationMatch[1])) {
+        return { rows: [{ count: DEMO_LOGIN_USERS.length }], rowCount: 1 };
+      }
       const table = verificationMatch[1] as VerificationTable;
       const expected = DEMO_EXPECTED_COUNTS[table];
       if (expected === undefined) throw new Error(`Unexpected verification table: ${table}`);
@@ -138,7 +147,7 @@ describe('demo seed transaction finalization', () => {
       }
     }
 
-    expect(bcryptHashMock).not.toHaveBeenCalled();
+    expect(provisionAuthUserMock).not.toHaveBeenCalled();
     expect(ensureBootstrapAdminMock).not.toHaveBeenCalled();
     expect(connectMock).not.toHaveBeenCalled();
   });
@@ -150,7 +159,7 @@ describe('demo seed transaction finalization', () => {
       'DEMO_USER_PASSWORD must be set to a non-default value.',
     );
 
-    expect(bcryptHashMock).not.toHaveBeenCalled();
+    expect(provisionAuthUserMock).not.toHaveBeenCalled();
     expect(ensureBootstrapAdminMock).not.toHaveBeenCalled();
     expect(connectMock).not.toHaveBeenCalled();
   });
@@ -165,26 +174,26 @@ describe('demo seed transaction finalization', () => {
       'DEMO_USER_PASSWORD must be set to a non-default value.',
     );
 
-    expect(bcryptHashMock).not.toHaveBeenCalled();
+    expect(provisionAuthUserMock).not.toHaveBeenCalled();
     expect(ensureBootstrapAdminMock).not.toHaveBeenCalled();
     expect(connectMock).not.toHaveBeenCalled();
   });
 
-  test('applies one password hash to every demo user and revokes existing credentials', async () => {
+  test('provisions Better Auth credentials for app users only and revokes machine credentials on refresh', async () => {
     await demoSeed.runDemoSeedRefresh({ source: 'manual' });
 
-    expect(bcryptHashMock).toHaveBeenCalledTimes(1);
-    expect(bcryptHashMock).toHaveBeenCalledWith(SECURE_DEMO_PASSWORD, 12);
+    expect(provisionAuthUserMock).toHaveBeenCalledTimes(DEMO_LOGIN_USERS.length);
+    expect(provisionAuthUserMock).toHaveBeenCalledWith(
+      expect.objectContaining({ password: SECURE_DEMO_PASSWORD }),
+      expect.anything(),
+    );
     const userInsert = queryMock.mock.calls.find(([sql]) =>
       String(sql).trim().startsWith('INSERT INTO users ('),
     );
     expect(userInsert).toBeDefined();
     const params = userInsert?.[1] as unknown[];
-    expect(params.filter((value) => value === '$2a$operator-demo-password-hash')).toHaveLength(
-      DEMO_USERS.length,
-    );
+    expect(params).not.toContain(SECURE_DEMO_PASSWORD);
     const insertSql = String(userInsert?.[0]);
-    expect(insertSql).toContain('session_version = users.session_version + 1');
     expect(insertSql).toContain('token_version = users.token_version + 1');
   });
 
@@ -227,7 +236,11 @@ describe('demo seed transaction finalization', () => {
     expect(events.indexOf('verify-users')).toBeGreaterThan(events.indexOf('sync-assignments'));
     expect(events.indexOf('commit')).toBeGreaterThan(events.indexOf('verify-time_entries'));
     expect(events).not.toContain('rollback');
-    expect(result.verificationCountsByTable).toEqual(DEMO_EXPECTED_COUNTS);
+    expect(result.verificationCountsByTable).toEqual({
+      ...DEMO_EXPECTED_COUNTS,
+      auth_user: DEMO_LOGIN_USERS.length,
+      auth_account: DEMO_LOGIN_USERS.length,
+    });
     expect(releaseMock).toHaveBeenCalledTimes(1);
   });
 

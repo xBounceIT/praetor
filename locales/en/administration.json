@@ -217,10 +217,6 @@
         "user": {
           "login": "Signed in",
           "role_switched": "Switched role"
-        },
-        "ldap": {
-          "imported": "Imported selected LDAP users",
-          "synced": "Synced LDAP users"
         }
       },
       "verbs": {
@@ -261,8 +257,6 @@
         "client_quote": "client quote",
         "email_config": "email configuration",
         "invoice": "invoice",
-        "ldap": "LDAP",
-        "ldap_config": "LDAP configuration",
         "product": "product",
         "project": "project",
         "project_rule": "project rule",

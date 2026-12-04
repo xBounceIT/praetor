@@ -3,7 +3,7 @@ import {
   INSECURE_DEFAULT_ADMIN_PASSWORDS,
   INSECURE_DEFAULT_DB_PASSWORDS,
   INSECURE_DEFAULT_DEMO_USER_PASSWORDS,
-  INSECURE_DEFAULT_JWT_SECRETS,
+  INSECURE_DEFAULT_ENCRYPTION_KEYS,
   readRequiredNonDefaultEnv,
   validateRequiredNonDefaultEnv,
 } from '../../utils/runtimeConfig.ts';
@@ -16,12 +16,12 @@ afterEach(() => {
 
 describe('runtimeConfig', () => {
   test('rejects documented placeholder values', () => {
-    process.env[ENV_NAME] = 'change-me-long-random-jwt-secret';
+    process.env[ENV_NAME] = 'change-me-long-random-encryption-key';
 
-    expect(validateRequiredNonDefaultEnv(ENV_NAME, INSECURE_DEFAULT_JWT_SECRETS)).toBe(
+    expect(validateRequiredNonDefaultEnv(ENV_NAME, INSECURE_DEFAULT_ENCRYPTION_KEYS)).toBe(
       `${ENV_NAME} must be set to a non-default value.`,
     );
-    expect(() => readRequiredNonDefaultEnv(ENV_NAME, INSECURE_DEFAULT_JWT_SECRETS)).toThrow(
+    expect(() => readRequiredNonDefaultEnv(ENV_NAME, INSECURE_DEFAULT_ENCRYPTION_KEYS)).toThrow(
       `${ENV_NAME} must be set to a non-default value.`,
     );
   });
@@ -29,8 +29,8 @@ describe('runtimeConfig', () => {
   test('accepts non-placeholder values', () => {
     process.env[ENV_NAME] = 'unique-secret-value';
 
-    expect(validateRequiredNonDefaultEnv(ENV_NAME, INSECURE_DEFAULT_JWT_SECRETS)).toBeNull();
-    expect(readRequiredNonDefaultEnv(ENV_NAME, INSECURE_DEFAULT_JWT_SECRETS)).toBe(
+    expect(validateRequiredNonDefaultEnv(ENV_NAME, INSECURE_DEFAULT_ENCRYPTION_KEYS)).toBeNull();
+    expect(readRequiredNonDefaultEnv(ENV_NAME, INSECURE_DEFAULT_ENCRYPTION_KEYS)).toBe(
       'unique-secret-value',
     );
   });

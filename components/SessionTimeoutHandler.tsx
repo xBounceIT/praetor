@@ -12,7 +12,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import api from '../services/api';
+import { getSessionExpiry } from '../services/api/client';
 import { getSessionTimeoutThresholds } from '../utils/sessionTimeout';
+
+const INTERACTION_EVENTS = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart'] as const;
+const ACTIVITY_INTERVAL_MS = 30_000;
 
 export interface SessionTimeoutHandlerProps {
   onLogout: () => void;
@@ -20,7 +24,7 @@ export interface SessionTimeoutHandlerProps {
   logoutAfterMs?: number;
   absoluteSessionExpiresAtMs?: number | null;
   sessionIdleTimeoutMinutes?: number;
-  tokenProvider?: () => string | null;
+  expiryProvider?: () => number | null;
 }
 
 const SessionTimeoutHandler: React.FC<SessionTimeoutHandlerProps> = ({
@@ -29,7 +33,7 @@ const SessionTimeoutHandler: React.FC<SessionTimeoutHandlerProps> = ({
   logoutAfterMs = 30 * 60 * 1000,
   absoluteSessionExpiresAtMs = null,
   sessionIdleTimeoutMinutes,
-  tokenProvider = api.getAuthToken,
+  expiryProvider = getSessionExpiry,
 }) => {
   const { t } = useTranslation('auth');
   const [showWarning, setShowWarning] = useState(false);
@@ -38,6 +42,7 @@ const SessionTimeoutHandler: React.FC<SessionTimeoutHandlerProps> = ({
   const warningTimerRef = useRef<NodeJS.Timeout | null>(null);
   const logoutTimerRef = useRef<NodeJS.Timeout | null>(null);
   const showWarningRef = useRef(false);
+  const lastActivitySentAtRef = useRef(0);
   const resetTimersRef = useRef<() => void>(() => {});
   const onLogoutRef = useRef(onLogout);
 
@@ -57,12 +62,12 @@ const SessionTimeoutHandler: React.FC<SessionTimeoutHandlerProps> = ({
     if (sessionIdleTimeoutMinutes === undefined) {
       return { warnAfterMs, logoutAfterMs, absoluteSessionExpiresAtMs };
     }
-    return getSessionTimeoutThresholds(sessionIdleTimeoutMinutes, tokenProvider());
+    return getSessionTimeoutThresholds(sessionIdleTimeoutMinutes, expiryProvider());
   }, [
     absoluteSessionExpiresAtMs,
     logoutAfterMs,
     sessionIdleTimeoutMinutes,
-    tokenProvider,
+    expiryProvider,
     warnAfterMs,
   ]);
 
@@ -107,22 +112,26 @@ const SessionTimeoutHandler: React.FC<SessionTimeoutHandlerProps> = ({
   }, [resetTimers]);
 
   useEffect(() => {
-    const events = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart'] as const;
-
-    const handleActivity = () => {
-      if (!showWarningRef.current) {
-        resetTimersRef.current();
-      }
-    };
-
-    events.forEach((event) => {
-      window.addEventListener(event, handleActivity, { passive: true });
-    });
-
-    return () => {
-      events.forEach((event) => {
-        window.removeEventListener(event, handleActivity);
+    const handleExpiryUpdate = () => resetTimersRef.current();
+    const handleInteraction = () => {
+      const now = Date.now();
+      if (showWarningRef.current || now - lastActivitySentAtRef.current < ACTIVITY_INTERVAL_MS)
+        return;
+      lastActivitySentAtRef.current = now;
+      void api.auth.recordActivity().catch(() => {
+        // The authorized request reports revocation through the shared client.
+        // A transient failure leaves the existing warning and expiry timers in place.
       });
+    };
+    window.addEventListener('praetor-session-expiry', handleExpiryUpdate);
+    for (const event of INTERACTION_EVENTS) {
+      window.addEventListener(event, handleInteraction, { passive: true });
+    }
+    return () => {
+      window.removeEventListener('praetor-session-expiry', handleExpiryUpdate);
+      for (const event of INTERACTION_EVENTS) {
+        window.removeEventListener(event, handleInteraction);
+      }
       clearTimers();
     };
   }, [clearTimers]);
@@ -130,8 +139,7 @@ const SessionTimeoutHandler: React.FC<SessionTimeoutHandlerProps> = ({
   const handleStayLoggedIn = async () => {
     setIsRefreshing(true);
     try {
-      // Call any API endpoint to refresh the token (sliding window logic in backend)
-      await api.auth.me();
+      await api.auth.recordActivity();
       resetTimers();
     } catch (err) {
       console.error('Failed to extend session:', err);

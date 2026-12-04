@@ -38,13 +38,13 @@ import type {
   Client,
   Project,
   ProjectTask,
+  PublicSsoProvider,
   Role,
-  SsoProvider,
   User,
   UserAuthMethod,
 } from '../../types';
 import { buildPermission, hasPermission, TOP_MANAGER_ROLE_ID } from '../../utils/permissions';
-import { toastError, toastSuccess } from '../../utils/toast';
+import { toastError } from '../../utils/toast';
 import HeaderAddButton from '../shared/HeaderAddButton';
 import Modal from '../shared/Modal';
 import SelectControl from '../shared/SelectControl';
@@ -107,8 +107,6 @@ const sameStringSet = (a: string[], b: string[]) => {
 
 const getAuthMethodBadgeType = (user: User): StatusType => {
   switch (user.authMethod || 'local') {
-    case 'ldap':
-      return 'auth_ldap';
     case 'oidc':
       return 'auth_oidc';
     case 'saml':
@@ -126,23 +124,18 @@ export interface UserManagementProps {
   onAddUser: (
     name: string,
     username: string,
-    password: string,
+    password: string | undefined,
     role: string,
-    email?: string,
+    email: string,
+    identity?: { authProviderId: string; authSubject: string },
   ) => Promise<{ success: boolean; error?: string }>;
   onDeleteUser: (id: string) => void;
   onUpdateUser: (id: string, updates: Partial<User>) => void;
   onUpdateUserRoles: (id: string, roleIds: string[], primaryRoleId: string) => Promise<void>;
-  onUpdateUserAuthMethod: (
-    id: string,
-    authMethod: UserAuthMethod,
-    authProviderId?: string | null,
-  ) => Promise<void>;
-  onResetUserTotp: (userId: string) => Promise<void>;
   currentUserId: string;
   permissions: string[];
   roles: Role[];
-  ssoProviders: SsoProvider[];
+  ssoProviders: PublicSsoProvider[];
 }
 
 interface AssignmentSelection {
@@ -164,6 +157,8 @@ interface UserManagementState {
   newEmail: string;
   newUsername: string;
   newPassword: string;
+  newProviderId: string;
+  newProviderSubject: string;
   newRole: string;
   formErrors: Record<string, string>;
   showNewPassword: boolean;
@@ -196,15 +191,6 @@ interface UserManagementState {
   editFormErrors: Record<string, string>;
   editIsDisabled: boolean;
   // Auth-method dialog
-  authMethodUser: User | null;
-  authMethodDraft: UserAuthMethod;
-  authProviderDraft: string;
-  authMethodError: string;
-  isSavingAuthMethod: boolean;
-  // TOTP reset dialog
-  totpResetUser: User | null;
-  totpResetError: string;
-  isResettingTotp: boolean;
 }
 
 const getInitialUserManagementState = (defaultRole: string): UserManagementState => ({
@@ -213,6 +199,8 @@ const getInitialUserManagementState = (defaultRole: string): UserManagementState
   newEmail: '',
   newUsername: '',
   newPassword: '',
+  newProviderId: '',
+  newProviderSubject: '',
   newRole: defaultRole,
   formErrors: {},
   showNewPassword: false,
@@ -241,14 +229,6 @@ const getInitialUserManagementState = (defaultRole: string): UserManagementState
   editRolesError: '',
   editFormErrors: {},
   editIsDisabled: false,
-  authMethodUser: null,
-  authMethodDraft: 'local',
-  authProviderDraft: '',
-  authMethodError: '',
-  isSavingAuthMethod: false,
-  totpResetUser: null,
-  totpResetError: '',
-  isResettingTotp: false,
 });
 
 type UserManagementAction =
@@ -292,8 +272,6 @@ const useUserManagementController = ({
   onDeleteUser,
   onUpdateUser,
   onUpdateUserRoles,
-  onUpdateUserAuthMethod,
-  onResetUserTotp,
   currentUserId,
   permissions,
   roles,
@@ -319,8 +297,11 @@ const useUserManagementController = ({
   }, [roles]);
 
   const usernameManuallyEdited = React.useRef(false);
-  const [state, dispatch] = useReducer(userManagementReducer, roleOptions[0]?.id || '', (role) =>
-    getInitialUserManagementState(role),
+  const defaultRoleId = roleOptions.some(({ id }) => id === 'user') ? 'user' : '';
+  const [state, dispatch] = useReducer(
+    userManagementReducer,
+    defaultRoleId,
+    getInitialUserManagementState,
   );
   const {
     newFirstName,
@@ -328,6 +309,8 @@ const useUserManagementController = ({
     newEmail,
     newUsername,
     newPassword,
+    newProviderId,
+    newProviderSubject,
     newRole,
     managingUserId,
     assignments,
@@ -347,12 +330,6 @@ const useUserManagementController = ({
     initialEditAssignedRoleIds,
     initialEditPrimaryRoleId,
     editIsDisabled,
-    authMethodUser,
-    authMethodDraft,
-    authProviderDraft,
-    isSavingAuthMethod,
-    totpResetUser,
-    isResettingTotp,
   } = state;
 
   const canCreateUsers = hasPermission(
@@ -368,9 +345,6 @@ const useUserManagementController = ({
     buildPermission('administration.user_management', 'delete'),
   );
   const canManageAssignments = canUpdateUsers;
-  if (!newRole && roleOptions[0]?.id) {
-    dispatch({ type: 'set', values: { newRole: roleOptions[0].id } });
-  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -379,11 +353,17 @@ const useUserManagementController = ({
     const newErrors: Record<string, string> = {};
     if (!newFirstName?.trim()) newErrors.firstName = t('common:validation.nameRequired');
     if (!newSurname?.trim()) newErrors.surname = t('common:validation.surnameRequired');
-    if (newEmail.trim() && !isValidEmail(newEmail)) {
+    if (!isValidEmail(newEmail.trim())) {
       newErrors.email = t('common:validation.invalidEmail');
     }
+    if (!newRole) newErrors.general = t('hr:workforce.authMethod.roleRequired');
     if (!newUsername?.trim()) newErrors.username = t('common:validation.usernameRequired');
-    if (!newPassword?.trim()) newErrors.password = t('common:validation.passwordRequired');
+    if (newProviderId && !newProviderSubject.trim()) {
+      newErrors.general = t('hr:workforce.authMethod.subjectRequired');
+    }
+    if (!newProviderId && newPassword.length < 12) {
+      newErrors.password = t('hr:workforce.authMethod.passwordLength');
+    }
 
     if (Object.keys(newErrors).length > 0) {
       dispatch({ type: 'set', values: { formErrors: newErrors } });
@@ -394,9 +374,12 @@ const useUserManagementController = ({
     const result = await onAddUser(
       fullName,
       newUsername.trim(),
-      newPassword,
+      newProviderId ? undefined : newPassword,
       newRole,
       newEmail.trim(),
+      newProviderId
+        ? { authProviderId: newProviderId, authSubject: newProviderSubject }
+        : undefined,
     );
     if (!result.success) {
       if (result.error?.includes('Username already exists')) {
@@ -434,8 +417,10 @@ const useUserManagementController = ({
         newEmail: '',
         newUsername: '',
         newPassword: '',
+        newProviderId: '',
+        newProviderSubject: '',
         showNewPassword: false,
-        newRole: roleOptions[0]?.id || '',
+        newRole: defaultRoleId,
         formErrors: {},
       },
     });
@@ -690,78 +675,6 @@ const useUserManagementController = ({
       });
   };
 
-  const openAuthMethodDialog = (user: User) => {
-    const method = user.authMethod || 'local';
-    dispatch({
-      type: 'set',
-      values: {
-        authMethodUser: user,
-        authMethodDraft: method,
-        authProviderDraft: user.authProviderId || '',
-        authMethodError: '',
-      },
-    });
-  };
-
-  const closeAuthMethodDialog = () => {
-    if (isSavingAuthMethod) return;
-    dispatch({ type: 'set', values: { authMethodUser: null, authMethodError: '' } });
-  };
-
-  const saveAuthMethod = async () => {
-    if (!authMethodUser) return;
-    const requiresProvider = isSsoAuthMethod(authMethodDraft);
-    if (requiresProvider && !authProviderDraft) {
-      dispatch({
-        type: 'set',
-        values: { authMethodError: t('hr:workforce.authMethod.providerRequired') },
-      });
-      return;
-    }
-    dispatch({ type: 'set', values: { isSavingAuthMethod: true, authMethodError: '' } });
-    try {
-      await onUpdateUserAuthMethod(
-        authMethodUser.id,
-        authMethodDraft,
-        requiresProvider ? authProviderDraft : null,
-      );
-      dispatch({ type: 'set', values: { authMethodUser: null } });
-    } catch (err) {
-      dispatch({
-        type: 'set',
-        values: { authMethodError: (err as Error).message || t('common:messages.errorOccurred') },
-      });
-    } finally {
-      dispatch({ type: 'set', values: { isSavingAuthMethod: false } });
-    }
-  };
-
-  const openTotpResetDialog = (user: User) => {
-    dispatch({ type: 'set', values: { totpResetUser: user, totpResetError: '' } });
-  };
-
-  const closeTotpResetDialog = () => {
-    if (isResettingTotp) return;
-    dispatch({ type: 'set', values: { totpResetUser: null, totpResetError: '' } });
-  };
-
-  const confirmTotpReset = async () => {
-    if (!totpResetUser) return;
-    dispatch({ type: 'set', values: { isResettingTotp: true, totpResetError: '' } });
-    try {
-      await onResetUserTotp(totpResetUser.id);
-      dispatch({ type: 'set', values: { totpResetUser: null } });
-      toastSuccess(t('hr:totpReset.success'));
-    } catch (err) {
-      dispatch({
-        type: 'set',
-        values: { totpResetError: (err as Error).message || t('common:messages.errorOccurred') },
-      });
-    } finally {
-      dispatch({ type: 'set', values: { isResettingTotp: false } });
-    }
-  };
-
   const closeEditModal = () => {
     dispatch({
       type: 'set',
@@ -996,16 +909,6 @@ const useUserManagementController = ({
 
   const emptyEmailLabel = t('common:common.none');
   const noUsersFoundLabel = t('hr:workforce.noUsers');
-  const authMethodOptions: Array<{ id: UserAuthMethod; name: string }> = [
-    { id: 'local', name: t('hr:workforce.authMethod.local') },
-    { id: 'ldap', name: t('hr:workforce.authMethod.ldap') },
-    { id: 'oidc', name: t('hr:workforce.authMethod.oidc') },
-    { id: 'saml', name: t('hr:workforce.authMethod.saml') },
-  ];
-  const isSsoAuthMethodDraft = isSsoAuthMethod(authMethodDraft);
-  const providerOptions = isSsoAuthMethodDraft
-    ? ssoProviders.filter((provider) => provider.enabled && provider.protocol === authMethodDraft)
-    : [];
   const getAuthMethodLabel = (user: User) => {
     const method = user.authMethod || 'local';
     if (isSsoAuthMethod(method)) {
@@ -1147,48 +1050,6 @@ const useUserManagementController = ({
                   </TooltipTrigger>
                   <TooltipContent>{t('hr:workforce.editUser')}</TooltipContent>
                 </Tooltip>
-                {row.employeeType === 'app_user' && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="inline-flex">
-                        <button
-                          type="button"
-                          aria-label={t('hr:workforce.authMethod.changeAction')}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openAuthMethodDialog(row);
-                          }}
-                          disabled={row.id === currentUserId}
-                          className="text-zinc-400 hover:text-praetor disabled:opacity-0 transition-colors p-2"
-                        >
-                          <i className="fa-solid fa-key"></i>
-                        </button>
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent>{t('hr:workforce.authMethod.changeAction')}</TooltipContent>
-                  </Tooltip>
-                )}
-                {row.employeeType === 'app_user' && !isProviderManagedIdentity(row) && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="inline-flex">
-                        <button
-                          type="button"
-                          aria-label={t('hr:totpReset.action')}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openTotpResetDialog(row);
-                          }}
-                          disabled={row.id === currentUserId}
-                          className="text-zinc-400 hover:text-praetor disabled:opacity-0 transition-colors p-2"
-                        >
-                          <i className="fa-solid fa-shield-halved"></i>
-                        </button>
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent>{t('hr:totpReset.action')}</TooltipContent>
-                  </Tooltip>
-                )}
                 {row.isDisabled ? (
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -1259,7 +1120,6 @@ const useUserManagementController = ({
   ];
 
   return {
-    authMethodOptions,
     canCreateUsers,
     canEditAssignedRoles,
     canManageAssignments,
@@ -1268,11 +1128,8 @@ const useUserManagementController = ({
     clientFilterOptions,
     clients,
     closeAssignments,
-    closeAuthMethodDialog,
     closeCreateModal,
     closeEditModal,
-    closeTotpResetDialog,
-    confirmTotpReset,
     currentUserId,
     dispatch,
     editIdentityReadOnly,
@@ -1282,16 +1139,16 @@ const useUserManagementController = ({
     handleSubmit,
     hasEditChanges,
     isEditingSelf,
-    isSsoAuthMethodDraft,
     managingUser,
     noUsersFoundLabel,
     projectFilterOptions,
     projects,
-    providerOptions,
     roleOptions,
+    ssoProviders: hasPermission(permissions, 'administration.authentication.update')
+      ? ssoProviders
+      : [],
     roles,
     saveAssignments,
-    saveAuthMethod,
     saveEdit,
     sortedUsers,
     state,
@@ -1317,8 +1174,6 @@ const UserManagementLayout: React.FC<{ controller: UserManagementController }> =
 }) => (
   <div className="space-y-6">
     <UserDeleteDialog controller={controller} />
-    <UserAuthMethodDialog controller={controller} />
-    <UserTotpResetDialog controller={controller} />
     <UserEditModal controller={controller} />
     <UserCreateDialog controller={controller} />
     <PageHeader
@@ -1362,157 +1217,6 @@ const UserDeleteDialog: React.FC<{ controller: UserManagementController }> = ({ 
   </Dialog>
 );
 
-const UserAuthMethodDialog: React.FC<{ controller: UserManagementController }> = ({
-  controller,
-}) => (
-  <Dialog
-    open={Boolean(controller.state.authMethodUser)}
-    onOpenChange={(open) => {
-      if (!open) controller.closeAuthMethodDialog();
-    }}
-  >
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>{controller.t('hr:workforce.authMethod.changeAction')}</DialogTitle>
-        <DialogDescription>
-          {controller.t('hr:workforce.authMethod.description', {
-            name: controller.state.authMethodUser?.name,
-          })}
-        </DialogDescription>
-      </DialogHeader>
-
-      <div className="space-y-4">
-        <div className="space-y-2">
-          <label htmlFor="user-auth-method" className="text-sm font-medium text-foreground">
-            {controller.t('hr:workforce.authMethod.methodLabel')}
-          </label>
-          <Select
-            value={controller.state.authMethodDraft}
-            onValueChange={(value) => {
-              controller.dispatch({
-                type: 'set',
-                values: {
-                  authMethodDraft: value as UserAuthMethod,
-                  authProviderDraft: '',
-                  authMethodError: '',
-                },
-              });
-            }}
-          >
-            <SelectTrigger id="user-auth-method" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent position="popper" sideOffset={4}>
-              <SelectGroup>
-                {controller.authMethodOptions.map((option) => (
-                  <SelectItem key={option.id} value={option.id}>
-                    {option.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </div>
-
-        {controller.isSsoAuthMethodDraft && (
-          <div className="space-y-2">
-            <label htmlFor="user-auth-provider" className="text-sm font-medium text-foreground">
-              {controller.t('hr:workforce.authMethod.providerLabel')}
-            </label>
-            <Select
-              value={controller.state.authProviderDraft || undefined}
-              onValueChange={(value) => {
-                controller.dispatch({
-                  type: 'set',
-                  values: { authProviderDraft: value, authMethodError: '' },
-                });
-              }}
-            >
-              <SelectTrigger id="user-auth-provider" className="w-full">
-                <SelectValue
-                  placeholder={controller.t('hr:workforce.authMethod.providerPlaceholder')}
-                />
-              </SelectTrigger>
-              <SelectContent position="popper" sideOffset={4}>
-                <SelectGroup>
-                  {controller.providerOptions.map((provider) => (
-                    <SelectItem key={provider.id} value={provider.id}>
-                      {provider.name}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            {controller.providerOptions.length === 0 && (
-              <p className="text-xs text-muted-foreground">
-                {controller.t('hr:workforce.authMethod.noProviders')}
-              </p>
-            )}
-          </div>
-        )}
-
-        {controller.state.authMethodError && (
-          <p className="text-sm text-destructive">{controller.state.authMethodError}</p>
-        )}
-      </div>
-
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={controller.closeAuthMethodDialog}>
-          {controller.t('common:buttons.cancel')}
-        </Button>
-        <Button
-          type="button"
-          onClick={controller.saveAuthMethod}
-          disabled={controller.state.isSavingAuthMethod}
-        >
-          {controller.state.isSavingAuthMethod
-            ? controller.t('common:buttons.saving')
-            : controller.t('common:buttons.save')}
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
-);
-
-const UserTotpResetDialog: React.FC<{ controller: UserManagementController }> = ({
-  controller,
-}) => (
-  <Dialog
-    open={Boolean(controller.state.totpResetUser)}
-    onOpenChange={(open) => {
-      if (!open) controller.closeTotpResetDialog();
-    }}
-  >
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>{controller.t('hr:totpReset.confirmTitle')}</DialogTitle>
-        <DialogDescription>
-          {controller.t('hr:totpReset.confirmDescription', {
-            name: controller.state.totpResetUser?.name,
-          })}
-        </DialogDescription>
-      </DialogHeader>
-      {controller.state.totpResetError && (
-        <p className="text-sm text-destructive">{controller.state.totpResetError}</p>
-      )}
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={controller.closeTotpResetDialog}>
-          {controller.t('common:buttons.cancel')}
-        </Button>
-        <Button
-          type="button"
-          onClick={controller.confirmTotpReset}
-          disabled={controller.state.isResettingTotp}
-        >
-          {controller.state.isResettingTotp
-            ? controller.t('common:buttons.saving')
-            : controller.t('hr:totpReset.confirm')}
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
-);
-
 const UserCreateDialog: React.FC<{ controller: UserManagementController }> = ({ controller }) => {
   const { state } = controller;
   if (!controller.canCreateUsers) return null;
@@ -1541,7 +1245,48 @@ const UserCreateDialog: React.FC<{ controller: UserManagementController }> = ({ 
           </div>
           <UserCreateEmailField controller={controller} />
           <UserCreateUsernameField controller={controller} />
-          <UserCreatePasswordField controller={controller} />
+          {controller.ssoProviders.length > 0 && (
+            <SelectControl
+              id="create-user-provider"
+              label={controller.t('hr:workforce.authMethod.methodLabel')}
+              options={[
+                { id: 'local', name: controller.t('hr:workforce.authMethod.local') },
+                ...controller.ssoProviders,
+              ]}
+              value={state.newProviderId || 'local'}
+              onChange={(value) =>
+                controller.dispatch({
+                  type: 'set',
+                  values: {
+                    newProviderId: value === 'local' ? '' : String(value),
+                    newPassword: '',
+                    newProviderSubject: '',
+                  },
+                })
+              }
+            />
+          )}
+          {state.newProviderId ? (
+            <div className="space-y-2">
+              <Label htmlFor="create-user-subject">
+                {controller.t('hr:workforce.authMethod.subject')}
+              </Label>
+              <Input
+                id="create-user-subject"
+                maxLength={255}
+                value={state.newProviderSubject}
+                onChange={(event) =>
+                  controller.dispatch({
+                    type: 'set',
+                    values: { newProviderSubject: event.target.value },
+                  })
+                }
+                required
+              />
+            </div>
+          ) : (
+            <UserCreatePasswordField controller={controller} />
+          )}
           <SelectControl
             id="create-user-role"
             label={controller.t('hr:workforce.role')}
@@ -1620,7 +1365,12 @@ const UserCreateEmailField: React.FC<{ controller: UserManagementController }> =
   controller,
 }) => (
   <div className="space-y-2">
-    <Label htmlFor="create-user-email">{controller.t('common:labels.email')}</Label>
+    <Label htmlFor="create-user-email">
+      {controller.t('hr:workforce.authMethod.loginEmail')}
+      <span className="text-destructive" aria-hidden="true">
+        *
+      </span>
+    </Label>
     <Input
       id="create-user-email"
       type="email"
@@ -1633,6 +1383,7 @@ const UserCreateEmailField: React.FC<{ controller: UserManagementController }> =
       }}
       placeholder="e.g. alice.smith@example.com"
       aria-invalid={Boolean(controller.state.formErrors.email)}
+      required
     />
     {controller.state.formErrors.email && (
       <p className="text-xs text-destructive">{controller.state.formErrors.email}</p>

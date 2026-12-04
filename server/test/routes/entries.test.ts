@@ -19,7 +19,7 @@ import {
   restoreAuthMiddlewareMock,
 } from '../helpers/authMiddlewareMock.ts';
 import { buildRouteTestApp } from '../helpers/buildRouteTestApp.ts';
-import { signToken } from '../helpers/jwt.ts';
+import { sessionFixture } from '../helpers/sessionFixture.ts';
 import { TX_SENTINEL } from '../helpers/txSentinel.ts';
 import { makeWithDbTransactionMock } from '../helpers/withDbTransactionMock.ts';
 
@@ -364,7 +364,7 @@ afterEach(async () => {
   await testApp.close();
 });
 
-const authHeader = (userId = 'u1') => ({ authorization: `Bearer ${signToken({ userId })}` });
+const authHeader = (userId = 'u1') => ({ authorization: `Bearer ${sessionFixture({ userId })}` });
 
 describe('GET /api/entries', () => {
   test('200: viewer without tracker_all gets manager-scoped list', async () => {
@@ -629,7 +629,7 @@ describe('GET /api/entries', () => {
   test('401: missing token', async () => {
     const res = await testApp.inject({ method: 'GET', url: '/api/entries' });
     expect(res.statusCode).toBe(401);
-    expect(JSON.parse(res.body)).toEqual({ error: 'Access token required' });
+    expect(JSON.parse(res.body)).toEqual({ error: 'Authentication required' });
   });
 
   test('403: missing tracker or RIL view permission', async () => {

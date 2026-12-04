@@ -1,5 +1,5 @@
-import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
-import { type DbExecutor, db, runAtomically } from '../db/drizzle.ts';
+import { and, count, desc, eq } from 'drizzle-orm';
+import { type DbExecutor, db } from '../db/drizzle.ts';
 import { notifications } from '../db/schema/notifications.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 
@@ -27,22 +27,11 @@ export type NewNotificationForUsers = {
   data?: Record<string, unknown> | null;
 };
 
-// Sweep rows written under the pre-#612 global id; can be removed once no
-// pre-#612 binary is in service.
-const LEGACY_ADMIN_PASSWORD_WARNING_NOTIFICATION_ID = 'admin-default-password-warning';
-export const ADMIN_PASSWORD_WARNING_TYPE = 'admin_password_warning';
 export const TIP_NOTIFICATION_TYPE = 'tip';
 export const RIL_PREFERENCES_TIP_ID = 'ril_preferences';
 
-// Short prefix so that `apw-${userId}` fits inside `notifications.id`'s varchar(50)
-// even when `userId` is a `u-<uuid>` (38 chars) — full id stays at 42 chars.
-export const adminPasswordWarningNotificationId = (userId: string): string => `apw-${userId}`;
 export const rilPreferencesTipNotificationId = (userId: string): string => `tip-ril-${userId}`;
 
-const ADMIN_PASSWORD_WARNING_TITLE = 'Change the default admin password';
-const ADMIN_PASSWORD_WARNING_MESSAGE =
-  'The admin account is still using the default password. Change it from Settings as soon as possible.';
-const adminPasswordWarningData = { reason: 'default_admin_password' };
 const RIL_PREFERENCES_TIP_TITLE = 'Set up your RIL travel preferences';
 const RIL_PREFERENCES_TIP_MESSAGE =
   'Choose the default travel value for each weekday so your RIL is pre-filled correctly.';
@@ -162,51 +151,4 @@ export const createRilPreferencesTip = async (
       isRead: false,
     })
     .onConflictDoNothing({ target: notifications.id });
-};
-
-export const upsertAdminPasswordWarning = async (
-  userId: string,
-  exec: DbExecutor = db,
-): Promise<void> =>
-  runAtomically(exec, async (tx) => {
-    const warning = {
-      userId,
-      type: ADMIN_PASSWORD_WARNING_TYPE,
-      title: ADMIN_PASSWORD_WARNING_TITLE,
-      message: ADMIN_PASSWORD_WARNING_MESSAGE,
-      data: adminPasswordWarningData,
-      isRead: false,
-    };
-
-    await tx
-      .delete(notifications)
-      .where(eq(notifications.id, LEGACY_ADMIN_PASSWORD_WARNING_NOTIFICATION_ID));
-
-    await tx
-      .insert(notifications)
-      .values({
-        id: adminPasswordWarningNotificationId(userId),
-        ...warning,
-      })
-      .onConflictDoUpdate({
-        target: notifications.id,
-        set: {
-          ...warning,
-          createdAt: sql`CURRENT_TIMESTAMP`,
-        },
-      });
-  });
-
-export const deleteAdminPasswordWarning = async (
-  userId: string,
-  exec: DbExecutor = db,
-): Promise<void> => {
-  await exec
-    .delete(notifications)
-    .where(
-      inArray(notifications.id, [
-        adminPasswordWarningNotificationId(userId),
-        LEGACY_ADMIN_PASSWORD_WARNING_NOTIFICATION_ID,
-      ]),
-    );
 };

@@ -7,15 +7,9 @@ sidebar:
 
 ## Accesso
 
-Accedi con le credenziali fornite dall'amministratore. Se l'azienda usa LDAP o single sign-on, potresti essere reindirizzato al provider aziendale prima di entrare nella piattaforma.
+Accedi con l'email e la password fornite dall'amministratore oppure scegli il provider di identità aziendale indicato nella pagina di accesso. Se il provider richiede una verifica aggiuntiva, completala nella sua pagina di accesso.
 
-Prima di avviare un'installazione, l'operatore deve generare una password database univoca e impostarla in `POSTGRES_PASSWORD` (oppure `DB_PASSWORD` per un avvio diretto del backend). Praetor richiede sempre una password database esplicita; fuori dagli ambienti locali configurati come sviluppo o test, rifiuta anche valori predefiniti o segnaposto pubblicati.
-
-In una nuova installazione, l'operatore deve generare una password univoca e impostarla in `ADMIN_DEFAULT_PASSWORD` prima del primo avvio. Praetor non crea l'account `admin` se il valore è vuoto o corrisponde a una credenziale predefinita pubblicata in precedenza. Negli aggiornamenti, la variabile non è necessaria quando l'account `admin` esiste già.
-
-Se abiliti il dataset dimostrativo con `DEMO_SEEDING=true`, imposta anche una password univoca in `DEMO_USER_PASSWORD`. Negli stack Docker il backend rifiuta il seed demo quando `NODE_ENV=production` (il default dell'immagine): imposta un valore diverso da `production` (ad esempio `development`) insieme alle altre variabili. Il refresh si interrompe prima di pulire o riseminare i dati demo se il valore è vuoto o corrisponde alla vecchia password pubblica. Ogni refresh reimposta gli account demo a questa password senza cambiare le identità e le relazioni deterministiche del dataset.
-
-Se la sessione resta inattiva troppo a lungo, Praetor richiede un nuovo accesso. Questa protezione evita che una sessione lasciata aperta venga usata da altri.
+Per il primo avvio su un database vuoto, l'operatore imposta `BOOTSTRAP_ADMIN_EMAIL` e `BOOTSTRAP_ADMIN_PASSWORD`. Dopo la creazione dell'amministratore può rimuoverli entrambi. Consulta **Amministrazione → Autenticazione** per i provider configurati e il timeout di inattività.
 
 ## Navigazione
 
@@ -53,6 +47,6 @@ Apri il menu in fondo alla barra laterale, dove compaiono il tuo nome e il tuo r
 
 Se il logout dal server non può essere confermato, Praetor cancella comunque la sessione locale e mostra un avviso perché le altre sessioni Praetor e quella presso il provider di identità, se usato, potrebbero essere ancora attive. Prima di accedere di nuovo, chiudi il browser o esci direttamente dal provider, soprattutto su un dispositivo condiviso.
 
-La scheda **Sicurezza** contiene il cambio password e il token di accesso personale per usare le API. Quando cambi la password, tutte le altre sessioni attive del tuo utente vengono revocate immediatamente *e* anche tutti i token di accesso personale e i token MCP precedentemente emessi vengono invalidati: solo il dispositivo da cui hai effettuato il cambio resta connesso, ogni integrazione API deve essere reimpostata con un nuovo token, e l'operazione viene registrata nei log di audit. Il token eredita i permessi del tuo utente; copialo quando viene creato o rinnovato, perché in seguito verrà mostrato solo in forma mascherata. Il token viene inoltre rifiutato dopo 30 giorni di inattività — rinnovalo prima che scada o chiedi a un amministratore di regolare la finestra di inattività tramite la variabile d'ambiente `PAT_IDLE_TIMEOUT_MS` lato server.
+La scheda **Sicurezza** contiene il cambio password e il token di accesso personale per utilizzare le API. Quando cambi la password, mantieni il ruolo selezionato nella sessione corrente. Praetor revoca tutte le altre sessioni e invalida i token di accesso personale e i token MCP già emessi. Le altre sessioni aperte tornano alla schermata di accesso alla richiesta autenticata successiva. Configura di nuovo ogni integrazione API con un nuovo token. Praetor registra il cambio password nei log di audit. Il token di accesso personale eredita i tuoi permessi e viene mostrato in forma mascherata dopo la creazione o il rinnovo. Praetor lo rifiuta dopo 30 giorni di inattività, salvo diversa configurazione di `PAT_IDLE_TIMEOUT_MS` sul server da parte di un amministratore.
 
 Controlla sempre di lavorare con il ruolo corretto prima di modificare dati amministrativi o contabili.

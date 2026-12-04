@@ -1,22 +1,11 @@
-import bcrypt from 'bcryptjs';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import {
-  authenticateToken,
-  generateTokenWithCurrentIdleTimeout,
-  requireSessionAuth,
-} from '../middleware/auth.ts';
+import { authenticateToken, requireSessionAuth } from '../middleware/auth.ts';
 import * as mcpTokensRepo from '../repositories/mcpTokensRepo.ts';
-import * as notificationsRepo from '../repositories/notificationsRepo.ts';
 import * as personalAccessTokensRepo from '../repositories/personalAccessTokensRepo.ts';
 import * as rolesRepo from '../repositories/rolesRepo.ts';
 import * as settingsRepo from '../repositories/settingsRepo.ts';
 import * as usersRepo from '../repositories/usersRepo.ts';
-import {
-  messageResponseSchema,
-  standardErrorResponses,
-  standardRateLimitedErrorResponses,
-} from '../schemas/common.ts';
-import { logAudit } from '../utils/audit.ts';
+import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import {
@@ -24,9 +13,8 @@ import {
   getPersonalAccessTokenDisplayPrefix,
   hashPersonalAccessToken,
 } from '../utils/personal-access-token.ts';
-import { LOGIN_RATE_LIMIT, STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
+import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { replyError } from '../utils/replyError.ts';
-import { INSECURE_DEFAULT_ADMIN_PASSWORDS, isInsecureEnvValue } from '../utils/runtimeConfig.ts';
 import {
   badRequest,
   forbidden,
@@ -35,8 +23,6 @@ import {
   optionalNonEmptyString,
   requireNonEmptyString,
 } from '../utils/validation.ts';
-
-const ADMIN_USERNAME = 'admin';
 
 const MAX_RIL_TRANSFER_VALUE_LENGTH = 64;
 
@@ -102,15 +88,6 @@ const settingsUpdateBodySchema = {
     language: { type: 'string', enum: [...settingsRepo.LANGUAGES] },
     rilWeekdayTransferDefaults: rilWeekdayTransferDefaultsSchema,
   },
-} as const;
-
-const passwordUpdateBodySchema = {
-  type: 'object',
-  properties: {
-    currentPassword: { type: 'string' },
-    newPassword: { type: 'string' },
-  },
-  required: ['currentPassword', 'newPassword'],
 } as const;
 
 const mcpTokenSchema = {
@@ -396,109 +373,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
 
       return reply.code(204).send();
-    },
-  );
-
-  // PUT /password - Update user password. LOGIN_RATE_LIMIT (not the standard
-  // per-route limit) because this verifies the current password — same threat
-  // model as login, so it gets the same anti-brute-force budget.
-  fastify.put(
-    '/password',
-    {
-      onRequest: [fastify.rateLimit(LOGIN_RATE_LIMIT), authenticateToken],
-      schema: {
-        tags: ['settings'],
-        summary: 'Update password',
-        body: passwordUpdateBodySchema,
-        response: {
-          200: messageResponseSchema,
-          ...standardErrorResponses,
-        },
-      },
-    },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      if (!assertAuthenticated(request, reply)) return;
-
-      const { currentPassword, newPassword } = request.body as {
-        currentPassword: string;
-        newPassword: string;
-      };
-      const currentPasswordResult = requireNonEmptyString(currentPassword, 'currentPassword');
-      if (!currentPasswordResult.ok) return badRequest(reply, currentPasswordResult.message);
-
-      const newPasswordResult = requireNonEmptyString(newPassword, 'newPassword');
-      if (!newPasswordResult.ok) return badRequest(reply, newPasswordResult.message);
-
-      if (newPasswordResult.value.length < 8) {
-        return badRequest(reply, 'New password must be at least 8 characters long');
-      }
-
-      if (currentPasswordResult.value === newPasswordResult.value) {
-        return badRequest(reply, 'New password must be different from the current password');
-      }
-
-      // The password lives in the upstream IdP for non-local users; reject before
-      // bcrypt so we surface a clear error instead of "Incorrect current password".
-      const userCore = await usersRepo.findCoreById(request.user.id);
-      if (userCore && userCore.authMethod !== 'local') {
-        return forbidden(reply, 'Password is managed by the identity provider');
-      }
-
-      const passwordHash = await usersRepo.getPasswordHash(request.user.id);
-      if (passwordHash === null) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'User not found',
-          action: 'user.password_change.not_found',
-          entityType: 'user',
-          entityId: request.user.id,
-        });
-      }
-
-      const isMatch = await bcrypt.compare(currentPasswordResult.value, passwordHash);
-      if (!isMatch) {
-        return badRequest(reply, 'Incorrect current password');
-      }
-
-      const newHash = await bcrypt.hash(newPasswordResult.value, 12);
-
-      const newSessionVersion = await usersRepo.rotatePasswordAndBumpSession(
-        request.user.id,
-        newHash,
-      );
-
-      // Re-sign x-auth-token before the admin-warning side effects below: the
-      // password is already rotated, and authenticateToken's sliding-window
-      // refresh wrote a pre-bump token in onRequest. If a downstream side
-      // effect throws, Fastify's 500 response still carries this rotated
-      // header — without it, the admin would be force-logged-out by their own
-      // password change. PAT callers have nothing to rotate.
-      if (request.auth?.source === 'session' && request.auth.sessionStart !== undefined) {
-        const refreshedToken = await generateTokenWithCurrentIdleTimeout(
-          request.user.id,
-          request.auth.sessionStart,
-          request.user.role,
-          newSessionVersion,
-        );
-        reply.header('x-auth-token', refreshedToken);
-      }
-
-      await logAudit({
-        request,
-        action: 'password.updated',
-        entityType: 'user',
-        entityId: request.user.id,
-      });
-
-      if (request.user.username === ADMIN_USERNAME) {
-        if (isInsecureEnvValue(newPasswordResult.value, INSECURE_DEFAULT_ADMIN_PASSWORDS)) {
-          await notificationsRepo.upsertAdminPasswordWarning(request.user.id);
-        } else {
-          await notificationsRepo.deleteAdminPasswordWarning(request.user.id);
-        }
-      }
-
-      return { message: 'Password updated successfully' };
     },
   );
 
