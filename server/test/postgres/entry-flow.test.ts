@@ -42,19 +42,32 @@ const taskId = `${prefix}-task`;
 const password = 'Fixture password for disposable database only';
 const adminEmail = 'admin@auth-contract.test';
 const bootstrapEnv = { BOOTSTRAP_ADMIN_EMAIL: adminEmail, BOOTSTRAP_ADMIN_PASSWORD: password };
-const fixtureProvider = {
-  id: 'auth-fixture',
-  name: 'Local fixture',
+const privateProviderDefaults = {
   domain: 'auth-contract.test',
   protocol: 'oidc',
   issuer: 'http://127.0.0.1:38107',
   authorizationEndpoint: 'http://127.0.0.1:38107/authorize',
   tokenEndpoint: 'http://127.0.0.1:38107/token',
   jwksEndpoint: 'http://127.0.0.1:38107/jwks',
-  trustPrivateEndpoints: true,
   clientId: 'fixture-client',
   clientSecret: 'synthetic-only',
 };
+const fixtureProvider = {
+  ...privateProviderDefaults,
+  id: 'auth-fixture',
+  name: 'Local fixture',
+  trustPrivateEndpoints: true,
+};
+const privateProvidersWithoutTrust = [
+  { ...privateProviderDefaults, id: 'auth-default', name: 'Private fixture with default policy' },
+  {
+    ...privateProviderDefaults,
+    id: 'auth-untrusted',
+    name: 'Private fixture with trust disabled',
+    trustPrivateEndpoints: false,
+  },
+];
+const fixtureProviders = [fixtureProvider, ...privateProvidersWithoutTrust];
 const loginEmail = (id: string) => `${id}@auth-contract.test`;
 let bootstrapResults: boolean[] = [];
 
@@ -75,7 +88,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
 
   beforeAll(async () => {
     getPostgresTestConfig();
-    process.env.BETTER_AUTH_SSO_PROVIDERS = JSON.stringify([fixtureProvider]);
+    process.env.BETTER_AUTH_SSO_PROVIDERS = JSON.stringify(fixtureProviders);
     await expect(ensureBootstrapAdmin({})).rejects.toThrow('required');
     await expect(ensureBootstrapAdmin({ BOOTSTRAP_ADMIN_EMAIL: adminEmail })).rejects.toThrow(
       'must both',
@@ -403,7 +416,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       method: 'POST',
       payload: { providerId: fixtureProvider.id },
     });
-    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(response.status, 'configured private OIDC sign-in').toBe(200);
     expect(response.body.redirect).toBe(true);
     const authorization = new URL(response.body.url);
     expect(authorization.origin + authorization.pathname).toBe(
@@ -416,11 +429,36 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     expect(authorization.searchParams.get('code_challenge_method')).toBe('S256');
   });
 
+  test.each(
+    privateProvidersWithoutTrust,
+  )('keeps private endpoint restrictions for $id even when another provider uses the same endpoints', async ({
+    id,
+  }) => {
+    const response = await request('/api/auth/sign-in/sso', {
+      method: 'POST',
+      payload: { providerId: id },
+    });
+    expect(response.status).toBe(400);
+    expect(response.body).toHaveProperty('code', 'discovery_private_host');
+    expect(response.cookies).toEqual([]);
+  });
+
+  test('keeps the Praetor browser origin requirement when a private OIDC provider opts in', async () => {
+    const response = await request('/api/auth/sign-in/sso', {
+      method: 'POST',
+      headers: { origin: new URL(fixtureProvider.issuer).origin },
+      payload: { providerId: fixtureProvider.id },
+    });
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({ error: 'Untrusted origin' });
+    expect(response.cookies).toEqual([]);
+  });
+
   test('publishes only configured provider labels and protects administration and sign-out', async () => {
     const providers = await request('/api/auth/providers');
-    expect(providers.body).toEqual([
-      { id: fixtureProvider.id, name: fixtureProvider.name, protocol: 'oidc' },
-    ]);
+    expect(providers.body).toEqual(
+      fixtureProviders.map(({ id, name, protocol }) => ({ id, name, protocol })),
+    );
     const payload = {
       name: 'Fixture SSO user',
       username: `${prefix}-sso`,

@@ -54,6 +54,11 @@ test('accepts fixed OIDC and SAML configurations and rejects inconsistent provid
       BETTER_AUTH_SSO_PROVIDERS: JSON.stringify(providers),
     }).providers;
   expect(readProviders([oidc, saml])).toEqual([oidc, saml]);
+  expect(readProviders([{ ...oidc, trustPrivateEndpoints: true }])).toEqual([
+    { ...oidc, trustPrivateEndpoints: true },
+  ]);
+  expect(() => readProviders([{ ...oidc, trustPrivateEndpoints: 'true' }])).toThrow('invalid');
+  expect(() => readProviders([{ ...saml, trustPrivateEndpoints: true }])).toThrow('invalid');
   expect(() => readProviders([oidc, oidc])).toThrow('duplicate provider');
   expect(() =>
     readProviders([{ ...oidc, tokenEndpoint: 'http://auth.example.test/token' }]),

@@ -68,36 +68,12 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
     };
   });
 
-  const oidcOrigins = new Set([origin]);
-  for (const provider of providers) {
-    if (provider.protocol !== 'oidc' || !provider.trustPrivateEndpoints) continue;
-    for (const endpoint of [
-      provider.tokenEndpoint,
-      provider.jwksEndpoint,
-      provider.userInfoEndpoint,
-    ]) {
-      if (endpoint) oidcOrigins.add(new URL(endpoint).origin);
-    }
-  }
-  const ssoTrustedOrigins = [...oidcOrigins];
-
   return betterAuth({
     appName: 'Praetor',
     baseURL: origin,
     basePath: AUTH_BASE_PATH,
     secret,
-    trustedOrigins: (request) => {
-      // Better Auth uses this list for private OIDC endpoints. The Fastify route
-      // still requires Praetor's origin on browser POSTs.
-      const path = request && new URL(request.url).pathname;
-      if (
-        path === `${AUTH_BASE_PATH}/sign-in/sso` ||
-        path?.startsWith(`${AUTH_BASE_PATH}/sso/callback/`)
-      ) {
-        return ssoTrustedOrigins;
-      }
-      return [origin];
-    },
+    trustedOrigins: [origin],
     database: drizzleAdapter(exec, {
       provider: 'pg',
       schema: authSchema,
@@ -250,6 +226,24 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
           }
           return { context: { body: { ...ctx.body, revokeOtherSessions: true } } };
         }
+
+        if (ctx.path !== '/sign-in/sso' && ctx.path !== '/sso/callback/:providerId') return;
+        const providerId =
+          ctx.path === '/sign-in/sso' ? ctx.body?.providerId : ctx.params?.providerId;
+        const provider = providers.find(({ id }) => id === providerId);
+        if (provider?.protocol !== 'oidc' || !provider.trustPrivateEndpoints) return;
+
+        const endpoints = new Set(
+          [provider.tokenEndpoint, provider.jwksEndpoint, provider.userInfoEndpoint]
+            .filter((endpoint): endpoint is string => !!endpoint)
+            .map((endpoint) => new URL(endpoint).href),
+        );
+        const defaultTrust = ctx.context.isTrustedOrigin.bind(ctx.context);
+        // SSO checks server-side URLs without settings. Browser redirect checks
+        // supply settings and retain Better Auth's normal origin rules.
+        const isTrustedOrigin: typeof defaultTrust = (url, settings) =>
+          (settings === undefined && endpoints.has(url)) || defaultTrust(url, settings);
+        return { context: { context: { isTrustedOrigin } } };
       }),
     },
   });
