@@ -7,9 +7,8 @@ const fetchMock = mock(
 );
 globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-const { fetchApi, fetchApiStream, clearSessionExpiry, getSessionExpiry } = await import(
-  '../../services/api/client'
-);
+const { fetchApi, fetchApiStream, clearSessionExpiry, getSessionExpiry, rotateSession } =
+  await import('../../services/api/client');
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -50,6 +49,95 @@ describe('services/api/client', () => {
       await fetchApi('/auth/me');
       expect(getSessionExpiry()).toBe(2000);
       expect(localStorage.getItem('praetor_auth_token')).toBeNull();
+    });
+
+    test('reports revocation for the current browser session from both API clients', async () => {
+      fetchMock.mockResolvedValueOnce(
+        buildResponse({
+          status: 204,
+          headers: { 'x-session-expires-at': '3000', 'x-session-idle-expires-at': '2000' },
+        }),
+      );
+      await fetchApi('/auth/activity');
+
+      const onSessionEnded = mock();
+      window.addEventListener('praetor-session-ended', onSessionEnded);
+      try {
+        for (const request of [fetchApi, fetchApiStream]) {
+          fetchMock.mockResolvedValueOnce(
+            buildResponse({ status: 401, json: () => ({ errorCode: 'session_revoked' }) }),
+          );
+          await expect(request('/protected')).rejects.toMatchObject({
+            status: 401,
+            errorCode: 'session_revoked',
+          });
+        }
+        expect(onSessionEnded).toHaveBeenCalledTimes(2);
+      } finally {
+        window.removeEventListener('praetor-session-ended', onSessionEnded);
+      }
+    });
+
+    test('ignores a revocation response from a previous browser session', async () => {
+      const sessionResponse = buildResponse({
+        status: 204,
+        headers: { 'x-session-expires-at': '3000', 'x-session-idle-expires-at': '2000' },
+      });
+      fetchMock.mockResolvedValueOnce(sessionResponse);
+      await fetchApi('/auth/activity');
+
+      const previousResponse = Promise.withResolvers<unknown>();
+      fetchMock.mockReturnValueOnce(previousResponse.promise);
+      const pendingRequest = fetchApi('/protected');
+      clearSessionExpiry();
+      fetchMock.mockResolvedValueOnce(sessionResponse);
+      await fetchApi('/auth/activity');
+
+      const onSessionEnded = mock();
+      window.addEventListener('praetor-session-ended', onSessionEnded);
+      try {
+        previousResponse.resolve(
+          buildResponse({ status: 401, json: () => ({ errorCode: 'session_revoked' }) }),
+        );
+        await expect(pendingRequest).rejects.toMatchObject({ status: 401 });
+        expect(onSessionEnded).not.toHaveBeenCalled();
+      } finally {
+        window.removeEventListener('praetor-session-ended', onSessionEnded);
+      }
+    });
+
+    test('waits for password rotation before reporting a revoked request', async () => {
+      fetchMock.mockResolvedValueOnce(
+        buildResponse({
+          status: 204,
+          headers: { 'x-session-expires-at': '3000', 'x-session-idle-expires-at': '2000' },
+        }),
+      );
+      await fetchApi('/auth/activity');
+
+      const onSessionEnded = mock();
+      window.addEventListener('praetor-session-ended', onSessionEnded);
+      try {
+        for (const succeeds of [true, false]) {
+          const replacement = Promise.withResolvers<void>();
+          const rotation = rotateSession(() => replacement.promise);
+          const rotationResult = rotation.catch((error: unknown) => error);
+          fetchMock.mockResolvedValueOnce(
+            buildResponse({ status: 401, json: () => ({ errorCode: 'session_revoked' }) }),
+          );
+          const revoked = fetchApi('/protected').catch((error: unknown) => error);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(onSessionEnded).not.toHaveBeenCalled();
+
+          if (succeeds) replacement.resolve();
+          else replacement.reject(new Error('Password change failed'));
+          await rotationResult;
+          expect(await revoked).toMatchObject({ status: 401 });
+          expect(onSessionEnded).toHaveBeenCalledTimes(succeeds ? 0 : 1);
+        }
+      } finally {
+        window.removeEventListener('praetor-session-ended', onSessionEnded);
+      }
     });
 
     test('omits Authorization header when no token is set', async () => {

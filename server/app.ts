@@ -4,6 +4,7 @@ import swagger from '@fastify/swagger';
 import dotenv from 'dotenv';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import rateLimit, { type errorResponseBuilderContext } from 'fastify-rate-limit';
+import { AUTH_COOKIE_PREFIX } from './auth/config.ts';
 import aiRoutes from './routes/ai.ts';
 import authRoutes from './routes/auth.ts';
 import brandingRoutes from './routes/branding.ts';
@@ -157,7 +158,12 @@ export const buildApp = async () => {
       },
       components: {
         securitySchemes: {
-          cookieAuth: { type: 'apiKey', in: 'cookie', name: 'praetor.session_token' },
+          cookieAuth: {
+            type: 'apiKey',
+            in: 'cookie',
+            name: `__Secure-${AUTH_COOKIE_PREFIX}.session_token`,
+            description: `Praetor browser session. Loopback HTTP uses ${AUTH_COOKIE_PREFIX}.session_token.`,
+          },
           bearerAuth: {
             type: 'http',
             scheme: 'bearer',

@@ -1,5 +1,7 @@
+import { getSessionCookie } from 'better-auth/cookies';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { authConfiguration, getAuth } from '../auth/betterAuth.ts';
+import { AUTH_COOKIE_PREFIX } from '../auth/config.ts';
 import { authHeaders, hasTrustedOrigin } from '../auth/http.ts';
 import * as authRepo from '../repositories/authRepo.ts';
 import * as generalSettingsRepo from '../repositories/generalSettingsRepo.ts';
@@ -47,17 +49,27 @@ export const getConfiguredSessionIdleTimeoutMinutes = async (): Promise<number> 
 
 type NonEmptyGuardArgs = [string, ...string[]];
 
-export const readBrowserSession = (request: FastifyRequest) =>
-  getAuth().api.getSession({ headers: authHeaders(request), query: { disableRefresh: true } });
+export const readBrowserSession = (headers: Headers) =>
+  getAuth().api.getSession({ headers, query: { disableRefresh: true } });
 
 export const checkBrowserAccess = async (
   request: FastifyRequest,
   reply: FastifyReply,
   options: { optional?: boolean } = {},
 ) => {
-  const identity = request.headers.cookie ? await readBrowserSession(request) : null;
+  const headers = request.headers.cookie ? authHeaders(request) : null;
+  const sessionCookie = headers && getSessionCookie(headers, { cookiePrefix: AUTH_COOKIE_PREFIX });
+  const identity = headers && sessionCookie ? await readBrowserSession(headers) : null;
   if (!identity) {
-    if (!options.optional) await reply.code(401).send({ error: 'Authentication required' });
+    if (!options.optional) {
+      await reply
+        .code(401)
+        .send(
+          sessionCookie
+            ? { error: 'Session revoked', errorCode: 'session_revoked' }
+            : { error: 'Authentication required' },
+        );
+    }
     return null;
   }
 
@@ -67,15 +79,14 @@ export const checkBrowserAccess = async (
     return null;
   }
 
-  if (
-    (user.authMethod === 'oidc' || user.authMethod === 'saml') &&
-    !authConfiguration().providers.some(
-      (provider) =>
-        provider.id === user.authProviderId &&
-        provider.protocol === user.authMethod &&
-        provider.issuer === user.authIssuer,
-    )
-  ) {
+  const isSso = user.authMethod === 'oidc' || user.authMethod === 'saml';
+  const provider = isSso
+    ? authConfiguration().providers.find(
+        ({ id, protocol, issuer }) =>
+          id === user.authProviderId && protocol === user.authMethod && issuer === user.authIssuer,
+      )
+    : undefined;
+  if (isSso && !provider) {
     await reply
       .code(403)
       .send({ error: 'Identity provider is unavailable', errorCode: 'session_expired' });
@@ -96,6 +107,7 @@ export const checkBrowserAccess = async (
   return {
     identity,
     user,
+    provider,
     expiresAt: activity.expiresAt,
     idleExpiresAt: new Date(activity.lastActivityAt.getTime() + idleMs),
   };
@@ -168,14 +180,19 @@ export const authenticateToken = async (request: FastifyRequest, reply: FastifyR
   const access = await checkBrowserAccess(request, reply);
   if (!access) return;
 
-  const { identity, user, expiresAt, idleExpiresAt } = access;
-  if (
-    !(await loadAuthenticatedUserContext(request, reply, user.id, {
-      user,
-      activeRole: identity.session.activeRole ?? undefined,
-    }))
-  )
-    return;
+  const { identity, user, provider, expiresAt, idleExpiresAt } = access;
+  const authenticatedUser = await loadAuthenticatedUserContext(request, reply, user.id, {
+    user,
+    activeRole: identity.session.activeRole ?? undefined,
+  });
+  if (!authenticatedUser) return;
+  if (provider) {
+    request.user = {
+      ...authenticatedUser,
+      authProviderId: provider.id,
+      authProviderName: provider.name,
+    };
+  }
 
   request.auth = {
     userId: user.id,

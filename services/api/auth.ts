@@ -1,7 +1,7 @@
 import { ssoClient } from '@better-auth/sso/client';
 import { createAuthClient } from 'better-auth/react';
 import type { PublicSsoProvider, User } from '../../types';
-import { ApiError, fetchApi } from './client';
+import { ApiError, fetchApi, rotateSession } from './client';
 
 const auth = createAuthClient({
   basePath: '/api/auth',
@@ -29,7 +29,9 @@ export const authApi = {
   signInWithSso: (providerId: string) =>
     fromAuth(auth.signIn.sso({ providerId, callbackURL: '/', errorCallbackURL: '/?ssoError=1' })),
   updatePassword: (currentPassword: string, newPassword: string) =>
-    fromAuth(auth.changePassword({ currentPassword, newPassword, revokeOtherSessions: true })),
+    rotateSession(() =>
+      fromAuth(auth.changePassword({ currentPassword, newPassword, revokeOtherSessions: true })),
+    ),
   me: () => fetchApi<User>('/auth/me'),
   recordActivity: () => fetchApi<void>('/auth/activity', { method: 'POST' }),
   switchRole: (roleId: string) =>

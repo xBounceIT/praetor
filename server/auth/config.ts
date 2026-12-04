@@ -6,6 +6,7 @@ import {
 } from '../utils/runtimeConfig.ts';
 
 export const AUTH_BASE_PATH = '/api/auth';
+export const AUTH_COOKIE_PREFIX = 'praetor';
 export const MIN_PASSWORD_LENGTH = 12;
 export const MAX_PASSWORD_LENGTH = 128;
 

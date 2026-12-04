@@ -39,6 +39,8 @@ const protectedDocumentation = (summary: string) => ({
   tags: ['auth'],
   summary,
   security: browserSecurity,
+  description:
+    'A revoked browser session cookie returns 401 with `errorCode: session_revoked`. An inactive browser session returns 401 with `errorCode: session_expired`.',
 });
 const publicDocumentation = (summary: string) => ({
   tags: ['auth'],
@@ -139,7 +141,7 @@ export default async function (fastify: FastifyInstance) {
         });
       }
       if (!(await authRepo.setActiveRole(sessionId, roleId))) {
-        return reply.code(401).send({ error: 'Session expired' });
+        return reply.code(401).send({ error: 'Session expired', errorCode: 'session_revoked' });
       }
       const previousRole = user.role;
       request.user = { ...user, role: roleId, permissions: await getRolePermissions(roleId) };
@@ -225,7 +227,7 @@ export default async function (fastify: FastifyInstance) {
           });
         } else {
           const signingOut = path === '/sign-out' && request.headers.cookie;
-          if (signingOut) actorId = (await readBrowserSession(request))?.user.id;
+          if (signingOut) actorId = (await readBrowserSession(authRequest.headers))?.user.id;
           if (signingOut && actorId) {
             const userId = actorId;
             response = await withDbTransaction(async (tx) => {

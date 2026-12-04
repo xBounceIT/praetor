@@ -16,10 +16,10 @@ bun install --cwd server --frozen-lockfile
 
 Frontend and backend are run in different Bun processes because their preloads differ. The full
 frontend run keeps the two suites with incompatible global fetch/module mocks in the existing
-isolated batch. The long sales quote flows have their own process and a targeted 15-second
-test timeout: a timed-out React update must not leave unrelated component tests with an
-unfinished `act` scope. New tests should use scoped mocks or fixtures and assert outputs, not whether an
-implementation calls a particular helper. The offline job excludes PostgreSQL tests. Run those separately using a disposable loopback database.
+isolated batch. The shared suite and both separately run client quote suites allow 15 seconds per
+test. The quote suites run in separate processes so a slow React update cannot leave unrelated
+component tests with an unfinished `act` scope. Use scoped mocks or fixtures in new tests and
+assert observable outputs. Run the PostgreSQL tests separately using a disposable loopback database.
 
 ## Real PostgreSQL checks
 

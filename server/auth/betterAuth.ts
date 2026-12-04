@@ -10,6 +10,7 @@ import * as usersRepo from '../repositories/usersRepo.ts';
 import { logAudit } from '../utils/audit.ts';
 import {
   AUTH_BASE_PATH,
+  AUTH_COOKIE_PREFIX,
   isValidPassword,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
@@ -89,7 +90,7 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
       encryptOAuthTokens: true,
     },
     advanced: {
-      cookiePrefix: 'praetor',
+      cookiePrefix: AUTH_COOKIE_PREFIX,
       useSecureCookies: secureCookies,
       defaultCookieAttributes: { httpOnly: true, sameSite: 'lax', path: '/' },
       ipAddress: { ipAddressHeaders: ['x-praetor-client-ip'] },
@@ -195,6 +196,7 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
                 ...session,
                 createdAt,
                 expiresAt,
+                activeRole: previous?.activeRole ?? session.activeRole,
               },
             };
           },

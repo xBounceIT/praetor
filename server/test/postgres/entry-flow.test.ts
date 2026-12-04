@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../app.ts';
 import { authConfiguration, provisionAuthUser } from '../../auth/betterAuth.ts';
@@ -161,6 +161,10 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     } finally {
       await pool.end();
     }
+  });
+
+  beforeEach(async () => {
+    await db.delete(authRateLimit);
   });
 
   async function request<Body = unknown>(
@@ -352,6 +356,47 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     expect((await request('/api/auth/activity', { method: 'POST', headers })).status).toBe(401);
   });
 
+  test('keeps the active role when changing a password and reports revoked sessions', async () => {
+    await db.insert(userRoles).values({ userId: ownerId, roleId: reviewerRole });
+    try {
+      const current = await signIn(ownerId);
+      const other = await signIn(ownerId);
+      const switched = await request('/api/auth/switch-role', {
+        method: 'POST',
+        headers: current,
+        payload: { roleId: reviewerRole },
+      });
+      expect(switched.status).toBe(200);
+      const newPassword = `${password} updated`;
+      const changed = await request('/api/auth/change-password', {
+        method: 'POST',
+        headers: current,
+        payload: { currentPassword: password, newPassword },
+      });
+      expect(changed.status).toBe(200);
+      const replacement = cookie(changed.cookies);
+      try {
+        const me = await request('/api/auth/me', { headers: replacement });
+        expect(me.status).toBe(200);
+        expect(me.body).toMatchObject({ role: reviewerRole });
+        const revoked = await request('/api/notifications', { headers: other });
+        expect(revoked.status).toBe(401);
+        expect(revoked.body).toMatchObject({ errorCode: 'session_revoked' });
+      } finally {
+        const restored = await request('/api/auth/change-password', {
+          method: 'POST',
+          headers: replacement,
+          payload: { currentPassword: newPassword, newPassword: password },
+        });
+        expect(restored.status).toBe(200);
+      }
+    } finally {
+      await db
+        .delete(userRoles)
+        .where(and(eq(userRoles.userId, ownerId), eq(userRoles.roleId, reviewerRole)));
+    }
+  });
+
   test('publishes only configured provider labels and protects administration and sign-out', async () => {
     const providers = await request('/api/auth/providers');
     expect(providers.body).toEqual([
@@ -427,7 +472,6 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
   });
 
   test('signs in directly and leaves retired authentication endpoints unregistered', async () => {
-    await db.delete(authRateLimit);
     const signedIn = await request('/api/auth/sign-in/email', {
       method: 'POST',
       payload: { email: loginEmail(ownerId), password },

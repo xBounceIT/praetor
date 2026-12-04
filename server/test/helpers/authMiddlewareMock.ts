@@ -7,8 +7,10 @@
 // Used in route tests via `installAuthMiddlewareMock()` in `beforeAll`.
 
 import { mock } from 'bun:test';
+import { getSessionCookie } from 'better-auth/cookies';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import * as actualBetterAuth from '../../auth/betterAuth.ts';
+import { AUTH_COOKIE_PREFIX } from '../../auth/config.ts';
 import * as realMiddleware from '../../middleware/auth.ts';
 import * as actualAuthRepo from '../../repositories/authRepo.ts';
 import * as realGeneralSettingsRepo from '../../repositories/generalSettingsRepo.ts';
@@ -39,7 +41,9 @@ export const installAuthMiddlewareMock = () => {
     getAuth: () => ({
       api: {
         getSession: async ({ headers }: { headers: Headers }) => {
-          const fixture = getSessionFixture(headers.get('cookie') ?? '');
+          const fixture = getSessionFixture(
+            getSessionCookie(headers, { cookiePrefix: AUTH_COOKIE_PREFIX }) ?? '',
+          );
           return fixture
             ? {
                 session: {
@@ -67,7 +71,7 @@ export const installAuthMiddlewareMock = () => {
       const fixture = request.headers.authorization?.slice('Bearer '.length);
       if (fixture && getSessionFixture(fixture)) {
         delete request.headers.authorization;
-        request.headers.cookie = fixture;
+        request.headers.cookie = `${AUTH_COOKIE_PREFIX}.session_token=${fixture}`;
         request.headers.origin ??= actualBetterAuth.authConfiguration().origin;
       }
       return middlewareSnap.authenticateToken(request, reply);

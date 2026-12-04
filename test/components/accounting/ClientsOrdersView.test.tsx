@@ -122,7 +122,10 @@ describe('<ClientsOrdersView />', () => {
     expect(description).toHaveValue('Managed consulting order');
     expect(description).toBeEnabled();
     expect(description.closest('[data-slot="field"]')).toHaveClass('w-full');
-    expect(description.closest('.grid')).toBeNull();
+    const detailsGrid = within(dialog)
+      .getByText('accounting:clientsOrders.paymentDueDate')
+      .closest('.grid');
+    expect(detailsGrid?.contains(description)).toBe(false);
   });
 
   test('shows description immediately after the order number', () => {

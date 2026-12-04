@@ -148,6 +148,7 @@ export function useAuth(opts: UseAuthOptions = {}) {
   useEffect(() => {
     if (!currentUser) return;
     const sessionEnded = (event: Event) => {
+      if (logoutStartedRef.current) return;
       const code = (event as CustomEvent<string>).detail;
       clearSessionExpiry();
       setCurrentUser(null);

@@ -57,13 +57,17 @@ Use this when you have the repository checked out and want local builds.
 
 ```bash
 cp .env.example .env
+```
+
+For loopback development, set `NODE_ENV=development` and `BETTER_AUTH_URL=http://localhost:3000`
+in `.env`. Set a unique `POSTGRES_PASSWORD`, independent generated values for `BETTER_AUTH_SECRET`
+and `ENCRYPTION_KEY`, and the one-time `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`.
+
+```bash
 docker compose up -d --build
 ```
 
-Before startup, replace `POSTGRES_PASSWORD` in `.env` with a unique generated value.
-Compose refuses an unset value, and the backend always requires an explicit database password.
-Outside explicit local development or test runtimes, it also rejects published defaults and
-placeholders.
+Open the configured origin and sign in with the bootstrap administrator's email and password.
 
 The bundled database now targets fresh PostgreSQL 18 installs and pins `PGDATA` to the
 official PG18 container layout. Do not point this compose file at an existing PostgreSQL 17

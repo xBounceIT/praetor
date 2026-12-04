@@ -20,6 +20,8 @@ declare module 'fastify' {
       role: string;
       avatarInitials: string;
       authMethod?: 'local' | 'oidc' | 'saml';
+      authProviderId?: string;
+      authProviderName?: string;
       permissions: string[];
     };
   }
