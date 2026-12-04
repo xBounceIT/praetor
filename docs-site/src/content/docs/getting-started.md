@@ -49,7 +49,7 @@ Le viste condivise sono gestite dagli endpoint `GET/POST/PUT/DELETE /api/views/*
 
 ## Impostazioni personali
 
-Apri il menu in fondo alla barra laterale, dove compaiono il tuo nome e il tuo ruolo, per accedere alle impostazioni, consultare la documentazione o cambiare ruolo se hai più profili. Per uscire, usa il pulsante accanto al menu. Quando la barra laterale è compressa, trovi il comando per uscire nel menu utente. Il pulsante nella parte superiore della barra laterale la comprime o la espande. Su uno schermo piccolo, aprila dal pulsante in alto a sinistra. Puoi cambiare lingua e tema dalle impostazioni.
+Apri il menu in fondo alla barra laterale, dove compaiono il tuo nome e il tuo ruolo, per accedere alle impostazioni, consultare la documentazione, cambiare ruolo se hai più profili o uscire. Quando la barra laterale è compressa, apri lo stesso menu dall’avatar. Il pulsante nella parte superiore della barra laterale la comprime o la espande. Su uno schermo piccolo, aprila dal pulsante in alto a sinistra. Puoi cambiare lingua e tema dalle impostazioni.
 
 Se il logout dal server non può essere confermato, Praetor cancella comunque la sessione locale e mostra un avviso perché le altre sessioni Praetor e quella presso il provider di identità, se usato, potrebbero essere ancora attive. Prima di accedere di nuovo, chiudi il browser o esci direttamente dal provider, soprattutto su un dispositivo condiviso.
 

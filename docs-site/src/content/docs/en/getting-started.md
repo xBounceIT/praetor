@@ -49,7 +49,7 @@ Shared views are backed by the `GET/POST/PUT/DELETE /api/views/*` endpoints docu
 
 ## Personal settings
 
-Open the menu with your name and role at the bottom of the sidebar to access settings, read the documentation, or switch roles if you have multiple profiles. Use the button next to the account menu to sign out. In the collapsed sidebar, sign out from the account menu. Use the button at the top of the sidebar to collapse or expand it. On a small screen, open the sidebar with the button at the top left. Language and appearance preferences are in settings.
+Open the menu with your name and role at the bottom of the sidebar to access settings, read the documentation, switch roles if you have multiple profiles, or sign out. In the collapsed sidebar, use the avatar to open the same menu. Use the button at the top of the sidebar to collapse or expand it. On a small screen, open the sidebar with the button at the top left. Language and appearance preferences are in settings.
 
 If server logout cannot be confirmed, Praetor still clears the local session and displays a warning because other Praetor sessions and the identity-provider session, if used, may remain active. Before signing in again, close the browser or sign out directly from the provider, especially on a shared device.
 

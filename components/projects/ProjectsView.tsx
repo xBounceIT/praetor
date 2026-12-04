@@ -3,6 +3,7 @@ import type React from 'react';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { PageTabsBar } from '@/components/shared/PageTabsBar';
 import { Button } from '@/components/ui/button';
 import {
   Field,
@@ -12,7 +13,7 @@ import {
   RequiredMark,
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useBillingFrequencyOptions, useBillingTypeOptions } from '@/hooks/useBillingOptions';
@@ -1670,46 +1671,56 @@ const ProjectAssignmentDialog: React.FC<{ controller: ProjectsController }> = ({
   />
 );
 
-const ProjectsTabs: React.FC<{ controller: ProjectsController }> = ({ controller }) => (
-  <Tabs
-    value={controller.selectedTab}
-    onValueChange={controller.handleTabChange}
-    className="space-y-6"
-  >
-    <TabsList
-      variant="line"
-      className="w-full justify-start overflow-x-auto overflow-y-hidden border-b px-0"
+const ProjectsTabs: React.FC<{ controller: ProjectsController }> = ({ controller }) => {
+  const [taskActionOutlet, setTaskActionOutlet] = useState<HTMLDivElement | null>(null);
+
+  return (
+    <Tabs
+      value={controller.selectedTab}
+      onValueChange={controller.handleTabChange}
+      className="space-y-6"
     >
-      {controller.canViewCommissions && (
-        <TabsTrigger value="commissions" className="flex-none rounded-none pb-3">
-          <Folder className="size-4" aria-hidden="true" />
-          {controller.t('projects:tabs.commissions')}
-        </TabsTrigger>
-      )}
+      <PageTabsBar
+        actionRef={setTaskActionOutlet}
+        action={
+          controller.selectedTab === 'commissions' &&
+          controller.canViewCommissions &&
+          controller.canCreateProjects && (
+            <HeaderAddButton onClick={controller.openAddModal}>
+              {controller.t('projects:projects.addProject')}
+            </HeaderAddButton>
+          )
+        }
+      >
+        {controller.canViewCommissions && (
+          <TabsTrigger value="commissions" className="flex-none rounded-none">
+            <Folder className="size-4" aria-hidden="true" />
+            {controller.t('projects:tabs.commissions')}
+          </TabsTrigger>
+        )}
+        {controller.canViewTasks && (
+          <TabsTrigger value="tasks" className="flex-none rounded-none">
+            <ListChecks className="size-4" aria-hidden="true" />
+            {controller.t('projects:tabs.tasks')}
+          </TabsTrigger>
+        )}
+      </PageTabsBar>
+      {controller.canViewCommissions && <ProjectsCommissionsTab controller={controller} />}
       {controller.canViewTasks && (
-        <TabsTrigger value="tasks" className="flex-none rounded-none pb-3">
-          <ListChecks className="size-4" aria-hidden="true" />
-          {controller.t('projects:tabs.tasks')}
-        </TabsTrigger>
+        <ProjectsTasksTab
+          controller={controller}
+          actionOutlet={controller.selectedTab === 'tasks' ? taskActionOutlet : null}
+        />
       )}
-    </TabsList>
-    {controller.canViewCommissions && <ProjectsCommissionsTab controller={controller} />}
-    {controller.canViewTasks && <ProjectsTasksTab controller={controller} />}
-  </Tabs>
-);
+    </Tabs>
+  );
+};
 
 const ProjectsCommissionsTab: React.FC<{ controller: ProjectsController }> = ({ controller }) => (
   <TabsContent value="commissions" className="mt-0 space-y-8">
     <PageHeader
       title={controller.t('projects:projects.title')}
       subtitle={controller.t('projects:projects.subtitle')}
-      actions={
-        controller.canCreateProjects && (
-          <HeaderAddButton onClick={controller.openAddModal}>
-            {controller.t('projects:projects.addProject')}
-          </HeaderAddButton>
-        )
-      }
     />
     <StandardTable<Project>
       title={controller.t('projects:projects.projectsDirectory')}
@@ -1727,7 +1738,10 @@ const ProjectsCommissionsTab: React.FC<{ controller: ProjectsController }> = ({ 
   </TabsContent>
 );
 
-const ProjectsTasksTab: React.FC<{ controller: ProjectsController }> = ({ controller }) => (
+const ProjectsTasksTab: React.FC<{
+  controller: ProjectsController;
+  actionOutlet: HTMLDivElement | null;
+}> = ({ controller, actionOutlet }) => (
   <TabsContent value="tasks" className="mt-0">
     <TasksView
       tasks={controller.tasks}
@@ -1737,6 +1751,7 @@ const ProjectsTasksTab: React.FC<{ controller: ProjectsController }> = ({ contro
       users={controller.users}
       roles={controller.roles}
       currency={controller.currency}
+      actionOutlet={actionOutlet}
       onAddTask={controller.onAddTask}
       onUpdateTask={controller.onUpdateTask}
       onDeleteTask={controller.onDeleteTask}

@@ -1,4 +1,4 @@
-import { BookOpen, Check, ChevronDown, LogOut, Settings, ShieldCheck } from 'lucide-react';
+import { BookOpen, Check, ChevronsUpDown, LogOut, Settings, ShieldCheck } from 'lucide-react';
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
@@ -19,7 +19,6 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar';
-import { cn } from '@/lib/utils';
 import type { Role, User } from '@/types';
 
 interface NavUserProps {
@@ -47,22 +46,24 @@ function UserIdentityBlock({ user, roleLabel, context = 'sidebar' }: UserIdentit
 
   return (
     <>
-      <Avatar className={cn('shrink-0 rounded-full', isPopover ? 'size-8' : 'size-6')}>
-        <AvatarFallback className="rounded-full bg-sidebar-accent text-sm leading-[var(--text-sm--line-height)] font-semibold text-sidebar-foreground">
+      <Avatar className="size-8 rounded-lg">
+        <AvatarFallback className="rounded-lg bg-sidebar-accent text-sm leading-[var(--text-sm--line-height)] font-semibold text-sidebar-foreground">
           {user.avatarInitials}
         </AvatarFallback>
       </Avatar>
       <div
-        className={`grid min-w-0 flex-1 text-start ${
+        className={`grid flex-1 text-left text-sm leading-[var(--text-sm--line-height)] ${
           isPopover
-            ? 'text-sm text-popover-foreground'
-            : 'text-xs text-sidebar-foreground group-data-[collapsible=icon]:hidden'
+            ? 'text-popover-foreground'
+            : 'text-sidebar-foreground group-data-[state=open]/menu-button:text-sidebar-accent-foreground'
         }`}
       >
         <span className="truncate font-medium">{user.name}</span>
         <span
-          className={`truncate ${
-            isPopover ? 'text-muted-foreground' : 'text-sidebar-foreground/80'
+          className={`truncate text-sm leading-[var(--text-sm--line-height)] ${
+            isPopover
+              ? 'text-muted-foreground'
+              : 'text-sidebar-foreground/80 group-data-[state=open]/menu-button:text-sidebar-accent-foreground/80'
           }`}
         >
           {roleLabel}
@@ -71,9 +72,6 @@ function UserIdentityBlock({ user, roleLabel, context = 'sidebar' }: UserIdentit
     </>
   );
 }
-
-const pillClassName =
-  'rounded-full bg-sidebar-foreground/5 text-sidebar-foreground hover:bg-sidebar-foreground/10';
 
 export function NavUser({
   user,
@@ -88,44 +86,30 @@ export function NavUser({
   onLogout,
   onSwitchRole,
 }: NavUserProps) {
-  const { isMobile, state, setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
   const availableRoles = user.availableRoles ?? roles;
   const canSwitchRole = availableRoles.length > 1;
-  const isCompact = !isMobile && state === 'collapsed';
-  const selectAction = (action: () => void) => {
-    action();
+  const closeMobileSidebar = () => {
     if (isMobile) setOpenMobile(false);
   };
-  const accountLabel = `${user.name}, ${roleLabel}`;
 
   return (
-    <SidebarMenu className="flex-row items-center gap-2">
-      <SidebarMenuItem className="min-w-0 flex-1">
+    <SidebarMenu>
+      <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
-              aria-label={accountLabel}
-              tooltip={
-                isMobile
-                  ? undefined
-                  : {
-                      children: accountLabel,
-                      hidden: false,
-                      side: state === 'collapsed' ? 'right' : 'top',
-                    }
-              }
-              className={cn(
-                pillClassName,
-                'h-10 px-2 py-0 data-[state=open]:bg-sidebar-foreground/10 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!',
-              )}
+              aria-label={`${user.name}, ${roleLabel}`}
+              size="lg"
+              className="group/menu-button text-sidebar-foreground focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground [&>svg]:text-sidebar-foreground/70 data-[state=open]:[&>svg]:text-sidebar-accent-foreground/70"
             >
               <UserIdentityBlock user={user} roleLabel={roleLabel} />
-              <ChevronDown className="text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden" />
+              <ChevronsUpDown className="ml-auto size-4" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent
             className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg border border-border outline-none"
-            side={isMobile ? 'top' : 'right'}
+            side={isMobile ? 'bottom' : 'right'}
             align="end"
             sideOffset={4}
           >
@@ -150,7 +134,9 @@ export function NavUser({
                           key={role.id}
                           disabled={isActive}
                           onSelect={() => {
-                            if (!isActive) selectAction(() => onSwitchRole(role.id));
+                            if (isActive) return;
+                            onSwitchRole(role.id);
+                            closeMobileSidebar();
                           }}
                         >
                           <span className="truncate">{role.name}</span>
@@ -161,39 +147,39 @@ export function NavUser({
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
               )}
-              <DropdownMenuItem onSelect={() => selectAction(onSettings)}>
+              <DropdownMenuItem
+                onSelect={() => {
+                  onSettings();
+                  closeMobileSidebar();
+                }}
+              >
                 <Settings />
                 <span>{settingsLabel}</span>
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => selectAction(onDocumentation)}>
+              <DropdownMenuItem
+                onSelect={() => {
+                  onDocumentation();
+                  closeMobileSidebar();
+                }}
+              >
                 <BookOpen />
                 <span>{documentationLabel}</span>
               </DropdownMenuItem>
             </DropdownMenuGroup>
-            {isCompact && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onSelect={onLogout}>
-                  <LogOut />
-                  <span>{logoutLabel}</span>
-                </DropdownMenuItem>
-              </>
-            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => {
+                onLogout();
+                closeMobileSidebar();
+              }}
+            >
+              <LogOut />
+              <span>{logoutLabel}</span>
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
-      {!isCompact && (
-        <SidebarMenuItem className="shrink-0">
-          <SidebarMenuButton
-            aria-label={logoutLabel}
-            tooltip={isMobile ? undefined : { children: logoutLabel, hidden: false, side: 'top' }}
-            className={cn(pillClassName, 'size-10 justify-center p-0')}
-            onClick={() => selectAction(onLogout)}
-          >
-            <LogOut />
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      )}
     </SidebarMenu>
   );
 }

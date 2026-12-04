@@ -570,20 +570,14 @@ describe('<Layout />', () => {
     expect(onViewChange).toHaveBeenCalledWith('docs');
   });
 
-  test('keeps only the account and logout buttons in the expanded footer', async () => {
+  test('keeps logout in the keyboard-accessible account menu when expanded or collapsed', async () => {
     const onViewChange = mock(() => {});
     const onLogout = mock(() => {});
     const user = userEvent.setup();
     const { container } = renderLayout({ onViewChange, onLogout });
     const footer = container.querySelector('[data-slot="sidebar-footer"]') as HTMLElement;
     const account = within(footer).getByRole('button', { name: /Test User/ });
-    const logout = within(footer).getByRole('button', { name: 'menu.logout' });
-
-    expect(
-      within(footer)
-        .getAllByRole('button')
-        .map((button) => button.getAttribute('aria-label')),
-    ).toEqual(['Test User, hr:roles.manager', 'menu.logout']);
+    expect(within(footer).getAllByRole('button')).toEqual([account]);
     act(() => account.focus());
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('menuitem', { name: 'menu.settings' })).toBeVisible();
@@ -591,18 +585,18 @@ describe('<Layout />', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(account).toHaveFocus());
 
-    await user.tab();
-    expect(logout).toHaveFocus();
     await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('menuitem', { name: 'menu.logout' }));
     expect(onLogout).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
     await user.click(account);
+    expect(await screen.findByRole('menuitem', { name: 'menu.logout' })).toBeVisible();
     await user.click(await screen.findByRole('menuitem', { name: 'menu.settings' }));
     expect(onViewChange).toHaveBeenLastCalledWith('settings');
   });
 
-  test('mobile account shortcuts remain available after collapsing on desktop', async () => {
+  test('mobile account menu retains logout after collapsing on desktop', async () => {
     localStorage.setItem(THEME_STORAGE_KEY, 'dark');
     const onViewChange = mock(() => {});
     const user = userEvent.setup();
@@ -616,8 +610,9 @@ describe('<Layout />', () => {
 
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.queryByRole('button', { name: 'menu.settings' })).toBeNull();
-    expect(dialog.getByRole('button', { name: 'menu.logout' })).toBeVisible();
+    expect(dialog.queryByRole('button', { name: 'menu.logout' })).toBeNull();
     await user.click(dialog.getByRole('button', { name: /Test User/ }));
+    expect(await screen.findByRole('menuitem', { name: 'menu.logout' })).toBeVisible();
     await user.click(await screen.findByRole('menuitem', { name: 'menu.settings' }));
     expect(onViewChange).toHaveBeenCalledWith('settings');
     expect(screen.queryByRole('dialog')).toBeNull();
