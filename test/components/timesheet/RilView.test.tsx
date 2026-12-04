@@ -541,8 +541,10 @@ describe('<RilView />', () => {
     });
 
     test('flushes the pending draft edit when switching month', async () => {
+      // Give this test its own month so a late autosave from another test cannot match.
+      setSystemTime(new Date('2026-09-15T12:00:00Z'));
       api.entries.listPage.mockResolvedValue({
-        entries: [entry({ date: '2026-05-04', duration: 8 })],
+        entries: [entry({ date: '2026-09-04', duration: 8 })],
         nextCursor: null,
       });
 
@@ -556,18 +558,19 @@ describe('<RilView />', () => {
       // Editing arms the debounce and shows the saving status.
       expect(screen.getByText('ril.draft.saving')).toBeInTheDocument();
 
-      // Switching months flushes the outgoing month's (May) pending edit before loading the new
+      // Switching months flushes the outgoing month's pending edit before loading the new
       // one, so the in-progress edit is never lost mid-debounce.
       fireEvent.click(screen.getByLabelText('ril.month'));
-      fireEvent.click(screen.getByRole('option', { name: 'June' }));
+      fireEvent.click(screen.getByRole('option', { name: 'October' }));
 
       await waitFor(() =>
-        expect(api.rilDrafts.save.mock.calls.some((call) => call[0] === '2026-05')).toBe(true),
+        expect(api.rilDrafts.save).toHaveBeenCalledWith(
+          '2026-09',
+          expect.objectContaining({ '4': expect.objectContaining({ exit: '17:00' }) }),
+          'u1',
+          [4],
+        ),
       );
-      const mayCall = api.rilDrafts.save.mock.calls.find((call) => call[0] === '2026-05');
-      expect(mayCall?.[2]).toBe('u1');
-      expect(mayCall?.[3]).toEqual([4]);
-      expect(mayCall?.[1]['4']).toMatchObject({ exit: '17:00' });
     });
 
     test('autosaves manual overtime edits with changedDays after the debounce window elapses', async () => {
