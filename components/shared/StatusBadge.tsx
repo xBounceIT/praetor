@@ -37,7 +37,6 @@ export type StatusType =
   | 'role_custom'
   | 'role_user'
   | 'auth_local'
-  | 'auth_ldap'
   | 'auth_oidc'
   | 'auth_saml';
 
@@ -227,11 +226,7 @@ const STATUS_BADGE_STYLES: Record<
       'bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800/60 dark:text-zinc-300 dark:border-zinc-700',
     icon: 'fa-database',
   },
-  auth_ldap: {
-    container:
-      'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-900',
-    icon: 'fa-sitemap',
-  },
+
   auth_oidc: {
     container:
       'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-900',

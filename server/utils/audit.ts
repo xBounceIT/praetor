@@ -18,8 +18,6 @@ export const AUDIT_ENTITY_TYPES = [
   'client_quote',
   'email_config',
   'invoice',
-  'ldap',
-  'ldap_config',
   'mcp_token',
   'notification',
   'product',
@@ -38,7 +36,6 @@ export const AUDIT_ENTITY_TYPES = [
   'saved_view',
   'settings',
   'siem_config',
-  'sso_provider',
   'supplier',
   'supplier_invoice',
   'supplier_order',
@@ -82,7 +79,7 @@ const SENSITIVE_AUDIT_FIELDS = new Set([
 ]);
 
 export interface AuditLogParams {
-  request: FastifyRequest;
+  request: Pick<FastifyRequest, 'ip' | 'user'>;
   action: string;
   entityType?: string;
   entityId?: string;

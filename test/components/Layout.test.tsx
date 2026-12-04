@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type React from 'react';
 import type { Role, User } from '../../types';
@@ -58,6 +58,8 @@ window.matchMedia = (media: string) =>
   }) as MediaQueryList;
 
 const Layout = (await import('../../components/Layout')).default;
+const DocsHubView = (await import('../../components/docs/DocsHubView')).default;
+const { PageHeader } = await import('../../components/shared/PageHeader');
 
 const mockUser: User = {
   id: 'u1',
@@ -76,7 +78,7 @@ const mockUser: User = {
 const mockRoles: Role[] = [];
 const aiReportingViewPermission = buildPermission('reports.ai_reporting', 'view');
 
-const renderLayout = (props?: Partial<React.ComponentProps<typeof Layout>>) =>
+const renderLayout = ({ children, ...props }: Partial<React.ComponentProps<typeof Layout>> = {}) =>
   render(
     <Layout
       activeView="timesheets/tracker"
@@ -87,7 +89,7 @@ const renderLayout = (props?: Partial<React.ComponentProps<typeof Layout>>) =>
       roles={mockRoles}
       {...props}
     >
-      <div>content</div>
+      {children ?? <div>content</div>}
     </Layout>,
   );
 
@@ -99,14 +101,72 @@ describe('<Layout />', () => {
     document.documentElement.classList.remove('dark');
   });
 
-  test('header sits at z-40 so it paints above the table sticky-right cells (z-20)', () => {
-    const { container } = renderLayout();
+  test('renders the Docs heading outside the page canvas with the links inside', () => {
+    const { container } = renderLayout({ activeView: 'docs', children: <DocsHubView /> });
+    const header = container.querySelector('header') as HTMLElement;
+    const canvas = container.querySelector('[data-slot="page-canvas"]') as HTMLElement;
 
-    const header = container.querySelector('header');
-    expect(header).not.toBeNull();
-    const classes = header?.className.split(/\s+/) ?? [];
-    expect(classes).toContain('z-40');
-    expect(classes).not.toContain('z-20');
+    expect(within(header).getByRole('heading', { level: 1, name: 'docsHub.title' })).toBeVisible();
+    expect(within(canvas).queryByRole('heading', { level: 1 })).toBeNull();
+    expect(within(canvas).getAllByRole('link')).toHaveLength(2);
+    expect(within(canvas).getByRole('link', { name: 'Backend' })).toHaveAttribute(
+      'href',
+      '/docs/api',
+    );
+    expect(within(canvas).getByRole('link', { name: 'App' })).toHaveAttribute(
+      'href',
+      '/docs/index.html',
+    );
+  });
+
+  test('keeps a tabless primary action in the canvas and clears its row on navigation', () => {
+    const onCreate = mock(() => {});
+    const props = {
+      currentUser: mockUser,
+      onViewChange: () => {},
+      onLogout: () => {},
+      onSwitchRole: () => {},
+      roles: mockRoles,
+    };
+    const { container, rerender } = render(
+      <Layout {...props} activeView="crm/clients">
+        <PageHeader
+          title="Clients"
+          subtitle="Manage clients"
+          primaryAction={
+            <button type="button" onClick={onCreate}>
+              Add Client
+            </button>
+          }
+        />
+        <p>Clients directory</p>
+      </Layout>,
+    );
+    const header = within(container.querySelector('main > header') as HTMLElement);
+    const scroll = container.querySelector('[data-slot="page-scroll"]') as HTMLDivElement;
+    const scrollTo = mock(() => {});
+    scroll.scrollTo = scrollTo;
+
+    expect(header.getByRole('heading', { name: 'Clients', level: 1 })).toBeVisible();
+    expect(header.getByText('Manage clients')).toBeVisible();
+    expect(header.queryByRole('button', { name: 'Add Client' })).toBeNull();
+    expect(within(scroll).queryByRole('tablist')).toBeNull();
+    const addClient = within(scroll).getByRole('button', { name: 'Add Client' });
+    expect(addClient.closest('[data-slot="page-action-row"]')).not.toBeNull();
+    fireEvent.click(addClient);
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    expect(within(scroll).getByText('Clients directory')).toBeVisible();
+
+    rerender(
+      <Layout {...props} activeView="docs">
+        <DocsHubView />
+      </Layout>,
+    );
+
+    expect(header.getByRole('heading', { name: 'docsHub.title', level: 1 })).toBeVisible();
+    expect(scroll.querySelector('[data-slot="page-action-row"]')).toBeNull();
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
   });
 
   test('renders the shadcn sidebar shell and active menu state', () => {
@@ -152,7 +212,7 @@ describe('<Layout />', () => {
     const main = container.querySelector('[data-slot="sidebar-inset"]');
     expect(main?.hasAttribute('data-shadcn-theme-scope')).toBe(true);
     expect(main?.className).toContain('shadcn-theme-bridge');
-    expect(main?.className).toContain('text-foreground');
+    expect(main?.querySelector('[data-slot=page-canvas]')?.className).toContain('text-foreground');
     await waitFor(() => expect(main?.getAttribute('data-shadcn-theme')).toBe('dark'));
   });
 
@@ -221,7 +281,7 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     const { container } = renderLayout();
 
-    const trigger = screen.getByRole('button', { name: 'TU Test User hr:roles.manager' });
+    const trigger = screen.getByRole('button', { name: 'Test User, hr:roles.manager' });
     await user.click(trigger);
     await screen.findByRole('menu');
 
@@ -244,7 +304,7 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     renderLayout();
 
-    const trigger = screen.getByRole('button', { name: 'TU Test User hr:roles.manager' });
+    const trigger = screen.getByRole('button', { name: 'Test User, hr:roles.manager' });
     await user.click(trigger);
     await screen.findByRole('menu');
 
@@ -268,12 +328,17 @@ describe('<Layout />', () => {
 
     expect(sidebar).not.toBeNull();
     expect(trigger).not.toBeNull();
+    expect(sidebar.contains(trigger)).toBe(true);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(sidebar.getAttribute('data-state')).toBe('expanded');
 
     fireEvent.click(trigger);
 
     expect(sidebar.getAttribute('data-state')).toBe('collapsed');
     expect(sidebar.getAttribute('data-collapsible')).toBe('icon');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(trigger);
+    expect(sidebar.getAttribute('data-state')).toBe('expanded');
   });
 
   test('page title for projects/detail uses titles.projectDetail, not the CSS-capitalized URL slug', () => {
@@ -289,7 +354,7 @@ describe('<Layout />', () => {
       },
     });
 
-    const header = document.querySelector('header h2');
+    const header = document.querySelector('header h1');
     expect(header).not.toBeNull();
     expect(header?.textContent).toBe('titles.projectDetail');
     // Guard against re-introducing the slug fallback: the old behaviour produced
@@ -498,7 +563,7 @@ describe('<Layout />', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
     expect(screen.getByRole('dialog')).toBeDefined();
 
-    await user.click(screen.getByRole('button', { name: 'TU Test User hr:roles.manager' }));
+    await user.click(screen.getByRole('button', { name: 'Test User, hr:roles.manager' }));
     await user.click(await screen.findByRole('menuitem', { name: 'menu.settings' }));
 
     expect(onViewChange).toHaveBeenCalledWith('settings');
@@ -510,10 +575,89 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     renderLayout({ onViewChange });
 
-    await user.click(screen.getByRole('button', { name: 'TU Test User hr:roles.manager' }));
+    await user.click(screen.getByRole('button', { name: 'Test User, hr:roles.manager' }));
     await user.click(await screen.findByRole('menuitem', { name: 'menu.documentation' }));
 
     expect(onViewChange).toHaveBeenCalledWith('docs');
+  });
+
+  test('keeps logout in the keyboard-accessible account menu when expanded or collapsed', async () => {
+    const onViewChange = mock(() => {});
+    const onLogout = mock(() => {});
+    const user = userEvent.setup();
+    const { container } = renderLayout({ onViewChange, onLogout });
+    const footer = container.querySelector('[data-slot="sidebar-footer"]') as HTMLElement;
+    const account = within(footer).getByRole('button', { name: /Test User/ });
+    expect(within(footer).getAllByRole('button')).toEqual([account]);
+    act(() => account.focus());
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('menuitem', { name: 'menu.settings' })).toBeVisible();
+    expect(screen.getByRole('menuitem', { name: 'menu.documentation' })).toBeVisible();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(account).toHaveFocus());
+
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('menuitem', { name: 'menu.logout' }));
+    expect(onLogout).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
+    await user.click(account);
+    expect(await screen.findByRole('menuitem', { name: 'menu.logout' })).toBeVisible();
+    await user.click(await screen.findByRole('menuitem', { name: 'menu.settings' }));
+    expect(onViewChange).toHaveBeenLastCalledWith('settings');
+  });
+
+  test('mobile account menu retains logout after collapsing on desktop', async () => {
+    localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+    const onViewChange = mock(() => {});
+    const user = userEvent.setup();
+    renderLayout({ onViewChange });
+
+    await user.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
+    act(() => setMobileViewport(true));
+    const trigger = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    await user.click(trigger);
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-shadcn-theme', 'dark');
+
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.queryByRole('button', { name: 'menu.settings' })).toBeNull();
+    expect(dialog.queryByRole('button', { name: 'menu.logout' })).toBeNull();
+    await user.click(dialog.getByRole('button', { name: /Test User/ }));
+    expect(await screen.findByRole('menuitem', { name: 'menu.logout' })).toBeVisible();
+    await user.click(await screen.findByRole('menuitem', { name: 'menu.settings' }));
+    expect(onViewChange).toHaveBeenCalledWith('settings');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(document.activeElement === trigger).toBe(true));
+  });
+
+  test('returns focus to the mobile sidebar toggle when the drawer close button is used', async () => {
+    setMobileViewport(true);
+    const user = userEvent.setup();
+    renderLayout();
+    const trigger = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    act(() => trigger.focus());
+    await user.keyboard('{Enter}');
+    const drawer = within(screen.getByRole('dialog'));
+    await user.click(drawer.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(document.activeElement === trigger).toBe(true));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('closes the mobile drawer on the first Escape when a module has focus', async () => {
+    setMobileViewport(true);
+    const user = userEvent.setup();
+    renderLayout();
+    const trigger = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    await user.click(trigger);
+    const drawer = screen.getByRole('dialog');
+    const module = within(drawer).getByRole('button', { name: 'modules.crm' });
+    await waitFor(() => expect(module).toHaveFocus());
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

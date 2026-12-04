@@ -16,7 +16,7 @@ import {
   installAuthMiddlewareMock,
   restoreAuthMiddlewareMock,
 } from '../helpers/authMiddlewareMock.ts';
-import { signToken } from '../helpers/jwt.ts';
+import { sessionFixture } from '../helpers/sessionFixture.ts';
 import { TX_SENTINEL } from '../helpers/txSentinel.ts';
 import { makeWithDbTransactionMock } from '../helpers/withDbTransactionMock.ts';
 
@@ -173,7 +173,7 @@ afterEach(async () => {
   await testApp.close();
 });
 
-const authHeader = () => ({ authorization: `Bearer ${signToken({ userId: 'u1' })}` });
+const authHeader = () => ({ authorization: `Bearer ${sessionFixture({ userId: 'u1' })}` });
 
 const multipartBody = (filename: string, contentType: string, content: string) => {
   const boundary = '----brandingtestboundary';

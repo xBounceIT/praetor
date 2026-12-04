@@ -1,7 +1,9 @@
-import { ChevronDown, FileSpreadsheet, Plus, Rows3 } from 'lucide-react';
+import { ChevronDown, FileSpreadsheet, Rows3 } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
+import HeaderAddButton from '@/components/shared/HeaderAddButton';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import {
@@ -1092,22 +1094,15 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
         })}${t('crm:suppliers.deleteConfirm')}`}
       />
 
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h2 className="text-2xl font-semibold text-zinc-800">{t('crm:suppliers.title')}</h2>
-            <p className="text-zinc-500 text-sm">{t('crm:suppliers.subtitle')}</p>
-          </div>
-          {canCreateSuppliers && (
+      <PageHeader
+        title={t('crm:suppliers.title')}
+        subtitle={t('crm:suppliers.subtitle')}
+        primaryAction={
+          canCreateSuppliers && (
             <ButtonGroup>
-              <Button
-                type="button"
-                onClick={openAddModal}
-                className="h-auto rounded-lg px-5 py-2.5 has-[>svg]:px-5"
-              >
-                <Plus data-icon="inline-start" />
+              <HeaderAddButton onClick={openAddModal}>
                 {t('crm:suppliers.addSupplier')}
-              </Button>
+              </HeaderAddButton>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -1135,9 +1130,9 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
                 </DropdownMenuContent>
               </DropdownMenu>
             </ButtonGroup>
-          )}
-        </div>
-      </div>
+          )
+        }
+      />
 
       <SuppliersTable
         suppliers={suppliers}

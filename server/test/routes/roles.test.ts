@@ -11,7 +11,7 @@ import {
 } from '../helpers/authMiddlewareMock.ts';
 import { buildRouteTestApp } from '../helpers/buildRouteTestApp.ts';
 import { makeDbError } from '../helpers/dbErrors.ts';
-import { signToken } from '../helpers/jwt.ts';
+import { sessionFixture } from '../helpers/sessionFixture.ts';
 import { TX_SENTINEL } from '../helpers/txSentinel.ts';
 import { makeWithDbTransactionMock } from '../helpers/withDbTransactionMock.ts';
 
@@ -170,9 +170,11 @@ afterEach(async () => {
   await testApp.close();
 });
 
-const adminAuth = () => ({ authorization: `Bearer ${signToken({ userId: ADMIN_USER.id })}` });
-const managerAuth = () => ({ authorization: `Bearer ${signToken({ userId: MANAGER_USER.id })}` });
-const userAuth = () => ({ authorization: `Bearer ${signToken({ userId: USER_USER.id })}` });
+const adminAuth = () => ({ authorization: `Bearer ${sessionFixture({ userId: ADMIN_USER.id })}` });
+const managerAuth = () => ({
+  authorization: `Bearer ${sessionFixture({ userId: MANAGER_USER.id })}`,
+});
+const userAuth = () => ({ authorization: `Bearer ${sessionFixture({ userId: USER_USER.id })}` });
 
 // =========================================================================
 // GET /api/roles

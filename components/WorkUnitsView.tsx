@@ -10,6 +10,7 @@ import {
 import type React from 'react';
 import { useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -529,35 +530,30 @@ const WorkUnitsHeader: React.FC<{
   const { t } = useTranslation(['hr', 'common']);
 
   return (
-    <div className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-          <Building2 className="size-5" aria-hidden="true" />
+    <PageHeader
+      title={t('hr:competenceCenters.title')}
+      subtitle={
+        <div className="flex flex-wrap items-center gap-2">
+          {t('hr:competenceCenters.subtitle')}{' '}
+          {workUnitCount > 0 && (
+            <Badge
+              variant="secondary"
+              className="tabular-nums"
+              aria-label={`${workUnitCount} ${t('hr:competenceCenters.title')}`}
+            >
+              {workUnitCount}
+            </Badge>
+          )}
         </div>
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-2xl font-semibold tracking-tight text-foreground">
-              {t('hr:competenceCenters.title')}
-            </h2>
-            {workUnitCount > 0 && (
-              <Badge
-                variant="secondary"
-                className="tabular-nums"
-                aria-label={`${workUnitCount} ${t('hr:competenceCenters.title')}`}
-              >
-                {workUnitCount}
-              </Badge>
-            )}
-          </div>
-          <p className="text-sm text-muted-foreground">{t('hr:competenceCenters.subtitle')}</p>
-        </div>
-      </div>
-      {canCreate && (
-        <HeaderAddButton onClick={onCreate}>
-          {t('hr:competenceCenters.newCompetenceCenter')}
-        </HeaderAddButton>
-      )}
-    </div>
+      }
+      primaryAction={
+        canCreate && (
+          <HeaderAddButton onClick={onCreate}>
+            {t('hr:competenceCenters.newCompetenceCenter')}
+          </HeaderAddButton>
+        )
+      }
+    />
   );
 };
 

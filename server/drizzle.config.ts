@@ -4,7 +4,7 @@ import { getDbConnectionConfig, getDbSslConfig } from './db/config.ts';
 
 export default defineConfig({
   schema: './db/schema/index.ts',
-  out: './db/migrations',
+  out: './db/initial',
   dialect: 'postgresql',
   dbCredentials: {
     ...getDbConnectionConfig(),

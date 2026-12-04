@@ -357,7 +357,7 @@ describe('<InternalEmployeesView /> row click', () => {
     expect(screen.queryByRole('button', { name: 'common:buttons.delete' })).not.toBeInTheDocument();
   });
 
-  test.each(['ldap', 'oidc', 'saml'] as const)(
+  test.each(['oidc', 'saml'] as const)(
     'keeps %s-managed identity disabled while allowing phone edits',
     async (authMethod) => {
       const onUpdateEmployee = mock<

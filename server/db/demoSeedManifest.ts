@@ -702,6 +702,8 @@ const countSeededAssignmentsWithTopManagers = (
     ),
   ]).size;
 
+export const DEMO_LOGIN_USERS = DEMO_USERS.filter((user) => user.employeeType === 'app_user');
+
 export const DEMO_EXPECTED_COUNTS = {
   users: DEMO_USERS.length,
   user_hourly_cost_periods: DEMO_USERS.length,

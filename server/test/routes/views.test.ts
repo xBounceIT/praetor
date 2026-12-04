@@ -11,7 +11,7 @@ import {
 } from '../helpers/authMiddlewareMock.ts';
 import { buildRouteTestApp } from '../helpers/buildRouteTestApp.ts';
 import { makeDbError } from '../helpers/dbErrors.ts';
-import { signToken } from '../helpers/jwt.ts';
+import { sessionFixture } from '../helpers/sessionFixture.ts';
 
 const usersRepoSnap = { ...realUsersRepo };
 const rolesRepoSnap = { ...realRolesRepo };
@@ -176,7 +176,7 @@ afterEach(async () => {
 const REPORT_PERMISSION = 'reports.time_report.view';
 const REPORT_SCOPE_KEY = 'reports.time_report';
 const REPORT_KIND = 'report' as const;
-const authHeader = (userId = 'u1') => ({ authorization: `Bearer ${signToken({ userId })}` });
+const authHeader = (userId = 'u1') => ({ authorization: `Bearer ${sessionFixture({ userId })}` });
 
 describe('GET /api/views', () => {
   test('200 returns own + shared views scoped by kind/scopeKey', async () => {

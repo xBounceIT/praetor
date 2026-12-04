@@ -16,7 +16,7 @@ Praetor is a modern, AI-enhanced ERP application inspired by the simplicity of t
   - **User**: Personal time tracking and reporting.
 - **Hierarchical Management**: Manage Clients, Projects, and Tasks with dependency filtering.
 - **Recurring Tasks**: Automate time entry placeholders for daily, weekly, or monthly tasks.
-- **Authentication**: Built-in credential system with a UI for configuring LDAP/Active Directory integration.
+- **Authentication**: Self-hosted Better Auth with email sign-in and configured OIDC or SAML providers. Identity providers manage their own MFA for SSO.
 
 ## Tech Stack
 
@@ -57,13 +57,17 @@ Use this when you have the repository checked out and want local builds.
 
 ```bash
 cp .env.example .env
+```
+
+For loopback development, set `NODE_ENV=development` and `BETTER_AUTH_URL=http://localhost:3000`
+in `.env`. Set a unique `POSTGRES_PASSWORD`, independent generated values for `BETTER_AUTH_SECRET`
+and `ENCRYPTION_KEY`, and the one-time `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`.
+
+```bash
 docker compose up -d --build
 ```
 
-Before startup, replace `POSTGRES_PASSWORD` in `.env` with a unique generated value.
-Compose refuses an unset value, and the backend always requires an explicit database password.
-Outside explicit local development or test runtimes, it also rejects published defaults and
-placeholders.
+Open the configured origin and sign in with the bootstrap administrator's email and password.
 
 The bundled database now targets fresh PostgreSQL 18 installs and pins `PGDATA` to the
 official PG18 container layout. Do not point this compose file at an existing PostgreSQL 17
@@ -144,12 +148,17 @@ Use `bun run test:rules` for quick rule checks or `bun run test` for the offline
 See the [testing guide](docs/testing.md) for PostgreSQL, authentication providers and
 container smoke checks.
 
+## First startup
+
+Use a new empty PostgreSQL database. Set `BETTER_AUTH_URL` to the origin that serves the application and its API, and generate independent random values for `BETTER_AUTH_SECRET` and `ENCRYPTION_KEY`. Set `BOOTSTRAP_ADMIN_EMAIL` and a unique `BOOTSTRAP_ADMIN_PASSWORD` of 12 to 128 characters before starting the backend. After the first successful startup, both bootstrap values can be unset. Restarting cannot recreate, promote or change the administrator.
+
+For local development, set `NODE_ENV=development` and use the Vite `/api` proxy at the loopback origin configured in `BETTER_AUTH_URL`. See [the deployment guide](deploy/README.md) for deployment configuration.
+
 ## Usage Guide
 
 - **Login**:
-  - Bootstrap Admin: `admin` / unique value of `ADMIN_DEFAULT_PASSWORD`. It is required before a fresh install can create the account; blank and published legacy defaults are rejected. Existing installations with an `admin` account do not need it during upgrades.
-  - Demo Manager: `manager` / the configured `DEMO_USER_PASSWORD` when `DEMO_SEEDING=true`
-  - Demo User: `user` / the configured `DEMO_USER_PASSWORD` when `DEMO_SEEDING=true`
+  - Demo Manager: `manager@example.com` / the configured `DEMO_USER_PASSWORD` when `DEMO_SEEDING=true`
+  - Demo User: `user@example.com` / the configured `DEMO_USER_PASSWORD` when `DEMO_SEEDING=true`
   
 - **Tracking Time**: Navigate to the "Time Tracker" view and log time entries.
 

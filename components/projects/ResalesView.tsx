@@ -2,6 +2,8 @@ import { ArrowLeft, ListChecks, Pencil, Plus, Settings2, ShoppingCart, Trash2 } 
 import type React from 'react';
 import { useCallback, useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
+import { PageTabsBar } from '@/components/shared/PageTabsBar';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -12,7 +14,7 @@ import {
   RequiredMark,
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { CreateResaleBody, UpsertResaleActivityBody } from '@/services/api/resales';
@@ -1114,23 +1116,20 @@ const ResalesLayout: React.FC<{ controller: ResalesController }> = ({ controller
       onValueChange={controller.handleTabChange}
       className="space-y-6"
     >
-      <TabsList
-        variant="line"
-        className="w-full justify-start overflow-x-auto overflow-y-hidden border-b px-0"
-      >
-        <TabsTrigger value="archive" className="flex-none rounded-none pb-3">
+      <PageTabsBar action={<ResalesTabAction controller={controller} />}>
+        <TabsTrigger value="archive" className="flex-none rounded-none">
           <ShoppingCart className="size-4" aria-hidden="true" />
           {controller.t('resales.tabs.archive')}
         </TabsTrigger>
         <TabsTrigger
           value="activities"
-          className="flex-none rounded-none pb-3"
+          className="flex-none rounded-none"
           disabled={!controller.selectedResale}
         >
           <ListChecks className="size-4" aria-hidden="true" />
           {controller.t('resales.tabs.activities')}
         </TabsTrigger>
-      </TabsList>
+      </PageTabsBar>
 
       <ResalesArchiveTab controller={controller} />
       <ResalesActivitiesTab controller={controller} />
@@ -1143,14 +1142,24 @@ const ResalesLayout: React.FC<{ controller: ResalesController }> = ({ controller
   </div>
 );
 
+const ResalesTabAction: React.FC<{ controller: ResalesController }> = ({ controller }) => {
+  if (!controller.canCreate) return null;
+  const isArchive = controller.selectedTab === 'archive';
+  return (
+    <HeaderAddButton
+      onClick={isArchive ? controller.openCreateResale : controller.openCreateActivity}
+    >
+      {isArchive ? controller.t('resales.addResale') : controller.t('resales.addActivity')}
+    </HeaderAddButton>
+  );
+};
+
 const ResalesArchiveTab: React.FC<{ controller: ResalesController }> = ({ controller }) => (
   <TabsContent value="archive" className="mt-0 space-y-6">
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <h2 className="text-2xl font-semibold text-foreground">{controller.t('resales.title')}</h2>
-        <p className="text-sm text-muted-foreground">{controller.t('resales.subtitle')}</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
+    <PageHeader
+      title={controller.t('resales.title')}
+      subtitle={controller.t('resales.subtitle')}
+      actions={
         <Button
           type="button"
           variant="outline"
@@ -1160,13 +1169,8 @@ const ResalesArchiveTab: React.FC<{ controller: ResalesController }> = ({ contro
           <Settings2 className="size-4" />
           {controller.t('resales.manageCategories')}
         </Button>
-        {controller.canCreate && (
-          <HeaderAddButton onClick={controller.openCreateResale}>
-            {controller.t('resales.addResale')}
-          </HeaderAddButton>
-        )}
-      </div>
-    </div>
+      }
+    />
 
     <StandardTable<Resale>
       title={controller.t('resales.directory')}
@@ -1186,27 +1190,30 @@ const ResalesActivitiesTab: React.FC<{ controller: ResalesController }> = ({ con
   <TabsContent value="activities" className="mt-0">
     {controller.selectedResale ? (
       <section className="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0 space-y-1">
+        <PageHeader
+          title={
+            <>
+              {controller.selectedResale.clientOrderId} /{' '}
+              {controller.selectedResale.supplierOrderId}
+            </>
+          }
+          subtitle={
+            <>
+              {controller.selectedResale.clientName} · {controller.selectedResale.supplierName}
+            </>
+          }
+          actions={
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={controller.clearSelectedResale}
-              className="-ml-2"
             >
               <ArrowLeft className="size-4" />
               {controller.t('common:buttons.back')}
             </Button>
-            <h3 className="text-xl font-semibold text-foreground">
-              {controller.selectedResale.clientOrderId} /{' '}
-              {controller.selectedResale.supplierOrderId}
-            </h3>
-            <p className="text-sm text-muted-foreground">
-              {controller.selectedResale.clientName} · {controller.selectedResale.supplierName}
-            </p>
-          </div>
-        </div>
+          }
+        />
 
         <div className="grid gap-3 md:grid-cols-4">
           <ResaleSummaryCard
@@ -1248,19 +1255,6 @@ const ResalesActivitiesTab: React.FC<{ controller: ResalesController }> = ({ con
           data={controller.selectedResale.activities}
           columns={controller.activityColumns}
           defaultRowsPerPage={5}
-          headerAction={
-            controller.canCreate ? (
-              <Button
-                type="button"
-                size="sm"
-                onClick={controller.openCreateActivity}
-                className={TABLE_CONTROL_BUTTON_CLASSNAME}
-              >
-                <Plus className="size-4" />
-                {controller.t('resales.addActivity')}
-              </Button>
-            ) : undefined
-          }
         />
       </section>
     ) : (

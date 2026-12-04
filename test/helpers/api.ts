@@ -91,15 +91,12 @@ export const installApiMock = () => {
     workUnits: { list: noopList, create: noop, update: noop, delete: noop },
     notifications: { list: noopList },
     generalSettings: { get: noop, update: noop },
-    ldap: { getConfig: noop, updateConfig: noop },
     email: { getConfig: noop, updateConfig: noop, sendTestEmail: noop },
   };
 
   mock.module('../../services/api', () => ({
     default: apiObject,
     ApiError: ApiErrorStub,
-    getAuthToken: () => null,
-    setAuthToken: () => {},
   }));
 
   return apiObject;

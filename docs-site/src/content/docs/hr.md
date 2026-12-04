@@ -37,7 +37,7 @@ Il salvataggio del profilo e del calendario è atomico. Se il calendario cambia,
 
 Le tabelle HR continuano a mostrare come riepilogo il costo valido oggi. **Amministrazione > Utenti** non mostra né modifica i costi: la gestione avviene esclusivamente nell’anagrafica HR. I permessi `hr.costs.view` e `hr.costs_all.view` governano la lettura; i corrispondenti permessi `update` governano la modifica.
 
-Per utenti gestiti da LDAP, OIDC o SAML, nome ed email sono controllati dal provider aziendale. Praetor li mostra in sola lettura nelle schermate HR e rifiuta modifiche manuali inviate al server. A ogni login o sincronizzazione, valori non vuoti provenienti dal provider aggiornano nome, iniziali avatar ed email; valori mancanti non cancellano i dati locali esistenti.
+I profili SSO mostrano i dati di identità in sola lettura. L'accesso usa l'identificativo stabile del provider assegnato dall'amministratore quando crea l'account Praetor.
 
 ## Permessi
 

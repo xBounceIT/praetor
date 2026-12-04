@@ -27,11 +27,6 @@ const PROJECTION_KEYS = [
   'startOfWeek',
   'treatSaturdayAsHoliday',
   'enableAiReporting',
-  'enableTotp',
-  'enforceTotp',
-  'totpEnforcedRoleIds',
-  'totpExemptRoleIds',
-  'totpExemptUserIds',
   'sessionIdleTimeoutMinutes',
   'geminiApiKey',
   'aiProvider',
@@ -65,11 +60,6 @@ const baseFields: RowFields = {
   startOfWeek: 'Monday',
   treatSaturdayAsHoliday: false,
   enableAiReporting: null,
-  enableTotp: true,
-  enforceTotp: false,
-  totpEnforcedRoleIds: [],
-  totpExemptRoleIds: [],
-  totpExemptUserIds: [],
   sessionIdleTimeoutMinutes: 30,
   geminiApiKey: null,
   aiProvider: null,
@@ -298,11 +288,6 @@ describe('update', () => {
         startOfWeek: 'Sunday',
         treatSaturdayAsHoliday: true,
         enableAiReporting: false,
-        enableTotp: true,
-        enforceTotp: true,
-        totpEnforcedRoleIds: ['admin'],
-        totpExemptRoleIds: ['guest'],
-        totpExemptUserIds: ['u1'],
         sessionIdleTimeoutMinutes: 45,
         geminiApiKey: 'g-key',
         aiProvider: 'anthropic',
@@ -351,23 +336,21 @@ describe('update', () => {
     expect(params).toContain('08:30');
     expect(params).toContain('17:30');
     expect(params).toContain(45);
-    const enforcedRolesJson = JSON.stringify(['admin']);
-    const exemptRolesJson = JSON.stringify(['guest']);
-    const exemptUsersJson = JSON.stringify(['u1']);
     const noteOptionsJson = JSON.stringify([{ value: 'HOL', label: 'Holiday' }]);
     const transferOptionsJson = JSON.stringify(['Office', 'Remote']);
-    expect(params).toContain(enforcedRolesJson);
-    expect(params).toContain(exemptRolesJson);
-    expect(params).toContain(exemptUsersJson);
     expect(params).toContain(noteOptionsJson);
     expect(params).toContain(transferOptionsJson);
-    // Tighter check on top of the .toContain() pattern from the canonical ldap/email tests:
-    // since the SET clause emits its 31 COALESCE pairs in projection-declaration order and
-    // each pair binds exactly one patch-value param (the column ref renders as a SQL
-    // identifier, not a parameter), the first 31 params must match PROJECTION_KEYS order.
-    // Catches column→param wiring bugs where two same-typed booleans (e.g.,
-    // treatSaturdayAsHoliday vs allowWeekendSelection) get swapped.
-    const encryptedProviderKeys = [params[11], params[13], params[14], params[15], params[16]];
+    // Each patch value is bound in projection order. Assert the order to catch swapped columns.
+    const providerKeyNames = [
+      'geminiApiKey',
+      'openrouterApiKey',
+      'anthropicApiKey',
+      'openaiApiKey',
+      'localApiKey',
+    ] as const;
+    const encryptedProviderKeys = providerKeyNames.map(
+      (key) => params[PROJECTION_KEYS.indexOf(key)],
+    );
     expect(
       encryptedProviderKeys.every((value) => typeof value === 'string' && isEncrypted(value)),
     ).toBe(true);
@@ -378,24 +361,16 @@ describe('update', () => {
       'oa-key',
       'local-key',
     ]);
-    expect(params.slice(0, 31)).toEqual([
+    expect(params.slice(0, PROJECTION_KEYS.length)).toEqual([
       'USD',
       9,
       'Sunday',
       true,
       false,
-      true,
-      true,
-      enforcedRolesJson,
-      exemptRolesJson,
-      exemptUsersJson,
       45,
-      params[11],
+      encryptedProviderKeys[0],
       'anthropic',
-      params[13],
-      params[14],
-      params[15],
-      params[16],
+      ...encryptedProviderKeys.slice(1),
       'http://inference:11434/v1',
       'gemini-2.0',
       'or/model',
@@ -416,11 +391,9 @@ describe('update', () => {
   test('binds NULL for omitted patch fields (COALESCE preserves existing column)', async () => {
     exec.enqueue({ rows: [buildRow()] });
     await generalSettingsRepo.update({ currency: 'USD' }, testDb);
-    // The SET clause always emits 31 COALESCE pairs (one per patchable column); 30 of those
-    // patch-value params are null when only `currency` is provided. The UPDATE also binds the
-    // singleton WHERE param (1), so we expect >=30 nulls in the param list.
-    const nullCount = exec.calls[0].params.filter((p) => p === null).length;
-    expect(nullCount).toBeGreaterThanOrEqual(30);
+    const patchParams = exec.calls[0].params.slice(0, PROJECTION_KEYS.length);
+    expect(patchParams[0]).toBe('USD');
+    expect(patchParams.slice(1)).toEqual(Array(PROJECTION_KEYS.length - 1).fill(null));
   });
 
   test('binds an explicit empty API key so administrators can clear a credential', async () => {
@@ -428,7 +401,7 @@ describe('update', () => {
 
     await generalSettingsRepo.update({ openaiApiKey: '' }, testDb);
 
-    expect(exec.calls[0].params[15]).toBe('');
+    expect(exec.calls[0].params[PROJECTION_KEYS.indexOf('openaiApiKey')]).toBe('');
   });
 
   test('binds NULL for explicit null RIL arrays to preserve existing values', async () => {
@@ -436,8 +409,8 @@ describe('update', () => {
     await generalSettingsRepo.update({ rilNoteOptions: null, rilTransferOptions: null }, testDb);
 
     const params = exec.calls[0].params;
-    expect(params[29]).toBeNull();
-    expect(params[30]).toBeNull();
+    expect(params[PROJECTION_KEYS.indexOf('rilNoteOptions')]).toBeNull();
+    expect(params[PROJECTION_KEYS.indexOf('rilTransferOptions')]).toBeNull();
     expect(params).not.toContain('null');
   });
 

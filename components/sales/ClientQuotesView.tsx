@@ -3,6 +3,7 @@ import type React from 'react';
 import { useCallback, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LinkedRecordHeaderButton } from '@/components/shared/LinkedRecordHeaderButton';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -4315,19 +4316,15 @@ const ClientQuotesHeader: React.FC<{ controller: ClientQuotesController }> = ({ 
   const { t, openAddModal } = controller;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h2 className="text-2xl font-semibold text-zinc-800">
-            {t('sales:clientQuotes.quotesTitle')}
-          </h2>
-          <p className="text-zinc-500 text-sm">{t('sales:clientQuotes.quotesSubtitle')}</p>
-        </div>
+    <PageHeader
+      title={t('sales:clientQuotes.quotesTitle')}
+      subtitle={t('sales:clientQuotes.quotesSubtitle')}
+      primaryAction={
         <HeaderAddButton onClick={openAddModal}>
           {t('sales:clientQuotes.createNewQuote')}
         </HeaderAddButton>
-      </div>
-    </div>
+      }
+    />
   );
 };
 

@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796381301980,
+      "tag": "0000_praetor_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796381303814,
+      "tag": "0001_reference_data",
+      "breakpoints": true
+    }
+  ]
+}

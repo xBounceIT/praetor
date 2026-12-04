@@ -13,7 +13,7 @@ import {
   restoreAuthMiddlewareMock,
 } from '../helpers/authMiddlewareMock.ts';
 import { buildRouteTestApp } from '../helpers/buildRouteTestApp.ts';
-import { signToken } from '../helpers/jwt.ts';
+import { sessionFixture } from '../helpers/sessionFixture.ts';
 import { TX_SENTINEL } from '../helpers/txSentinel.ts';
 import { makeWithDbTransactionMock } from '../helpers/withDbTransactionMock.ts';
 
@@ -159,7 +159,7 @@ afterEach(async () => {
   await testApp.close();
 });
 
-const authHeader = (userId = 'u1') => ({ authorization: `Bearer ${signToken({ userId })}` });
+const authHeader = (userId = 'u1') => ({ authorization: `Bearer ${sessionFixture({ userId })}` });
 
 describe('GET /api/ril-drafts/:monthKey', () => {
   test('200 self: returns the repo draft', async () => {

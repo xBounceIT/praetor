@@ -3,6 +3,7 @@ import { ArrowRight, Loader2, RadioTower, RefreshCw, ShieldCheck } from 'lucide-
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { logsApi } from '../../services/api/logs';
 import type { AuditLogEntry } from '../../types';
 import DatePickerButton from '../shared/DatePickerButton';
@@ -447,10 +448,7 @@ const LogsView: React.FC<LogsViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-semibold text-foreground">{t('logs.title')}</h2>
-        <p className="mt-1 text-muted-foreground">{t('logs.subtitle')}</p>
-      </div>
+      <PageHeader title={t('logs.title')} subtitle={t('logs.subtitle')} />
 
       <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as 'audit' | 'siem')}>
         <TabsList

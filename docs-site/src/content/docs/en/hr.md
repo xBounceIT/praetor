@@ -37,7 +37,7 @@ The employee profile and cost calendar are saved atomically. When the calendar c
 
 HR tables continue to summarize the rate effective today. **Administration > Users** does not display or edit costs: rates are managed only in the HR employee record. `hr.costs.view` and `hr.costs_all.view` control reading, while their matching `update` permissions control editing.
 
-For users managed by LDAP, OIDC, or SAML, name and email are controlled by the company provider. Praetor shows those fields as read-only in HR screens and rejects manual server-side changes. On each login or synchronization, non-empty provider values refresh the user's name, avatar initials, and email; missing provider values do not erase existing local data.
+SSO profiles show identity fields as read-only. Sign-in uses the stable provider subject the administrator assigned when creating the Praetor account.
 
 ## Permissions
 

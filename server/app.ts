@@ -4,6 +4,7 @@ import swagger from '@fastify/swagger';
 import dotenv from 'dotenv';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import rateLimit, { type errorResponseBuilderContext } from 'fastify-rate-limit';
+import { AUTH_COOKIE_PREFIX } from './auth/config.ts';
 import aiRoutes from './routes/ai.ts';
 import authRoutes from './routes/auth.ts';
 import brandingRoutes from './routes/branding.ts';
@@ -16,7 +17,6 @@ import emailRoutes from './routes/email.ts';
 import entriesRoutes from './routes/entries.ts';
 import generalSettingsRoutes from './routes/general-settings.ts';
 import invoicesRoutes from './routes/invoices.ts';
-import ldapRoutes from './routes/ldap.ts';
 import logsRoutes from './routes/logs.ts';
 import mcpRoutes from './routes/mcp.ts';
 import notificationsRoutes from './routes/notifications.ts';
@@ -30,15 +30,12 @@ import revisionCodeTemplateRoutes from './routes/revision-code-template.ts';
 import rilDraftsRoutes from './routes/ril-drafts.ts';
 import rolesRoutes from './routes/roles.ts';
 import settingsRoutes from './routes/settings.ts';
-import ssoRoutes from './routes/sso.ts';
-import ssoAuthRoutes from './routes/sso-auth.ts';
 import supplierInvoicesRoutes from './routes/supplier-invoices.ts';
 import supplierOrdersRoutes from './routes/supplier-orders.ts';
 import supplierQuotesRoutes from './routes/supplier-quotes.ts';
 import suppliersRoutes from './routes/suppliers.ts';
 import tasksRoutes from './routes/tasks.ts';
 import timeReportRoutes from './routes/time-reports.ts';
-import twoFactorRoutes from './routes/two-factor.ts';
 import usersRoutes from './routes/users.ts';
 import viewsRoutes from './routes/views.ts';
 import webhooksRoutes from './routes/webhooks.ts';
@@ -119,9 +116,8 @@ export const buildApp = async () => {
   }
 
   fastify.register(cors, {
-    // Default to the documented Praetor dev frontend port (3000). Anything else (legacy
-    // Vite default 5173, deployed origin, …) is opt-in via FRONTEND_URL.
-    origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+    // Use the configured browser origin, with localhost as the development default.
+    origin: process.env.BETTER_AUTH_URL || 'http://localhost:3000',
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   });
@@ -150,20 +146,24 @@ export const buildApp = async () => {
       },
       components: {
         securitySchemes: {
+          cookieAuth: {
+            type: 'apiKey',
+            in: 'cookie',
+            name: `__Secure-${AUTH_COOKIE_PREFIX}.session_token`,
+            description: `Praetor browser session. Loopback HTTP uses ${AUTH_COOKIE_PREFIX}.session_token.`,
+          },
           bearerAuth: {
             type: 'http',
             scheme: 'bearer',
-            bearerFormat: 'JWT',
+            description: 'Praetor personal access token or scoped MCP token',
           },
         },
       },
-      security: [{ bearerAuth: [] }],
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }],
     },
   });
 
   fastify.register(authRoutes, { prefix: '/api/auth' });
-  fastify.register(ssoAuthRoutes, { prefix: '/api/auth/sso' });
-  fastify.register(twoFactorRoutes, { prefix: '/api/auth/2fa' });
   fastify.register(aiRoutes, { prefix: '/api/ai' });
   fastify.register(usersRoutes, { prefix: '/api/users' });
   fastify.register(viewsRoutes, { prefix: '/api/views' });
@@ -175,8 +175,6 @@ export const buildApp = async () => {
   fastify.register(entriesRoutes, { prefix: '/api/entries' });
   fastify.register(rilDraftsRoutes, { prefix: '/api/ril-drafts' });
   fastify.register(settingsRoutes, { prefix: '/api/settings' });
-  fastify.register(ssoRoutes, { prefix: '/api/sso' });
-  fastify.register(ldapRoutes, { prefix: '/api/ldap' });
   fastify.register(generalSettingsRoutes, { prefix: '/api/general-settings' });
   fastify.register(documentCodeTemplatesRoutes, { prefix: '/api/document-code-templates' });
   fastify.register(revisionCodeTemplateRoutes, { prefix: '/api/revision-code-template' });

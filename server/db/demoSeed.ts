@@ -1,7 +1,9 @@
-import bcrypt from 'bcryptjs';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { readFileSync } from 'fs';
 import type { PoolClient } from 'pg';
+import { provisionAuthUser, updateDemoAuthPassword } from '../auth/betterAuth.ts';
+import { isValidPassword } from '../auth/config.ts';
+import { getLoginEmail, updateLoginEmail } from '../repositories/authRepo.ts';
 import { OWN_COMPANY_CLIENT_ID } from '../repositories/clientsRepo.ts';
 import * as userAssignmentsRepo from '../repositories/userAssignmentsRepo.ts';
 import { createChildLogger, serializeError } from '../utils/logger.ts';
@@ -19,6 +21,7 @@ import {
   DEMO_EXPECTED_COUNTS,
   DEMO_FIRST_LOGIN_AT,
   DEMO_ITEM_IDS,
+  DEMO_LOGIN_USERS,
   DEMO_NOTIFICATIONS,
   DEMO_PRICING_SEMANTICS_VERSION,
   DEMO_PRODUCTS,
@@ -483,7 +486,8 @@ export const insertCompatibilityDefaults = async (
 const insertDemoUsersAndSettings = async (
   client: PoolClient,
   counts: Record<string, number>,
-  passwordHash: string,
+  password: string,
+  exec: DbExecutor,
 ) => {
   const userValues: unknown[] = [];
   const userTuples = DEMO_USERS.map((user) => {
@@ -492,7 +496,6 @@ const insertDemoUsersAndSettings = async (
       user.id,
       user.name,
       user.username,
-      passwordHash,
       user.role,
       user.avatarInitials,
       user.costPerHour,
@@ -511,7 +514,7 @@ const insertDemoUsersAndSettings = async (
       user.emergencyContactPhone,
       user.notes,
     );
-    return `(${Array.from({ length: 21 }, (_, offset) => `$${index + offset}`).join(', ')})`;
+    return `(${Array.from({ length: 20 }, (_, offset) => `$${index + offset}`).join(', ')})`;
   });
   const usersResult = await executeStatement(
     client,
@@ -519,7 +522,6 @@ const insertDemoUsersAndSettings = async (
        id,
        name,
        username,
-       password_hash,
        role,
        avatar_initials,
        cost_per_hour,
@@ -542,8 +544,6 @@ const insertDemoUsersAndSettings = async (
      ON CONFLICT (id) DO UPDATE SET
        name = EXCLUDED.name,
        username = EXCLUDED.username,
-       password_hash = EXCLUDED.password_hash,
-       session_version = users.session_version + 1,
        token_version = users.token_version + 1,
        role = EXCLUDED.role,
        avatar_initials = EXCLUDED.avatar_initials,
@@ -565,6 +565,16 @@ const insertDemoUsersAndSettings = async (
     userValues,
   );
   incrementCount(counts, 'users', usersResult.rowCount ?? 0);
+
+  for (const { id, email, name } of DEMO_LOGIN_USERS) {
+    if (await getLoginEmail(id, exec)) {
+      await updateLoginEmail(id, email, exec);
+      await updateDemoAuthPassword(id, password, exec);
+    } else {
+      await provisionAuthUser({ id, email, name, password }, exec);
+    }
+  }
+  incrementCount(counts, 'auth_user', DEMO_LOGIN_USERS.length);
 
   await executeStatement(
     client,
@@ -1208,6 +1218,13 @@ const buildVerificationSteps = (
   assignmentTargetIds: RuntimeDemoAssignmentTargetIds,
 ): VerificationStep[] => [
   { table: 'users', countColumn: 'id', ids: DEMO_USER_IDS, expected: DEMO_EXPECTED_COUNTS.users },
+  { table: 'auth_user', countColumn: 'id', ids: DEMO_USER_IDS, expected: DEMO_LOGIN_USERS.length },
+  {
+    table: 'auth_account',
+    countColumn: 'user_id',
+    ids: DEMO_USER_IDS,
+    expected: DEMO_LOGIN_USERS.length,
+  },
   {
     table: 'user_hourly_cost_periods',
     countColumn: 'user_id',
@@ -1442,7 +1459,9 @@ export const runDemoSeedRefresh = async ({
     'DEMO_USER_PASSWORD',
     INSECURE_DEFAULT_DEMO_USER_PASSWORDS,
   );
-  const demoUserPasswordHash = await bcrypt.hash(demoUserPassword, 12);
+  if (!isValidPassword(demoUserPassword)) {
+    throw new Error('DEMO_USER_PASSWORD must meet the sign-in password policy');
+  }
   const seedYear = getDemoSeedYear();
   const insertCountsByTable: Record<string, number> = {};
   let cleanupCountsByTable: Record<string, number> = {};
@@ -1466,7 +1485,7 @@ export const runDemoSeedRefresh = async ({
 
     cleanupCountsByTable = await cleanupDemoNamespace(client, demoUserIds, seedYear);
     await insertCompatibilityDefaults(client, insertCountsByTable);
-    await insertDemoUsersAndSettings(client, insertCountsByTable, demoUserPasswordHash);
+    await insertDemoUsersAndSettings(client, insertCountsByTable, demoUserPassword, transactionDb);
 
     failedStatements = await executeDemoStatements(client, insertCountsByTable);
 

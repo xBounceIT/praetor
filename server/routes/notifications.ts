@@ -51,6 +51,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.get(
     '/',
     {
+      config: { passiveBrowserSession: true },
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         requirePermission('notifications.view'),

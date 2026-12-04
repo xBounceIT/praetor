@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { viewsApi } from '../../../services/api/views';
 import type { User } from '../../../types';
-import { THEME_STORAGE_KEY } from '../../../utils/theme';
 import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
 import { reactTest as test } from '../../helpers/reactTest';
@@ -28,14 +27,10 @@ mock.module('../../../services/api/users', () => ({
   usersApi: usersApiMock,
 }));
 
-// confirmTotpReset() fires a success toast on resolve; stub sonner-backed toast
-// helpers so the success path doesn't touch the real notification system in jsdom.
-const toastSuccessMock = mock(() => {});
 const toastErrorMock = mock(() => {});
 
 mock.module('../../../utils/toast', () =>
   toastMock({
-    toastSuccess: toastSuccessMock,
     toastError: toastErrorMock,
   }),
 );
@@ -81,38 +76,10 @@ const renderUserManagement = (overrides: Partial<ComponentProps<typeof UserManag
     onDeleteUser: mock(() => {}),
     onUpdateUser: mock(() => {}),
     onUpdateUserRoles: mock(async () => {}),
-    onUpdateUserAuthMethod: mock(async () => {}),
-    onResetUserTotp: mock(async () => {}),
     currentUserId: 'u1',
     permissions: [updatePermission, deletePermission],
     roles: [],
-    ssoProviders: [
-      {
-        id: 'sso-1',
-        protocol: 'oidc',
-        slug: 'keycloak',
-        name: 'Keycloak',
-        enabled: true,
-        issuerUrl: '',
-        clientId: '',
-        clientSecret: '',
-        scopes: '',
-        metadataUrl: '',
-        metadataXml: '',
-        entryPoint: '',
-        idpIssuer: '',
-        idpCert: '',
-        spIssuer: '',
-        privateKey: '',
-        publicCert: '',
-        usernameAttribute: '',
-        nameAttribute: '',
-        emailAttribute: '',
-        groupsAttribute: '',
-        roleMappings: [],
-        endSessionEnabled: false,
-      },
-    ],
+    ssoProviders: [{ id: 'sso-1', protocol: 'oidc', name: 'Test SSO' }],
     ...overrides,
   };
 
@@ -160,15 +127,6 @@ describe('<UserManagement />', () => {
           authMethod: 'local',
         },
         {
-          id: 'u-ldap',
-          name: 'Ldap User',
-          role: 'user',
-          avatarInitials: 'LD',
-          username: 'ldap.user',
-          employeeType: 'app_user',
-          authMethod: 'ldap',
-        },
-        {
           id: 'u-oidc',
           name: 'Oidc User',
           role: 'user',
@@ -200,7 +158,6 @@ describe('<UserManagement />', () => {
     };
 
     expect(authBadgeFor('Local User').querySelector('i')?.className ?? '').toContain('fa-database');
-    expect(authBadgeFor('Ldap User').querySelector('i')?.className ?? '').toContain('fa-sitemap');
     expect(authBadgeFor('Saml User').querySelector('i')?.className ?? '').toContain(
       'fa-building-shield',
     );
@@ -263,23 +220,23 @@ describe('<UserManagement />', () => {
   });
 
   test('locks synced identity fields for non-local users and omits them from account updates', async () => {
-    const ldapUser: User = {
-      id: 'u-ldap',
-      name: 'Lara LDAP',
+    const samlUser: User = {
+      id: 'u-saml',
+      name: 'Lara SAML',
       role: 'user',
       avatarInitials: 'LL',
-      username: 'lara.ldap',
-      email: 'lara.ldap@example.com',
+      username: 'lara.saml',
+      email: 'lara.saml@example.com',
       employeeType: 'app_user',
-      authMethod: 'ldap',
+      authMethod: 'saml',
     };
     const onUpdateUser = mock(() => {});
     renderUserManagement({
-      users: [users[0], ldapUser],
+      users: [users[0], samlUser],
       onUpdateUser,
     });
 
-    fireEvent.click(screen.getByText('Lara LDAP'));
+    fireEvent.click(screen.getByText('Lara SAML'));
     await screen.findByText('hr:workforce.editUser');
 
     const firstNameInput = screen.getByLabelText('hr:workforce.name') as HTMLInputElement;
@@ -289,8 +246,8 @@ describe('<UserManagement />', () => {
     expect(surnameInput).toBeDisabled();
     expect(emailInput).toBeDisabled();
     expect(firstNameInput.value).toBe('Lara');
-    expect(surnameInput.value).toBe('LDAP');
-    expect(emailInput.value).toBe('lara.ldap@example.com');
+    expect(surnameInput.value).toBe('SAML');
+    expect(emailInput.value).toBe('lara.saml@example.com');
     expect(screen.getByText('hr:workforce.identityManagedByProvider')).toBeInTheDocument();
 
     const saveButton = screen.getByRole('button', { name: 'hr:workforce.saveChanges' });
@@ -302,224 +259,10 @@ describe('<UserManagement />', () => {
 
     fireEvent.click(saveButton);
 
-    expect(onUpdateUser).toHaveBeenCalledWith('u-ldap', { isDisabled: true });
+    expect(onUpdateUser).toHaveBeenCalledWith('u-saml', { isDisabled: true });
     const [, updates] = onUpdateUser.mock.calls[0] as unknown as [string, Record<string, unknown>];
     expect(updates).not.toHaveProperty('name');
     expect(updates).not.toHaveProperty('email');
-  });
-
-  const openAuthMethodDialog = async (
-    rowName = 'Bob Brown',
-    overrides: Partial<ComponentProps<typeof UserManagement>> = {},
-  ) => {
-    const user = userEvent.setup();
-    const props = renderUserManagement(overrides);
-    const row = getRowFor(rowName);
-    const actionButton = row.querySelector('[aria-label="table.rowActions"]');
-    if (!actionButton) throw new Error('Could not find row actions button');
-
-    await user.click(actionButton);
-    await user.click(
-      await screen.findByRole('button', { name: 'hr:workforce.authMethod.changeAction' }),
-    );
-    return { user, props };
-  };
-
-  test('opens authentication method dialog from row actions and saves', async () => {
-    const { user, props } = await openAuthMethodDialog();
-
-    expect(screen.getByText('hr:workforce.authMethod.description')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'common:buttons.save' }));
-
-    expect(props.onUpdateUserAuthMethod).toHaveBeenCalledWith('u2', 'local', null);
-  });
-
-  test('auth-method dialog carries the resolved shadcn theme scope', async () => {
-    localStorage.setItem(THEME_STORAGE_KEY, 'dark');
-
-    await openAuthMethodDialog();
-
-    const dialogContent = await waitFor(() => {
-      const node = document.body.querySelector<HTMLElement>('[data-slot="dialog-content"]');
-      if (!node) throw new Error('Dialog content not rendered yet');
-      return node;
-    });
-
-    expect(dialogContent.getAttribute('data-shadcn-theme-scope')).toBe('');
-    expect(dialogContent.getAttribute('data-shadcn-theme')).toBe('dark');
-    expect(dialogContent.className).toContain('dark');
-  });
-
-  test('auth-method select opens via popper and lists all four protocols', async () => {
-    const { user } = await openAuthMethodDialog();
-
-    const trigger = screen.getAllByRole('combobox')[0];
-    if (!trigger) throw new Error('Auth-method select trigger not rendered');
-
-    await user.click(trigger);
-
-    // position="popper" renders the listbox in a portal at body level. Wait
-    // for it to appear and assert all four protocol labels are mounted.
-    const listbox = await waitFor(() => {
-      const node = document.body.querySelector<HTMLElement>('[role="listbox"]');
-      if (!node) throw new Error('Listbox not rendered yet');
-      return node;
-    });
-
-    const optionTexts = Array.from(listbox.querySelectorAll<HTMLElement>('[role="option"]')).map(
-      (opt) => opt.textContent ?? '',
-    );
-
-    expect(optionTexts).toEqual(
-      expect.arrayContaining([
-        'hr:workforce.authMethod.local',
-        'hr:workforce.authMethod.ldap',
-        'hr:workforce.authMethod.oidc',
-        'hr:workforce.authMethod.saml',
-      ]),
-    );
-  });
-
-  test('provider select appears when the user is already on an SSO method', async () => {
-    const ssoUser: User = {
-      id: 'u3',
-      name: 'Carla SSO',
-      role: 'user',
-      avatarInitials: 'CS',
-      username: 'carla.sso',
-      email: 'carla@example.com',
-      employeeType: 'app_user',
-      authMethod: 'oidc',
-      authProviderId: 'sso-1',
-      authProviderName: 'Keycloak',
-    };
-
-    await openAuthMethodDialog('Carla SSO', { users: [...users, ssoUser] });
-
-    expect(await screen.findByText('hr:workforce.authMethod.providerLabel')).toBeInTheDocument();
-  });
-
-  describe('reset 2FA row action', () => {
-    // Row actions live behind the StandardTable overflow ("table.rowActions")
-    // trigger and are portalled into the open menu, mirroring the auth-method
-    // action tests above.
-    test('exposes the Reset 2FA action for a local app_user that is not the current user', async () => {
-      // current user is u1 (Alice); Bob (u2) is a local app_user, so the action
-      // is both present and enabled.
-      const user = userEvent.setup();
-      renderUserManagement();
-      const trigger = getRowFor('Bob Brown').querySelector('[aria-label="table.rowActions"]');
-      if (!trigger) throw new Error('No row-actions trigger for Bob Brown');
-      await user.click(trigger);
-
-      const action = await screen.findByRole('button', { name: 'hr:totpReset.action' });
-      expect(action).not.toBeDisabled();
-    });
-
-    test('confirming the dialog calls onResetUserTotp with the row id', async () => {
-      const user = userEvent.setup();
-      const props = renderUserManagement();
-      const trigger = getRowFor('Bob Brown').querySelector('[aria-label="table.rowActions"]');
-      if (!trigger) throw new Error('No row-actions trigger for Bob Brown');
-      await user.click(trigger);
-
-      await user.click(await screen.findByRole('button', { name: 'hr:totpReset.action' }));
-
-      // The confirm dialog surfaces the hr:totpReset.* keys.
-      expect(await screen.findByText('hr:totpReset.confirmTitle')).toBeInTheDocument();
-      expect(screen.getByText('hr:totpReset.confirmDescription')).toBeInTheDocument();
-
-      await user.click(screen.getByRole('button', { name: 'hr:totpReset.confirm' }));
-
-      expect(props.onResetUserTotp).toHaveBeenCalledTimes(1);
-      expect(props.onResetUserTotp).toHaveBeenCalledWith('u2');
-      await waitFor(() =>
-        expect(screen.queryByText('hr:totpReset.confirmTitle')).not.toBeInTheDocument(),
-      );
-    });
-
-    test('cancelling the dialog does not call onResetUserTotp', async () => {
-      const user = userEvent.setup();
-      const props = renderUserManagement();
-      const trigger = getRowFor('Bob Brown').querySelector('[aria-label="table.rowActions"]');
-      if (!trigger) throw new Error('No row-actions trigger for Bob Brown');
-      await user.click(trigger);
-
-      await user.click(await screen.findByRole('button', { name: 'hr:totpReset.action' }));
-      await screen.findByText('hr:totpReset.confirmTitle');
-
-      await user.click(screen.getByRole('button', { name: 'common:buttons.cancel' }));
-
-      expect(props.onResetUserTotp).not.toHaveBeenCalled();
-    });
-
-    test('hides the Reset 2FA action for provider-managed (oidc/saml) users', async () => {
-      const user = userEvent.setup();
-      renderUserManagement({
-        users: [
-          {
-            id: 'u-oidc',
-            name: 'Oscar OIDC',
-            role: 'user',
-            avatarInitials: 'OO',
-            username: 'oscar.oidc',
-            employeeType: 'app_user',
-            authMethod: 'oidc',
-            authProviderName: 'Keycloak',
-          },
-          {
-            id: 'u-saml',
-            name: 'Sara SAML',
-            role: 'user',
-            avatarInitials: 'SS',
-            username: 'sara.saml',
-            employeeType: 'app_user',
-            authMethod: 'saml',
-            authProviderName: 'Okta',
-          },
-        ],
-      });
-
-      for (const name of ['Oscar OIDC', 'Sara SAML']) {
-        const trigger = getRowFor(name).querySelector('[aria-label="table.rowActions"]');
-        if (!trigger) throw new Error(`No row-actions trigger for ${name}`);
-        await user.click(trigger);
-        // The menu is open (the auth-method action proves it mounted), but the
-        // provider-managed identity means the reset action is omitted.
-        await screen.findByRole('button', { name: 'hr:workforce.authMethod.changeAction' });
-        expect(
-          screen.queryByRole('button', { name: 'hr:totpReset.action' }),
-        ).not.toBeInTheDocument();
-        await user.keyboard('{Escape}');
-      }
-    });
-
-    test('disables the Reset 2FA action for the current user', async () => {
-      // Render with Bob (u2) as the current user: an admin cannot reset their own
-      // 2FA from this table, so the action is rendered disabled.
-      const user = userEvent.setup();
-      renderUserManagement({ currentUserId: 'u2' });
-      const trigger = getRowFor('Bob Brown').querySelector('[aria-label="table.rowActions"]');
-      if (!trigger) throw new Error('No row-actions trigger for Bob Brown');
-      await user.click(trigger);
-
-      const action = await screen.findByRole('button', { name: 'hr:totpReset.action' });
-      expect(action).toBeDisabled();
-    });
-
-    test('does not render the Reset 2FA action without update permission', async () => {
-      // Without update rights the reset action is gone; the delete action keeps
-      // the overflow menu populated so it still opens.
-      const user = userEvent.setup();
-      renderUserManagement({ permissions: [deletePermission] });
-      const trigger = getRowFor('Bob Brown').querySelector('[aria-label="table.rowActions"]');
-      if (!trigger) throw new Error('No row-actions trigger for Bob Brown');
-      await user.click(trigger);
-
-      await screen.findByRole('button', { name: 'hr:workforce.deleteUser' });
-      expect(screen.queryByRole('button', { name: 'hr:totpReset.action' })).not.toBeInTheDocument();
-    });
   });
 
   const openCreateUserModal = async () => {
@@ -655,8 +398,6 @@ describe('<UserManagement />', () => {
         onDeleteUser: mock(() => {}),
         onUpdateUser,
         onUpdateUserRoles: mock(async () => {}),
-        onUpdateUserAuthMethod: mock(async () => {}),
-        onResetUserTotp: mock(async () => {}),
         permissions: [updatePermission, 'hr.costs.update'], // No view-all.
         roles: [],
         ssoProviders: [],

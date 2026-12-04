@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useCallback, useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -536,18 +537,10 @@ const SupplierInvoicesLayout: React.FC<{ controller: SupplierInvoicesController 
 const SupplierInvoicesHeader: React.FC<{ controller: SupplierInvoicesController }> = ({
   controller,
 }) => (
-  <div className="space-y-4">
-    <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-      <div>
-        <h2 className="text-2xl font-semibold text-foreground">
-          {controller.t('accounting:supplierInvoices.title')}
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          {controller.t('accounting:supplierInvoices.subtitle')}
-        </p>
-      </div>
-    </div>
-  </div>
+  <PageHeader
+    title={controller.t('accounting:supplierInvoices.title')}
+    subtitle={controller.t('accounting:supplierInvoices.subtitle')}
+  />
 );
 
 const SupplierInvoiceModal: React.FC<{ controller: SupplierInvoicesController }> = ({

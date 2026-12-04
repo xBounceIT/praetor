@@ -1,7 +1,6 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator/lib/index.js';
 
-// Match the app's origin so relative image URLs can resolve in Happy DOM.
-GlobalRegistrator.register({ url: 'http://praetor.test/' });
+GlobalRegistrator.register({ url: 'http://localhost:3000/' });
 
 declare global {
   // eslint-disable-next-line no-var

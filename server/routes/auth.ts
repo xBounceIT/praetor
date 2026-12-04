@@ -1,666 +1,305 @@
-import bcrypt from 'bcryptjs';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import {
+  authConfiguration,
+  authInTransaction,
+  getAuth,
+  publicSsoProviders,
+} from '../auth/betterAuth.ts';
+import { AUTH_BASE_PATH, isValidLoginEmail, normalizeLoginEmail } from '../auth/config.ts';
+import { authHeaders, hasTrustedOrigin } from '../auth/http.ts';
 import { withDbTransaction } from '../db/drizzle.ts';
 import {
   authenticateToken,
-  generateTokenWithCurrentIdleTimeout,
-  getSessionAuth,
+  checkBrowserAccess,
+  readBrowserSession,
   requireSessionAuth,
-  signPurposeToken,
-  verifyPurposeToken,
 } from '../middleware/auth.ts';
+import * as authRepo from '../repositories/authRepo.ts';
 import * as rolesRepo from '../repositories/rolesRepo.ts';
-import * as settingsRepo from '../repositories/settingsRepo.ts';
 import * as usersRepo from '../repositories/usersRepo.ts';
-import { standardRateLimitedErrorResponses } from '../schemas/common.ts';
-import { redeemBackupCode } from '../services/backupCodes.ts';
-import {
-  canonicalUsernameMatchesUser,
-  type ExternalRoleMapping,
-  externalGroupsYieldNoKnownRole,
-} from '../services/external-auth.ts';
-import {
-  authUserSchema,
-  buildSessionSuccess,
-  sessionSuccessResponseSchema,
-} from '../services/sessionResponse.ts';
-import * as ssoService from '../services/sso.ts';
-import {
-  isTotpEnforcementActive,
-  isTotpFeatureEnabled,
-  requiresTotpEnrollment,
-  totpRoleSwitchBlocked,
-} from '../services/totpEnforcement.ts';
+import { recordFirstInteractiveLogin } from '../services/firstLogin.ts';
 import { logAudit } from '../utils/audit.ts';
-import { computeAvatarInitials } from '../utils/initials.ts';
-import { getRolePermissions } from '../utils/permissions.ts';
+import { getRolePermissions, requestHasPermission } from '../utils/permissions.ts';
 import { LOGIN_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { replyError } from '../utils/replyError.ts';
-import { decryptTotpSecret, verifyTotpCode } from '../utils/totp.ts';
-import {
-  badRequest,
-  requireNonEmptyString,
-  requireNonEmptyStringRaw,
-} from '../utils/validation.ts';
 
-const loginBodySchema = {
-  type: 'object',
-  properties: {
-    username: { type: 'string' },
-    password: { type: 'string' },
-  },
-  required: ['username', 'password'],
-} as const;
+const libraryRoutes = [
+  ['GET', '/get-session', 'Read the Better Auth browser session'],
+  ['POST', '/sign-in/email', 'Sign in with email and password'],
+  ['POST', '/sign-out', 'Sign out and revoke browser sessions'],
+  ['POST', '/change-password', 'Change the account password'],
+  ['POST', '/sign-in/sso', 'Start single sign-on'],
+  ['GET', '/sso/callback/:providerId', 'Complete OIDC sign-in'],
+  ['GET', '/sso/saml2/sp/metadata', 'Read SAML service provider metadata'],
+  ['POST', '/sso/saml2/sp/acs/:providerId', 'Complete SAML sign-in'],
+] as const;
 
-const switchRoleBodySchema = {
-  type: 'object',
-  properties: {
-    roleId: { type: 'string' },
-  },
-  required: ['roleId'],
-} as const;
+const browserSecurity = [{ cookieAuth: [] }];
+const protectedDocumentation = (summary: string) => ({
+  tags: ['auth'],
+  summary,
+  security: browserSecurity,
+  description:
+    'A revoked browser session cookie returns 401 with `errorCode: session_revoked`. An inactive browser session returns 401 with `errorCode: session_expired`.',
+});
+const publicDocumentation = (summary: string) => ({
+  tags: ['auth'],
+  summary,
+  security: [],
+});
 
-const totpChallengeBodySchema = {
-  type: 'object',
-  properties: {
-    challengeToken: { type: 'string' },
-    code: { type: 'string' },
-  },
-  required: ['challengeToken', 'code'],
-} as const;
-
-// POST /login may resolve three different ways: a full session (token + user), a TOTP challenge
-// for a 2FA-enabled user (totpRequired + challengeToken), or a mandatory-enrollment redirect for
-// an admin without 2FA (totpEnrollmentRequired + enrollToken). Fastify strips any response field
-// absent from this schema, so every possible field is enumerated here and `token`/`user` are no
-// longer required.
-const loginResponseSchema = {
-  type: 'object',
-  properties: {
-    token: { type: 'string' },
-    user: authUserSchema,
-    totpRequired: { type: 'boolean' },
-    challengeToken: { type: 'string' },
-    totpEnrollmentRequired: { type: 'boolean' },
-    enrollToken: { type: 'string' },
-  },
-} as const;
-
-const LDAP_UNAVAILABLE_BODY = {
-  error: 'Authentication service temporarily unavailable',
-  errorCode: 'ldap_unavailable',
-} as const;
-
-const syncLdapLoginProfile = async (
-  userId: string,
-  profile: { name?: string; email?: string },
-): Promise<{ name?: string; avatarInitials?: string }> => {
-  const name = profile.name?.trim();
-  const email = profile.email?.trim();
-  if (!name && !email) return {};
-
-  const avatarInitials = name ? computeAvatarInitials(name) : undefined;
-  await withDbTransaction(async (tx) => {
-    if (name) {
-      await usersRepo.updateDirectoryProfile(userId, { name, avatarInitials }, tx);
-    }
-    await settingsRepo.upsertForUser(
-      userId,
-      { fullName: name || null, email: email || null, language: null },
-      tx,
-    );
-  });
-
-  return name ? { name, avatarInitials } : {};
+const isSsoConfiguredForPath = (path: string) => {
+  const providers = publicSsoProviders();
+  if (path === '/sign-in/sso') return providers.length > 0;
+  if (path === '/sso/saml2/sp/metadata')
+    return providers.some(({ protocol }) => protocol === 'saml');
+  return providers.some(({ id, protocol }) =>
+    protocol === 'oidc' ? path === `/sso/callback/${id}` : path === `/sso/saml2/sp/acs/${id}`,
+  );
 };
 
-export default async function (fastify: FastifyInstance, _opts: unknown) {
-  // POST /login
-  fastify.post(
-    '/login',
-    {
-      onRequest: fastify.rateLimit(LOGIN_RATE_LIMIT),
-      schema: {
-        tags: ['auth'],
-        summary: 'Login',
-        description:
-          'Authenticates local or LDAP credentials. Existing LDAP users are accepted only when the directory canonical username matches the stored Praetor username.',
-        body: loginBodySchema,
-        security: [],
-        response: {
-          200: loginResponseSchema,
-          ...standardRateLimitedErrorResponses,
-        },
-      },
-    },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      const { username, password } = request.body as { username: unknown; password: unknown };
+const getDomainSessionUser = async (request: FastifyRequest) => {
+  const user = request.user;
+  if (!user) return null;
+  const [availableRoles, loginEmail] = await Promise.all([
+    rolesRepo.listAvailableRolesForUser(user.id),
+    authRepo.getLoginEmail(user.id),
+  ]);
+  return {
+    ...user,
+    availableRoles,
+    loginEmail,
+  };
+};
 
-      const usernameResult = requireNonEmptyString(username, 'username');
-      if (!usernameResult.ok) {
-        return badRequest(reply, usernameResult.message);
-      }
-
-      const passwordResult = requireNonEmptyStringRaw(password, 'password');
-      if (!passwordResult.ok) {
-        return badRequest(reply, passwordResult.message);
-      }
-
-      let user = await usersRepo.findLoginUserByNormalizedUsername(usernameResult.value);
-      let ldapAutoProvisionSuccess = false;
-      let ldapAutoProvisioned = false;
-
-      if (!user) {
-        try {
-          const ldapService = (await import('../services/ldap.ts')).default;
-          const provision = await ldapService.authenticateAndProvision(
-            usernameResult.value,
-            passwordResult.value,
-          );
-          if (provision.authenticated && provision.userId) {
-            user = await usersRepo.findLoginUserById(provision.userId);
-            ldapAutoProvisionSuccess = !!user;
-            ldapAutoProvisioned = !!provision.created;
-          }
-        } catch (err) {
-          fastify.log.error(
-            { err, username: usernameResult.value },
-            'LDAP auto-provision attempt failed',
-          );
-          return reply.code(503).send(LDAP_UNAVAILABLE_BODY);
-        }
-        if (!user) {
-          return reply.code(401).send({ error: 'Invalid username or password' });
-        }
-      }
-
-      if (user.isDisabled || user.employeeType !== 'app_user') {
-        return reply.code(401).send({ error: 'Invalid username or password' });
-      }
-
-      const { authMethod } = user;
-
-      // LDAP Authentication
-      let ldapAuthSuccess = ldapAutoProvisionSuccess;
-      let ldapGroups: string[] = [];
-      let ldapRoleMappings: ExternalRoleMapping[] = [];
-      if (!ldapAuthSuccess && authMethod === 'ldap') {
-        try {
-          const ldapService = (await import('../services/ldap.ts')).default;
-          const ldapAuthResult = await ldapService.authenticateWithProfile(
-            usernameResult.value,
-            passwordResult.value,
-          );
-          ldapAuthSuccess =
-            ldapAuthResult.authenticated &&
-            canonicalUsernameMatchesUser(ldapAuthResult.canonicalUsername, user.username);
-          if (ldapAuthResult.authenticated && !ldapAuthSuccess) {
-            fastify.log.warn(
-              {
-                userId: user.id,
-                username: user.username,
-                ldapCanonicalUsername: ldapAuthResult.canonicalUsername,
-              },
-              'LDAP login identity did not match the preselected Praetor user',
-            );
-          }
-          if (ldapAuthSuccess) {
-            ldapGroups = ldapAuthResult.groups;
-            ldapRoleMappings = ldapAuthResult.roleMappings;
-            const syncedProfile = await syncLdapLoginProfile(user.id, {
-              name: ldapAuthResult.displayName,
-              email: ldapAuthResult.email,
-            });
-            user = {
-              ...user,
-              name: syncedProfile.name ?? user.name,
-              avatarInitials: syncedProfile.avatarInitials ?? user.avatarInitials,
-            };
-          }
-        } catch (err) {
-          fastify.log.error({ err, username: usernameResult.value }, 'LDAP auth attempt failed');
-          return reply.code(503).send(LDAP_UNAVAILABLE_BODY);
-        }
-      }
-
-      let validPassword = false;
-      if (ldapAuthSuccess) {
-        validPassword = true;
-      } else if (authMethod === 'local' && user.passwordHash) {
-        validPassword = await bcrypt.compare(passwordResult.value.trim(), user.passwordHash);
-      }
-
-      if (!validPassword) {
-        return reply.code(401).send({ error: 'Invalid username or password' });
-      }
-
-      if (
-        ldapAuthSuccess &&
-        !ldapAutoProvisionSuccess &&
-        (await externalGroupsYieldNoKnownRole(ldapGroups, ldapRoleMappings))
-      ) {
-        // Role mapping is bootstrap-only: existing users keep their app-assigned roles
-        // on every login. Log a diagnostic when LDAP groups yield no known role (either
-        // no group matched, or every matched mapping points at a role that has since
-        // been deleted) so admins can spot stale config; the helper short-circuits when
-        // no role mappings are configured at all, so we never overwrite user_roles or
-        // user.role and never warn for an admin who deliberately doesn't use mappings.
-        fastify.log.warn(
-          {
-            userId: user.id,
-            username: user.username,
-            groups: ldapGroups,
-            currentRole: user.role,
-          },
-          'LDAP login: LDAP groups did not resolve to any known role mapping — preserving existing role',
-        );
-      }
-
-      if (ldapAutoProvisioned) {
-        await logAudit({
-          request,
-          action: 'user.created',
-          entityType: 'user',
-          entityId: user.id,
-          details: {
-            targetLabel: user.name,
-            secondaryLabel: user.username,
-          },
-          userId: user.id,
-        });
-      }
-
-      // 2FA gate. Password is now confirmed and the account is enabled. Before issuing a session
-      // we branch: (a) a user with 2FA already enabled must clear a TOTP challenge; (b) an admin
-      // for whom enrollment is mandated but not yet completed is redirected into enrollment;
-      // (c) otherwise the legacy session is issued. `user.login` is logged ONLY when an actual
-      // session is granted (path c here, or the totp-challenge endpoint) — never on a 2FA detour.
-      const totpApplies = usersRepo.isTotpApplicable(authMethod);
-
-      // (a) TOTP challenge — the user has confirmed 2FA and must present a code to finish login. The
-      // global feature switch gates this: when 2FA is turned off org-wide it is a full bypass, so even
-      // an enrolled user signs in with password only (no challenge). The settings read is taken only
-      // for an enrolled, applicable user — non-enrolled users never reach a challenge regardless.
-      if (user.totpEnabled && totpApplies && (await isTotpFeatureEnabled())) {
-        await logAudit({
-          request,
-          action: 'user.totp_challenge_issued',
-          entityType: 'user',
-          entityId: user.id,
-          details: {
-            targetLabel: user.name,
-            secondaryLabel: user.role,
-          },
-          userId: user.id,
-        });
-        return {
-          totpRequired: true,
-          challengeToken: signPurposeToken(
-            { userId: user.id, purpose: 'totp_challenge', sessionVersion: user.sessionVersion },
-            '5m',
-          ),
-        };
-      }
-
-      // (b) Mandatory enrollment — an enforced user (via any assignable enforced role, or because the
-      // enforced list is empty = everyone) who has not set up TOTP is routed into enrollment instead
-      // of receiving a session when enforcement is on. Considering every assignable role stops a
-      // multi-role user from logging in under a non-enforced role and then switching into an enforced
-      // one without a second factor. No-ops when the feature/enforcement is off or the user is exempt.
-      if (
-        await requiresTotpEnrollment({
-          id: user.id,
-          role: user.role,
-          authMethod,
-          totpEnabled: user.totpEnabled,
-        })
-      ) {
-        await logAudit({
-          request,
-          action: 'user.totp_enrollment_required',
-          entityType: 'user',
-          entityId: user.id,
-          details: {
-            targetLabel: user.name,
-            secondaryLabel: user.role,
-          },
-          userId: user.id,
-        });
-        return {
-          totpEnrollmentRequired: true,
-          enrollToken: signPurposeToken(
-            { userId: user.id, purpose: 'totp_enroll', sessionVersion: user.sessionVersion },
-            '15m',
-          ),
-        };
-      }
-
-      // (c) No 2FA in play — issue the session exactly as the legacy flow did, logging user.login.
-      await logAudit({
-        request,
-        action: 'user.login',
-        entityType: 'user',
-        entityId: user.id,
-        details: {
-          targetLabel: user.name,
-          secondaryLabel: user.role,
-        },
-        userId: user.id,
-      });
-
-      return buildSessionSuccess(user);
-    },
+export default async function (fastify: FastifyInstance) {
+  fastify.addContentTypeParser(
+    'application/x-www-form-urlencoded',
+    { parseAs: 'string' },
+    (_request, body, done) => done(null, body),
   );
 
-  // POST /totp-challenge - second factor for a 2FA-enabled user mid-login. Exchanges the
-  // short-lived challenge token (issued by /login) plus a TOTP or backup code for a session.
-  fastify.post(
-    '/totp-challenge',
-    {
-      onRequest: fastify.rateLimit(LOGIN_RATE_LIMIT),
-      schema: {
-        tags: ['auth'],
-        summary: 'Complete TOTP two-factor challenge',
-        body: totpChallengeBodySchema,
-        security: [],
-        response: {
-          200: sessionSuccessResponseSchema,
-          ...standardRateLimitedErrorResponses,
-        },
-      },
-    },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      const { challengeToken, code } = request.body as {
-        challengeToken: unknown;
-        code: unknown;
-      };
-
-      const challengeTokenResult = requireNonEmptyString(challengeToken, 'challengeToken');
-      if (!challengeTokenResult.ok) return badRequest(reply, challengeTokenResult.message);
-      const codeResult = requireNonEmptyStringRaw(code, 'code');
-      if (!codeResult.ok) return badRequest(reply, codeResult.message);
-
-      // Expired or tampered challenge tokens are reported distinctly so the client can prompt the
-      // user to log in again rather than re-enter a code against a dead token.
-      let userId: string;
-      let challengeSessionVersion: number;
-      try {
-        ({ userId, sessionVersion: challengeSessionVersion } = verifyPurposeToken(
-          challengeTokenResult.value,
-          'totp_challenge',
-        ));
-      } catch {
-        return reply
-          .code(401)
-          .send({ error: 'Two-factor challenge expired', errorCode: 'totp_challenge_expired' });
-      }
-
-      // Every other failure below — unknown/disabled user, 2FA turned off since the token was
-      // issued, missing secret, or a code that matches neither the TOTP nor any unused backup
-      // code — collapses to the SAME generic 400 so the response never reveals which condition
-      // failed (no account enumeration, no oracle on code validity vs. account state).
-      const invalidCode = () =>
-        reply.code(400).send({ error: 'Invalid code', errorCode: 'invalid_totp_code' });
-
-      const user = await usersRepo.findLoginUserById(userId);
-      if (
-        !user ||
-        user.isDisabled ||
-        !user.totpEnabled ||
-        user.employeeType !== 'app_user' ||
-        // The auth method can change between /login (which issued this challenge token) and now; an
-        // account switched to OIDC/SAML in that window must not complete a local TOTP challenge.
-        !usersRepo.isTotpApplicable(user.authMethod) ||
-        // Reject a challenge left outstanding across a credential/session rotation (password change,
-        // admin reset, disable) — the bumped sessionVersion no longer matches the token's.
-        user.sessionVersion !== challengeSessionVersion
-      ) {
-        return invalidCode();
-      }
-
-      // Global kill-switch: if 2FA was turned off org-wide after this challenge was issued, do not
-      // accept the code. Collapses to the same generic failure; the user simply re-logs in and, with
-      // the feature off, /login issues a password-only session. Mirrors the /login challenge gate so
-      // a disabled feature never lets a stale challenge complete.
-      if (!(await isTotpFeatureEnabled())) {
-        return invalidCode();
-      }
-
-      // Read the secret + backup codes and (on a backup-code hit) burn that code inside a single
-      // transaction, so two concurrent submissions of the same backup code cannot both succeed.
-      const verified = await withDbTransaction(async (tx) => {
-        const state = await usersRepo.getTotpState(userId, tx);
-        if (!state?.totpEnabled || !state.totpSecret) return false;
-
-        const secret = decryptTotpSecret(state.totpSecret);
-        if (verifyTotpCode(secret, codeResult.value)) return true;
-
-        return redeemBackupCode(userId, codeResult.value, tx);
-      });
-
-      if (!verified) return invalidCode();
-
-      await logAudit({
-        request,
-        action: 'user.login',
-        entityType: 'user',
-        entityId: user.id,
-        details: {
-          targetLabel: user.name,
-          secondaryLabel: user.role,
-        },
-        userId: user.id,
-      });
-
-      return buildSessionSuccess(user);
-    },
+  fastify.get(
+    '/providers',
+    { schema: publicDocumentation('List configured SSO providers') },
+    async () => publicSsoProviders(),
   );
 
-  // GET /me - Get current user
   fastify.get(
     '/me',
     {
-      onRequest: [authenticateToken],
-      schema: {
-        tags: ['auth'],
-        summary: 'Get current user',
-        response: {
-          200: authUserSchema,
-          ...standardRateLimitedErrorResponses,
-        },
-      },
+      schema: protectedDocumentation('Read the current Praetor user'),
+      onRequest: [authenticateToken, requireSessionAuth],
     },
-    async (request: FastifyRequest, _reply: FastifyReply) => {
-      const availableRoles = request.user?.id
-        ? await rolesRepo.listAvailableRolesForUser(request.user.id)
-        : [];
-      const effectiveAvailableRoles =
-        availableRoles.length > 0
-          ? availableRoles
-          : [
-              {
-                id: request.user?.role as string,
-                name: request.user?.role as string,
-                isSystem: false,
-                isAdmin: request.user?.role === 'admin',
-              },
-            ];
-      return {
-        id: request.user?.id,
-        name: request.user?.name,
-        username: request.user?.username,
-        role: request.user?.role,
-        avatarInitials: request.user?.avatarInitials,
-        authMethod: request.user?.authMethod,
-        permissions: request.user?.permissions || [],
-        availableRoles: effectiveAvailableRoles,
-      };
+    async (request, reply) => {
+      reply.header('cache-control', 'no-store');
+      if (request.user) {
+        await recordFirstInteractiveLogin(request.user.id, {
+          createRilPreferencesTip: requestHasPermission(request, 'timesheets.ril.view'),
+        });
+      }
+      return getDomainSessionUser(request);
     },
   );
 
-  // POST /switch-role - Switch the active role for this session
+  fastify.post(
+    '/activity',
+    {
+      schema: protectedDocumentation('Record activity for the current browser session'),
+      onRequest: [authenticateToken, requireSessionAuth],
+    },
+    async (_request, reply) => reply.code(204).send(),
+  );
+
   fastify.post(
     '/switch-role',
     {
       onRequest: [authenticateToken, requireSessionAuth],
       schema: {
-        tags: ['auth'],
-        summary: 'Switch active role (session-only)',
-        body: switchRoleBodySchema,
-        response: {
-          200: loginResponseSchema,
-          ...standardRateLimitedErrorResponses,
+        ...protectedDocumentation('Switch active Praetor role'),
+        body: {
+          type: 'object',
+          required: ['roleId'],
+          properties: { roleId: { type: 'string', minLength: 1, maxLength: 50 } },
+          additionalProperties: false,
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      const { roleId } = request.body as { roleId: unknown };
-      const roleIdResult = requireNonEmptyString(roleId, 'roleId');
-      if (!roleIdResult.ok) return badRequest(reply, roleIdResult.message);
+    async (request, reply) => {
+      const { roleId } = request.body as { roleId: string };
+      const user = request.user;
+      const sessionId = request.auth?.sessionId;
+      if (!user || !sessionId) return reply.code(401).send({ error: 'Authentication required' });
 
-      const session = getSessionAuth(request);
-
-      const hasRole = await rolesRepo.userHasRole(session.userId, roleIdResult.value, {
-        requireEnabledUser: true,
-        expectedSessionVersion: session.sessionVersion,
-      });
-      if (!hasRole) {
+      if (!(await rolesRepo.userHasRole(user.id, roleId, { requireEnabledUser: true }))) {
         return replyError(request, reply, {
           statusCode: 403,
           message: 'Insufficient permissions',
           action: 'auth.role_switch.denied',
           entityType: 'role',
-          entityId: roleIdResult.value,
-          details: { targetLabel: roleIdResult.value, secondaryLabel: 'role_switch' },
+          entityId: roleId,
         });
       }
-
-      // Block elevating into an enforced role without 2FA when the policy requires it. The login gate
-      // can't catch sessions that predate enforcement or a later role grant, so re-check here.
-      // Enforce-first so a switch into a non-enforced role or a disabled policy skips the extra reads.
-      if (await isTotpEnforcementActive()) {
-        const switchUser = await usersRepo.findLoginUserById(session.userId);
-        if (switchUser && (await totpRoleSwitchBlocked(switchUser, roleIdResult.value))) {
-          return replyError(request, reply, {
-            statusCode: 403,
-            message: 'Two-factor authentication is required to use this role',
-            errorCode: 'totp_enrollment_required',
-            action: 'auth.role_switch.totp_required',
-            entityType: 'role',
-            entityId: roleIdResult.value,
-            details: { targetLabel: roleIdResult.value, secondaryLabel: 'totp_required' },
-          });
-        }
+      if (!(await authRepo.setActiveRole(sessionId, roleId))) {
+        return reply.code(401).send({ error: 'Session expired', errorCode: 'session_revoked' });
       }
-
-      const [permissions, availableRoles] = await Promise.all([
-        getRolePermissions(roleIdResult.value),
-        rolesRepo.listAvailableRolesForUser(session.userId),
-      ]);
-      const effectiveAvailableRoles =
-        availableRoles.length > 0
-          ? availableRoles
-          : [
-              {
-                id: roleIdResult.value,
-                name: roleIdResult.value,
-                isSystem: false,
-                isAdmin: roleIdResult.value === 'admin',
-              },
-            ];
-      const token = await generateTokenWithCurrentIdleTimeout(
-        session.userId,
-        session.sessionStart,
-        roleIdResult.value,
-        session.sessionVersion,
-      );
-      reply.header('x-auth-token', token);
-
+      const previousRole = user.role;
+      request.user = { ...user, role: roleId, permissions: await getRolePermissions(roleId) };
       await logAudit({
         request,
         action: 'user.role_switched',
         entityType: 'user',
-        entityId: session.userId,
-        details: {
-          targetLabel: request.user?.name,
-          secondaryLabel: request.user?.username,
-          fromValue: request.user?.role,
-          toValue: roleIdResult.value,
-        },
+        entityId: user.id,
+        details: { targetLabel: user.name, fromValue: previousRole, toValue: roleId },
       });
-
-      return {
-        token,
-        user: {
-          id: session.userId,
-          name: request.user?.name,
-          username: request.user?.username,
-          role: roleIdResult.value,
-          avatarInitials: request.user?.avatarInitials,
-          authMethod: request.user?.authMethod,
-          permissions,
-          availableRoles: effectiveAvailableRoles,
-        },
-      };
+      return getDomainSessionUser(request);
     },
   );
 
-  // Bumping session_version invalidates the caller's token (and any other live tokens
-  // for the same user) on the next authenticated request. For OIDC users on a provider
-  // with `endSessionEnabled`, the response also carries `endSessionUrl` so the frontend
-  // can redirect to the IdP's RP-Initiated Logout endpoint — otherwise the IdP cookie
-  // outlives the Praetor session and a fresh SSO attempt silently re-enters as the
-  // previous user.
-  fastify.post(
-    '/logout',
-    {
-      onRequest: [authenticateToken, requireSessionAuth],
-      schema: {
-        tags: ['auth'],
-        summary: 'Logout (revoke all sessions for this user)',
-        response: {
-          200: {
-            type: 'object',
-            properties: {
-              endSessionUrl: { type: ['string', 'null'] },
-            },
-            required: ['endSessionUrl'],
-          },
-          ...standardRateLimitedErrorResponses,
-        },
+  // Keep the existing longer window alongside Better Auth's short-window limits.
+  const limitLogin = fastify.rateLimit(LOGIN_RATE_LIMIT);
+  for (const [method, route, summary] of libraryRoutes) {
+    const requiresSession = route === '/change-password';
+    fastify.route({
+      method,
+      url: route,
+      schema: requiresSession ? protectedDocumentation(summary) : publicDocumentation(summary),
+      onRequest: route === '/sign-in/email' ? limitLogin : undefined,
+      handler: async (request, reply) => {
+        const url = new URL(authConfiguration().origin + request.url);
+        const path = url.pathname.slice(AUTH_BASE_PATH.length);
+        const samlCallback = path.startsWith('/sso/saml2/sp/acs/');
+        if (
+          (path === '/sign-in/sso' || path.startsWith('/sso/')) &&
+          !isSsoConfiguredForPath(path)
+        ) {
+          return reply.code(404).send({ error: 'Authentication endpoint not found' });
+        }
+
+        if (request.method === 'POST' && !samlCallback && !hasTrustedOrigin(request)) {
+          return reply.code(403).send({ error: 'Untrusted origin' });
+        }
+
+        let actorId: string | undefined;
+        if (requiresSession || path === '/get-session') {
+          const access = await checkBrowserAccess(request, reply, { optional: !requiresSession });
+          if (reply.sent) return;
+          if (requiresSession && access?.user.authMethod !== 'local') {
+            return reply
+              .code(403)
+              .send({ error: 'Credentials are managed by the identity provider' });
+          }
+          actorId = access?.user.id;
+        }
+
+        let browserBody = request.body;
+        if (path === '/sign-in/sso') {
+          const providerId = (request.body as { providerId?: string } | undefined)?.providerId;
+          if (!publicSsoProviders().some(({ id }) => id === providerId)) {
+            return reply.code(400).send({ error: 'Select a configured identity provider' });
+          }
+          browserBody = { providerId, callbackURL: '/', errorCallbackURL: '/?ssoError=1' };
+        }
+        const authRequest = new Request(url.href, {
+          method: request.method,
+          headers: authHeaders(request),
+          body:
+            browserBody == null
+              ? undefined
+              : typeof browserBody === 'string'
+                ? browserBody
+                : JSON.stringify(browserBody),
+        });
+        const auth = getAuth();
+        let response: Response;
+        if (requiresSession && actorId) {
+          const userId = actorId;
+          response = await withDbTransaction(async (tx) => {
+            if (!(await usersRepo.lockById(userId, tx))) {
+              return Response.json({ error: 'User not found' }, { status: 401 });
+            }
+            const result = await authInTransaction(tx).handler(authRequest);
+            if (result.status >= 500) throw result;
+            return result;
+          }).catch((failure: unknown) => {
+            if (failure instanceof Response) return failure;
+            throw failure;
+          });
+        } else {
+          const signingOut = path === '/sign-out' && request.headers.cookie;
+          if (signingOut) actorId = (await readBrowserSession(authRequest.headers))?.user.id;
+          if (signingOut && actorId) {
+            const userId = actorId;
+            response = await withDbTransaction(async (tx) => {
+              await usersRepo.lockById(userId, tx);
+              const transactionAuth = authInTransaction(tx);
+              const { internalAdapter } = await transactionAuth.$context;
+              await internalAdapter.deleteSessions([userId]);
+              return transactionAuth.handler(authRequest);
+            });
+          } else {
+            response = await auth.handler(authRequest);
+          }
+        }
+
+        if (path === '/sign-in/email' && (response.status === 401 || response.status === 403)) {
+          const supplied = (request.body as { email?: unknown } | undefined)?.email;
+          const email = typeof supplied === 'string' ? normalizeLoginEmail(supplied) : '';
+          const userId = isValidLoginEmail(email)
+            ? await authRepo.getUserIdByLoginEmail(email)
+            : undefined;
+          if (userId)
+            await logAudit({
+              request,
+              userId,
+              action: 'user.login_failed',
+              entityType: 'user',
+              entityId: userId,
+            });
+        }
+
+        if (response.ok && actorId) {
+          const action =
+            path === '/sign-out'
+              ? 'user.logout'
+              : path === '/change-password'
+                ? 'password.updated'
+                : null;
+          if (action)
+            await logAudit({
+              request,
+              action,
+              entityType: 'user',
+              entityId: actorId,
+              userId: actorId,
+            });
+        }
+
+        for (const [name, value] of response.headers) {
+          if (name !== 'set-cookie') reply.header(name, value);
+        }
+        const cookies = response.headers.getSetCookie();
+        if (cookies.length) reply.header('set-cookie', cookies);
+        reply.header('cache-control', 'no-store');
+        reply.header('referrer-policy', 'no-referrer');
+        if (!response.body) return reply.code(response.status).send();
+        if (response.headers.get('content-type')?.startsWith('application/json')) {
+          const payload: unknown = await response.json();
+          if (payload && typeof payload === 'object') {
+            if ('token' in payload) delete payload.token;
+            if (
+              'session' in payload &&
+              payload.session &&
+              typeof payload.session === 'object' &&
+              'token' in payload.session
+            ) {
+              delete payload.session.token;
+            }
+          }
+          return reply.code(response.status).send(payload);
+        }
+        return reply.code(response.status).send(await response.text());
       },
-    },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      const session = getSessionAuth(request);
-
-      // The local revocation MUST NOT wait on `endOidcSession` — that path performs OIDC
-      // discovery against the IdP, and a slow / unreachable IdP would otherwise keep the
-      // user's JWT live for the duration of the failed network attempt. Fire all three in
-      // parallel and tolerate the end-session arm rejecting; the response still includes a
-      // null `endSessionUrl` and the JWT is dead the moment `bumpSessionVersion` commits.
-      const [endSessionResult] = await Promise.all([
-        ssoService.endOidcSession(session.userId).catch((err: unknown) => {
-          request.log.warn({ err, userId: session.userId }, 'OIDC end-session URL build failed');
-          return null;
-        }),
-        usersRepo.bumpSessionVersion(session.userId),
-        logAudit({
-          request,
-          action: 'user.logout',
-          entityType: 'user',
-          entityId: session.userId,
-          details: {
-            targetLabel: request.user?.name,
-            secondaryLabel: request.user?.username,
-          },
-        }),
-      ]);
-
-      // The sliding-window refresh in authenticateToken already wrote a rotated token
-      // to x-auth-token. After the bump above, that token is revoked — strip it so the
-      // client doesn't persist a doomed token into localStorage.
-      reply.removeHeader('x-auth-token');
-      return { endSessionUrl: endSessionResult };
-    },
-  );
+    });
+  }
 }

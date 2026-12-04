@@ -7,17 +7,13 @@ sidebar:
 
 ## Sign in
 
-Sign in with the credentials provided by your administrator. If your company uses LDAP or single sign-on, you may be redirected to the company identity provider before entering the platform.
+Sign in with the email and password issued by your administrator, or choose the identity provider shown on the sign-in page. If your provider requires an additional verification step, complete it on the provider’s sign-in page.
 
-Before starting an installation, the operator must generate a unique database password and set it as `POSTGRES_PASSWORD` (or `DB_PASSWORD` when starting the backend directly). Praetor always requires an explicit database password; outside local runtimes configured for development or testing, it also rejects default and published placeholder values.
-
-For a new installation, the operator must generate a unique password and set it as `ADMIN_DEFAULT_PASSWORD` before first startup. Praetor does not create the `admin` account when the value is blank or matches a previously published default credential. Upgrades do not need the variable when the `admin` account already exists.
-
-When enabling the demo dataset with `DEMO_SEEDING=true`, also set a unique `DEMO_USER_PASSWORD`. In Docker stacks the backend refuses demo seeding when `NODE_ENV=production` (the image default): set a non-production value (for example `development`) together with the other variables. The refresh stops before cleaning or reseeding demo data if the value is blank or matches the former public password. Every refresh resets demo accounts to this password without changing the dataset's deterministic identities and relationships.
-
-If the session stays idle for too long, Praetor asks you to sign in again. This protects open sessions from unauthorized use.
+For first startup on an empty database, the operator sets `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. Both variables can be cleared after the administrator has been created. See **Administration → Authentication** for configured providers and the inactivity timeout.
 
 ## Navigation
+
+The page title sits above the scrollable content area. The date and notifications sit at the top right. Look for the main action at the right edge of the first row in the content area, alongside the tabs on pages with tabs.
 
 The sidebar groups the main modules. Available items depend on your role:
 
@@ -47,10 +43,10 @@ Shared views are backed by the `GET/POST/PUT/DELETE /api/views/*` endpoints docu
 
 ## Personal settings
 
-From the user menu you can open settings, switch role when multiple profiles are available, open this documentation, and log out.
+Open the menu with your name and role at the bottom of the sidebar to access settings, read the documentation, switch roles if you have multiple profiles, or sign out. In the collapsed sidebar, use the avatar to open the same menu. Use the button at the top of the sidebar to collapse or expand it. On a small screen, open the sidebar with the button at the top left. Language and appearance preferences are in settings.
 
 If server logout cannot be confirmed, Praetor still clears the local session and displays a warning because other Praetor sessions and the identity-provider session, if used, may remain active. Before signing in again, close the browser or sign out directly from the provider, especially on a shared device.
 
-The **Security** tab contains password changes and your personal access token for API use. Changing your password immediately revokes every other active session for your account *and* invalidates every personal access token and MCP token you previously issued: only the device you used to make the change stays signed in, every API integration must be re-keyed with a fresh token, and the operation is recorded in the audit logs. The token inherits your user permissions; copy it when it is created or renewed, because it is shown only in masked form afterward. The token is also rejected after 30 days without use — renew it before it goes idle, or have an administrator adjust the idle window via the `PAT_IDLE_TIMEOUT_MS` server environment variable.
+The **Security** tab contains password changes and your personal access token for API use. Changing your password keeps your selected role in the current session, revokes every other session for your account, and invalidates your previously issued personal access and MCP tokens. Other open sessions return to sign-in on their next authenticated request. Reconfigure each API integration with a fresh token. Praetor records the password change in its audit log. The personal access token inherits your permissions and appears masked after creation or renewal. Praetor rejects it after 30 days of inactivity unless an administrator changes `PAT_IDLE_TIMEOUT_MS` on the server.
 
 Always check that you are using the right role before changing administrative or accounting data.

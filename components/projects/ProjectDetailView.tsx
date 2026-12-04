@@ -2,6 +2,7 @@ import type React from 'react';
 import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LinkedRecordBanner } from '@/components/shared/LinkedRecordBanner';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -1394,18 +1395,11 @@ const ProjectDetailHeader: React.FC<{ controller: ProjectDetailController }> = (
   const projectStatus = project.status ?? LEGACY_PROJECT_STATUS;
 
   return (
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-      <div className="space-y-2">
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <i className="fa-solid fa-chevron-left text-[10px]" aria-hidden="true"></i>
-          {t('projects:detail.actions.back')}
-        </button>
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold text-foreground">{project.name}</h1>
+    <PageHeader
+      title={project.name}
+      subtitle={
+        <div className="flex flex-wrap items-center gap-2">
+          {' '}
           <StatusBadge
             type={getProjectStatusBadgeType(project.status)}
             label={t(`projects:projects.statusValues.${projectStatus}`)}
@@ -1425,28 +1419,38 @@ const ProjectDetailHeader: React.FC<{ controller: ProjectDetailController }> = (
             </span>
           )}
         </div>
-      </div>
-      <div className="flex items-center gap-2">
-        {canManageAssignments && (
-          <Button type="button" variant="outline" size="sm" onClick={openProjectAssignments}>
-            <i className="fa-solid fa-users text-xs" aria-hidden="true"></i>
-            <span className="ml-2">{t('projects:projects.manageMembers')}</span>
-          </Button>
-        )}
-        {canDeleteProjects && (
-          <Button
+      }
+      actions={
+        <>
+          <button
             type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setIsDeleteConfirmOpen(true)}
-            className="text-destructive hover:text-destructive"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
           >
-            <i className="fa-solid fa-trash-can text-xs" aria-hidden="true"></i>
-            <span className="ml-2">{t('common:buttons.delete')}</span>
-          </Button>
-        )}
-      </div>
-    </div>
+            <i className="fa-solid fa-chevron-left text-[10px]" aria-hidden="true"></i>
+            {t('projects:detail.actions.back')}
+          </button>
+          {canManageAssignments && (
+            <Button type="button" variant="outline" size="sm" onClick={openProjectAssignments}>
+              <i className="fa-solid fa-users text-xs" aria-hidden="true"></i>
+              <span className="ml-2">{t('projects:projects.manageMembers')}</span>
+            </Button>
+          )}
+          {canDeleteProjects && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsDeleteConfirmOpen(true)}
+              className="text-destructive hover:text-destructive"
+            >
+              <i className="fa-solid fa-trash-can text-xs" aria-hidden="true"></i>
+              <span className="ml-2">{t('common:buttons.delete')}</span>
+            </Button>
+          )}
+        </>
+      }
+    />
   );
 };
 

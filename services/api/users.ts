@@ -1,24 +1,17 @@
 import type {
   Client,
   HourlyCostPeriod,
-  MfaExemptionUser,
   Project,
   ProjectTask,
   ResponsibleUserOption,
   User,
-  UserAuthMethod,
 } from '../../types';
 import type { TrackerCatalogs } from '../../utils/trackerCatalogs';
 import { fetchApi } from './client';
 import { normalizeClient, normalizeProject, normalizeTask, normalizeUser } from './normalizers';
 
-export type TotpExemptionUserOption = MfaExemptionUser;
-
 export const usersApi = {
   list: (): Promise<User[]> => fetchApi<User[]>('/users').then((users) => users.map(normalizeUser)),
-
-  listTotpExemptionOptions: (): Promise<TotpExemptionUserOption[]> =>
-    fetchApi<TotpExemptionUserOption[]>('/users/totp-exemption-options'),
 
   getResponsibleOptions: (): Promise<ResponsibleUserOption[]> =>
     fetchApi<ResponsibleUserOption[]>('/users/responsible-options'),
@@ -29,14 +22,14 @@ export const usersApi = {
   create: (
     name: string,
     username: string,
-    password: string,
+    password: string | undefined,
     role: string,
-    email?: string,
-    costPerHour?: number,
+    email: string,
+    identity?: { authProviderId: string; authSubject: string },
   ): Promise<User> =>
     fetchApi<User>('/users', {
       method: 'POST',
-      body: JSON.stringify({ name, username, password, role, email, costPerHour }),
+      body: JSON.stringify({ name, username, password, role, email, ...identity }),
     }).then(normalizeUser),
 
   delete: (id: string): Promise<void> => fetchApi(`/users/${id}`, { method: 'DELETE' }),
@@ -86,17 +79,4 @@ export const usersApi = {
       method: 'PUT',
       body: JSON.stringify({ roleIds, primaryRoleId }),
     }),
-
-  updateAuthMethod: (
-    id: string,
-    authMethod: UserAuthMethod,
-    authProviderId?: string | null,
-  ): Promise<User> =>
-    fetchApi<User>(`/users/${id}/auth-method`, {
-      method: 'PUT',
-      body: JSON.stringify({ authMethod, authProviderId: authProviderId ?? null }),
-    }).then(normalizeUser),
-
-  resetTotp: (userId: string): Promise<{ ok: true }> =>
-    fetchApi<{ ok: true }>(`/users/${userId}/2fa/reset`, { method: 'POST' }),
 };

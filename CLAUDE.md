@@ -32,9 +32,9 @@ bun run start        # Run compiled server
 - Components receive data through props, not global stores.
 
 ### API Layer
-- Client-side API helpers live under `services/api/` (custom fetch wrapper with token management)
+- The shared fetch wrapper lives in `services/api/client.ts`. Domain helpers live under `services/api/`.
 - RESTful endpoints under `/api/*`
-- Sliding-window JWT auth: server rotates the token in the `x-auth-token` response header on each request. Idle and max-session limits are configured in `server/middleware/auth.ts`.
+- Better Auth provides database-backed browser sessions. Praetor checks session policy and permissions in `server/middleware/auth.ts`.
 
 ### Database
 - PostgreSQL via Drizzle ORM (`server/db/schema/`). All repositories go through the Drizzle helpers exported from `server/db/drizzle.ts` (db instance, executor type, transaction wrapper).
@@ -45,8 +45,8 @@ bun run start        # Run compiled server
 - The legacy `server/db/add_*.ts` scripts and `server/db/schema.sql` are frozen historical artifacts — see `server/db/README.md` for the full workflow.
 
 ### Authentication
-- JWT-based, with optional LDAP/AD fallback
-- Roles: admin (full access), manager (CRM/reports), user (personal tracking)
+- Better Auth handles interactive email sign-in, optional OIDC or SAML, and browser sessions. Identity providers manage MFA for SSO.
+- Praetor permissions authorize application access. Personal access tokens and scoped MCP tokens remain available on eligible endpoints.
 
 ### Internationalization
 - i18next; translation files under `locales/`

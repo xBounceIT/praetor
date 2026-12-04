@@ -2,6 +2,7 @@ import type React from 'react';
 import { useCallback, useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LinkedRecordHeaderButton } from '@/components/shared/LinkedRecordHeaderButton';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -2292,23 +2293,17 @@ const SupplierQuotesDeleteDialog: React.FC<{ controller: SupplierQuotesControlle
 const SupplierQuotesHeader: React.FC<{ controller: SupplierQuotesController }> = ({
   controller,
 }) => (
-  <div className="space-y-4">
-    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-      <div>
-        <h2 className="text-2xl font-semibold text-zinc-800">
-          {controller.t('sales:supplierQuotes.title', { defaultValue: 'Supplier Quotes' })}
-        </h2>
-        <p className="text-zinc-500 text-sm">
-          {controller.t('sales:supplierQuotes.subtitle', {
-            defaultValue: 'Quotes that can be converted into supplier orders.',
-          })}
-        </p>
-      </div>
+  <PageHeader
+    title={controller.t('sales:supplierQuotes.title', { defaultValue: 'Supplier Quotes' })}
+    subtitle={controller.t('sales:supplierQuotes.subtitle', {
+      defaultValue: 'Quotes that can be converted into supplier orders.',
+    })}
+    primaryAction={
       <HeaderAddButton onClick={controller.openAddModal}>
         {controller.t('sales:supplierQuotes.addQuote', { defaultValue: 'Add quote' })}
       </HeaderAddButton>
-    </div>
-  </div>
+    }
+  />
 );
 
 const SupplierQuotesTable: React.FC<{ controller: SupplierQuotesController }> = ({

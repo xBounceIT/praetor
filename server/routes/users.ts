@@ -1,6 +1,7 @@
-import bcrypt from 'bcryptjs';
-import { randomUUID } from 'crypto';
+import { APIError } from 'better-auth/api';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { authConfiguration, provisionAuthUser } from '../auth/betterAuth.ts';
+import { isValidLoginEmail, isValidPassword, normalizeLoginEmail } from '../auth/config.ts';
 import { withDbTransaction } from '../db/drizzle.ts';
 import {
   authenticateToken,
@@ -9,11 +10,9 @@ import {
   requireSessionAuth,
 } from '../middleware/auth.ts';
 import * as clientsRepo from '../repositories/clientsRepo.ts';
-import * as externalIdentitiesRepo from '../repositories/externalIdentitiesRepo.ts';
 import * as projectsRepo from '../repositories/projectsRepo.ts';
 import * as rolesRepo from '../repositories/rolesRepo.ts';
 import * as settingsRepo from '../repositories/settingsRepo.ts';
-import * as ssoProvidersRepo from '../repositories/ssoProvidersRepo.ts';
 import * as tasksRepo from '../repositories/tasksRepo.ts';
 import * as userAssignmentsRepo from '../repositories/userAssignmentsRepo.ts';
 import * as userHourlyCostPeriodsRepo from '../repositories/userHourlyCostPeriodsRepo.ts';
@@ -23,11 +22,6 @@ import {
   standardErrorResponses,
   standardRateLimitedErrorResponses,
 } from '../schemas/common.ts';
-import {
-  applyExternalRolesForUserIfMatched,
-  externalGroupsYieldNoKnownRole,
-} from '../services/external-auth.ts';
-import { requiresTotpEnrollment } from '../services/totpEnforcement.ts';
 import {
   canManageAllUsersWithPermissions,
   canViewUserEmailWithPermissions,
@@ -143,7 +137,7 @@ const userSchema = {
     emergencyContactPhone: nullableStringSchema,
     address: nullableStringSchema,
     notes: nullableStringSchema,
-    authMethod: { type: 'string', enum: ['local', 'ldap', 'oidc', 'saml'] },
+    authMethod: { type: 'string', enum: ['local', 'oidc', 'saml'] },
     authProviderId: { anyOf: [{ type: 'string' }, { type: 'null' }] },
     authProviderName: { anyOf: [{ type: 'string' }, { type: 'null' }] },
     hasTopManagerRole: { type: 'boolean' },
@@ -167,23 +161,14 @@ const userSchema = {
   ],
 } as const;
 
-const totpExemptionUserSchema = {
-  type: 'object',
-  properties: {
-    id: { type: 'string' },
-    name: { type: 'string' },
-    username: { type: 'string' },
-    avatarInitials: { type: 'string' },
-  },
-  required: ['id', 'name', 'username', 'avatarInitials'],
-} as const;
-
 const userCreateBodySchema = {
   type: 'object',
   properties: {
     name: { type: 'string' },
     username: { type: 'string' },
-    password: { type: 'string' },
+    password: { type: 'string', maxLength: 128 },
+    authProviderId: { type: 'string', maxLength: 63 },
+    authSubject: { type: 'string', maxLength: 255 },
     role: { type: 'string' },
     email: { type: 'string' },
     costPerHour: { type: 'number' },
@@ -333,18 +318,6 @@ const userRolesUpdateBodySchema = {
   },
   required: ['roleIds', 'primaryRoleId'],
 } as const;
-
-const authMethodUpdateBodySchema = {
-  type: 'object',
-  properties: {
-    authMethod: { type: 'string', enum: ['local', 'ldap', 'oidc', 'saml'] },
-    authProviderId: { anyOf: [{ type: 'string' }, { type: 'null' }] },
-  },
-  required: ['authMethod'],
-} as const;
-
-const isSsoAuthMethod = (authMethod: usersRepo.AuthMethod): authMethod is 'oidc' | 'saml' =>
-  authMethod === 'oidc' || authMethod === 'saml';
 
 const canManageAllUsers = (request: FastifyRequest) =>
   canManageAllUsersWithPermissions(request.user?.permissions);
@@ -623,6 +596,10 @@ const getResponsibleUserValidationError = async (
 const getUserUniqueViolationMessage = (err: unknown) => {
   const violation = getUniqueViolation(err);
   if (!violation) return null;
+  if (violation.constraint === 'auth_user_email_unique')
+    return 'A user with this sign-in email already exists';
+  if (violation.constraint === 'idx_users_sso_identity')
+    return 'This SSO identity is already assigned';
   if (
     violation.constraint === 'idx_users_employee_code_unique' ||
     violation.detail?.includes('employee_code')
@@ -735,30 +712,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     },
   );
 
-  // GET /totp-exemption-options - Minimal active user list for the MFA exemption picker.
-  fastify.get(
-    '/totp-exemption-options',
-    {
-      onRequest: [
-        fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
-        authenticateToken,
-        requirePermission('administration.general.update'),
-      ],
-      schema: {
-        tags: ['users'],
-        summary: 'List users for MFA exemption options',
-        response: {
-          200: { type: 'array', items: totpExemptionUserSchema },
-          ...standardRateLimitedErrorResponses,
-        },
-      },
-    },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      if (!assertAuthenticated(request, reply)) return;
-      return usersRepo.listTotpExemptionOptions();
-    },
-  );
-
   // GET /responsible-options - Active app users eligible as HR responsible users
   fastify.get(
     '/responsible-options',
@@ -847,10 +800,22 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       const body = request.body as Record<string, unknown>;
       const hourlyCostPeriods = body.hourlyCostPeriods;
-      const { name, username, password, role, email, costPerHour, employeeType } = body as {
+      const {
+        name,
+        username,
+        password,
+        role,
+        email,
+        costPerHour,
+        employeeType,
+        authProviderId,
+        authSubject,
+      } = body as {
         name: string;
         username?: string;
         password?: string;
+        authProviderId?: string;
+        authSubject?: string;
         role?: string;
         email?: string;
         costPerHour?: number;
@@ -938,23 +903,42 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const hrDetails = canApplyHrDetails ? hrDetailsResult.fields : {};
 
       let usernameValue: string;
-      let passwordHash: string;
+      let loginEmail: string | undefined;
+      let authMethod: usersRepo.AuthMethod = 'local';
+      let authIssuer: string | undefined;
       let roleValue: string;
 
       if (effectiveEmployeeType === 'internal' || effectiveEmployeeType === 'external') {
-        // Internal/external employees never log in: generated username, random unguessable
-        // password, default user role kept only for FK consistency.
+        if (authProviderId !== undefined || authSubject !== undefined) {
+          return badRequest(reply, 'Only app users can sign in');
+        }
         usernameValue = generatePrefixedId('emp');
-        passwordHash = await bcrypt.hash(randomUUID(), 12);
         roleValue = 'user';
       } else {
         const usernameResult = requireNonEmptyString(username, 'username');
         if (!usernameResult.ok) return badRequest(reply, usernameResult.message);
         usernameValue = usernameResult.value;
 
-        const passwordResult = requireNonEmptyString(password, 'password');
-        if (!passwordResult.ok) return badRequest(reply, passwordResult.message);
-        passwordHash = await bcrypt.hash(passwordResult.value, 12);
+        loginEmail = normalizeLoginEmail(emailResult.value ?? '');
+        if (!isValidLoginEmail(loginEmail)) return badRequest(reply, 'A sign-in email is required');
+        if (authProviderId !== undefined || authSubject !== undefined) {
+          if (
+            request.auth?.source !== 'session' ||
+            !hasPermission(request, 'administration.authentication.update')
+          ) {
+            return reply
+              .code(403)
+              .send({ error: 'Insufficient permissions to bind an SSO identity' });
+          }
+          const provider = authConfiguration().providers.find(({ id }) => id === authProviderId);
+          if (!provider || !authSubject?.trim() || password !== undefined) {
+            return badRequest(reply, 'Select a configured provider and enter the IdP subject');
+          }
+          authMethod = provider.protocol;
+          authIssuer = provider.issuer;
+        } else if (typeof password !== 'string' || !isValidPassword(password)) {
+          return badRequest(reply, 'Password must be between 12 and 128 characters');
+        }
 
         const roleResult = requireNonEmptyString(role, 'role');
         if (!roleResult.ok) return badRequest(reply, roleResult.message);
@@ -987,7 +971,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               id,
               name: nameResult.value,
               username: usernameValue,
-              passwordHash,
+              authMethod,
+              authProviderId,
+              authSubject,
+              authIssuer,
               role: roleValue,
               avatarInitials,
               costPerHour: currentCostPerHour,
@@ -997,6 +984,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             },
             tx,
           );
+          if (loginEmail) {
+            await provisionAuthUser(
+              { id, name: nameResult.value, email: loginEmail, password },
+              tx,
+            );
+          }
           await userHourlyCostPeriodsRepo.replaceForUser(id, appliedHourlyCostPeriods, tx);
 
           // Keep user_roles in sync with users.role (primary/default role).
@@ -1048,15 +1041,18 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           ...hrDetails,
           department: hrDetails.department ?? null,
           responsibleUserName,
-          authMethod: 'local',
-          authProviderId: null,
-          authProviderName: null,
+          authMethod,
+          authProviderId: authProviderId ?? null,
+          authProviderName: authProviderId ?? null,
           hasTopManagerRole: roleValue === TOP_MANAGER_ROLE_ID,
           isAdminOnly: roleValue === ADMIN_ROLE_ID,
         };
 
         return reply.code(201).send(maskUserForRequest(request, createdUser));
       } catch (err) {
+        if (err instanceof APIError && err.status === 'BAD_REQUEST') {
+          return badRequest(reply, 'A user with this sign-in email already exists');
+        }
         const uniqueMessage = getUserUniqueViolationMessage(err);
         if (uniqueMessage) return badRequest(reply, uniqueMessage);
         throw err;
@@ -1455,29 +1451,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             if (hasFieldUpdates) {
               const row = await usersRepo.updateUserDynamic(idResult.value, fields, tx);
               if (!row) return { userExists: false };
+              if (isDisabled === true) await usersRepo.revokeUserCredentials(idResult.value, tx);
               if (roleValue !== null) {
                 await usersRepo.replaceUserRoles(idResult.value, [roleValue], tx);
-                // Atomic with the role grant: if the new role makes this an unenrolled admin under
-                // the mandate, revoke their live credentials (sessions + PAT/MCP tokens) in the same
-                // transaction, so a crash can't leave the admin role granted with credentials still
-                // valid. The enforcement lookups read via `tx`, seeing the just-written role.
-                const [totpState] = await Promise.all([
-                  usersRepo.getTotpState(idResult.value, tx),
-                  userAssignmentsRepo.syncTopManagerAssignmentsForUser(idResult.value, tx),
-                ]);
-                if (
-                  await requiresTotpEnrollment(
-                    {
-                      id: idResult.value,
-                      role: roleValue,
-                      authMethod: targetUser.authMethod,
-                      totpEnabled: totpState?.totpEnabled ?? false,
-                    },
-                    tx,
-                  )
-                ) {
-                  await usersRepo.revokeUserCredentials(idResult.value, tx);
-                }
+                await userAssignmentsRepo.syncTopManagerAssignmentsForUser(idResult.value, tx);
               }
             }
             if (needsSettingsUpsert) {
@@ -1582,313 +1559,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       });
 
       return maskUserForRequest(request, fullUser);
-    },
-  );
-
-  // PUT /:id/auth-method - Change an app user's enforced authentication method
-  fastify.put(
-    '/:id/auth-method',
-    {
-      onRequest: [authenticateToken, requirePermission('administration.user_management.update')],
-      schema: {
-        tags: ['users'],
-        summary: 'Change user authentication method',
-        params: idParamSchema,
-        body: authMethodUpdateBodySchema,
-        response: {
-          200: userSchema,
-          ...standardErrorResponses,
-        },
-      },
-    },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      const { id } = request.params as { id: string };
-      const { authMethod, authProviderId } = request.body as {
-        authMethod?: unknown;
-        authProviderId?: unknown;
-      };
-
-      const idResult = requireNonEmptyString(id, 'id');
-      if (!idResult.ok) return badRequest(reply, idResult.message);
-
-      const methodResult = validateEnum(
-        authMethod,
-        ['local', 'ldap', 'oidc', 'saml'] as const,
-        'authMethod',
-      );
-      if (!methodResult.ok) return badRequest(reply, methodResult.message);
-
-      const targetUser = await usersRepo.findCoreById(idResult.value);
-      if (!targetUser) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'User not found',
-          action: 'user.auth_method_update.not_found',
-          entityType: 'user',
-          entityId: idResult.value,
-        });
-      }
-      if (targetUser.employeeType !== 'app_user') {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'Authentication method can be changed only for app users',
-          action: 'user.auth_method_update.conflict',
-          entityType: 'user',
-          entityId: idResult.value,
-          details: { secondaryLabel: `employee_type_${targetUser.employeeType}` },
-        });
-      }
-      if (
-        !hasPermission(request, 'administration.user_management_all.view') &&
-        idResult.value !== request.user?.id &&
-        !(await usersRepo.canManageUser(idResult.value, request.user?.id ?? ''))
-      ) {
-        return replyError(request, reply, {
-          statusCode: 403,
-          message: 'Insufficient permissions',
-          action: 'user.auth_method_update.denied',
-          entityType: 'user',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'cannot_manage_user' },
-        });
-      }
-      if (idResult.value === request.user?.id) {
-        return badRequest(reply, 'Cannot change your own authentication method');
-      }
-
-      let resolvedProviderId: string | null = null;
-      if (isSsoAuthMethod(methodResult.value)) {
-        const providerIdResult = requireNonEmptyString(authProviderId, 'authProviderId');
-        if (!providerIdResult.ok) return badRequest(reply, providerIdResult.message);
-        const provider = await ssoProvidersRepo.findById(providerIdResult.value);
-        if (!provider) return badRequest(reply, 'Invalid SSO provider');
-        if (!provider.enabled) return badRequest(reply, 'SSO provider must be enabled');
-        if (provider.protocol !== methodResult.value) {
-          return badRequest(reply, 'SSO provider protocol does not match authMethod');
-        }
-        resolvedProviderId = provider.id;
-      } else if (authProviderId !== undefined && authProviderId !== null && authProviderId !== '') {
-        return badRequest(reply, 'authProviderId is allowed only for OIDC or SAML');
-      }
-
-      const authStateChanged =
-        targetUser.authMethod !== methodResult.value ||
-        targetUser.authProviderId !== resolvedProviderId;
-
-      // The LDAP directory lookup is a network call, so it runs BEFORE the transaction — a tx must
-      // not be held open across network I/O. Its result (null = directory unavailable or user not
-      // found) feeds the role mapping applied inside the transaction below. updateAuthMethod never
-      // changes the username, so targetUser.username is the right lookup key.
-      const ldapService =
-        methodResult.value === 'ldap' ? (await import('../services/ldap.ts')).default : null;
-      const ldapLookup = ldapService
-        ? await ldapService.lookupUserGroups(targetUser.username)
-        : null;
-
-      // Everything below commits in ONE transaction: the auth-method write, the external_identities
-      // cleanup (those rows are keyed on the IdP subject bound *before* the switch and would
-      // silently re-authenticate the same user on an A → B → A flip), the LDAP role mapping, and the
-      // resulting credential revocation. Bundling them is what makes the revocation atomic with the
-      // capability change — otherwise a crash between a committed auth-method/role change and the
-      // revocation would leave the user local/LDAP and admin-capable while a pre-change
-      // session/PAT/MCP token stays valid, bypassing the admin-2FA mandate until it expires.
-      const txOutcome = await withDbTransaction(async (tx) => {
-        const result = await usersRepo.updateAuthMethod(
-          idResult.value,
-          methodResult.value,
-          resolvedProviderId,
-          tx,
-        );
-        if (!result) return null;
-        if (authStateChanged) {
-          await externalIdentitiesRepo.deleteAllForUser(idResult.value, tx);
-        }
-
-        // Role mapping at bind time only writes when LDAP groups actually map to an existing role.
-        // If no group matches (or the lookup was unavailable), the user's admin-assigned roles are
-        // preserved — the bind does not silently demote them to DEFAULT_ROLE_ID.
-        let mappedRoleIds: string[] | null = null;
-        let noKnownRoleMapping = false;
-        if (ldapLookup) {
-          const applied = await applyExternalRolesForUserIfMatched(
-            result.id,
-            ldapLookup.groups,
-            ldapLookup.roleMappings,
-            tx,
-          );
-          if (applied.applied) {
-            mappedRoleIds = applied.roleIds;
-            result.role = applied.roleIds[0];
-          } else {
-            // Read-only diagnostic over the immutable `roles` table — no need to run in `tx`.
-            noKnownRoleMapping = await externalGroupsYieldNoKnownRole(
-              ldapLookup.groups,
-              ldapLookup.roleMappings,
-            );
-          }
-        }
-
-        // Revoke live credentials when this change newly subjects an unenrolled user to the mandate:
-        //   1. authStateChanged — an admin-capable OIDC/SAML user (exempt from app TOTP) switched to
-        //      a TOTP-applicable method (local/ldap).
-        //   2. mappedRoleIds — the LDAP role mapping elevated `result.role` into an admin role, even
-        //      when the auth method/provider was unchanged.
-        // requiresTotpEnrollment no-ops for SSO targets, enforcement-off, non-admins, and
-        // enrolled users. In-transaction so it's atomic with the writes above; the lookups read via
-        // `tx`, seeing the just-written auth method and roles.
-        if (authStateChanged || mappedRoleIds !== null) {
-          const totpState = await usersRepo.getTotpState(result.id, tx);
-          if (
-            await requiresTotpEnrollment(
-              {
-                id: result.id,
-                role: result.role,
-                authMethod: methodResult.value,
-                totpEnabled: totpState?.totpEnabled ?? false,
-              },
-              tx,
-            )
-          ) {
-            await usersRepo.revokeUserCredentials(result.id, tx);
-          }
-        }
-
-        return { updated: result, mappedRoleIds, noKnownRoleMapping };
-      });
-
-      if (!txOutcome) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'User not found',
-          action: 'user.auth_method_update.not_found',
-          entityType: 'user',
-          entityId: idResult.value,
-        });
-      }
-      const { updated, mappedRoleIds, noKnownRoleMapping } = txOutcome;
-
-      // LDAP bind diagnostics are emitted after commit — logging must not influence the transaction.
-      // Symmetric with the LDAP login/sync diagnostics so an admin debugging "why didn't my LDAP
-      // group assign the role at bind" gets a consistent breadcrumb; the no-known-role warning is
-      // suppressed when no mappings are configured (decided inside externalGroupsYieldNoKnownRole).
-      if (methodResult.value === 'ldap') {
-        if (!ldapLookup) {
-          fastify.log.warn(
-            { userId: updated.id, username: updated.username },
-            'LDAP role mapping skipped: directory lookup unavailable or user not found',
-          );
-        } else if (noKnownRoleMapping) {
-          fastify.log.warn(
-            {
-              userId: updated.id,
-              username: updated.username,
-              groups: ldapLookup.groups,
-              currentRole: updated.role,
-            },
-            'LDAP bind: LDAP groups did not resolve to any known role mapping — preserving existing role',
-          );
-        }
-      }
-
-      await logAudit({
-        request,
-        action: 'user.auth_method_changed',
-        entityType: 'user',
-        entityId: idResult.value,
-        details: {
-          targetLabel: updated.name,
-          secondaryLabel: updated.username,
-          fromValue: targetUser.authMethod,
-          toValue: methodResult.value,
-          ...(mappedRoleIds ? { roleIds: mappedRoleIds } : {}),
-        },
-      });
-
-      return maskUserForRequest(request, updated);
-    },
-  );
-
-  // POST /:id/2fa/reset - Admin recovery: clear another user's two-factor enrollment.
-  // Recovery implies the account may be compromised, so we also bump the target's
-  // session version to invalidate every live session (the rotated sessionVersion no
-  // longer matches the tokens they hold).
-  fastify.post(
-    '/:id/2fa/reset',
-    {
-      // requireSessionAuth: clearing another user's second factor is a security-sensitive action,
-      // so it must use an interactive session — a leaked PAT/MCP token with user-management update
-      // permission must not be able to strip a target's 2FA (mirrors /2fa/disable + regenerate).
-      onRequest: [
-        authenticateToken,
-        requireSessionAuth,
-        requirePermission('administration.user_management.update'),
-      ],
-      schema: {
-        tags: ['users'],
-        summary: "Reset another user's two-factor authentication",
-        params: idParamSchema,
-        response: {
-          200: {
-            type: 'object',
-            properties: { ok: { type: 'boolean' } },
-            required: ['ok'],
-          },
-          ...standardErrorResponses,
-        },
-      },
-    },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      const { id } = request.params as { id: string };
-
-      const idResult = requireNonEmptyString(id, 'id');
-      if (!idResult.ok) return badRequest(reply, idResult.message);
-
-      const targetUser = await usersRepo.findCoreById(idResult.value);
-      if (!targetUser) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'User not found',
-          action: 'user.totp_reset.not_found',
-          entityType: 'user',
-          entityId: idResult.value,
-        });
-      }
-      if (
-        !hasPermission(request, 'administration.user_management_all.view') &&
-        idResult.value !== request.user?.id &&
-        !(await usersRepo.canManageUser(idResult.value, request.user?.id ?? ''))
-      ) {
-        return replyError(request, reply, {
-          statusCode: 403,
-          message: 'Insufficient permissions',
-          action: 'user.totp_reset.denied',
-          entityType: 'user',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'cannot_manage_user' },
-        });
-      }
-      if (idResult.value === request.user?.id) {
-        return badRequest(reply, 'Cannot reset your own two-factor authentication');
-      }
-
-      // Disabling 2FA and revoking the user's live credentials commit together. Both sessions AND
-      // PAT/MCP tokens are revoked: a 2FA reset is a recovery/possible-compromise action, and if the
-      // mandate is on this leaves the target an unenrolled admin — a surviving PAT (keyed off
-      // token_version) would otherwise keep admin API access with no second factor.
-      await withDbTransaction(async (tx) => {
-        await usersRepo.disableTotp(idResult.value, tx);
-        await usersRepo.revokeUserCredentials(idResult.value, tx);
-      });
-
-      await logAudit({
-        request,
-        action: 'user.totp_reset',
-        entityType: 'user',
-        entityId: idResult.value,
-        details: { targetLabel: targetUser.name, secondaryLabel: 'admin_reset' },
-      });
-
-      return { ok: true };
     },
   );
 
@@ -2040,32 +1710,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         );
         // Sync runs inside the transaction so the role updates and the resulting
         // top-manager auto-assignments commit (or roll back) together.
-        const [rolesTotpState] = await Promise.all([
-          usersRepo.getTotpState(idResult.value, tx),
-          userAssignmentsRepo.syncTopManagerAssignmentsForUser(idResult.value, tx),
-        ]);
-
-        // If the new role set makes this user an admin without 2FA while the mandate is on, revoke
-        // their live credentials so they must re-login and enrol before acting as an admin — the
-        // login gate can't catch an admin role granted to an already authenticated user. Sessions
-        // AND PAT/MCP tokens are revoked (a pre-existing token keys off token_version and would
-        // otherwise keep admin API access with no second factor). This runs INSIDE the transaction
-        // so the role grant and the revocation commit (or roll back) together — a crash between
-        // them must not leave the new admin role granted with credentials still valid. The
-        // enforcement lookups read via `tx`, so they see the just-written role set.
-        if (
-          await requiresTotpEnrollment(
-            {
-              id: idResult.value,
-              role: primaryRoleIdResult.value,
-              authMethod: user.authMethod,
-              totpEnabled: rolesTotpState?.totpEnabled ?? false,
-            },
-            tx,
-          )
-        ) {
-          await usersRepo.revokeUserCredentials(idResult.value, tx);
-        }
+        await userAssignmentsRepo.syncTopManagerAssignmentsForUser(idResult.value, tx);
       });
 
       await logAudit({

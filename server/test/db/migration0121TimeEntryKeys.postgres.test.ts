@@ -70,10 +70,10 @@ describe.skipIf(SHOULD_SKIP)('migration 0121: enforce time-entry keys on legacy 
       `);
       await client.query(`
         INSERT INTO "users" (
-          "id", "name", "username", "password_hash", "role", "avatar_initials"
+          "id", "name", "username", "role", "avatar_initials"
         )
         VALUES (
-          'mig0121_user', 'Migration User', 'mig0121_user', 'unused',
+          'mig0121_user', 'Migration User', 'mig0121_user',
           'mig0121_role', 'MU'
         )
       `);

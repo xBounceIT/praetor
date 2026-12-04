@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { getApiBase } from '../../services/api/client';
 import { buildResponse } from '../helpers/fetchMock';
 
 // Stub fetch globally; the real client.ts (via fetchApi/fetchApiStream) calls it under the hood.
@@ -12,7 +13,6 @@ globalThis.fetch = fetchMock as unknown as typeof fetch;
 
 // Load the real branding service — it pulls in the real client.ts, which calls our fetch mock.
 const { brandingApi } = await import('../../services/api/branding');
-const { getApiBase, setAuthToken } = await import('../../services/api/client');
 
 const logoUrlFor = (v: string) => `${getApiBase()}/branding/logo?v=${encodeURIComponent(v)}`;
 
@@ -20,7 +20,6 @@ beforeEach(() => {
   fetchMock.mockReset();
   // Safety net: an unprogrammed call returns an empty 200 instead of `undefined`.
   fetchMock.mockImplementation(async () => respondWith({}));
-  setAuthToken(null);
 });
 
 afterAll(() => {
