@@ -739,12 +739,12 @@ const useProjectsController = ({
       id: 'billingType',
       accessorKey: 'billingType',
       disableFiltering: true,
+      minWidth: 212,
       cell: ({ row }) => (
         <SelectControl
           options={translatedBillingTypeOptions}
           value={row.billingType}
           onChange={(val) => updateDraftTask(row._id, 'billingType', val as string)}
-          className="min-w-[140px]"
           buttonClassName="h-8 px-2 text-xs"
           searchable={false}
         />
