@@ -91,7 +91,7 @@ export const update = async (
   exec: DbExecutor = db,
 ): Promise<EmailConfig> => {
   // COALESCE preserves the existing column when the patch value is undefined (legacy
-  // "undefined leaves column unchanged" semantic). Same pattern as ldapRepo.update.
+  // "undefined leaves column unchanged" semantic).
   const result = await exec
     .update(emailConfig)
     .set({

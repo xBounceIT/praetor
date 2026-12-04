@@ -196,13 +196,6 @@ describe('isTotpMandatory', () => {
     expect(await svc.isTotpMandatory({ id: 'u1', role: 'admin', authMethod: 'local' })).toBe(true);
   });
 
-  test('true for an enforced ldap user', async () => {
-    settingsGetMock.mockResolvedValue(
-      makeSettings({ enableTotp: true, enforceTotp: true, totpEnforcedRoleIds: ['admin'] }),
-    );
-    expect(await svc.isTotpMandatory({ id: 'u1', role: 'admin', authMethod: 'ldap' })).toBe(true);
-  });
-
   test('respects exempt: an exempt role is not mandatory even when enforced', async () => {
     settingsGetMock.mockResolvedValue(
       makeSettings({
@@ -288,114 +281,6 @@ describe('requiresTotpEnrollment', () => {
         authMethod: 'local',
         totpEnabled: false,
       }),
-    ).toBe(false);
-  });
-});
-
-describe('totpRoleSwitchBlocked', () => {
-  test('true when an unenrolled applicable user switches into an enforced target role', async () => {
-    settingsGetMock.mockResolvedValue(
-      makeSettings({ enableTotp: true, enforceTotp: true, totpEnforcedRoleIds: ['admin'] }),
-    );
-    expect(
-      await svc.totpRoleSwitchBlocked(
-        { id: 'u1', authMethod: 'local', totpEnabled: false },
-        'admin',
-      ),
-    ).toBe(true);
-  });
-
-  test('false when the user has already enrolled', async () => {
-    expect(
-      await svc.totpRoleSwitchBlocked(
-        { id: 'u1', authMethod: 'local', totpEnabled: true },
-        'admin',
-      ),
-    ).toBe(false);
-    // Short-circuits before reading policy.
-    expect(settingsGetMock).not.toHaveBeenCalled();
-  });
-
-  test('false when the feature is disabled', async () => {
-    settingsGetMock.mockResolvedValue(
-      makeSettings({ enableTotp: false, enforceTotp: true, totpEnforcedRoleIds: ['admin'] }),
-    );
-    expect(
-      await svc.totpRoleSwitchBlocked(
-        { id: 'u1', authMethod: 'local', totpEnabled: false },
-        'admin',
-      ),
-    ).toBe(false);
-  });
-
-  test('false when enforcement is off', async () => {
-    settingsGetMock.mockResolvedValue(
-      makeSettings({ enableTotp: true, enforceTotp: false, totpEnforcedRoleIds: ['admin'] }),
-    );
-    expect(
-      await svc.totpRoleSwitchBlocked(
-        { id: 'u1', authMethod: 'local', totpEnabled: false },
-        'admin',
-      ),
-    ).toBe(false);
-  });
-
-  test('false when the auth method is not applicable (oidc)', async () => {
-    expect(
-      await svc.totpRoleSwitchBlocked(
-        { id: 'u1', authMethod: 'oidc', totpEnabled: false },
-        'admin',
-      ),
-    ).toBe(false);
-    expect(settingsGetMock).not.toHaveBeenCalled();
-  });
-
-  test('false when the user holds an exempt role (exempt wins over the enforced target)', async () => {
-    settingsGetMock.mockResolvedValue(
-      makeSettings({
-        enableTotp: true,
-        enforceTotp: true,
-        totpEnforcedRoleIds: ['admin'],
-        totpExemptRoleIds: ['contractor'],
-      }),
-    );
-    // The user already holds the exempt 'contractor' role while switching into enforced 'admin'.
-    listAvailableRolesForUserMock.mockResolvedValue([role('contractor')]);
-    expect(
-      await svc.totpRoleSwitchBlocked(
-        { id: 'u1', authMethod: 'local', totpEnabled: false },
-        'admin',
-      ),
-    ).toBe(false);
-  });
-
-  test('false when the user is explicitly exempt while switching into an enforced target', async () => {
-    settingsGetMock.mockResolvedValue(
-      makeSettings({
-        enableTotp: true,
-        enforceTotp: true,
-        totpEnforcedRoleIds: ['admin'],
-        totpExemptUserIds: ['u1'],
-      }),
-    );
-    expect(
-      await svc.totpRoleSwitchBlocked(
-        { id: 'u1', authMethod: 'local', totpEnabled: false },
-        'admin',
-      ),
-    ).toBe(false);
-    expect(listAvailableRolesForUserMock).not.toHaveBeenCalled();
-  });
-
-  test('false when switching into a non-enforced target role', async () => {
-    settingsGetMock.mockResolvedValue(
-      makeSettings({ enableTotp: true, enforceTotp: true, totpEnforcedRoleIds: ['admin'] }),
-    );
-    expect(
-      await svc.totpRoleSwitchBlocked(
-        { id: 'u1', authMethod: 'local', totpEnabled: false },
-        'user',
-      ),
     ).toBe(false);
   });
 });

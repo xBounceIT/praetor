@@ -47,13 +47,7 @@ describe('seed.sql projects inserts stay in sync with the projects schema', () =
 describe('seed.sql user inserts stay in sync with the users schema', () => {
   test('seeds fresh users with an unclaimed first-login marker', () => {
     expect(seededUserRows.length).toBeGreaterThan(0);
-    expect(seededUserRows.every((row) => row.first_login_at === 'NULL')).toBe(true);
-  });
-
-  test('does not publish an authenticatable password hash for compatibility users', () => {
-    expect(seededUserRows.every((row) => String(row.password_hash).startsWith('!set-by-'))).toBe(
-      true,
-    );
+    expect(seededUserRows.every((row) => !('password_hash' in row))).toBe(true);
   });
 
   test('every referenced user column exists on the users table', () => {

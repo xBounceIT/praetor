@@ -11,8 +11,6 @@
 export type AuthScopedStateKey =
   | 'hasLoadedGeneralSettings'
   | 'generalSettings'
-  | 'hasLoadedLdapConfig'
-  | 'ldapConfig'
   | 'hasLoadedEmailConfig'
   | 'emailConfig'
   | 'hasLoadedSsoProviders'
@@ -45,8 +43,6 @@ export type AuthScopedStateKey =
 export const ALL_AUTH_SCOPED_KEYS: readonly AuthScopedStateKey[] = [
   'hasLoadedGeneralSettings',
   'generalSettings',
-  'hasLoadedLdapConfig',
-  'ldapConfig',
   'hasLoadedEmailConfig',
   'emailConfig',
   'hasLoadedSsoProviders',

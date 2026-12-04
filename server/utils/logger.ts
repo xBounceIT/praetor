@@ -24,10 +24,25 @@ const baseLoggerOptions: LoggerOptions = {
     env: NODE_ENV,
   },
   timestamp: pino.stdTimeFunctions.isoTime,
+  serializers: {
+    req: (request) => {
+      const serialized = pino.stdSerializers.req(request);
+      if (serialized.url?.startsWith('/api/auth/')) {
+        return {
+          method: serialized.method,
+          url: serialized.url.split('?', 1)[0],
+          remoteAddress: serialized.remoteAddress,
+          remotePort: serialized.remotePort,
+        };
+      }
+      return serialized;
+    },
+  },
   redact: {
     paths: [
       'req.headers.authorization',
       'req.headers.cookie',
+      'req.headers.referer',
       'password',
       '*.password',
       '*.password_hash',

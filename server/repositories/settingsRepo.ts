@@ -82,8 +82,7 @@ export const upsertForUser = async (
     fullName: string | null;
     email: string | null;
     language: Language | null;
-    // Optional so the many identity-sync callers (auth/LDAP/SSO) keep working unchanged; when
-    // omitted the existing column is preserved via COALESCE.
+    // Identity updates can omit this field to preserve the existing value.
     rilWeekdayTransferDefaults?: RilWeekdayTransferDefaults | null;
   },
   exec: DbExecutor = db,

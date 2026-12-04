@@ -16,7 +16,7 @@ Praetor is a modern, AI-enhanced ERP application inspired by the simplicity of t
   - **User**: Personal time tracking and reporting.
 - **Hierarchical Management**: Manage Clients, Projects, and Tasks with dependency filtering.
 - **Recurring Tasks**: Automate time entry placeholders for daily, weekly, or monthly tasks.
-- **Authentication**: Built-in credential system with a UI for configuring LDAP/Active Directory integration.
+- **Authentication**: Self-hosted Better Auth with email sign-in, authenticator MFA, and configured OIDC or SAML providers.
 
 ## Tech Stack
 
@@ -142,12 +142,17 @@ Use `bun run test:rules` for quick rule checks or `bun run test` for the offline
 See the [testing guide](docs/testing.md) for PostgreSQL, authentication providers and
 container smoke checks.
 
+## First startup
+
+Use a new empty PostgreSQL database. Set `BETTER_AUTH_URL` to the origin that serves the application and its API, and generate independent random values for `BETTER_AUTH_SECRET` and `ENCRYPTION_KEY`. Set `BOOTSTRAP_ADMIN_EMAIL` and a unique `BOOTSTRAP_ADMIN_PASSWORD` of 12 to 128 characters before starting the backend. After the first successful startup, both bootstrap values can be unset. Restarting cannot recreate, promote or change the administrator.
+
+For local development, set `NODE_ENV=development` and use the Vite `/api` proxy at the loopback origin configured in `BETTER_AUTH_URL`. See [the deployment guide](deploy/README.md) for deployment configuration.
+
 ## Usage Guide
 
 - **Login**:
-  - Bootstrap Admin: `admin` / unique value of `ADMIN_DEFAULT_PASSWORD`. It is required before a fresh install can create the account; blank and published legacy defaults are rejected. Existing installations with an `admin` account do not need it during upgrades.
-  - Demo Manager: `manager` / the configured `DEMO_USER_PASSWORD` when `DEMO_SEEDING=true`
-  - Demo User: `user` / the configured `DEMO_USER_PASSWORD` when `DEMO_SEEDING=true`
+  - Demo Manager: `manager@example.com` / the configured `DEMO_USER_PASSWORD` when `DEMO_SEEDING=true`
+  - Demo User: `user@example.com` / the configured `DEMO_USER_PASSWORD` when `DEMO_SEEDING=true`
   
 - **Tracking Time**: Navigate to the "Time Tracker" view and log time entries.
 

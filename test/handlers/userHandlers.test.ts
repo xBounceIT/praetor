@@ -177,7 +177,7 @@ describe('makeUserHandlers - users', () => {
     const ctx = buildHandlers();
     const restore = silenceConsole();
     try {
-      const result = await ctx.handlers.addUser('A', 'a', 'p', 'admin');
+      const result = await ctx.handlers.addUser('A', 'a', 'p', 'admin', 'user@praetor.test');
       expect(result).toEqual({ success: false, error: 'dup' });
     } finally {
       restore();
@@ -222,7 +222,7 @@ describe('makeUserHandlers - users', () => {
       viewingUserId: 'u1',
     });
 
-    await ctx.handlers.addUser('Alice', 'alice', 'pw', 'admin');
+    await ctx.handlers.addUser('Alice', 'alice', 'pw', 'admin', 'alice@praetor.test');
     await ctx.handlers.updateUser('u1', { name: 'New' });
     await ctx.handlers.deleteUser('u1');
 

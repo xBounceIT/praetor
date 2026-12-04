@@ -115,12 +115,12 @@ const TotpSetupWizard: React.FC<TotpSetupWizardProps> = ({
   // hiding the error. Retrying requires remounting the wizard (the caller reopens the dialog).
   const setupStartedRef = useRef(false);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
       isMountedRef.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const runSetup = useCallback(async () => {
     if (setupStartedRef.current || setupResult) return;

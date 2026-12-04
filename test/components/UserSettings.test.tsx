@@ -72,7 +72,7 @@ const totpSetupResult = {
 };
 const onTotpSetup = mock(() => Promise.resolve(totpSetupResult));
 const onTotpConfirm = mock((_code: string) => Promise.resolve());
-const onTotpDisable = mock((_payload: { password?: string; code?: string }) => Promise.resolve());
+const onTotpDisable = mock((_password: string, _code: string) => Promise.resolve());
 const onRegenerateTotpBackupCodes = mock((_code: string) =>
   Promise.resolve({ backupCodes: ['55556666', '77778888'] }),
 );
@@ -685,8 +685,8 @@ describe('<UserSettings /> non-local auth', () => {
     }
   });
 
-  test('Profile tab: shows lock banner and disables identity inputs for LDAP users', () => {
-    renderSettings({ authMethod: 'ldap', authProviderName: null });
+  test('Profile tab: shows lock banner and disables identity inputs for OIDC users', () => {
+    renderSettings({ authMethod: 'oidc', authProviderName: null });
 
     expect(screen.getByText('userProfile.lockedBanner')).toBeInTheDocument();
 
@@ -736,7 +736,7 @@ describe('<UserSettings /> non-local auth', () => {
   });
 
   test('Language change for non-local users only sends the language field', async () => {
-    renderSettings({ authMethod: 'ldap' });
+    renderSettings({ authMethod: 'oidc' });
 
     fireEvent.click(screen.getByRole('button', { name: /language.title/ }));
     fireEvent.click(screen.getByText('language.italian'));
@@ -894,10 +894,7 @@ describe('<UserSettings /> Two-Factor Authentication card', () => {
     const getStatus = mock(() =>
       Promise.resolve({ enabled: true, applicable: true, featureEnabled: true, required: false }),
     );
-    // LDAP user: the disable dialog shows only the code field (no password). The backend /disable
-    // accepts a backup code, so the field must not be restricted to digits — otherwise a user who
-    // lost their authenticator but holds backup codes can never turn 2FA off from the UI.
-    renderSettings({ authMethod: 'ldap', onGetTotpStatus: getStatus });
+    renderSettings({ authMethod: 'local', onGetTotpStatus: getStatus });
 
     fireEvent.click(screen.getByText('security.title'));
     await waitFor(() => expect(getStatus).toHaveBeenCalledTimes(1));
@@ -905,6 +902,8 @@ describe('<UserSettings /> Two-Factor Authentication card', () => {
     fireEvent.click(await screen.findByRole('button', { name: /twoFactor.disable/ }));
     await screen.findByText('twoFactor.disableTitle');
 
+    const passwordInput = document.getElementById('totp-disable-password') as HTMLInputElement;
+    fireEvent.change(passwordInput, { target: { value: 'current fixture password' } });
     const codeInput = document.getElementById('totp-disable-code') as HTMLInputElement;
     // The old digits-only input stripped non-digits, leaving '' and a permanently-disabled submit.
     fireEvent.change(codeInput, { target: { value: 'abcde-fghij' } });
@@ -915,7 +914,7 @@ describe('<UserSettings /> Two-Factor Authentication card', () => {
     fireEvent.click(confirmButton);
 
     await waitFor(() => expect(onTotpDisable).toHaveBeenCalledTimes(1));
-    expect(onTotpDisable).toHaveBeenCalledWith({ code: 'abcde-fghij' });
+    expect(onTotpDisable).toHaveBeenCalledWith('current fixture password', 'abcde-fghij');
   });
 
   test('shows the admin-disabled banner and hides Set up when the feature is off org-wide', async () => {

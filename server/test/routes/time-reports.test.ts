@@ -12,7 +12,7 @@ import {
   restoreAuthMiddlewareMock,
 } from '../helpers/authMiddlewareMock.ts';
 import { buildRouteTestApp } from '../helpers/buildRouteTestApp.ts';
-import { signToken } from '../helpers/jwt.ts';
+import { sessionFixture } from '../helpers/sessionFixture.ts';
 
 const usersRepoSnap = { ...realUsersRepo };
 const rolesRepoSnap = { ...realRolesRepo };
@@ -152,7 +152,7 @@ afterEach(async () => {
   await app.close();
 });
 
-const auth = () => ({ authorization: `Bearer ${signToken({ userId: 'u1' })}` });
+const auth = () => ({ authorization: `Bearer ${sessionFixture({ userId: 'u1' })}` });
 
 describe('time report RBAC routes', () => {
   test('base permission always forces the current user', async () => {

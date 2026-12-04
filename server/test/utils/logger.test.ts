@@ -43,6 +43,7 @@ describe('loggerOptions (snapshot of module-load env)', () => {
     expect(redact.paths).toEqual([
       'req.headers.authorization',
       'req.headers.cookie',
+      'req.headers.referer',
       'password',
       '*.password',
       '*.password_hash',

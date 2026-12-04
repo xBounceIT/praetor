@@ -8,11 +8,16 @@
 
 import { mock } from 'bun:test';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import * as actualBetterAuth from '../../auth/betterAuth.ts';
 import * as realMiddleware from '../../middleware/auth.ts';
+import * as actualAuthRepo from '../../repositories/authRepo.ts';
 import * as realGeneralSettingsRepo from '../../repositories/generalSettingsRepo.ts';
 import { DEFAULT_SESSION_IDLE_TIMEOUT_MINUTES } from '../../utils/sessionTimeout.ts';
+import { getSessionFixture } from './sessionFixture.ts';
 
 const middlewareSnap = { ...realMiddleware };
+const betterAuthSnap = { ...actualBetterAuth };
+const authRepoSnap = { ...actualAuthRepo };
 const generalSettingsRepoSnap = { ...realGeneralSettingsRepo };
 
 const wrapHook = (hook: (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>) => {
@@ -29,10 +34,45 @@ export const installAuthMiddlewareMock = () => {
     get: async () => ({ sessionIdleTimeoutMinutes: DEFAULT_SESSION_IDLE_TIMEOUT_MINUTES }),
   }));
 
+  mock.module('../../auth/betterAuth.ts', () => ({
+    ...betterAuthSnap,
+    getAuth: () => ({
+      api: {
+        getSession: async ({ headers }: { headers: Headers }) => {
+          const fixture = getSessionFixture(headers.get('cookie') ?? '');
+          return fixture
+            ? {
+                session: {
+                  id: fixture.userId,
+                  activeRole: fixture.activeRole,
+                  secondFactorVerified: true,
+                },
+                user: { id: fixture.userId, twoFactorEnabled: true },
+              }
+            : null;
+        },
+      },
+    }),
+  }));
+  mock.module('../../repositories/authRepo.ts', () => ({
+    ...authRepoSnap,
+    getPortalActivity: async () => ({
+      lastActivityAt: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+    }),
+  }));
+
   mock.module('../../middleware/auth.ts', () => ({
     ...middlewareSnap,
-    authenticateToken: wrapHook(middlewareSnap.authenticateToken),
-    requireEnrollOrSession: wrapHook(middlewareSnap.requireEnrollOrSession),
+    authenticateToken: wrapHook(async (request, reply) => {
+      const fixture = request.headers.authorization?.slice('Bearer '.length);
+      if (fixture && getSessionFixture(fixture)) {
+        delete request.headers.authorization;
+        request.headers.cookie = fixture;
+        request.headers.origin ??= actualBetterAuth.authConfiguration().origin;
+      }
+      return middlewareSnap.authenticateToken(request, reply);
+    }),
     requireRole: (...args: Parameters<typeof middlewareSnap.requireRole>) =>
       wrapHook(middlewareSnap.requireRole(...args)),
     requirePermission: (...args: Parameters<typeof middlewareSnap.requirePermission>) =>
@@ -45,5 +85,7 @@ export const installAuthMiddlewareMock = () => {
 
 export const restoreAuthMiddlewareMock = () => {
   mock.module('../../repositories/generalSettingsRepo.ts', () => generalSettingsRepoSnap);
+  mock.module('../../auth/betterAuth.ts', () => betterAuthSnap);
+  mock.module('../../repositories/authRepo.ts', () => authRepoSnap);
   mock.module('../../middleware/auth.ts', () => middlewareSnap);
 };

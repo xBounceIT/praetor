@@ -6,12 +6,12 @@ import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 
 installI18nMock();
 
-const apiAuthMe = mock(() => Promise.resolve({} as unknown));
+const recordActivity = mock(() => Promise.resolve());
 
 mock.module('../../services/api', () => ({
   default: {
     auth: {
-      me: () => apiAuthMe(),
+      recordActivity: () => recordActivity(),
     },
   },
 }));
@@ -20,7 +20,14 @@ clearSpyStateAfterAll();
 
 const SessionTimeoutHandler = (await import('../../components/SessionTimeoutHandler')).default;
 
-const ACTIVITY_EVENTS = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart'] as const;
+const ACTIVITY_EVENTS = [
+  'praetor-session-expiry',
+  'mousedown',
+  'mousemove',
+  'keydown',
+  'scroll',
+  'touchstart',
+] as const;
 
 const dispatch = (event: (typeof ACTIVITY_EVENTS)[number]) =>
   act(() => {
@@ -29,18 +36,10 @@ const dispatch = (event: (typeof ACTIVITY_EVENTS)[number]) =>
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-const tokenWithPayload = (payload: Record<string, unknown>) => {
-  const encodedPayload = btoa(JSON.stringify(payload))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-  return `header.${encodedPayload}.signature`;
-};
-
 describe('<SessionTimeoutHandler />', () => {
   beforeEach(() => {
-    apiAuthMe.mockReset();
-    apiAuthMe.mockImplementation(() => Promise.resolve({} as unknown));
+    recordActivity.mockReset();
+    recordActivity.mockImplementation(() => Promise.resolve());
   });
 
   afterEach(() => {
@@ -142,12 +141,12 @@ describe('<SessionTimeoutHandler />', () => {
     await waitFor(() => expect(stayLoggedInButton).toHaveFocus());
   });
 
-  test('user activity resets the warning timer', async () => {
+  test('a server expiry update resets the warning timer', async () => {
     render(<SessionTimeoutHandler onLogout={() => {}} warnAfterMs={150} logoutAfterMs={10_000} />);
 
     // Wait < warnAfterMs, then poke the page — warning should not fire for another full window.
     await wait(80);
-    await dispatch('mousemove');
+    await dispatch('praetor-session-expiry');
     await wait(100);
 
     expect(screen.queryByText('sessionTimeout.title')).toBeNull();
@@ -161,21 +160,13 @@ describe('<SessionTimeoutHandler />', () => {
     );
   });
 
-  test('user activity is ignored once the warning is visible', async () => {
-    const onLogout = mock(() => {});
-
-    render(<SessionTimeoutHandler onLogout={onLogout} warnAfterMs={40} logoutAfterMs={10_000} />);
-
-    await waitFor(() => {
-      expect(screen.getByText('sessionTimeout.title')).toBeInTheDocument();
-    });
-
+  test('reports browser interaction without a request for every event', async () => {
+    render(
+      <SessionTimeoutHandler onLogout={() => {}} warnAfterMs={60_000} logoutAfterMs={120_000} />,
+    );
     await dispatch('mousemove');
     await dispatch('keydown');
-    await wait(30);
-
-    // Warning must remain — only "Stay logged in" should be able to dismiss it.
-    expect(screen.getByText('sessionTimeout.title')).toBeInTheDocument();
+    expect(recordActivity).toHaveBeenCalledTimes(1);
   });
 
   test('onLogout fires after logoutAfterMs of inactivity', async () => {
@@ -186,19 +177,17 @@ describe('<SessionTimeoutHandler />', () => {
     await waitFor(() => expect(onLogout).toHaveBeenCalledTimes(1), { timeout: 500 });
   });
 
-  test('derives timers from the current token when idle minutes are provided', async () => {
+  test('uses the server expiry with a configured idle policy', async () => {
     const onLogout = mock(() => {});
-    const token = tokenWithPayload({ sessionMaxExpiresAt: Date.now() + 80 });
-
+    const expiry = Date.now() + 75;
     render(
       <SessionTimeoutHandler
         onLogout={onLogout}
         sessionIdleTimeoutMinutes={30}
-        tokenProvider={() => token}
+        expiryProvider={() => expiry}
       />,
     );
-
-    await waitFor(() => expect(onLogout).toHaveBeenCalledTimes(1), { timeout: 500 });
+    await waitFor(() => expect(onLogout).toHaveBeenCalledTimes(1));
   });
 
   test('caps logout timers to the absolute session expiry when it is sooner', async () => {

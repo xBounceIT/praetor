@@ -8,7 +8,7 @@
 // stderr is left empty when migrations fail. This blocks CI diagnosis and
 // breaks any deploy script that relies on stderr to surface failures.
 //
-// The runtime runner reads the same `db/migrations/` directory and
+// The runtime runner reads the same `db/initial/` directory and
 // `meta/_journal.json` as drizzle-kit, applies missing migrations in journal
 // order, and records them in the same `__drizzle_migrations` tracking table.
 // Pending detection is hash-based so out-of-order journal timestamps do not

@@ -54,21 +54,21 @@ describe('deployment password configuration', () => {
     'deploy/.env.customer.example',
   ])('%s does not publish an accepted bootstrap admin password', (path) => {
     const source = readRepositoryFile(path);
-    const configuredValue = source.match(/^ADMIN_DEFAULT_PASSWORD=(.*)$/m)?.[1].trim();
+    const configuredValue = source.match(/^BOOTSTRAP_ADMIN_PASSWORD=(.*)$/m)?.[1].trim();
 
     expect(configuredValue).toBe('');
     for (const knownPassword of INSECURE_DEFAULT_ADMIN_PASSWORDS) {
-      expect(source).not.toContain(`ADMIN_DEFAULT_PASSWORD=${knownPassword}`);
+      expect(source).not.toContain(`BOOTSTRAP_ADMIN_PASSWORD=${knownPassword}`);
     }
   });
 
   test.each([
     'docker-compose.yml',
     'deploy/docker-compose.customer.yml',
-  ])('%s forwards the optional bootstrap password to the backend', (path) => {
-    expect(readRepositoryFile(path)).toMatch(
-      /ADMIN_DEFAULT_PASSWORD:\s+'\$\{ADMIN_DEFAULT_PASSWORD:-\}'/,
-    );
+  ])('%s forwards the optional bootstrap credentials to the backend', (path) => {
+    const source = readRepositoryFile(path);
+    expect(source).toContain(`BOOTSTRAP_ADMIN_EMAIL: \${BOOTSTRAP_ADMIN_EMAIL:-}`);
+    expect(source).toContain(`BOOTSTRAP_ADMIN_PASSWORD: \${BOOTSTRAP_ADMIN_PASSWORD:-}`);
   });
 
   test.each([
@@ -96,18 +96,19 @@ describe('deployment password configuration', () => {
     'docker-compose.yml',
     'deploy/docker-compose.customer.yml',
   ])('%s forwards NODE_ENV with a production default', (path) => {
-    expect(readRepositoryFile(path)).toContain('NODE_ENV: ${NODE_ENV:-production}');
+    expect(readRepositoryFile(path)).toContain(`NODE_ENV: \${NODE_ENV:-production}`);
   });
 
   test.each([
     'docker-compose.yml',
     'deploy/docker-compose.customer.yml',
-  ])('%s forwards logging, SSO callback, and DB SSL env to the backend', (path) => {
+  ])('%s forwards logging, Better Auth, and DB SSL env to the backend', (path) => {
     const source = readRepositoryFile(path);
 
-    expect(source).toContain('LOG_LEVEL: ${LOG_LEVEL:-info}');
+    expect(source).toContain(`LOG_LEVEL: \${LOG_LEVEL:-info}`);
     expect(source).toMatch(/LOG_PRETTY:\s+'\$\{LOG_PRETTY:-\}'/);
-    expect(source).toMatch(/SSO_CALLBACK_BASE_URL:\s+'\$\{SSO_CALLBACK_BASE_URL:-\}'/);
+    expect(source).toContain(`BETTER_AUTH_URL: \${BETTER_AUTH_URL:?BETTER_AUTH_URL is required}`);
+    expect(source).toContain(`BETTER_AUTH_SSO_PROVIDERS: \${BETTER_AUTH_SSO_PROVIDERS:-}`);
     expect(source).toMatch(/DB_SSL:\s+'\$\{DB_SSL:-\}'/);
     expect(source).toMatch(/DB_SSL_CA:\s+'\$\{DB_SSL_CA:-\}'/);
     expect(source).toMatch(/DB_SSL_CA_FILE:\s+'\$\{DB_SSL_CA_FILE:-\}'/);
@@ -130,7 +131,7 @@ describe('deployment password configuration', () => {
     expect(source).not.toContain('falls back to <code>password</code>');
     expect(source).not.toContain('<code>manager</code> / <code>password</code>');
     expect(source).not.toContain('<code>user</code> / <code>password</code>');
-    expect(source).toContain('blank and published legacy defaults are rejected');
+    expect(source).toContain('<code>BOOTSTRAP_ADMIN_EMAIL</code>');
     expect(source).toContain('the configured <code>DEMO_USER_PASSWORD</code>');
   });
 

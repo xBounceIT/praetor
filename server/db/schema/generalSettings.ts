@@ -37,7 +37,7 @@ export const generalSettings = pgTable(
     // generalized to per-role enforcement. The jsonb arrays hold role ids and user ids: a user
     // is required to use 2FA when enforcement is active and (enforced list is empty OR they hold
     // an enforced role) AND they hold no exempt role and are not an exempt user (exempt wins).
-    // Empty enforced list = everyone (local/ldap).
+    // Empty enforced list = everyone (password accounts).
     enableTotp: boolean('enable_totp').notNull().default(true),
     enforceTotp: boolean('enforce_totp_for_admins').notNull().default(false),
     totpEnforcedRoleIds: jsonb('totp_enforced_role_ids')

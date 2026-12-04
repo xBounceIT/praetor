@@ -1,206 +1,83 @@
-import type { User } from '../../types';
-import { fetchApi, getApiBase, getAuthToken, setAuthToken } from './client';
-import type {
-  LoginResponse,
-  LoginResult,
-  TotpBackupCodesResponse,
-  TotpConfirmResponse,
-  TotpSetupResponse,
-  TotpStatusResponse,
-} from './contracts';
-import { normalizeUser } from './normalizers';
+import { ssoClient } from '@better-auth/sso/client';
+import { twoFactorClient } from 'better-auth/client/plugins';
+import { createAuthClient } from 'better-auth/react';
+import QRCode from 'qrcode';
+import type { PublicSsoProvider, User } from '../../types';
+import { ApiError, fetchApi } from './client';
 
-// Raw, unvalidated /auth/login payload. The endpoint can short-circuit into a
-// TOTP challenge / forced-enrollment branch (no token yet) instead of returning
-// the canonical { token, user }, so we must inspect the response before running
-// the token-requiring finalize in runCanonicalAuthFlow.
-type RawLoginResponse = Partial<LoginResponse> & {
-  totpRequired?: boolean;
-  challengeToken?: string;
-  totpEnrollmentRequired?: boolean;
-  enrollToken?: string;
-};
+const auth = createAuthClient({
+  basePath: '/api/auth',
+  plugins: [twoFactorClient(), ssoClient()],
+  fetchOptions: { timeout: 30_000 },
+});
 
-const bearerHeaders = (bearerToken?: string): { headers: Record<string, string> } | undefined =>
-  bearerToken ? { headers: { Authorization: `Bearer ${bearerToken}` } } : undefined;
-
-const INVALID_AUTH_RESPONSE_ERROR = 'Invalid authentication response';
-
-const ensureToken = (token: unknown): string => {
-  const normalizedToken = typeof token === 'string' ? token.trim() : '';
-  if (!normalizedToken) {
-    throw new Error(INVALID_AUTH_RESPONSE_ERROR);
-  }
-  return normalizedToken;
-};
-
-const normalizeAuthUser = (user: User): User => {
-  const normalizedUser = normalizeUser(user);
-  if (
-    !normalizedUser.id ||
-    !normalizedUser.name ||
-    !normalizedUser.username ||
-    !normalizedUser.role ||
-    !normalizedUser.avatarInitials
-  ) {
-    throw new Error(INVALID_AUTH_RESPONSE_ERROR);
-  }
-
-  if (!normalizedUser.availableRoles || normalizedUser.availableRoles.length === 0) {
-    throw new Error(INVALID_AUTH_RESPONSE_ERROR);
-  }
-
-  const hasActiveRole = normalizedUser.availableRoles.some(
-    (availableRole) => availableRole.id === normalizedUser.role,
-  );
-  if (!hasActiveRole) {
-    throw new Error(INVALID_AUTH_RESPONSE_ERROR);
-  }
-
-  return normalizedUser;
-};
-
-const fetchCanonicalAuthUser = async (): Promise<User> => {
-  const authUser = await fetchApi<User>('/auth/me');
-  return normalizeAuthUser(authUser);
-};
-
-// Shared finalize step: persist the issued token and resolve the canonical user.
-// Login/switch-role/sso-consume responses already carry the canonical user
-// (server enforces loginResponseSchema). Fall back to /auth/me only if the
-// payload fails our guards — i.e. on contract drift.
-const finalizeAuthResponse = async (response: {
-  token?: unknown;
-  user: User;
-}): Promise<LoginResponse> => {
-  const token = ensureToken(response.token);
-  setAuthToken(token);
-
-  let user: User;
-  try {
-    user = normalizeAuthUser(response.user);
-  } catch {
-    user = await fetchCanonicalAuthUser();
-  }
-  return {
-    token: getAuthToken() || token,
-    user,
-  };
-};
-
-const runCanonicalAuthFlow = async (
-  operation: () => Promise<LoginResponse>,
-): Promise<LoginResponse> => {
-  const previousToken = getAuthToken();
-
-  try {
-    const response = await operation();
-    return await finalizeAuthResponse(response);
-  } catch (err) {
-    setAuthToken(previousToken);
-    throw err;
-  }
+const fromAuth = async <T>(
+  result: Promise<{
+    data: T | null;
+    error: { message?: string; status: number; code?: string } | null;
+  }>,
+) => {
+  const { data, error } = await result;
+  if (error)
+    throw new ApiError(error.message ?? 'Authentication failed', error.status, false, error.code);
+  if (!data) throw new ApiError('Authentication response was empty', 500);
+  return data;
 };
 
 export const authApi = {
-  login: async (username: string, password: string): Promise<LoginResult> => {
-    const previousToken = getAuthToken();
-
-    try {
-      // Fetch the raw response first: /auth/login may branch into a TOTP
-      // challenge or forced-enrollment path that carries no token. Wrapping it
-      // in runCanonicalAuthFlow would throw on the missing token before we get
-      // a chance to surface those branches to the caller.
-      const raw = await fetchApi<RawLoginResponse>('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ username, password }),
-      });
-
-      if (raw.totpRequired && raw.challengeToken) {
-        return { totpRequired: true, challengeToken: raw.challengeToken };
-      }
-      if (raw.totpEnrollmentRequired && raw.enrollToken) {
-        return { totpEnrollmentRequired: true, enrollToken: raw.enrollToken };
-      }
-
-      return await finalizeAuthResponse(raw as { token?: unknown; user: User });
-    } catch (err) {
-      setAuthToken(previousToken);
-      throw err;
+  login: async (email: string, password: string) => {
+    const result = await fromAuth(
+      auth.signIn.email({ email: email.trim().toLowerCase(), password }),
+    );
+    return {
+      twoFactorRequired: 'twoFactorRedirect' in result && result.twoFactorRedirect === true,
+    };
+  },
+  listProviders: () => fetchApi<PublicSsoProvider[]>('/auth/providers'),
+  signInWithSso: (providerId: string) =>
+    fromAuth(auth.signIn.sso({ providerId, callbackURL: '/', errorCallbackURL: '/?ssoError=1' })),
+  verifyTwoFactor: async (code: string, backupCode: boolean) => {
+    if (backupCode) {
+      await fromAuth(auth.twoFactor.verifyBackupCode({ code }));
+    } else {
+      await fromAuth(auth.twoFactor.verifyTotp({ code }));
     }
   },
-
-  totpChallenge: (challengeToken: string, code: string): Promise<LoginResponse> =>
-    runCanonicalAuthFlow(() =>
-      fetchApi('/auth/totp-challenge', {
-        method: 'POST',
-        body: JSON.stringify({ challengeToken, code }),
-      }),
-    ),
-
-  totpSetup: (bearerToken?: string, password?: string): Promise<TotpSetupResponse> =>
-    fetchApi<TotpSetupResponse>('/auth/2fa/setup', {
-      method: 'POST',
-      // Session path sends the account password for step-up re-auth (a stolen session alone must
-      // not be able to enroll a second factor); the enroll-token path (bearerToken set) omits it —
-      // that token was already verified against the login password.
-      body: password !== undefined ? JSON.stringify({ password }) : undefined,
-      ...bearerHeaders(bearerToken),
-    }),
-
-  totpConfirm: async (code: string, bearerToken?: string): Promise<TotpConfirmResponse> => {
-    const response = await fetchApi<TotpConfirmResponse>('/auth/2fa/confirm', {
-      method: 'POST',
-      body: JSON.stringify({ code }),
-      ...bearerHeaders(bearerToken),
-    });
-
-    // Enroll-token path: confirm also issues a session token + canonical user. Reuse the shared
-    // finalize so the token is persisted and the user validated identically to every other login
-    // path — including the /auth/me fallback if the serialized user trips a guard (contract drift).
-    if (response.token && response.user) {
-      const finalized = await finalizeAuthResponse({ token: response.token, user: response.user });
-      return { enabled: true, token: finalized.token, user: finalized.user };
-    }
-    return { enabled: true };
+  totpSetup: async (password: string) => {
+    const result = await fromAuth(auth.twoFactor.enable({ password }));
+    if (result.method !== 'totp') throw new ApiError('Authenticator setup was unavailable', 500);
+    return {
+      secret: new URL(result.totpURI).searchParams.get('secret') ?? '',
+      otpauthUri: result.totpURI,
+      qrDataUri: await QRCode.toDataURL(result.totpURI, { margin: 2 }),
+      backupCodes: result.backupCodes,
+    };
   },
-
-  totpDisable: (payload: { password?: string; code?: string }): Promise<{ enabled: false }> =>
-    fetchApi('/auth/2fa/disable', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  regenerateTotpBackupCodes: (code: string): Promise<TotpBackupCodesResponse> =>
-    fetchApi<TotpBackupCodesResponse>('/auth/2fa/backup-codes/regenerate', {
-      method: 'POST',
-      body: JSON.stringify({ code }),
-    }),
-
-  getTotpStatus: (): Promise<TotpStatusResponse> =>
-    fetchApi<TotpStatusResponse>('/auth/2fa/status'),
-
-  consumeSsoTicket: (ticket: string): Promise<LoginResponse> =>
-    runCanonicalAuthFlow(() =>
-      fetchApi('/auth/sso/consume', {
+  totpConfirm: (code: string) => fromAuth(auth.twoFactor.verifyTotp({ code })),
+  totpDisable: (password: string, code: string) =>
+    fromAuth(auth.$fetch('/two-factor/disable', { method: 'POST', body: { password, code } })),
+  regenerateTotpBackupCodes: (password: string, code: string) =>
+    fromAuth(
+      auth.$fetch<{ backupCodes: string[] }>('/two-factor/generate-backup-codes', {
         method: 'POST',
-        body: JSON.stringify({ ticket }),
+        body: { password, code },
       }),
     ),
-
-  getSsoStartUrl: (protocol: 'oidc' | 'saml', slug: string): string =>
-    `${getApiBase()}/auth/sso/${protocol}/${encodeURIComponent(slug)}/start`,
-
-  me: (): Promise<User> => fetchCanonicalAuthUser(),
-
-  switchRole: (roleId: string): Promise<LoginResponse> =>
-    runCanonicalAuthFlow(() =>
-      fetchApi('/auth/switch-role', {
-        method: 'POST',
-        body: JSON.stringify({ roleId }),
-      }),
-    ),
-
-  logout: (): Promise<{ endSessionUrl: string | null }> =>
-    fetchApi('/auth/logout', { method: 'POST', persistAuthToken: false }),
+  getTotpStatus: () =>
+    fetchApi<{
+      enabled: boolean;
+      applicable: boolean;
+      featureEnabled: boolean;
+      required: boolean;
+    }>('/auth/mfa-policy'),
+  updatePassword: (currentPassword: string, newPassword: string) =>
+    fromAuth(auth.changePassword({ currentPassword, newPassword, revokeOtherSessions: true })),
+  me: () => fetchApi<User>('/auth/me'),
+  recordActivity: () => fetchApi<void>('/auth/activity', { method: 'POST' }),
+  switchRole: (roleId: string) =>
+    fetchApi<User>('/auth/switch-role', {
+      method: 'POST',
+      body: JSON.stringify({ roleId }),
+    }),
+  logout: () => fromAuth(auth.signOut()),
 };

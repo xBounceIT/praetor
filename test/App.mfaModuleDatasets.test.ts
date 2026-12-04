@@ -28,6 +28,15 @@ describe('App.tsx MFA exemption datasets', () => {
   test('refreshes MFA exemption options after user directory changes', () => {
     expect(source).toContain('const refreshMfaExemptionUsers = useCallback(async () => {');
     expect(source).toContain('refreshMfaExemptionUsers,\n      }),');
-    expect(source).toContain('void refreshMfaExemptionUsers();');
+    const handlers = readFileSync(
+      join(import.meta.dir, '..', 'hooks', 'handlers', 'userHandlers.ts'),
+      'utf8',
+    );
+    for (const action of ['create', 'update', 'delete']) {
+      const start = handlers.indexOf(`await api.users.${action}(`);
+      expect(start).toBeGreaterThan(-1);
+      const end = handlers.indexOf('} catch', start);
+      expect(handlers.slice(start, end)).toContain('await refreshMfaExemptionUsers();');
+    }
   });
 });

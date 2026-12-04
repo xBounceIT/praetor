@@ -10,8 +10,7 @@ import { type AuthMethod, isTotpApplicable } from '../repositories/usersRepo.ts'
 // factor off — all while the policy says they must use 2FA.
 //
 // The policy (org-wide, in general_settings) has five inputs:
-//   - enableTotp: global feature switch. OFF = no enrollment, no login challenge even for enrolled
-//     users, no enforcement (a true kill-switch). All other checks short-circuit to false.
+//   - enableTotp: global feature switch. OFF = no new enrollment or mandate. Enrolled accounts still use their second factor. All other checks short-circuit to false.
 //   - enforceTotp: master enforcement switch.
 //   - enforcedRoleIds: roles whose holders must use 2FA. EMPTY = everyone (applicable users).
 //   - exemptRoleIds: roles whose holders are never forced (exempt wins over enforced).
@@ -79,7 +78,7 @@ type PolicyUser = { id: string; role: string; authMethod: AuthMethod };
 
 /**
  * Whether the 2FA mandate currently applies to this user: TOTP is applicable to their auth method
- * (local/ldap — SSO users are governed by their IdP), the feature + enforcement are on, and their
+ * (local — SSO users are governed by their IdP), the feature + enforcement are on, and their
  * role set is enforced (and not exempt). Independent of whether they have already enrolled — use for
  * "is 2FA required for this user?" decisions such as blocking a self-service disable. The cheap
  * applicability/policy checks run first so the role lookup is skipped when nothing is enforced.
@@ -108,24 +107,4 @@ export const requiresTotpEnrollment = async (
 ): Promise<boolean> => {
   if (user.totpEnabled) return false;
   return isTotpMandatory(user, exec);
-};
-
-/**
- * Whether switching INTO `targetRole` must be blocked because doing so would make an unenrolled user
- * subject to the mandate. Closes the role-switch elevation path for sessions that predate enforcement
- * (or a role grant). Exempt still wins: a user holding an exempt role is never blocked.
- */
-export const totpRoleSwitchBlocked = async (
-  user: { id: string; authMethod: AuthMethod; totpEnabled: boolean },
-  targetRole: string,
-  exec: DbExecutor = db,
-): Promise<boolean> => {
-  if (user.totpEnabled) return false;
-  if (!isTotpApplicable(user.authMethod)) return false;
-  const policy = await getTotpPolicy(exec);
-  if (!policy.enableTotp || !policy.enforceTotp) return false;
-  if (policy.exemptUserIds.includes(user.id)) return false;
-  // Consider the role they are switching into alongside the roles they already hold (exempt wins).
-  const roleIds = await collectUserRoleIds(user.id, targetRole, exec);
-  return userIsEnforced(policy, roleIds);
 };

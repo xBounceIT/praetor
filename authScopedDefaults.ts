@@ -1,4 +1,4 @@
-import type { EmailConfig, GeneralSettings, LdapConfig } from './types';
+import type { EmailConfig, GeneralSettings } from './types';
 import {
   DEFAULT_RIL_EXIT_TIME,
   DEFAULT_RIL_NOTE_OPTIONS,
@@ -25,24 +25,6 @@ const deepFreeze = <T>(value: T): Readonly<T> => {
   }
   return value;
 };
-
-export const INITIAL_LDAP_CONFIG = deepFreeze<LdapConfig>({
-  enabled: false,
-  serverUrl: 'ldap://ldap.example.com:389',
-  baseDn: 'dc=example,dc=com',
-  bindDn: 'cn=read-only-admin,dc=example,dc=com',
-  bindPassword: '',
-  userFilter: '(uid={0})',
-  firstNameAttribute: 'givenName',
-  lastNameAttribute: 'sn',
-  emailAttribute: 'mail',
-  groupBaseDn: 'ou=groups,dc=example,dc=com',
-  groupFilter: '(member={0})',
-  roleMappings: [],
-  tlsCaCertificate: '',
-  autoProvisionAll: false,
-  provisionOnLogin: true,
-});
 
 export const INITIAL_GENERAL_SETTINGS = deepFreeze<GeneralSettingsState>({
   currency: '€',

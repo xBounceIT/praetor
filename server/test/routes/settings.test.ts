@@ -1,8 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
-import * as realBcrypt from 'bcryptjs';
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import * as realMcpTokensRepo from '../../repositories/mcpTokensRepo.ts';
-import * as realNotificationsRepo from '../../repositories/notificationsRepo.ts';
 import * as realPersonalAccessTokensRepo from '../../repositories/personalAccessTokensRepo.ts';
 import * as realRolesRepo from '../../repositories/rolesRepo.ts';
 import * as realSettingsRepo from '../../repositories/settingsRepo.ts';
@@ -14,7 +12,7 @@ import {
   restoreAuthMiddlewareMock,
 } from '../helpers/authMiddlewareMock.ts';
 import { buildRouteTestApp } from '../helpers/buildRouteTestApp.ts';
-import { decodeForAssertion, signToken } from '../helpers/jwt.ts';
+import { sessionFixture } from '../helpers/sessionFixture.ts';
 
 // hashPersonalAccessToken (HMAC-keyed, exercised via the settings routes) requires
 // ENCRYPTION_KEY at call time.
@@ -24,11 +22,9 @@ const usersRepoSnap = { ...realUsersRepo };
 const rolesRepoSnap = { ...realRolesRepo };
 const permissionsSnap = { ...realPermissions };
 const settingsRepoSnap = { ...realSettingsRepo };
-const notificationsRepoSnap = { ...realNotificationsRepo };
 const mcpTokensRepoSnap = { ...realMcpTokensRepo };
 const personalAccessTokensRepoSnap = { ...realPersonalAccessTokensRepo };
 const auditSnap = { ...realAudit };
-const bcryptSnap = { ...(realBcrypt as Record<string, unknown>) };
 
 const findAuthUserByIdMock = mock();
 const findCoreByIdMock = mock();
@@ -38,10 +34,6 @@ const listRolesByIdsMock = mock();
 const getRolePermissionsMock = mock();
 const getOrCreateForUserMock = mock();
 const upsertForUserMock = mock();
-const getPasswordHashMock = mock();
-const rotatePasswordAndBumpSessionMock = mock();
-const upsertAdminPasswordWarningMock = mock();
-const deleteAdminPasswordWarningMock = mock();
 const listMcpTokensForUserMock = mock();
 const generateRawMcpTokenMock = mock();
 const createMcpTokenForUserMock = mock();
@@ -51,8 +43,6 @@ const findPersonalAccessTokenByTokenHashMock = mock();
 const createPersonalAccessTokenIfMissingMock = mock();
 const renewPersonalAccessTokenForUserMock = mock();
 const markPersonalAccessTokenUsedMock = mock(async () => undefined);
-const bcryptCompareMock = mock();
-const bcryptHashMock = mock();
 const logAuditMock = mock(async () => undefined);
 
 let routePlugin: FastifyPluginAsync;
@@ -64,8 +54,6 @@ beforeAll(async () => {
     ...usersRepoSnap,
     findAuthUserById: findAuthUserByIdMock,
     findCoreById: findCoreByIdMock,
-    getPasswordHash: getPasswordHashMock,
-    rotatePasswordAndBumpSession: rotatePasswordAndBumpSessionMock,
   }));
   mock.module('../../repositories/rolesRepo.ts', () => ({
     ...rolesRepoSnap,
@@ -82,11 +70,7 @@ beforeAll(async () => {
     getOrCreateForUser: getOrCreateForUserMock,
     upsertForUser: upsertForUserMock,
   }));
-  mock.module('../../repositories/notificationsRepo.ts', () => ({
-    ...notificationsRepoSnap,
-    upsertAdminPasswordWarning: upsertAdminPasswordWarningMock,
-    deleteAdminPasswordWarning: deleteAdminPasswordWarningMock,
-  }));
+
   mock.module('../../repositories/mcpTokensRepo.ts', () => ({
     ...mcpTokensRepoSnap,
     listForUser: listMcpTokensForUserMock,
@@ -106,11 +90,6 @@ beforeAll(async () => {
     ...auditSnap,
     logAudit: logAuditMock,
   }));
-  mock.module('bcryptjs', () => ({
-    default: { compare: bcryptCompareMock, hash: bcryptHashMock },
-    compare: bcryptCompareMock,
-    hash: bcryptHashMock,
-  }));
 
   routePlugin = (await import('../../routes/settings.ts')).default as FastifyPluginAsync;
 });
@@ -121,13 +100,11 @@ afterAll(() => {
   mock.module('../../repositories/rolesRepo.ts', () => rolesRepoSnap);
   mock.module('../../utils/permissions.ts', () => permissionsSnap);
   mock.module('../../repositories/settingsRepo.ts', () => settingsRepoSnap);
-  mock.module('../../repositories/notificationsRepo.ts', () => notificationsRepoSnap);
   mock.module('../../repositories/mcpTokensRepo.ts', () => mcpTokensRepoSnap);
   mock.module('../../repositories/personalAccessTokensRepo.ts', () => ({
     ...personalAccessTokensRepoSnap,
   }));
   mock.module('../../utils/audit.ts', () => auditSnap);
-  mock.module('bcryptjs', () => bcryptSnap);
 });
 
 const HAPPY_USER = {
@@ -166,10 +143,6 @@ const allMocks = [
   getRolePermissionsMock,
   getOrCreateForUserMock,
   upsertForUserMock,
-  getPasswordHashMock,
-  rotatePasswordAndBumpSessionMock,
-  upsertAdminPasswordWarningMock,
-  deleteAdminPasswordWarningMock,
   listMcpTokensForUserMock,
   generateRawMcpTokenMock,
   createMcpTokenForUserMock,
@@ -179,8 +152,6 @@ const allMocks = [
   createPersonalAccessTokenIfMissingMock,
   renewPersonalAccessTokenForUserMock,
   markPersonalAccessTokenUsedMock,
-  bcryptCompareMock,
-  bcryptHashMock,
   logAuditMock,
 ];
 
@@ -212,8 +183,6 @@ beforeEach(async () => {
     ),
   );
   getRolePermissionsMock.mockResolvedValue([]);
-  upsertAdminPasswordWarningMock.mockResolvedValue(undefined);
-  deleteAdminPasswordWarningMock.mockResolvedValue(undefined);
   listMcpTokensForUserMock.mockResolvedValue([]);
   generateRawMcpTokenMock.mockReturnValue('praetor_mcp_raw');
   createMcpTokenForUserMock.mockResolvedValue({
@@ -248,7 +217,7 @@ afterEach(async () => {
 });
 
 const authHeader = (activeRole?: string) => ({
-  authorization: `Bearer ${signToken({ userId: 'u1', activeRole })}`,
+  authorization: `Bearer ${sessionFixture({ userId: 'u1', activeRole })}`,
 });
 const patHeader = () => ({ authorization: 'Bearer praetor_pat_forged-test-token' });
 
@@ -361,7 +330,7 @@ describe('PUT /api/settings', () => {
   });
 
   test('403 non-local user cannot update fullName', async () => {
-    findCoreByIdMock.mockResolvedValue({ ...LOCAL_CORE_USER, authMethod: 'ldap' });
+    findCoreByIdMock.mockResolvedValue({ ...LOCAL_CORE_USER, authMethod: 'oidc' });
 
     const res = await testApp.inject({
       method: 'PUT',
@@ -722,241 +691,6 @@ describe('MCP token settings routes', () => {
         entityId: 'missing',
       }),
     );
-  });
-});
-
-describe('PUT /api/settings/password', () => {
-  test('200 happy password change bumps sessionVersion and rotates x-auth-token', async () => {
-    getPasswordHashMock.mockResolvedValue('$2a$existing');
-    bcryptCompareMock.mockResolvedValue(true);
-    bcryptHashMock.mockResolvedValue('$2a$newhash');
-    rotatePasswordAndBumpSessionMock.mockResolvedValue(2);
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/settings/password',
-      headers: authHeader(),
-      payload: { currentPassword: 'old-pw1', newPassword: 'new-secure-pw' },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ message: 'Password updated successfully' });
-    expect(bcryptCompareMock).toHaveBeenCalledWith('old-pw1', '$2a$existing');
-    expect(bcryptHashMock).toHaveBeenCalledWith('new-secure-pw', 12);
-    expect(rotatePasswordAndBumpSessionMock).toHaveBeenCalledWith('u1', '$2a$newhash');
-
-    const rotated = res.headers['x-auth-token'];
-    expect(typeof rotated).toBe('string');
-    const decoded = decodeForAssertion(rotated as string);
-    expect(decoded.sessionVersion).toBe(2);
-    expect(decoded.userId).toBe('u1');
-
-    expect(upsertAdminPasswordWarningMock).not.toHaveBeenCalled();
-    expect(deleteAdminPasswordWarningMock).not.toHaveBeenCalled();
-    expect(logAuditMock).toHaveBeenCalledTimes(1);
-    expect(logAuditMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'password.updated',
-        entityType: 'user',
-        entityId: 'u1',
-      }),
-    );
-  });
-
-  test('200 admin changing away from default password removes warning', async () => {
-    findAuthUserByIdMock.mockResolvedValue({ ...HAPPY_USER, username: 'admin' });
-    getPasswordHashMock.mockResolvedValue('$2a$existing');
-    bcryptCompareMock.mockResolvedValue(true);
-    bcryptHashMock.mockResolvedValue('$2a$newhash');
-    rotatePasswordAndBumpSessionMock.mockResolvedValue(2);
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/settings/password',
-      headers: authHeader(),
-      payload: { currentPassword: 'password', newPassword: 'new-secure-pw' },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(deleteAdminPasswordWarningMock).toHaveBeenCalledTimes(1);
-    expect(deleteAdminPasswordWarningMock).toHaveBeenCalledWith('u1');
-    expect(upsertAdminPasswordWarningMock).not.toHaveBeenCalled();
-  });
-
-  test.each([
-    'password',
-    'change-me-strong-admin-password',
-  ])('200 admin setting insecure password %s recreates warning', async (newPassword) => {
-    findAuthUserByIdMock.mockResolvedValue({ ...HAPPY_USER, username: 'admin' });
-    getPasswordHashMock.mockResolvedValue('$2a$existing');
-    bcryptCompareMock.mockResolvedValue(true);
-    bcryptHashMock.mockResolvedValue('$2a$newhash');
-    rotatePasswordAndBumpSessionMock.mockResolvedValue(2);
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/settings/password',
-      headers: authHeader(),
-      payload: { currentPassword: 'new-secure-pw', newPassword },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(upsertAdminPasswordWarningMock).toHaveBeenCalledWith('u1');
-    expect(deleteAdminPasswordWarningMock).not.toHaveBeenCalled();
-  });
-
-  test('500 when rotatePasswordAndBumpSession throws — no admin-warning side effects', async () => {
-    getPasswordHashMock.mockResolvedValue('$2a$existing');
-    bcryptCompareMock.mockResolvedValue(true);
-    bcryptHashMock.mockResolvedValue('$2a$newhash');
-    rotatePasswordAndBumpSessionMock.mockRejectedValue(new Error('db down'));
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/settings/password',
-      headers: authHeader(),
-      payload: { currentPassword: 'old-pw1', newPassword: 'new-secure-pw' },
-    });
-
-    expect(res.statusCode).toBe(500);
-    expect(upsertAdminPasswordWarningMock).not.toHaveBeenCalled();
-    expect(deleteAdminPasswordWarningMock).not.toHaveBeenCalled();
-    expect(logAuditMock).not.toHaveBeenCalled();
-  });
-
-  // Regression: rotate succeeded, so the rotated x-auth-token must be on the
-  // response even when a downstream side effect fails — otherwise the admin's
-  // own password change forcibly logs them out via stale sliding-window token.
-  test('500 from admin warning still ships the rotated x-auth-token', async () => {
-    findAuthUserByIdMock.mockResolvedValue({ ...HAPPY_USER, username: 'admin' });
-    getPasswordHashMock.mockResolvedValue('$2a$existing');
-    bcryptCompareMock.mockResolvedValue(true);
-    bcryptHashMock.mockResolvedValue('$2a$newhash');
-    rotatePasswordAndBumpSessionMock.mockResolvedValue(2);
-    deleteAdminPasswordWarningMock.mockRejectedValue(new Error('notifications down'));
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/settings/password',
-      headers: authHeader(),
-      payload: { currentPassword: 'password', newPassword: 'new-secure-pw' },
-    });
-
-    expect(res.statusCode).toBe(500);
-    const rotated = res.headers['x-auth-token'];
-    expect(typeof rotated).toBe('string');
-    expect(decodeForAssertion(rotated as string).sessionVersion).toBe(2);
-    expect(logAuditMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'password.updated',
-        entityType: 'user',
-        entityId: 'u1',
-      }),
-    );
-  });
-
-  test('400 missing currentPassword', async () => {
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/settings/password',
-      headers: authHeader(),
-      payload: { currentPassword: '   ', newPassword: 'new-secure-pw' },
-    });
-    expect(res.statusCode).toBe(400);
-    expect(JSON.parse(res.body).error).toMatch(/currentPassword/);
-  });
-
-  test('400 missing newPassword', async () => {
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/settings/password',
-      headers: authHeader(),
-      payload: { currentPassword: 'old', newPassword: '' },
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  test('400 newPassword too short (<8)', async () => {
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/settings/password',
-      headers: authHeader(),
-      payload: { currentPassword: 'old-pw', newPassword: 'short' },
-    });
-    expect(res.statusCode).toBe(400);
-    expect(JSON.parse(res.body).error).toMatch(/at least 8/);
-  });
-
-  test('404 user not found (no password hash row)', async () => {
-    getPasswordHashMock.mockResolvedValue(null);
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/settings/password',
-      headers: authHeader(),
-      payload: { currentPassword: 'old-pw', newPassword: 'new-secure-pw' },
-    });
-    expect(res.statusCode).toBe(404);
-    expect(JSON.parse(res.body)).toEqual({ error: 'User not found' });
-  });
-
-  test('400 incorrect current password', async () => {
-    getPasswordHashMock.mockResolvedValue('$2a$existing');
-    bcryptCompareMock.mockResolvedValue(false);
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/settings/password',
-      headers: authHeader(),
-      payload: { currentPassword: 'wrong-pw', newPassword: 'new-secure-pw' },
-    });
-    expect(res.statusCode).toBe(400);
-    expect(JSON.parse(res.body).error).toMatch(/Incorrect current password/);
-    expect(rotatePasswordAndBumpSessionMock).not.toHaveBeenCalled();
-    expect(logAuditMock).not.toHaveBeenCalled();
-  });
-
-  test('400 newPassword equals currentPassword', async () => {
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/settings/password',
-      headers: authHeader(),
-      payload: { currentPassword: 'same-pw-123', newPassword: 'same-pw-123' },
-    });
-    expect(res.statusCode).toBe(400);
-    expect(JSON.parse(res.body).error).toMatch(/different from the current password/i);
-    expect(getPasswordHashMock).not.toHaveBeenCalled();
-    expect(bcryptCompareMock).not.toHaveBeenCalled();
-    expect(bcryptHashMock).not.toHaveBeenCalled();
-    expect(rotatePasswordAndBumpSessionMock).not.toHaveBeenCalled();
-    expect(logAuditMock).not.toHaveBeenCalled();
-  });
-
-  test('401 missing token', async () => {
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/settings/password',
-      payload: { currentPassword: 'a', newPassword: 'b' },
-    });
-    expect(res.statusCode).toBe(401);
-  });
-
-  test('403 non-local user cannot change password', async () => {
-    findCoreByIdMock.mockResolvedValue({ ...LOCAL_CORE_USER, authMethod: 'ldap' });
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/settings/password',
-      headers: authHeader(),
-      payload: { currentPassword: 'old-pw1', newPassword: 'new-secure-pw' },
-    });
-
-    expect(res.statusCode).toBe(403);
-    expect(JSON.parse(res.body).error).toMatch(/identity provider/);
-    expect(getPasswordHashMock).not.toHaveBeenCalled();
-    expect(bcryptCompareMock).not.toHaveBeenCalled();
-    expect(rotatePasswordAndBumpSessionMock).not.toHaveBeenCalled();
-    expect(logAuditMock).not.toHaveBeenCalled();
   });
 });
 

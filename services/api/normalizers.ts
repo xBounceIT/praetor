@@ -177,7 +177,7 @@ const normalizeEmployeeType = (value: unknown): EmployeeType => {
 };
 
 const normalizeUserAuthMethod = (value: unknown): UserAuthMethod => {
-  if (value === 'ldap' || value === 'oidc' || value === 'saml' || value === 'local') {
+  if (value === 'oidc' || value === 'saml' || value === 'local') {
     return value;
   }
   return 'local';

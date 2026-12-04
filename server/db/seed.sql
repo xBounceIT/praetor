@@ -4,15 +4,13 @@
 -- canonical demo namespace and any demo business-key collisions, then reapplying this file.
 -- This flow is intended for demo/test environments and supports reused Docker volumes.
 
--- These pre-marker rows document the compatibility identities parsed by drift tests; the
--- application never executes them. Their deliberately non-loginable placeholders keep direct
--- execution from introducing public credentials. Supported startup provisions the admin
--- separately, and the demo refresh upserts demo users with the DEMO_USER_PASSWORD hash.
-INSERT INTO users (id, name, username, password_hash, role, avatar_initials, first_login_at) VALUES
-    ('u1', 'Admin User', 'admin', '!set-by-application-bootstrap!', 'admin', 'AD', NULL),
-    ('u2', 'Manager User', 'manager', '!set-by-demo-seed-refresh!', 'manager', 'MG', NULL),
-    ('u3', 'Standard User', 'user', '!set-by-demo-seed-refresh!', 'user', 'US', NULL),
-    ('u9', 'Top Manager', 'topmanager', '!set-by-demo-seed-refresh!', 'top_manager', 'TM', NULL)
+-- Pre-marker rows document the demo identities; the application provisions their
+-- Better Auth accounts through the demo seed runner.
+INSERT INTO users (id, name, username, role, avatar_initials, first_login_at) VALUES
+    ('u1', 'Admin User', 'admin', 'admin', 'AD', NULL),
+    ('u2', 'Manager User', 'manager', 'manager', 'MG', NULL),
+    ('u3', 'Standard User', 'user', 'user', 'US', NULL),
+    ('u9', 'Top Manager', 'topmanager', 'top_manager', 'TM', NULL)
 ON CONFLICT DO NOTHING;
 
 -- Every seeded user must have the required baseline hourly-cost period.
@@ -138,7 +136,7 @@ INSERT INTO tasks (id, name, project_id, description) VALUES
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO settings (user_id, full_name, email) VALUES
-    ('u1', 'Admin User', 'admin@example.com'),
+    ('u1', 'Admin User', ''),
     ('u2', 'Manager User', 'manager@example.com'),
     ('u3', 'Standard User', 'user@example.com'),
     ('u9', 'Top Manager', 'topmanager@example.com')

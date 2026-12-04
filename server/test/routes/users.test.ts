@@ -1,20 +1,18 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import * as realBetterAuth from '../../auth/betterAuth.ts';
 import * as realDrizzle from '../../db/drizzle.ts';
+import * as realAuthRepo from '../../repositories/authRepo.ts';
 import * as realClientsRepo from '../../repositories/clientsRepo.ts';
-import * as realExternalIdentitiesRepo from '../../repositories/externalIdentitiesRepo.ts';
 import * as realGeneralSettingsRepo from '../../repositories/generalSettingsRepo.ts';
 import * as realPersonalAccessTokensRepo from '../../repositories/personalAccessTokensRepo.ts';
 import * as realProjectsRepo from '../../repositories/projectsRepo.ts';
 import * as realRolesRepo from '../../repositories/rolesRepo.ts';
 import * as realSettingsRepo from '../../repositories/settingsRepo.ts';
-import * as realSsoProvidersRepo from '../../repositories/ssoProvidersRepo.ts';
 import * as realTasksRepo from '../../repositories/tasksRepo.ts';
 import * as realUserAssignmentsRepo from '../../repositories/userAssignmentsRepo.ts';
 import * as realUserHourlyCostPeriodsRepo from '../../repositories/userHourlyCostPeriodsRepo.ts';
 import * as realUsersRepo from '../../repositories/usersRepo.ts';
-import * as realExternalAuth from '../../services/external-auth.ts';
-import realLdapService from '../../services/ldap.ts';
 import * as realAudit from '../../utils/audit.ts';
 import * as realPermissions from '../../utils/permissions.ts';
 import {
@@ -23,7 +21,7 @@ import {
 } from '../helpers/authMiddlewareMock.ts';
 import { buildRouteTestApp } from '../helpers/buildRouteTestApp.ts';
 import { makeDbError } from '../helpers/dbErrors.ts';
-import { signToken } from '../helpers/jwt.ts';
+import { sessionFixture } from '../helpers/sessionFixture.ts';
 import { TX_SENTINEL } from '../helpers/txSentinel.ts';
 import { makeWithDbTransactionMock } from '../helpers/withDbTransactionMock.ts';
 
@@ -34,18 +32,14 @@ process.env.ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || 'test-encryption-key-
 
 const usersRepoSnap = { ...realUsersRepo };
 const clientsRepoSnap = { ...realClientsRepo };
-const externalIdentitiesRepoSnap = { ...realExternalIdentitiesRepo };
 const generalSettingsRepoSnap = { ...realGeneralSettingsRepo };
 const personalAccessTokensRepoSnap = { ...realPersonalAccessTokensRepo };
 const projectsRepoSnap = { ...realProjectsRepo };
 const tasksRepoSnap = { ...realTasksRepo };
 const rolesRepoSnap = { ...realRolesRepo };
 const settingsRepoSnap = { ...realSettingsRepo };
-const ssoProvidersRepoSnap = { ...realSsoProvidersRepo };
 const userHourlyCostPeriodsRepoSnap = { ...realUserHourlyCostPeriodsRepo };
 const userAssignmentsRepoSnap = { ...realUserAssignmentsRepo };
-const externalAuthSnap = { ...realExternalAuth };
-const ldapServiceSnap = realLdapService;
 const permissionsSnap = { ...realPermissions };
 const auditSnap = { ...realAudit };
 const drizzleSnap = { ...realDrizzle };
@@ -71,7 +65,6 @@ const existsByUsernameMock = mock();
 const insertUserMock = mock();
 const deleteByIdMock = mock();
 const updateUserDynamicMock = mock();
-const updateAuthMethodMock = mock();
 const addUserRoleMock = mock();
 const replaceUserRolesMock = mock();
 const setPrimaryRoleMock = mock();
@@ -81,6 +74,8 @@ const canManageUserMock = mock();
 const lockByIdMock = mock();
 const getAssignmentsMock = mock();
 const disableTotpMock = mock();
+const betterAuthSnap = { ...realBetterAuth };
+const authRepoSnap = { ...realAuthRepo };
 const revokeUserCredentialsMock = mock();
 const getTotpStateMock = mock();
 const generalSettingsGetMock = mock<
@@ -114,7 +109,6 @@ const rolesFindExistingIdsMock = mock();
 const rolesListAvailableRolesForUserMock = mock();
 
 // ssoProvidersRepo
-const ssoFindByIdMock = mock();
 
 // settingsRepo
 const settingsUpsertForUserMock = mock();
@@ -131,14 +125,6 @@ const filterAssignedClientIdsMock = mock();
 const filterAssignedProjectIdsMock = mock();
 const filterAssignedTaskIdsMock = mock();
 
-// LDAP / external-auth
-const ldapLookupUserGroupsMock = mock();
-const applyExternalRolesForUserIfMatchedMock = mock();
-const externalGroupsYieldNoKnownRoleMock = mock();
-
-// externalIdentitiesRepo
-const deleteAllForUserMock = mock();
-
 // audit / drizzle
 const logAuditMock = mock(async () => undefined);
 const { withDbTransactionMock, resetWithDbTransactionMock } = makeWithDbTransactionMock();
@@ -147,6 +133,18 @@ let routePlugin: FastifyPluginAsync;
 
 beforeAll(async () => {
   installAuthMiddlewareMock();
+  const currentAuth = { ...realBetterAuth };
+  const currentAuthRepo = { ...realAuthRepo };
+  mock.module('../../auth/betterAuth.ts', () => ({
+    ...currentAuth,
+    provisionAuthUser: async () => undefined,
+  }));
+  mock.module('../../repositories/authRepo.ts', () => ({
+    ...currentAuthRepo,
+    clearTwoFactorEnrollment: disableTotpMock,
+    getTwoFactorEnabled: async (id: string, tx: unknown) =>
+      (await getTotpStateMock(id, tx))?.totpEnabled ?? false,
+  }));
 
   mock.module('../../repositories/usersRepo.ts', () => ({
     ...usersRepoSnap,
@@ -163,7 +161,6 @@ beforeAll(async () => {
     insertUser: insertUserMock,
     deleteById: deleteByIdMock,
     updateUserDynamic: updateUserDynamicMock,
-    updateAuthMethod: updateAuthMethodMock,
     addUserRole: addUserRoleMock,
     replaceUserRoles: replaceUserRolesMock,
     setPrimaryRole: setPrimaryRoleMock,
@@ -171,9 +168,7 @@ beforeAll(async () => {
     getUserRoleIds: getUserRoleIdsMock,
     canManageUser: canManageUserMock,
     getAssignments: getAssignmentsMock,
-    disableTotp: disableTotpMock,
     revokeUserCredentials: revokeUserCredentialsMock,
-    getTotpState: getTotpStateMock,
   }));
   mock.module('../../repositories/userHourlyCostPeriodsRepo.ts', () => ({
     ...userHourlyCostPeriodsRepoSnap,
@@ -191,10 +186,6 @@ beforeAll(async () => {
     ...clientsRepoSnap,
     list: listClientsMock,
     listByIds: listClientsByIdsMock,
-  }));
-  mock.module('../../repositories/externalIdentitiesRepo.ts', () => ({
-    ...externalIdentitiesRepoSnap,
-    deleteAllForUser: deleteAllForUserMock,
   }));
   mock.module('../../repositories/projectsRepo.ts', () => ({
     ...projectsRepoSnap,
@@ -219,10 +210,6 @@ beforeAll(async () => {
   mock.module('../../repositories/settingsRepo.ts', () => ({
     ...settingsRepoSnap,
     upsertForUser: settingsUpsertForUserMock,
-  }));
-  mock.module('../../repositories/ssoProvidersRepo.ts', () => ({
-    ...ssoProvidersRepoSnap,
-    findById: ssoFindByIdMock,
   }));
   mock.module('../../repositories/userAssignmentsRepo.ts', () => ({
     ...userAssignmentsRepoSnap,
@@ -249,32 +236,22 @@ beforeAll(async () => {
     ...drizzleSnap,
     withDbTransaction: withDbTransactionMock,
   }));
-  mock.module('../../services/external-auth.ts', () => ({
-    ...externalAuthSnap,
-    applyExternalRolesForUserIfMatched: applyExternalRolesForUserIfMatchedMock,
-    externalGroupsYieldNoKnownRole: externalGroupsYieldNoKnownRoleMock,
-  }));
-  mock.module('../../services/ldap.ts', () => ({
-    default: {
-      lookupUserGroups: ldapLookupUserGroupsMock,
-    },
-  }));
 
   routePlugin = (await import('../../routes/users.ts')).default as FastifyPluginAsync;
 });
 
 afterAll(() => {
   restoreAuthMiddlewareMock();
+  mock.module('../../auth/betterAuth.ts', () => betterAuthSnap);
+  mock.module('../../repositories/authRepo.ts', () => authRepoSnap);
   mock.module('../../repositories/usersRepo.ts', () => usersRepoSnap);
   mock.module('../../repositories/clientsRepo.ts', () => clientsRepoSnap);
-  mock.module('../../repositories/externalIdentitiesRepo.ts', () => externalIdentitiesRepoSnap);
   mock.module('../../repositories/projectsRepo.ts', () => projectsRepoSnap);
   mock.module('../../repositories/tasksRepo.ts', () => tasksRepoSnap);
   mock.module('../../repositories/rolesRepo.ts', () => rolesRepoSnap);
   mock.module('../../repositories/generalSettingsRepo.ts', () => generalSettingsRepoSnap);
   mock.module('../../repositories/personalAccessTokensRepo.ts', () => personalAccessTokensRepoSnap);
   mock.module('../../repositories/settingsRepo.ts', () => settingsRepoSnap);
-  mock.module('../../repositories/ssoProvidersRepo.ts', () => ssoProvidersRepoSnap);
   mock.module(
     '../../repositories/userHourlyCostPeriodsRepo.ts',
     () => userHourlyCostPeriodsRepoSnap,
@@ -283,8 +260,6 @@ afterAll(() => {
   mock.module('../../utils/permissions.ts', () => permissionsSnap);
   mock.module('../../utils/audit.ts', () => auditSnap);
   mock.module('../../db/drizzle.ts', () => drizzleSnap);
-  mock.module('../../services/external-auth.ts', () => externalAuthSnap);
-  mock.module('../../services/ldap.ts', () => ({ default: ldapServiceSnap }));
 });
 
 const ADMIN_USER = {
@@ -406,7 +381,6 @@ const allMocks = [
   replaceHourlyCostPeriodsForUserMock,
   recalculateHourlyCostTimeEntriesMock,
   updateUserDynamicMock,
-  updateAuthMethodMock,
   addUserRoleMock,
   replaceUserRolesMock,
   setPrimaryRoleMock,
@@ -426,7 +400,6 @@ const allMocks = [
   rolesFindByIdMock,
   rolesFindExistingIdsMock,
   rolesListAvailableRolesForUserMock,
-  ssoFindByIdMock,
   settingsUpsertForUserMock,
   userHasTopManagerRoleMock,
   syncTopManagerAssignmentsForUserMock,
@@ -438,10 +411,6 @@ const allMocks = [
   filterAssignedClientIdsMock,
   filterAssignedProjectIdsMock,
   filterAssignedTaskIdsMock,
-  ldapLookupUserGroupsMock,
-  applyExternalRolesForUserIfMatchedMock,
-  externalGroupsYieldNoKnownRoleMock,
-  deleteAllForUserMock,
   logAuditMock,
   withDbTransactionMock,
   findPatByTokenHashMock,
@@ -478,13 +447,6 @@ beforeEach(async () => {
   listProjectsByIdsMock.mockResolvedValue(new Map());
   listTasksForUserMock.mockResolvedValue([]);
 
-  // Default: LDAP unreachable / disabled — route falls back to existing role.
-  ldapLookupUserGroupsMock.mockResolvedValue(null);
-  applyExternalRolesForUserIfMatchedMock.mockResolvedValue({ applied: false, roleIds: [] });
-  // Default: bind groups yield a known role (no warn). Tests exercising the no-match
-  // diagnostic override with mockResolvedValue(true).
-  externalGroupsYieldNoKnownRoleMock.mockResolvedValue(false);
-  deleteAllForUserMock.mockResolvedValue(0);
   // A forged-but-VALID PAT for the admin caller (tokenVersionAtIssue undefined → version check
   // skipped, since ADMIN_USER has no tokenVersion), so authenticateToken accepts it and the
   // session-only guard is what rejects it. Only consulted when a praetor_pat_ token is sent.
@@ -507,9 +469,11 @@ afterEach(async () => {
   await testApp.close();
 });
 
-const adminAuth = () => ({ authorization: `Bearer ${signToken({ userId: ADMIN_USER.id })}` });
-const managerAuth = () => ({ authorization: `Bearer ${signToken({ userId: MANAGER_USER.id })}` });
-const userAuth = () => ({ authorization: `Bearer ${signToken({ userId: REGULAR_USER.id })}` });
+const adminAuth = () => ({ authorization: `Bearer ${sessionFixture({ userId: ADMIN_USER.id })}` });
+const managerAuth = () => ({
+  authorization: `Bearer ${sessionFixture({ userId: MANAGER_USER.id })}`,
+});
+const userAuth = () => ({ authorization: `Bearer ${sessionFixture({ userId: REGULAR_USER.id })}` });
 // A personal-access-token bearer header (praetor_pat_ prefix → authenticateToken's PAT path); the
 // default findPatByTokenHashMock makes it a valid PAT for the admin caller.
 const patHeader = () => ({ authorization: 'Bearer praetor_pat_forged-test-token' });
@@ -859,7 +823,7 @@ describe('POST /api/users', () => {
       payload: {
         name: 'New User',
         username: 'newuser',
-        password: 'secret',
+        password: 'strong fixture password',
         role: 'user',
         email: 'new@example.com',
       },
@@ -1127,8 +1091,9 @@ describe('POST /api/users', () => {
       payload: {
         name: 'Top Mgr',
         username: 'topmgr',
-        password: 'secret',
+        password: 'strong fixture password',
         role: 'top_manager',
+        email: 'top@example.com',
       },
     });
 
@@ -1141,7 +1106,12 @@ describe('POST /api/users', () => {
       method: 'POST',
       url: '/api/users',
       headers: adminAuth(),
-      payload: { username: 'x', password: 'x', role: 'user' },
+      payload: {
+        username: 'x',
+        password: 'strong fixture password',
+        email: 'new@example.com',
+        role: 'user',
+      },
     });
     expect(res.statusCode).toBe(400);
   });
@@ -1151,7 +1121,12 @@ describe('POST /api/users', () => {
       method: 'POST',
       url: '/api/users',
       headers: adminAuth(),
-      payload: { name: 'X', password: 'x', role: 'user' },
+      payload: {
+        name: 'X',
+        password: 'strong fixture password',
+        email: 'new@example.com',
+        role: 'user',
+      },
     });
     expect(res.statusCode).toBe(400);
     expect(JSON.parse(res.body).error).toMatch(/username/);
@@ -1165,7 +1140,13 @@ describe('POST /api/users', () => {
       method: 'POST',
       url: '/api/users',
       headers: adminAuth(),
-      payload: { name: 'X', username: 'x', password: 'x', role: 'nope' },
+      payload: {
+        name: 'X',
+        username: 'x',
+        password: 'strong fixture password',
+        email: 'new@example.com',
+        role: 'nope',
+      },
     });
 
     expect(res.statusCode).toBe(400);
@@ -1185,7 +1166,13 @@ describe('POST /api/users', () => {
       method: 'POST',
       url: '/api/users',
       headers: adminAuth(),
-      payload: { name: 'X', username: 'x', password: 'x', role: 'user' },
+      payload: {
+        name: 'X',
+        username: 'x',
+        password: 'strong fixture password',
+        email: 'new@example.com',
+        role: 'user',
+      },
     });
 
     expect(res.statusCode).toBe(400);
@@ -1242,7 +1229,13 @@ describe('POST /api/users', () => {
       method: 'POST',
       url: '/api/users',
       headers: adminAuth(),
-      payload: { name: 'X', username: 'x', password: 'x', role: 'user' },
+      payload: {
+        name: 'X',
+        username: 'x',
+        password: 'strong fixture password',
+        email: 'new@example.com',
+        role: 'user',
+      },
     });
 
     expect(res.statusCode).toBe(403);
@@ -1703,7 +1696,7 @@ describe('PUT /api/users/:id', () => {
   test('409 rejects manual first/last name changes for external-auth users', async () => {
     findCoreByIdMock.mockResolvedValue({
       ...SAMPLE_USER_CORE,
-      authMethod: 'ldap',
+      authMethod: 'oidc',
       authProviderId: null,
     });
 
@@ -1722,18 +1715,18 @@ describe('PUT /api/users/:id', () => {
   test('200 external-auth user account update succeeds when synced identity is omitted', async () => {
     findCoreByIdMock.mockResolvedValue({
       ...SAMPLE_USER_CORE,
-      authMethod: 'ldap',
+      authMethod: 'oidc',
     });
     updateUserDynamicMock.mockResolvedValue({
       ...SAMPLE_USER_CORE,
-      authMethod: 'ldap',
+      authMethod: 'oidc',
       avatarInitials: 'T',
       costPerHour: 50,
       isDisabled: true,
     });
     findByIdMock.mockResolvedValue({
       ...SAMPLE_USER_ROW,
-      authMethod: 'ldap',
+      authMethod: 'oidc',
       isDisabled: true,
     });
 
@@ -2237,7 +2230,7 @@ describe('PUT /api/users/:id', () => {
     // hr.costs.update, and the per-employee-type check inside the handler is
     // bypassed for self-only-cost edits.
     const userAuthForSelf = () => ({
-      authorization: `Bearer ${signToken({ userId: REGULAR_USER.id })}`,
+      authorization: `Bearer ${sessionFixture({ userId: REGULAR_USER.id })}`,
     });
     findAuthUserByIdMock.mockResolvedValue(REGULAR_USER);
     getRolePermissionsMock.mockResolvedValue(['hr.costs.update']);
@@ -2278,7 +2271,7 @@ describe('PUT /api/users/:id', () => {
     const res = await testApp.inject({
       method: 'PUT',
       url: `/api/users/${REGULAR_USER.id}`,
-      headers: { authorization: `Bearer ${signToken({ userId: REGULAR_USER.id })}` },
+      headers: { authorization: `Bearer ${sessionFixture({ userId: REGULAR_USER.id })}` },
       payload: { costPerHour: 33, name: 'Renamed' },
     });
 
@@ -2297,7 +2290,7 @@ describe('PUT /api/users/:id', () => {
     const res = await testApp.inject({
       method: 'PUT',
       url: '/api/users/u-target',
-      headers: { authorization: `Bearer ${signToken({ userId: REGULAR_USER.id })}` },
+      headers: { authorization: `Bearer ${sessionFixture({ userId: REGULAR_USER.id })}` },
       payload: { costPerHour: 33 },
     });
 
@@ -2323,7 +2316,7 @@ describe('PUT /api/users/:id', () => {
     const res = await testApp.inject({
       method: 'PUT',
       url: `/api/users/${REGULAR_USER.id}`,
-      headers: { authorization: `Bearer ${signToken({ userId: REGULAR_USER.id })}` },
+      headers: { authorization: `Bearer ${sessionFixture({ userId: REGULAR_USER.id })}` },
       payload: { costPerHour: 33 },
     });
 
@@ -2355,7 +2348,7 @@ describe('PUT /api/users/:id', () => {
     const res = await testApp.inject({
       method: 'PUT',
       url: '/api/users/u-target',
-      headers: { authorization: `Bearer ${signToken({ userId: REGULAR_USER.id })}` },
+      headers: { authorization: `Bearer ${sessionFixture({ userId: REGULAR_USER.id })}` },
       payload: { costPerHour: 77 },
     });
 
@@ -2380,7 +2373,7 @@ describe('PUT /api/users/:id', () => {
     const res = await testApp.inject({
       method: 'PUT',
       url: '/api/users/u-target',
-      headers: { authorization: `Bearer ${signToken({ userId: REGULAR_USER.id })}` },
+      headers: { authorization: `Bearer ${sessionFixture({ userId: REGULAR_USER.id })}` },
       payload: { costPerHour: 77, name: 'Renamed' },
     });
 
@@ -2621,587 +2614,6 @@ describe('PUT /api/users/:id', () => {
 
 // =========================================================================
 // PUT /api/users/:id/auth-method
-// =========================================================================
-
-describe('PUT /api/users/:id/auth-method', () => {
-  test('200 changes app user to LDAP and applies role mapping from directory groups', async () => {
-    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
-    updateAuthMethodMock.mockResolvedValue({
-      ...SAMPLE_USER_ROW,
-      authMethod: 'ldap',
-      role: 'user',
-    });
-    ldapLookupUserGroupsMock.mockResolvedValue({
-      groups: ['cn=managers,ou=groups,dc=test,dc=com'],
-      roleMappings: [{ externalGroup: 'managers', role: 'manager' }],
-    });
-    applyExternalRolesForUserIfMatchedMock.mockResolvedValue({
-      applied: true,
-      roleIds: ['manager'],
-    });
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/users/u-target/auth-method',
-      headers: adminAuth(),
-      payload: { authMethod: 'ldap' },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(updateAuthMethodMock).toHaveBeenCalledWith('u-target', 'ldap', null, TX_SENTINEL);
-    expect(ldapLookupUserGroupsMock).toHaveBeenCalledWith('target');
-    expect(applyExternalRolesForUserIfMatchedMock).toHaveBeenCalledWith(
-      'u-target',
-      ['cn=managers,ou=groups,dc=test,dc=com'],
-      [{ externalGroup: 'managers', role: 'manager' }],
-      // Role mapping now applies inside the auth-method transaction (shared TX sentinel).
-      TX_SENTINEL,
-    );
-    const body = JSON.parse(res.body);
-    expect(body.authMethod).toBe('ldap');
-    expect(body.role).toBe('manager');
-    expect(logAuditMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'user.auth_method_changed',
-        details: expect.objectContaining({ roleIds: ['manager'] }),
-      }),
-    );
-  });
-
-  // App role mapping is prioritized: if no LDAP group matches, the admin-assigned role
-  // survives the bind. Pre-fix, applyExternalRolesForUser fell back to DEFAULT_ROLE_ID
-  // and silently demoted users with a non-default role.
-  test('200 changes app user to LDAP with no matching mapping preserves admin-assigned role', async () => {
-    findCoreByIdMock.mockResolvedValue({ ...SAMPLE_USER_CORE, role: 'manager' });
-    updateAuthMethodMock.mockResolvedValue({
-      ...SAMPLE_USER_ROW,
-      authMethod: 'ldap',
-      role: 'manager',
-    });
-    ldapLookupUserGroupsMock.mockResolvedValue({
-      groups: ['cn=unrelated,ou=groups,dc=test,dc=com'],
-      roleMappings: [{ externalGroup: 'managers', role: 'manager' }],
-    });
-    applyExternalRolesForUserIfMatchedMock.mockResolvedValue({ applied: false, roleIds: [] });
-    // Groups exist but don't map to any configured role — diagnostic should fire.
-    externalGroupsYieldNoKnownRoleMock.mockResolvedValue(true);
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/users/u-target/auth-method',
-      headers: adminAuth(),
-      payload: { authMethod: 'ldap' },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(applyExternalRolesForUserIfMatchedMock).toHaveBeenCalled();
-    // The bind-path diagnostic helper was consulted with the same inputs the
-    // login/sync paths use, so admins debugging stale config get a consistent signal.
-    expect(externalGroupsYieldNoKnownRoleMock).toHaveBeenCalledWith(
-      ['cn=unrelated,ou=groups,dc=test,dc=com'],
-      [{ externalGroup: 'managers', role: 'manager' }],
-    );
-    expect(JSON.parse(res.body).role).toBe('manager');
-  });
-
-  // When the admin hasn't configured any role mappings, the diagnostic helper returns
-  // false (no warn) — binding a user to LDAP shouldn't log a misleading "did not resolve
-  // to any known role mapping" message in that case.
-  test('200 changes app user to LDAP with zero mappings configured does not consult the no-match diagnostic incorrectly', async () => {
-    findCoreByIdMock.mockResolvedValue({ ...SAMPLE_USER_CORE, role: 'manager' });
-    updateAuthMethodMock.mockResolvedValue({
-      ...SAMPLE_USER_ROW,
-      authMethod: 'ldap',
-      role: 'manager',
-    });
-    ldapLookupUserGroupsMock.mockResolvedValue({
-      groups: ['cn=anything,dc=test,dc=com'],
-      roleMappings: [],
-    });
-    applyExternalRolesForUserIfMatchedMock.mockResolvedValue({ applied: false, roleIds: [] });
-    // Helper returns false (no warn) — admin opted out of mapping by leaving it empty.
-    externalGroupsYieldNoKnownRoleMock.mockResolvedValue(false);
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/users/u-target/auth-method',
-      headers: adminAuth(),
-      payload: { authMethod: 'ldap' },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(externalGroupsYieldNoKnownRoleMock).toHaveBeenCalledWith(
-      ['cn=anything,dc=test,dc=com'],
-      [],
-    );
-    expect(JSON.parse(res.body).role).toBe('manager');
-  });
-
-  test('200 changes app user to LDAP when LDAP is disabled → role unchanged, no failure', async () => {
-    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
-    updateAuthMethodMock.mockResolvedValue({
-      ...SAMPLE_USER_ROW,
-      authMethod: 'ldap',
-      role: 'manager',
-    });
-    ldapLookupUserGroupsMock.mockResolvedValue(null);
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/users/u-target/auth-method',
-      headers: adminAuth(),
-      payload: { authMethod: 'ldap' },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(ldapLookupUserGroupsMock).toHaveBeenCalledWith('target');
-    expect(applyExternalRolesForUserIfMatchedMock).not.toHaveBeenCalled();
-    expect(JSON.parse(res.body).role).toBe('manager');
-  });
-
-  test('200 changes to local does not trigger any LDAP lookup', async () => {
-    findCoreByIdMock.mockResolvedValue({ ...SAMPLE_USER_CORE, authMethod: 'ldap' });
-    updateAuthMethodMock.mockResolvedValue({ ...SAMPLE_USER_ROW, authMethod: 'local' });
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/users/u-target/auth-method',
-      headers: adminAuth(),
-      payload: { authMethod: 'local' },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(ldapLookupUserGroupsMock).not.toHaveBeenCalled();
-    expect(applyExternalRolesForUserIfMatchedMock).not.toHaveBeenCalled();
-  });
-
-  test('200 changes app user to OIDC with enabled matching provider', async () => {
-    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
-    ssoFindByIdMock.mockResolvedValue({
-      id: 'sso-1',
-      protocol: 'oidc',
-      name: 'Keycloak',
-      enabled: true,
-    });
-    updateAuthMethodMock.mockResolvedValue({
-      ...SAMPLE_USER_ROW,
-      authMethod: 'oidc',
-      authProviderId: 'sso-1',
-      authProviderName: 'Keycloak',
-    });
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/users/u-target/auth-method',
-      headers: adminAuth(),
-      payload: { authMethod: 'oidc', authProviderId: 'sso-1' },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(updateAuthMethodMock).toHaveBeenCalledWith('u-target', 'oidc', 'sso-1', TX_SENTINEL);
-    expect(JSON.parse(res.body)).toMatchObject({
-      authMethod: 'oidc',
-      authProviderId: 'sso-1',
-      authProviderName: 'Keycloak',
-    });
-  });
-
-  test('400 rejects OIDC without provider', async () => {
-    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/users/u-target/auth-method',
-      headers: adminAuth(),
-      payload: { authMethod: 'oidc' },
-    });
-
-    expect(res.statusCode).toBe(400);
-    expect(updateAuthMethodMock).not.toHaveBeenCalled();
-  });
-
-  test('400 rejects OIDC with a missing provider', async () => {
-    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
-    ssoFindByIdMock.mockResolvedValue(null);
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/users/u-target/auth-method',
-      headers: adminAuth(),
-      payload: { authMethod: 'oidc', authProviderId: 'sso-missing' },
-    });
-
-    expect(res.statusCode).toBe(400);
-    expect(updateAuthMethodMock).not.toHaveBeenCalled();
-  });
-
-  test('400 rejects OIDC with a disabled provider', async () => {
-    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
-    ssoFindByIdMock.mockResolvedValue({
-      id: 'sso-1',
-      protocol: 'oidc',
-      name: 'OIDC',
-      enabled: false,
-    });
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/users/u-target/auth-method',
-      headers: adminAuth(),
-      payload: { authMethod: 'oidc', authProviderId: 'sso-1' },
-    });
-
-    expect(res.statusCode).toBe(400);
-    expect(updateAuthMethodMock).not.toHaveBeenCalled();
-  });
-
-  test('400 rejects provider with wrong protocol', async () => {
-    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
-    ssoFindByIdMock.mockResolvedValue({
-      id: 'sso-1',
-      protocol: 'saml',
-      name: 'SAML',
-      enabled: true,
-    });
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/users/u-target/auth-method',
-      headers: adminAuth(),
-      payload: { authMethod: 'oidc', authProviderId: 'sso-1' },
-    });
-
-    expect(res.statusCode).toBe(400);
-    expect(updateAuthMethodMock).not.toHaveBeenCalled();
-  });
-
-  test('409 rejects non app users', async () => {
-    findCoreByIdMock.mockResolvedValue({ ...SAMPLE_USER_CORE, employeeType: 'internal' });
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/users/u-target/auth-method',
-      headers: adminAuth(),
-      payload: { authMethod: 'ldap' },
-    });
-
-    expect(res.statusCode).toBe(409);
-  });
-
-  test('400 rejects changing your own authentication method', async () => {
-    findCoreByIdMock.mockResolvedValue({
-      ...SAMPLE_USER_CORE,
-      id: ADMIN_USER.id,
-      username: ADMIN_USER.username,
-    });
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: `/api/users/${ADMIN_USER.id}/auth-method`,
-      headers: adminAuth(),
-      payload: { authMethod: 'local' },
-    });
-
-    expect(res.statusCode).toBe(400);
-    expect(updateAuthMethodMock).not.toHaveBeenCalled();
-  });
-
-  test('403 rejects users without update permission', async () => {
-    getRolePermissionsMock.mockResolvedValue(['administration.user_management.view']);
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/users/u-target/auth-method',
-      headers: adminAuth(),
-      payload: { authMethod: 'ldap' },
-    });
-
-    expect(res.statusCode).toBe(403);
-  });
-
-  test('403 manager cannot change auth method for unmanaged app_user', async () => {
-    findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
-    getRolePermissionsMock.mockResolvedValue([
-      'administration.user_management.update',
-      'administration.user_management.view',
-    ]);
-    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
-    canManageUserMock.mockResolvedValue(false);
-
-    const res = await testApp.inject({
-      method: 'PUT',
-      url: '/api/users/u-target/auth-method',
-      headers: managerAuth(),
-      payload: { authMethod: 'ldap' },
-    });
-
-    expect(res.statusCode).toBe(403);
-    expect(updateAuthMethodMock).not.toHaveBeenCalled();
-  });
-
-  describe('admin-2FA enforcement on auth-method change', () => {
-    test('200 switching an admin-capable user from OIDC to local revokes credentials when 2FA is enforced', async () => {
-      // OIDC/SAML admins are exempt from app TOTP; switching one to a TOTP-applicable method while
-      // the mandate is on makes it START applying. Their pre-existing session AND PAT/MCP tokens
-      // must be revoked, or they keep admin access without ever hitting the login enrollment gate.
-      findCoreByIdMock.mockResolvedValue({
-        ...SAMPLE_USER_CORE,
-        authMethod: 'oidc',
-        authProviderId: 'sso-1',
-        role: 'admin',
-      });
-      updateAuthMethodMock.mockResolvedValue({
-        ...SAMPLE_USER_ROW,
-        authMethod: 'local',
-        role: 'admin',
-      });
-      rolesFindByIdMock.mockResolvedValue({
-        id: 'admin',
-        name: 'Admin',
-        isSystem: true,
-        isAdmin: true,
-      });
-      generalSettingsGetMock.mockResolvedValue({
-        enableTotp: true,
-        enforceTotp: true,
-        totpEnforcedRoleIds: ['admin'],
-        totpExemptRoleIds: [],
-        totpExemptUserIds: [],
-      });
-      getTotpStateMock.mockResolvedValue({
-        totpSecret: null,
-        totpEnabled: false,
-        totpConfirmedAt: null,
-        totpBackupCodes: null,
-      });
-
-      const res = await testApp.inject({
-        method: 'PUT',
-        url: '/api/users/u-target/auth-method',
-        headers: adminAuth(),
-        payload: { authMethod: 'local' },
-      });
-
-      expect(res.statusCode).toBe(200);
-      expect(updateAuthMethodMock).toHaveBeenCalledWith('u-target', 'local', null, TX_SENTINEL);
-      // Revocation now runs inside the auth-method transaction (shared TX sentinel), atomic with
-      // the auth-method write.
-      expect(revokeUserCredentialsMock).toHaveBeenCalledWith('u-target', TX_SENTINEL);
-    });
-
-    test('200 the same switch does NOT revoke when admin-2FA enforcement is off', async () => {
-      findCoreByIdMock.mockResolvedValue({
-        ...SAMPLE_USER_CORE,
-        authMethod: 'oidc',
-        authProviderId: 'sso-1',
-        role: 'admin',
-      });
-      updateAuthMethodMock.mockResolvedValue({
-        ...SAMPLE_USER_ROW,
-        authMethod: 'local',
-        role: 'admin',
-      });
-      // generalSettingsGetMock defaults to null (enforcement off) — the mandate never applies.
-      getTotpStateMock.mockResolvedValue({
-        totpSecret: null,
-        totpEnabled: false,
-        totpConfirmedAt: null,
-        totpBackupCodes: null,
-      });
-
-      const res = await testApp.inject({
-        method: 'PUT',
-        url: '/api/users/u-target/auth-method',
-        headers: adminAuth(),
-        payload: { authMethod: 'local' },
-      });
-
-      expect(res.statusCode).toBe(200);
-      expect(revokeUserCredentialsMock).not.toHaveBeenCalled();
-    });
-
-    test('200 LDAP role-map elevation to admin revokes credentials even when the auth method is unchanged', async () => {
-      // authStateChanged is false (already LDAP, no provider switch), but the LDAP role mapping
-      // elevates the user to an admin role while enforced — their pre-existing session/PAT must
-      // still be revoked, or they keep newly-gained admin access without hitting the enroll gate.
-      findCoreByIdMock.mockResolvedValue({
-        ...SAMPLE_USER_CORE,
-        authMethod: 'ldap',
-        authProviderId: null,
-        role: 'user',
-      });
-      updateAuthMethodMock.mockResolvedValue({
-        ...SAMPLE_USER_ROW,
-        authMethod: 'ldap',
-        role: 'user',
-      });
-      ldapLookupUserGroupsMock.mockResolvedValue({
-        groups: ['cn=admins,ou=groups,dc=test,dc=com'],
-        roleMappings: [{ externalGroup: 'admins', role: 'admin' }],
-      });
-      // Mapping promotes them to admin: updated.role becomes 'admin', mappedRoleIds is set.
-      applyExternalRolesForUserIfMatchedMock.mockResolvedValue({
-        applied: true,
-        roleIds: ['admin'],
-      });
-      rolesFindByIdMock.mockResolvedValue({
-        id: 'admin',
-        name: 'Admin',
-        isSystem: true,
-        isAdmin: true,
-      });
-      generalSettingsGetMock.mockResolvedValue({
-        enableTotp: true,
-        enforceTotp: true,
-        totpEnforcedRoleIds: ['admin'],
-        totpExemptRoleIds: [],
-        totpExemptUserIds: [],
-      });
-      getTotpStateMock.mockResolvedValue({
-        totpSecret: null,
-        totpEnabled: false,
-        totpConfirmedAt: null,
-        totpBackupCodes: null,
-      });
-
-      const res = await testApp.inject({
-        method: 'PUT',
-        url: '/api/users/u-target/auth-method',
-        headers: adminAuth(),
-        payload: { authMethod: 'ldap' },
-      });
-
-      expect(res.statusCode).toBe(200);
-      expect(JSON.parse(res.body).role).toBe('admin');
-      // The provider/method did not change (authStateChanged === false); only the role mapping did.
-      // Revocation runs inside the same transaction as the role mapping (shared TX sentinel).
-      expect(revokeUserCredentialsMock).toHaveBeenCalledWith('u-target', TX_SENTINEL);
-    });
-  });
-
-  // Regression: spawned follow-up from PR #659 review. Stale external_identities rows
-  // from a prior SSO binding must be wiped when an admin changes the auth method or
-  // provider, or an A → B → A flip will silently re-authenticate via the original
-  // subject. See server/services/external-auth.ts:resolveExternalIdentity.
-  describe('external_identities cleanup on auth-method change', () => {
-    test('wipes external_identities when changing OIDC user to local', async () => {
-      findCoreByIdMock.mockResolvedValue({
-        ...SAMPLE_USER_CORE,
-        authMethod: 'oidc',
-        authProviderId: 'sso-1',
-      });
-      updateAuthMethodMock.mockResolvedValue({ ...SAMPLE_USER_ROW, authMethod: 'local' });
-      deleteAllForUserMock.mockResolvedValue(2);
-
-      const res = await testApp.inject({
-        method: 'PUT',
-        url: '/api/users/u-target/auth-method',
-        headers: adminAuth(),
-        payload: { authMethod: 'local' },
-      });
-
-      expect(res.statusCode).toBe(200);
-      expect(updateAuthMethodMock).toHaveBeenCalledWith('u-target', 'local', null, TX_SENTINEL);
-      expect(deleteAllForUserMock).toHaveBeenCalledWith('u-target', TX_SENTINEL);
-      expect(withDbTransactionMock).toHaveBeenCalled();
-    });
-
-    test('wipes external_identities when switching OIDC provider sso-1 → sso-2', async () => {
-      findCoreByIdMock.mockResolvedValue({
-        ...SAMPLE_USER_CORE,
-        authMethod: 'oidc',
-        authProviderId: 'sso-1',
-      });
-      ssoFindByIdMock.mockResolvedValue({
-        id: 'sso-2',
-        protocol: 'oidc',
-        name: 'Other OIDC',
-        enabled: true,
-      });
-      updateAuthMethodMock.mockResolvedValue({
-        ...SAMPLE_USER_ROW,
-        authMethod: 'oidc',
-        authProviderId: 'sso-2',
-      });
-      deleteAllForUserMock.mockResolvedValue(1);
-
-      const res = await testApp.inject({
-        method: 'PUT',
-        url: '/api/users/u-target/auth-method',
-        headers: adminAuth(),
-        payload: { authMethod: 'oidc', authProviderId: 'sso-2' },
-      });
-
-      expect(res.statusCode).toBe(200);
-      expect(deleteAllForUserMock).toHaveBeenCalledWith('u-target', TX_SENTINEL);
-    });
-
-    test('wipes external_identities on A → B → A flip back to original provider', async () => {
-      // Admin had previously flipped this user away from sso-1 (so external_identities still
-      // holds the old sub). Now they're flipping back. Without the wipe, the original
-      // subject would re-authenticate the user via findByIdentity on the next login.
-      findCoreByIdMock.mockResolvedValue({
-        ...SAMPLE_USER_CORE,
-        authMethod: 'local',
-        authProviderId: null,
-      });
-      ssoFindByIdMock.mockResolvedValue({
-        id: 'sso-1',
-        protocol: 'oidc',
-        name: 'Keycloak',
-        enabled: true,
-      });
-      updateAuthMethodMock.mockResolvedValue({
-        ...SAMPLE_USER_ROW,
-        authMethod: 'oidc',
-        authProviderId: 'sso-1',
-      });
-      deleteAllForUserMock.mockResolvedValue(1);
-
-      const res = await testApp.inject({
-        method: 'PUT',
-        url: '/api/users/u-target/auth-method',
-        headers: adminAuth(),
-        payload: { authMethod: 'oidc', authProviderId: 'sso-1' },
-      });
-
-      expect(res.statusCode).toBe(200);
-      expect(deleteAllForUserMock).toHaveBeenCalledWith('u-target', TX_SENTINEL);
-    });
-
-    test('skips wipe when method and provider are unchanged (idempotent PUT)', async () => {
-      findCoreByIdMock.mockResolvedValue({
-        ...SAMPLE_USER_CORE,
-        authMethod: 'oidc',
-        authProviderId: 'sso-1',
-      });
-      ssoFindByIdMock.mockResolvedValue({
-        id: 'sso-1',
-        protocol: 'oidc',
-        name: 'Keycloak',
-        enabled: true,
-      });
-      updateAuthMethodMock.mockResolvedValue({
-        ...SAMPLE_USER_ROW,
-        authMethod: 'oidc',
-        authProviderId: 'sso-1',
-      });
-
-      const res = await testApp.inject({
-        method: 'PUT',
-        url: '/api/users/u-target/auth-method',
-        headers: adminAuth(),
-        payload: { authMethod: 'oidc', authProviderId: 'sso-1' },
-      });
-
-      expect(res.statusCode).toBe(200);
-      expect(deleteAllForUserMock).not.toHaveBeenCalled();
-    });
-  });
-});
-
-// =========================================================================
-// POST /api/users/:id/2fa/reset
 // =========================================================================
 
 describe('POST /api/users/:id/2fa/reset', () => {

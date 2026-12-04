@@ -1,13 +1,10 @@
 import buildApp from './app.ts';
+import { authConfiguration } from './auth/betterAuth.ts';
 import { ensureBootstrapAdmin } from './db/bootstrapAdmin.ts';
 import { runDemoSeedRefresh } from './db/demoSeed.ts';
 import { query } from './db/index.ts';
 import { prepareDatabaseForStartup } from './db/startup.ts';
 import { migrateLegacyAiApiKeys } from './repositories/generalSettingsRepo.ts';
-import {
-  type LdapSyncSchedulerHandle,
-  startLdapSyncScheduler,
-} from './services/ldapSyncScheduler.ts';
 import {
   type ProjectRulesSchedulerHandle,
   startProjectRulesScheduler,
@@ -18,7 +15,6 @@ import { performShutdown } from './shutdown.ts';
 import { createChildLogger, serializeError } from './utils/logger.ts';
 import {
   INSECURE_DEFAULT_ENCRYPTION_KEYS,
-  INSECURE_DEFAULT_JWT_SECRETS,
   validateRequiredNonDefaultEnv,
 } from './utils/runtimeConfig.ts';
 
@@ -36,7 +32,6 @@ const parseBooleanEnv = (value: string | undefined): boolean => {
 
 const assertSecureRuntimeConfig = () => {
   const errors = [
-    validateRequiredNonDefaultEnv('JWT_SECRET', INSECURE_DEFAULT_JWT_SECRETS),
     validateRequiredNonDefaultEnv('ENCRYPTION_KEY', INSECURE_DEFAULT_ENCRYPTION_KEYS),
   ].filter((error): error is string => error !== null);
 
@@ -45,11 +40,9 @@ const assertSecureRuntimeConfig = () => {
   }
 };
 
-let ldapSyncScheduler: LdapSyncSchedulerHandle | null = null;
 let projectRulesScheduler: ProjectRulesSchedulerHandle | null = null;
 
 const shutdown = async (signal: string) => {
-  ldapSyncScheduler?.stop();
   projectRulesScheduler?.stop();
   const code = await performShutdown(fastify, signal, logger, () => siemService.shutdown());
   process.exit(code);
@@ -61,6 +54,7 @@ process.on('SIGTERM', () => void shutdown('SIGTERM'));
 // Start server
 try {
   assertSecureRuntimeConfig();
+  authConfiguration();
 
   // One-time probe to confirm DB connectivity without logging on every pooled connection.
   // Retry briefly to handle container startup ordering.
@@ -92,9 +86,7 @@ try {
   );
 
   const migratedLegacyAiApiKeys = await migrateLegacyAiApiKeys();
-  if (migratedLegacyAiApiKeys) {
-    logger.info('Legacy AI provider credentials encrypted');
-  }
+  if (migratedLegacyAiApiKeys) logger.info('Legacy AI provider credentials encrypted');
 
   const migratedWebhookHeaders = await migrateLegacyWebhookHeaders();
   if (migratedWebhookHeaders > 0) {
@@ -102,7 +94,7 @@ try {
   }
 
   // Ensure required bootstrap user data always exists.
-  await ensureBootstrapAdmin();
+  if (await ensureBootstrapAdmin()) logger.info('Bootstrap admin created');
 
   // Run demo seed.sql only when explicitly enabled.
   const isDemoSeedingEnabled = parseBooleanEnv(process.env.DEMO_SEEDING);
@@ -115,20 +107,9 @@ try {
   // SIEM starts only after migrations/readiness so bootstrap logs remain stdout-only.
   await siemService.initialize();
 
-  await fastify.listen({ port: PORT, host: '0.0.0.0' });
+  await fastify.listen({ port: PORT, host: process.env.LISTEN_HOST ?? '0.0.0.0' });
 
   logger.info({ port: PORT }, 'Praetor API server running with HTTP/1.1 over HTTP');
-
-  try {
-    const ldapService = (await import('./services/ldap.ts')).default;
-    ldapSyncScheduler = startLdapSyncScheduler({
-      ldapService,
-      logger,
-      intervalMs: 60 * 60 * 1000,
-    });
-  } catch (err) {
-    logger.error({ err: serializeError(err) }, 'Failed to initialize LDAP sync task');
-  }
 
   projectRulesScheduler = startProjectRulesScheduler({ logger });
 } catch (err) {

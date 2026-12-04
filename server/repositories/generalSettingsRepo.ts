@@ -325,9 +325,7 @@ export const update = async (
   patch: GeneralSettingsPatch,
   exec: DbExecutor = db,
 ): Promise<GeneralSettings> => {
-  // COALESCE preserves the existing column when the patch value is nullish (legacy
-  // "undefined/null leaves column unchanged" semantic). Same pattern as ldapRepo.update /
-  // emailRepo.update / settingsRepo.upsertForUser.
+  // COALESCE preserves the existing column when the patch value is nullish.
   const rilNoteOptionsParam =
     patch.rilNoteOptions == null ? null : JSON.stringify(patch.rilNoteOptions);
   const rilTransferOptionsParam =

@@ -37,7 +37,6 @@ const ALL_TYPES: StatusType[] = [
   'role_custom',
   'role_user',
   'auth_local',
-  'auth_ldap',
   'auth_oidc',
   'auth_saml',
 ];

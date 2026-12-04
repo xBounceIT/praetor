@@ -1,26 +1,20 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { type DbExecutor, db, executeRows, runAtomically } from '../db/drizzle.ts';
 import type {
-  TotpBackupCode,
   UserAuthMethod,
   UserContractType,
   UserEmploymentStatus,
   UserWorkLocation,
 } from '../db/schema/users.ts';
 import { users } from '../db/schema/users.ts';
-import { NotFoundError } from '../utils/http-errors.ts';
 import { parseDbNumber } from '../utils/parse.ts';
 import { ADMIN_ROLE_ID, TOP_MANAGER_ROLE_ID } from '../utils/permissions.ts';
+import { revokeSessionsForUser } from './authRepo.ts';
 
 export type EmployeeType = 'app_user' | 'internal' | 'external';
 export type AuthMethod = UserAuthMethod;
 
-// Whether app-level TOTP 2FA applies to a given auth method. OIDC/SAML users authenticate at their
-// identity provider (which owns MFA) and never reach the local password gate, so app TOTP governs
-// only local and LDAP logins. Single source of truth for the login gate, the enrollment endpoints,
-// and the status check — keep the 2FA predicate from drifting across those call sites.
-export const isTotpApplicable = (authMethod: AuthMethod): boolean =>
-  authMethod === 'local' || authMethod === 'ldap';
+export const isTotpApplicable = (authMethod: AuthMethod): boolean => authMethod === 'local';
 export type ContractType = UserContractType;
 export type EmploymentStatus = UserEmploymentStatus;
 export type WorkLocation = UserWorkLocation;
@@ -66,68 +60,11 @@ export type AuthUser = {
   role: string;
   avatarInitials: string;
   authMethod: AuthMethod;
+  authProviderId: string | null;
+  authIssuer: string | null;
   isDisabled: boolean;
-  sessionVersion: number;
   tokenVersion: number;
 };
-
-export type LoginUser = AuthUser & {
-  passwordHash: string | null;
-  employeeType: EmployeeType;
-};
-export type LoginUserWithAuth = LoginUser & {
-  authMethod: AuthMethod;
-  authProviderId: string | null;
-  totpEnabled: boolean;
-};
-
-const LOGIN_USER_PROJECTION = {
-  id: users.id,
-  name: users.name,
-  username: users.username,
-  role: users.role,
-  passwordHash: users.passwordHash,
-  avatarInitials: users.avatarInitials,
-  isDisabled: users.isDisabled,
-  employeeType: users.employeeType,
-  authMethod: users.authMethod,
-  authProviderId: users.authProviderId,
-  sessionVersion: users.sessionVersion,
-  tokenVersion: users.tokenVersion,
-  totpEnabled: users.totpEnabled,
-} as const;
-
-type LoginUserRow = {
-  id: string;
-  name: string;
-  username: string;
-  role: string;
-  passwordHash: string | null;
-  avatarInitials: string | null;
-  isDisabled: boolean | null;
-  employeeType: string | null;
-  authMethod: AuthMethod | null;
-  authProviderId: string | null;
-  sessionVersion: number;
-  tokenVersion: number;
-  totpEnabled: boolean | null;
-};
-
-const mapLoginUserRow = (row: LoginUserRow): LoginUserWithAuth => ({
-  id: row.id,
-  name: row.name,
-  username: row.username,
-  role: row.role,
-  passwordHash: row.passwordHash,
-  avatarInitials: row.avatarInitials ?? '',
-  isDisabled: row.isDisabled ?? false,
-  employeeType: (row.employeeType as EmployeeType | null) ?? 'app_user',
-  authMethod: row.authMethod ?? 'local',
-  authProviderId: row.authProviderId ?? null,
-  sessionVersion: row.sessionVersion,
-  tokenVersion: row.tokenVersion,
-  totpEnabled: row.totpEnabled ?? false,
-});
 
 export const findAuthUserById = async (
   userId: string,
@@ -141,8 +78,9 @@ export const findAuthUserById = async (
       role: users.role,
       avatarInitials: users.avatarInitials,
       authMethod: users.authMethod,
+      authProviderId: users.authProviderId,
+      authIssuer: users.authIssuer,
       isDisabled: users.isDisabled,
-      sessionVersion: users.sessionVersion,
       tokenVersion: users.tokenVersion,
     })
     .from(users)
@@ -155,204 +93,31 @@ export const findAuthUserById = async (
     role: rows[0].role,
     avatarInitials: rows[0].avatarInitials,
     authMethod: rows[0].authMethod ?? 'local',
+    authProviderId: rows[0].authProviderId,
+    authIssuer: rows[0].authIssuer,
     isDisabled: rows[0].isDisabled ?? false,
-    sessionVersion: rows[0].sessionVersion,
     tokenVersion: rows[0].tokenVersion,
   };
 };
 
-export const bumpSessionVersion = async (userId: string, exec: DbExecutor = db): Promise<void> => {
-  await exec
-    .update(users)
-    .set({ sessionVersion: sql`${users.sessionVersion} + 1` })
-    .where(eq(users.id, userId));
-};
-
-// Revokes BOTH of a single user's credential generations in one statement — session_version (the
-// interactive session JWT) AND token_version (personal-access + MCP tokens). Use wherever a
-// privilege or second-factor change must invalidate everything the user currently holds: an
-// unenrolled user promoted into an admin role while the 2FA mandate is on (a pre-existing PAT would
-// otherwise keep admin API access with no second factor, since PAT/MCP auth keys off token_version
-// and never traverses the login 2FA gate), or an admin-initiated 2FA reset. For a logout or a
-// self-service action that should only end interactive sessions, use bumpSessionVersion instead.
-export const revokeUserCredentials = async (
+export const bumpMachineTokenVersion = async (
   userId: string,
   exec: DbExecutor = db,
 ): Promise<void> => {
   await exec
     .update(users)
-    .set({
-      sessionVersion: sql`${users.sessionVersion} + 1`,
-      tokenVersion: sql`${users.tokenVersion} + 1`,
-    })
+    .set({ tokenVersion: sql`${users.tokenVersion} + 1` })
     .where(eq(users.id, userId));
 };
 
-// ===========================================================================
-// TOTP two-factor authentication state
-// ===========================================================================
-
-// Raw enrollment state for the 2FA verification/setup flows. `totpSecret` is the AES-256-GCM
-// ciphertext exactly as stored (callers decrypt via crypto.ts only to verify a code); the
-// backup codes carry their bcrypt hashes and redemption timestamps. A read-verify-write
-// (e.g. redeeming a backup code) wraps getTotpState + markBackupCodeUsed in one transaction.
-export type UserTotpState = {
-  totpSecret: string | null;
-  totpEnabled: boolean;
-  totpConfirmedAt: Date | null;
-  totpBackupCodes: TotpBackupCode[] | null;
+export const revokeUserCredentials = async (userId: string, exec: DbExecutor): Promise<void> => {
+  await bumpMachineTokenVersion(userId, exec);
+  await revokeSessionsForUser(userId, exec);
 };
 
-export const getTotpState = async (
-  userId: string,
-  exec: DbExecutor = db,
-  opts: { forUpdate?: boolean } = {},
-): Promise<UserTotpState | null> => {
-  // `forUpdate` takes a row lock so a concurrent backup-code redemption blocks until this
-  // transaction commits and then re-reads the (now-stamped) code — preventing a single code from
-  // being spent twice under READ COMMITTED. Only meaningful inside a transaction (redeemBackupCode).
-  const query = exec
-    .select({
-      totpSecret: users.totpSecret,
-      totpEnabled: users.totpEnabled,
-      totpConfirmedAt: users.totpConfirmedAt,
-      totpBackupCodes: users.totpBackupCodes,
-    })
-    .from(users)
-    .where(eq(users.id, userId));
-  const rows = await (opts.forUpdate ? query.for('update') : query);
-  if (!rows[0]) return null;
-  return {
-    totpSecret: rows[0].totpSecret ?? null,
-    totpEnabled: rows[0].totpEnabled,
-    totpConfirmedAt: rows[0].totpConfirmedAt ?? null,
-    totpBackupCodes: rows[0].totpBackupCodes ?? null,
-  };
-};
-
-// Stores a fresh (unconfirmed) enrollment: the encrypted secret plus the freshly-hashed backup
-// codes. `totpEnabled` stays false and `totpConfirmedAt` stays null until the user proves
-// possession by confirming a code (see enableTotp). Overwrites any prior pending enrollment.
-export const setTotpEnrollment = async (
-  userId: string,
-  args: { encryptedSecret: string; backupCodeHashes: string[] },
-  exec: DbExecutor = db,
-): Promise<void> => {
-  const backupCodes: TotpBackupCode[] = args.backupCodeHashes.map((hash) => ({
-    hash,
-    usedAt: null,
-  }));
-  await exec
-    .update(users)
-    .set({
-      totpSecret: args.encryptedSecret,
-      totpBackupCodes: backupCodes,
-      totpEnabled: false,
-      totpConfirmedAt: null,
-    })
-    .where(eq(users.id, userId));
-};
-
-// Flips a pending enrollment live. The `totp_secret IS NOT NULL` guard means a stray confirm
-// for a user who never ran setup is a no-op; the boolean return lets the route distinguish a
-// genuine activation from that case.
-export const enableTotp = async (
-  userId: string,
-  expectedSecret: string,
-  exec: DbExecutor = db,
-): Promise<boolean> => {
-  // Compare-and-swap on the exact pending ciphertext the caller just decrypted and verified. A
-  // concurrent /setup can rotate totp_secret between that verify and this write; matching the
-  // stored value (AES-GCM ciphertext is unique per encryption) pins the enable to the specific
-  // enrollment whose code was proven, so a racing /setup can't get an unverified secret enabled.
-  // The `totp_enabled = false` guard additionally makes a double-confirm a no-op.
-  const rows = await exec
-    .update(users)
-    .set({ totpEnabled: true, totpConfirmedAt: sql`CURRENT_TIMESTAMP` })
-    .where(
-      sql`${users.id} = ${userId} AND ${users.totpSecret} = ${expectedSecret} AND ${users.totpEnabled} = false`,
-    )
-    .returning({ id: users.id });
-  return rows.length > 0;
-};
-
-// Full teardown: clears the secret, backup codes and confirmation stamp and turns 2FA off.
-// Used by self-service disable and the admin reset endpoint.
-export const disableTotp = async (userId: string, exec: DbExecutor = db): Promise<void> => {
-  await exec
-    .update(users)
-    .set({
-      totpSecret: null,
-      totpBackupCodes: null,
-      totpEnabled: false,
-      totpConfirmedAt: null,
-    })
-    .where(eq(users.id, userId));
-};
-
-// Overwrites the backup-codes jsonb after a code is redeemed (the caller stamps `usedAt` on the
-// matching entry). Paired with getTotpState inside a transaction so the read-verify-write is atomic.
-export const markBackupCodeUsed = async (
-  userId: string,
-  codes: TotpBackupCode[],
-  exec: DbExecutor = db,
-): Promise<void> => {
-  await exec.update(users).set({ totpBackupCodes: codes }).where(eq(users.id, userId));
-};
-
-// Overwrites the backup-codes jsonb wholesale, e.g. when the user regenerates their codes.
-export const setBackupCodes = async (
-  userId: string,
-  codes: TotpBackupCode[],
-  exec: DbExecutor = db,
-): Promise<void> => {
-  await exec.update(users).set({ totpBackupCodes: codes }).where(eq(users.id, userId));
-};
-
-// Subquery resolving the user's current token_version inside an INSERT, so the
-// freshly-issued PAT or MCP token records the value atomically instead of
-// falling back to the column default. Bridges the issue/bump race so a token
-// issued the instant before a password rotation is invalidated by the next auth.
 export const currentTokenVersionSubquery = (userId: string) =>
   sql<number>`(SELECT ${users.tokenVersion} FROM ${users} WHERE ${users.id} = ${userId})`;
 
-// Atomic credential rotation: bumping `session_version` AND `token_version` in
-// the same UPDATE that stores the new hash guarantees no window in which the new
-// password is live but stolen tokens still validate. Session JWTs key off
-// session_version; PATs and MCP tokens key off token_version, so this single
-// rotation revokes every long- and short-lived credential the user holds.
-// Returns the new session_version so the caller can re-sign their own
-// x-auth-token and stay logged in.
-export const rotatePasswordAndBumpSession = async (
-  userId: string,
-  passwordHash: string,
-  exec: DbExecutor = db,
-): Promise<number> => {
-  const rows = await exec
-    .update(users)
-    .set({
-      passwordHash,
-      sessionVersion: sql`${users.sessionVersion} + 1`,
-      tokenVersion: sql`${users.tokenVersion} + 1`,
-    })
-    .where(eq(users.id, userId))
-    .returning({ sessionVersion: users.sessionVersion });
-  if (!rows[0]) throw new NotFoundError('User');
-  return rows[0].sessionVersion;
-};
-
-// Revokes only the non-interactive credentials — PAT/MCP tokens (token_version) — of each
-// local/ldap user who is subject to the 2FA mandate (their primary role or any assigned/(multi-)role
-// is in `enforcedRoleIds`, OR `enforcedRoleIds` is empty which means "everyone"), is NOT carved out
-// by `exemptRoleIds` or `exemptUserIds` (exempt wins), and has NOT enrolled in
-// TOTP. Called when enforcement is switched on or its role scope is broadened. Interactive sessions
-// (session_version) are deliberately left intact: those traverse the login 2FA gate, so an unenrolled
-// enforced user is routed into mandatory enrollment on their next sign-in (see auth.ts) and blocked
-// from switching into an enforced role meanwhile — enforcing without abruptly logging anyone out
-// (which, for the admin who just toggled the policy, would silently break the app). PAT/MCP tokens key
-// off token_version and never reach the login gate, so they alone are rotated here. Affected users
-// must re-issue any personal-access/MCP tokens after enrolling.
-// Returns the number of users whose tokens were revoked.
 export const revokeTokensForUnenrolledEnforcedUsers = async (
   enforcedRoleIds: string[],
   exemptRoleIds: string[],
@@ -365,7 +130,10 @@ export const revokeTokensForUnenrolledEnforcedUsers = async (
       sql`, `,
     );
 
-  const conditions = [sql`totp_enabled = false`, sql`auth_method IN ('local', 'ldap')`];
+  const conditions = [
+    sql`EXISTS (SELECT 1 FROM auth_user au WHERE au.id = users.id AND au.two_factor_enabled = false)`,
+    sql`auth_method = 'local'`,
+  ];
 
   if (exemptUserIds.length > 0) {
     conditions.push(sql`id NOT IN (${inList(exemptUserIds)})`);
@@ -381,7 +149,7 @@ export const revokeTokensForUnenrolledEnforcedUsers = async (
   }
 
   // Enforced scope: a non-empty list restricts to its members (primary or assigned role); an empty
-  // list means "everyone" (local/ldap, minus the exempt carve-out above), so no clause is added.
+  // list means "everyone" (local, minus the exempt carve-out above), so no clause is added.
   if (enforcedRoleIds.length > 0) {
     conditions.push(
       sql`(role IN (${inList(enforcedRoleIds)}) OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = users.id AND ur.role_id IN (${inList(enforcedRoleIds)})))`,
@@ -393,50 +161,6 @@ export const revokeTokensForUnenrolledEnforcedUsers = async (
     sql`UPDATE users SET token_version = token_version + 1 WHERE ${sql.join(conditions, sql` AND `)} RETURNING id`,
   );
   return rows.length;
-};
-
-export const findLoginUserByExactUsername = async (
-  username: string,
-  exec: DbExecutor = db,
-): Promise<LoginUserWithAuth | null> => {
-  const rows = await exec
-    .select(LOGIN_USER_PROJECTION)
-    .from(users)
-    .where(eq(users.username, username))
-    .limit(1);
-  return rows[0] ? mapLoginUserRow(rows[0]) : null;
-};
-
-export const findLoginUserByNormalizedUsername = async (
-  username: string,
-  exec: DbExecutor = db,
-): Promise<LoginUserWithAuth | null> => {
-  const normalized = username.trim().toLowerCase();
-  if (!normalized) return null;
-  const rows = await exec
-    .select(LOGIN_USER_PROJECTION)
-    .from(users)
-    .where(sql`LOWER(${users.username}) = ${normalized}`);
-  return rows[0] ? mapLoginUserRow(rows[0]) : null;
-};
-
-export const findLoginUserById = async (
-  userId: string,
-  exec: DbExecutor = db,
-): Promise<LoginUserWithAuth | null> => {
-  const rows = await exec.select(LOGIN_USER_PROJECTION).from(users).where(eq(users.id, userId));
-  return rows[0] ? mapLoginUserRow(rows[0]) : null;
-};
-
-export const getPasswordHash = async (
-  userId: string,
-  exec: DbExecutor = db,
-): Promise<string | null> => {
-  const rows = await exec
-    .select({ passwordHash: users.passwordHash })
-    .from(users)
-    .where(eq(users.id, userId));
-  return rows[0]?.passwordHash ?? null;
 };
 
 export const findCostPerHour = async (userId: string, exec: DbExecutor = db): Promise<number> => {
@@ -464,41 +188,18 @@ export const updateNameByUsername = async (
   await exec.update(users).set({ name }).where(eq(users.username, username));
 };
 
-export const updateDirectoryProfile = async (
-  userId: string,
-  fields: {
-    name?: string;
-    avatarInitials?: string;
-    firstName?: string | null;
-    lastName?: string | null;
-  },
-  exec: DbExecutor = db,
-): Promise<void> => {
-  const set: Record<string, unknown> = {};
-  if (fields.name !== undefined) set.name = fields.name;
-  if (fields.avatarInitials !== undefined) set.avatarInitials = fields.avatarInitials;
-  if (fields.firstName !== undefined) set.firstName = fields.firstName;
-  if (fields.lastName !== undefined) set.lastName = fields.lastName;
-  if (Object.keys(set).length === 0) return;
-  await exec.update(users).set(set).where(eq(users.id, userId));
-};
-
-// For users that authenticate externally (e.g. LDAP) and must never log in locally. Satisfies
-// the `password_hash NOT NULL` column with a malformed bcrypt that no plaintext can match.
-export const LDAP_PLACEHOLDER_PASSWORD_HASH = '$2a$10$invalidpasswordhashforldapuser00000000000000';
-export const EXTERNAL_PLACEHOLDER_PASSWORD_HASH = LDAP_PLACEHOLDER_PASSWORD_HASH;
-
 export type NewUser = {
   id: string;
   name: string;
   username: string;
-  passwordHash: string;
   role: string;
   avatarInitials: string;
   firstName?: string | null;
   lastName?: string | null;
   authMethod?: AuthMethod;
   authProviderId?: string | null;
+  authSubject?: string | null;
+  authIssuer?: string | null;
 };
 
 export const createUser = async (user: NewUser, exec: DbExecutor = db): Promise<void> => {
@@ -508,11 +209,12 @@ export const createUser = async (user: NewUser, exec: DbExecutor = db): Promise<
     firstName: user.firstName ?? null,
     lastName: user.lastName ?? null,
     username: user.username,
-    passwordHash: user.passwordHash,
     role: user.role,
     avatarInitials: user.avatarInitials,
     authMethod: user.authMethod ?? 'local',
     authProviderId: user.authProviderId ?? null,
+    authSubject: user.authSubject ?? null,
+    authIssuer: user.authIssuer ?? null,
   });
 };
 
@@ -601,7 +303,6 @@ export type NewFullUser = {
   id: string;
   name: string;
   username: string;
-  passwordHash: string;
   role: string;
   avatarInitials: string;
   costPerHour: number;
@@ -609,6 +310,8 @@ export type NewFullUser = {
   employeeType: EmployeeType;
   authMethod?: AuthMethod;
   authProviderId?: string | null;
+  authSubject?: string | null;
+  authIssuer?: string | null;
 } & UserHrFields;
 
 type UserListRowDb = {
@@ -816,12 +519,11 @@ export const listAllForAdmin = async (exec: DbExecutor = db): Promise<UserListRo
             ${USER_HR_SELECT_COLUMNS}
             u.auth_method AS "authMethod",
             u.auth_provider_id AS "authProviderId",
-            sp.name AS "authProviderName",
+            u.auth_provider_id AS "authProviderName",
             ${USER_LIST_FLAG_COLUMNS}
        FROM users u
        LEFT JOIN settings s ON s.user_id = u.id
        LEFT JOIN users responsible_user ON responsible_user.id = u.responsible_user_id
-       LEFT JOIN sso_providers sp ON sp.id = u.auth_provider_id
        ORDER BY u.name`,
   );
   return rows.map(mapUserListRow);
@@ -871,12 +573,11 @@ export const listScopedForManager = async (
                      ${USER_HR_SELECT_COLUMNS}
                      u.auth_method AS "authMethod",
                      u.auth_provider_id AS "authProviderId",
-                     sp.name AS "authProviderName",
+                     u.auth_provider_id AS "authProviderName",
                      ${USER_LIST_FLAG_COLUMNS}
        FROM users u
        LEFT JOIN settings s ON s.user_id = u.id
        LEFT JOIN users responsible_user ON responsible_user.id = u.responsible_user_id
-       LEFT JOIN sso_providers sp ON sp.id = u.auth_provider_id
        LEFT JOIN user_work_units uw ON u.id = uw.user_id
        LEFT JOIN work_unit_managers wum ON uw.work_unit_id = wum.work_unit_id
        WHERE (${whereClause})
@@ -901,12 +602,11 @@ export const findById = async (id: string, exec: DbExecutor = db): Promise<UserL
             ${USER_HR_SELECT_COLUMNS}
             u.auth_method AS "authMethod",
             u.auth_provider_id AS "authProviderId",
-            sp.name AS "authProviderName",
+            u.auth_provider_id AS "authProviderName",
             ${USER_LIST_FLAG_COLUMNS}
        FROM users u
        LEFT JOIN settings s ON s.user_id = u.id
        LEFT JOIN users responsible_user ON responsible_user.id = u.responsible_user_id
-       LEFT JOIN sso_providers sp ON sp.id = u.auth_provider_id
       WHERE u.id = ${id}`,
   );
   return rows[0] ? mapUserListRow(rows[0]) : null;
@@ -1035,6 +735,15 @@ export const listTopManagerIds = async (exec: DbExecutor = db): Promise<string[]
   return rows.map((row) => row.id);
 };
 
+export const findUserIdByUsername = async (username: string, exec: DbExecutor = db) => {
+  const [user] = await exec
+    .select({ id: users.id })
+    .from(users)
+    .where(sql`lower(${users.username}) = lower(${username.trim()})`)
+    .limit(1);
+  return user ?? null;
+};
+
 export const existsByUsername = async (
   username: string,
   exec: DbExecutor = db,
@@ -1052,7 +761,6 @@ export const insertUser = async (user: NewFullUser, exec: DbExecutor = db): Prom
     id: user.id,
     name: user.name,
     username: user.username,
-    passwordHash: user.passwordHash,
     role: user.role,
     avatarInitials: user.avatarInitials,
     costPerHour: String(user.costPerHour),
@@ -1076,17 +784,9 @@ export const insertUser = async (user: NewFullUser, exec: DbExecutor = db): Prom
     notes: user.notes ?? null,
     authMethod: user.authMethod ?? 'local',
     authProviderId: user.authProviderId ?? null,
+    authSubject: user.authSubject ?? null,
+    authIssuer: user.authIssuer ?? null,
   });
-};
-
-export const updateAuthMethod = async (
-  id: string,
-  authMethod: AuthMethod,
-  authProviderId: string | null,
-  exec: DbExecutor = db,
-): Promise<UserListRow | null> => {
-  await exec.update(users).set({ authMethod, authProviderId }).where(eq(users.id, id));
-  return findById(id, exec);
 };
 
 export const deleteById = async (id: string, exec: DbExecutor = db): Promise<boolean> => {

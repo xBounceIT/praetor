@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import api, { ApiError, getAuthToken, type Settings, setAuthToken } from '../services/api';
+import api, { ApiError, type Settings } from '../services/api';
+import { clearSessionExpiry } from '../services/api/client';
 import type { LogoutNotice, User } from '../types';
 import { applyLanguagePreference } from '../utils/language';
 import { isTransientError, RETRY_DELAYS_MS } from '../utils/retry';
@@ -25,6 +26,7 @@ export function useAuth(opts: UseAuthOptions = {}) {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [logoutReason, setLogoutReason] = useState<LogoutNotice | null>(null);
+  const [enrollmentRequired, setEnrollmentRequired] = useState(false);
   const [userSettings, setUserSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [serverUnreachable, setServerUnreachable] = useState(false);
 
@@ -72,14 +74,6 @@ export function useAuth(opts: UseAuthOptions = {}) {
         };
       });
     const checkAuth = async () => {
-      const token = getAuthToken();
-      if (!token) {
-        if (!cancelled) setIsLoading(false);
-        return;
-      }
-
-      // Retry transient failures so a flaky boot doesn't log the user out;
-      // 401/403 clears the token because it's no longer trustworthy.
       let attempt = 0;
       while (!cancelled) {
         try {
@@ -92,7 +86,9 @@ export function useAuth(opts: UseAuthOptions = {}) {
         } catch (err) {
           if (cancelled) return;
           if (isAuthRejection(err)) {
-            setAuthToken(null);
+            setEnrollmentRequired(
+              err instanceof ApiError && err.errorCode === 'totp_enrollment_required',
+            );
             setServerUnreachable(false);
             break;
           }
@@ -116,13 +112,13 @@ export function useAuth(opts: UseAuthOptions = {}) {
   }, [loadUserSettings]);
 
   const login = useCallback(
-    async (user: User, token?: string) => {
+    async (user: User) => {
       // Invalidate any slow response from an earlier logout. It must not redirect or surface
       // a stale warning after the user has already established a new session.
       logoutAttemptRef.current += 1;
       logoutStartedRef.current = false;
       setLogoutReason(null);
-      if (token) setAuthToken(token);
+      setEnrollmentRequired(false);
       // Run the consumer's reset BEFORE flipping currentUser so any effects keyed on
       // currentUser see the cleaned auth-scoped state in the same render batch - otherwise
       // a login or role-switch can briefly resurface the previous session's data.
@@ -135,40 +131,40 @@ export function useAuth(opts: UseAuthOptions = {}) {
   );
 
   const logout = useCallback((reason?: 'inactivity') => {
-    // The first request still carries the session token; a duplicate would be unauthenticated
-    // after the synchronous local clear and must not supersede the authoritative attempt.
     if (logoutStartedRef.current) return;
     logoutStartedRef.current = true;
-
-    // Local state clears immediately so the user is logged out of Praetor regardless of
-    // server reachability. If the server returns an IdP end-session URL we additionally
-    // hand the browser to it, so the IdP's session cookie dies alongside our JWT.
     const logoutAttempt = ++logoutAttemptRef.current;
-    api.auth
-      .logout()
-      .then((res) => {
-        if (logoutAttemptRef.current === logoutAttempt && res?.endSessionUrl) {
-          window.location.assign(res.endSessionUrl);
-        }
-      })
-      .catch((err) => {
-        console.error(
-          'Server logout failed; server-side and external identity-provider sessions may still be active:',
-          err,
-        );
-        if (logoutAttemptRef.current === logoutAttempt) {
-          // A failed authenticated response may have rotated and re-persisted the JWT before
-          // the API client threw. Clear it again without erasing a newer login's token.
-          setAuthToken(null);
-          setLogoutReason('logout-incomplete');
-        }
-      });
-    setAuthToken(null);
-    setCurrentUser(null);
-    const finalReason = reason ?? null;
-    setLogoutReason(finalReason);
-    onLogoutRef.current?.(finalReason);
+    void (async () => {
+      let finalReason: LogoutNotice | null = reason ?? null;
+      try {
+        await api.auth.logout();
+      } catch {
+        finalReason = 'logout-incomplete';
+      }
+      if (logoutAttemptRef.current !== logoutAttempt) return;
+      clearSessionExpiry();
+      logoutStartedRef.current = false;
+      setEnrollmentRequired(false);
+      setCurrentUser(null);
+      setLogoutReason(finalReason);
+      onLogoutRef.current?.(reason ?? null);
+    })();
   }, []);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const sessionEnded = (event: Event) => {
+      const code = (event as CustomEvent<string>).detail;
+      clearSessionExpiry();
+      setCurrentUser(null);
+      setEnrollmentRequired(code === 'totp_enrollment_required');
+      const reason = code === 'session_expired' ? 'inactivity' : null;
+      setLogoutReason(reason);
+      onLogoutRef.current?.(reason);
+    };
+    window.addEventListener('praetor-session-ended', sessionEnded);
+    return () => window.removeEventListener('praetor-session-ended', sessionEnded);
+  }, [currentUser]);
 
   const clearLogoutReason = useCallback(() => {
     setLogoutReason(null);
@@ -176,14 +172,14 @@ export function useAuth(opts: UseAuthOptions = {}) {
 
   const switchRole = useCallback(
     async (roleId: string) => {
-      const response = await api.auth.switchRole(roleId);
-      await login(response.user, response.token);
+      await login(await api.auth.switchRole(roleId));
     },
     [login],
   );
 
   return {
     currentUser,
+    enrollmentRequired,
     setCurrentUser,
     isAuthenticated: currentUser !== null,
     isLoading,

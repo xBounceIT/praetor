@@ -11,9 +11,7 @@ bun install --cwd server --frozen-lockfile
 | --- | --- | --- |
 | `bun run test:rules` | Fast iteration on backend and frontend utility contracts: pricing, date/range rules, permissions, recurrence, normalization and similar deterministic logic. This is a subset, not a release gate. | None |
 | `bun run test` | Full offline gate, including routes with controlled dependencies, repositories with fake SQL executors, UI interactions, production bundle verifier fixtures, and deployment configuration contracts. | None |
-| `bun run test:postgres` | Legacy-data migration cases and a real Fastify HTTP server with stored users, roles, assignments, tracker entries and cost data. | A freshly migrated disposable PostgreSQL database |
-| `cd server && bun run test:ldap` | LDAP and LDAPS behavior against the configured OpenLDAP fixture. | OpenLDAP with TLS fixtures from CI |
-| `cd server && bun run test:sso` | OIDC/SAML provider behavior using the configured Keycloak fixture. | Keycloak fixtures from CI |
+| `bun run test:postgres` | Clean Better Auth schema and Fastify HTTP contracts for stored credentials, roles, MFA, assignments, tracker entries and cost data. Historical business-only migration fixtures also run in private schemas. | A freshly migrated disposable PostgreSQL database |
 | `bun run build` | Build user docs and production frontend and run the bundle boot smoke. | None after dependencies are installed |
 
 Frontend and backend are run in different Bun processes because their preloads differ. The full
@@ -21,8 +19,7 @@ frontend run keeps the two suites with incompatible global fetch/module mocks in
 isolated batch. The long sales quote flows have their own process and a targeted 15-second
 test timeout: a timed-out React update must not leave unrelated component tests with an
 unfinished `act` scope. New tests should use scoped mocks or fixtures and assert outputs, not whether an
-implementation calls a particular helper. The offline job does not load the provider or
-PostgreSQL test files just to skip them; their dedicated jobs must run them.
+implementation calls a particular helper. The offline job excludes PostgreSQL tests. Run those separately using a disposable loopback database.
 
 ## Real PostgreSQL checks
 
@@ -49,8 +46,7 @@ access to other users' entries, visibility of cost fields, role-based writes, an
 locking. Tests remove their own synthetic rows and schemas; the database itself remains
 disposable.
 
-CI also checks Drizzle file drift and demo-seed readiness, retains both authentication-provider
-jobs, and builds/smoke-tests the actual deployment images once in **Docker Stack Deploy &
+CI also checks Drizzle file drift and demo-seed readiness, and builds/smoke-tests the actual deployment images once in **Docker Stack Deploy &
 Health**. If branch protection still requires the old standalone **Frontend Build** check,
 replace it with **Docker Stack Deploy & Health** before merging the CI change.
 

@@ -7,7 +7,7 @@ import { type DbExecutor, db, executeRows, schema } from './drizzle.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const migrationsFolder = join(__dirname, 'migrations');
+const migrationsFolder = join(__dirname, 'initial');
 
 type MigrationCountRow = {
   appliedCount: string | number | bigint;

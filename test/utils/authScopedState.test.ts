@@ -9,8 +9,6 @@ import {
 const EXPECTED_KEYS: readonly AuthScopedStateKey[] = [
   'hasLoadedGeneralSettings',
   'generalSettings',
-  'hasLoadedLdapConfig',
-  'ldapConfig',
   'hasLoadedEmailConfig',
   'emailConfig',
   'hasLoadedSsoProviders',

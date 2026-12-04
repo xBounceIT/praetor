@@ -40,14 +40,14 @@ bun run db:ready     # Verify applied migrations and schema readiness
 - Authentication state lives in `hooks/useAuth.ts`; the small current-user context under `contexts/` avoids deep prop threading. Prefer local state, existing hooks/reducers, and props over introducing a new global store.
 
 ### API Layer
-- The shared client fetch wrapper and token management live in `services/api.ts`; domain helpers live under `services/api/`.
+- The shared client fetch wrapper lives in `services/api.ts`; domain helpers live under `services/api/`.
 - RESTful endpoints live under `/api/*`.
-- Sliding-window JWT auth: server rotates the token in the `x-auth-token` response header on each request. Idle and max-session limits are configured in `server/middleware/auth.ts`.
+- Better Auth supplies database-backed browser sessions on the app origin. Praetor enforces idle policy and permissions in `server/middleware/auth.ts`.
 
 ### Database and Production Upgrades
 
 - PostgreSQL uses Drizzle ORM. `server/db/schema/*.ts` is the live schema source; repositories use `server/db/drizzle.ts` and return camelCase domain data from snake_case rows.
-- Generate every schema/data change through Drizzle Kit (`bun run db:generate` or `bun run db:generate:custom` in `server/`). Commit the schema, forward migration, deterministic backfill, and tests together. Backend startup applies migrations and refuses to serve on failure.
+- Generate every schema/data change through Drizzle Kit (`bun run db:generate` or `bun run db:generate:custom` in `server/`). Commit the schema and generated changes under `server/db/initial/` with tests. This branch initializes an empty database. Backend startup applies the baseline and refuses to serve on failure.
 - Never edit a merged migration because applied SQL is hash-tracked. The legacy `server/db/add_*.ts` scripts and `server/db/schema.sql` are frozen; see `server/db/README.md`.
 - Production upgrades start with real data from the previous release. Review database and persisted data, API/webhook contracts, permissions/reference data, files, jobs, integrations, and configuration. Fresh-install-only behavior is incomplete.
 - Use expand/migrate/contract for incompatible changes: add the replacement, keep old and new versions compatible, backfill, switch usage, then remove the old shape in a later release. Backfill invalid/null/duplicate rows before tightening constraints; never silently discard data.
@@ -59,7 +59,7 @@ bun run db:ready     # Verify applied migrations and schema readiness
 - PRs with upgrade impact must document deployment order, compatibility window, backfill, checks, risks, and rollback/roll-forward. If the previous image cannot run after migration, require an explicit backup/restoration plan.
 
 ### Authentication
-- Interactive sessions use JWTs with local, LDAP/AD, OIDC, or SAML authentication and optional/enforced TOTP 2FA. Personal access tokens and scoped MCP tokens are also supported for eligible endpoints.
+- Interactive sign-in uses self-hosted Better Auth with email/password, optional configured OIDC or SAML, and optional or required authenticator MFA. See `server/auth/`. Personal access tokens and scoped MCP tokens are also supported for eligible endpoints.
 - Authorization is permission-based and supports multiple/custom roles. Built-in system roles include `admin`, `top_manager`, `manager`, and `user`; do not infer access from a role name when a permission guard is appropriate.
 
 ### Internationalization
@@ -99,7 +99,7 @@ SQL belongs in `/server/repositories/<domain>Repo.ts`, not inline in route handl
 
 - **Path aliases**: `@/` maps to project root (Vite + TypeScript config)
 - **CDN-pinned deps**: see the importmap in `index.html`
-- **Tests**: `bun run test` runs the offline backend and frontend suites; use `bun run test:rules` for quick iteration. Run `bun run test:postgres` after migrations on a disposable loopback PostgreSQL database whose name ends in `_test`; the LDAP/Keycloak suites have separate jobs. See [docs/testing.md](docs/testing.md). Prefer behavior and failure contracts over source strings or mock call order. A bug regression must fail before the fix; manual testing does not replace automation.
+- **Tests**: `bun run test` runs the offline backend and frontend suites; use `bun run test:rules` for quick iteration. Run `bun run test:postgres` after migrations on a disposable loopback PostgreSQL database whose name ends in `_test`; the HTTP contracts exercise Better Auth on loopback. See [docs/testing.md](docs/testing.md). Prefer behavior and failure contracts over source strings or mock call order. A bug regression must fail before the fix; manual testing does not replace automation.
 - **Ports**: Frontend 3000, Backend 3001, PostgreSQL 5432
 - **Remote Testing**: The app itself runs on remote Docker containers. Do not run Docker commands locally, but Bun test commands such as `bun test` and `bun run test` may be run locally.
 - **Commit and PR titles**: Always format commit messages and pull request titles as `scope(category): description`.

@@ -82,6 +82,7 @@ import { applyTheme, getTheme, THEMES, type Theme } from '../utils/theme';
 
 export interface UserSettingsProps {
   settings: Settings;
+  loginEmail?: string;
   authMethod?: UserAuthMethod;
   authProviderName?: string | null;
   isLoading?: boolean;
@@ -93,8 +94,7 @@ export interface UserSettingsProps {
   onUpdate: (updates: Partial<Settings>) => void;
   onUpdatePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   // Takes the account password for step-up re-auth (a logged-in caller must re-confirm their
-  // identity before enrolling a second factor). The enroll-token path in Login.tsx does not use
-  // this prop.
+  // identity before enrolling a second factor).
   onTotpSetup: (password: string) => Promise<{
     secret: string;
     otpauthUri: string;
@@ -102,8 +102,11 @@ export interface UserSettingsProps {
     backupCodes: string[];
   }>;
   onTotpConfirm: (code: string) => Promise<void>;
-  onTotpDisable: (payload: { password?: string; code?: string }) => Promise<void>;
-  onRegenerateTotpBackupCodes: (code: string) => Promise<{ backupCodes: string[] }>;
+  onTotpDisable: (password: string, code: string) => Promise<void>;
+  onRegenerateTotpBackupCodes: (
+    password: string,
+    code: string,
+  ) => Promise<{ backupCodes: string[] }>;
   onGetTotpStatus: () => Promise<{
     enabled: boolean;
     applicable: boolean;
@@ -300,6 +303,7 @@ type UserSettingsState = {
   disableError: string;
   isRegenerateDialogOpen: boolean;
   regenerateCode: string;
+  regeneratePassword: string;
   isRegeneratingCodes: boolean;
   regenerateError: string;
   regeneratedBackupCodes: string[] | null;
@@ -366,6 +370,7 @@ const createUserSettingsInitialState = (settings: Settings): UserSettingsState =
   disableError: '',
   isRegenerateDialogOpen: false,
   regenerateCode: '',
+  regeneratePassword: '',
   isRegeneratingCodes: false,
   regenerateError: '',
   regeneratedBackupCodes: null,
@@ -391,6 +396,7 @@ const userSettingsReducer = (
 
 const useUserSettingsController = ({
   settings,
+  loginEmail,
   authMethod = 'local',
   authProviderName = null,
   isLoading = false,
@@ -468,6 +474,7 @@ const useUserSettingsController = ({
     disableError,
     isRegenerateDialogOpen,
     regenerateCode,
+    regeneratePassword,
     isRegeneratingCodes,
     regenerateError,
     regeneratedBackupCodes,
@@ -631,6 +638,10 @@ const useUserSettingsController = ({
     (update: StateUpdate<string>) => setUserSettingsField('regenerateCode', update),
     [setUserSettingsField],
   );
+  const setRegeneratePassword = useCallback(
+    (update: StateUpdate<string>) => setUserSettingsField('regeneratePassword', update),
+    [setUserSettingsField],
+  );
   const setIsRegeneratingCodes = useCallback(
     (update: StateUpdate<boolean>) => setUserSettingsField('isRegeneratingCodes', update),
     [setUserSettingsField],
@@ -767,12 +778,7 @@ const useUserSettingsController = ({
       if (isDisablingTotp) return;
       setIsDisablingTotp(true);
       setDisableError('');
-      const payload: { password?: string; code?: string } = {};
-      const trimmedPassword = disablePassword.trim();
-      const trimmedCode = disableCode.trim();
-      if (trimmedPassword) payload.password = trimmedPassword;
-      if (trimmedCode) payload.code = trimmedCode;
-      void onTotpDisable(payload)
+      void onTotpDisable(disablePassword, disableCode.trim())
         .then(() => {
           if (!isMountedRef.current) return;
           setIsDisableDialogOpen(false);
@@ -815,11 +821,11 @@ const useUserSettingsController = ({
     async (event: React.FormEvent) => {
       event.preventDefault();
       if (isRegeneratingCodes) return;
-      if (regenerateCode.length !== TOTP_CODE_LENGTH) return;
+      if (!regeneratePassword || regenerateCode.length !== TOTP_CODE_LENGTH) return;
       setIsRegeneratingCodes(true);
       setRegenerateError('');
       try {
-        const result = await onRegenerateTotpBackupCodes(regenerateCode);
+        const result = await onRegenerateTotpBackupCodes(regeneratePassword, regenerateCode);
         if (isMountedRef.current) setRegeneratedBackupCodes(result.backupCodes);
       } catch (err: unknown) {
         console.error('Failed to regenerate backup codes:', err);
@@ -839,6 +845,7 @@ const useUserSettingsController = ({
       isRegeneratingCodes,
       onRegenerateTotpBackupCodes,
       regenerateCode,
+      regeneratePassword,
       setIsRegeneratingCodes,
       setRegenerateCode,
       setRegeneratedBackupCodes,
@@ -913,7 +920,7 @@ const useUserSettingsController = ({
       return;
     }
 
-    if (newPassword.length < 8) {
+    if (newPassword.length < 12 || newPassword.length > 128) {
       setPasswordError(t('password.passwordMinLength'));
       return;
     }
@@ -1061,6 +1068,7 @@ const useUserSettingsController = ({
   return {
     activeTab,
     authMethod,
+    loginEmail,
     confirmPassword,
     currentPassword,
     currentTheme,
@@ -1116,6 +1124,7 @@ const useUserSettingsController = ({
     personalAccessToken,
     rawMcpToken,
     regenerateCode,
+    regeneratePassword,
     regenerateError,
     regeneratedBackupCodes,
     revokingMcpTokenId,
@@ -1136,6 +1145,7 @@ const useUserSettingsController = ({
     setMcpTokenScope,
     setNewPassword,
     setRegenerateCode,
+    setRegeneratePassword,
     setRegenerateError,
     setRegeneratedBackupCodes,
     setTokenError,
@@ -1276,6 +1286,14 @@ const ProfileSettingsPanel: React.FC<{ controller: UserSettingsController }> = (
     </CardHeader>
     <form onSubmit={controller.handleSave}>
       <CardContent className="space-y-6 p-6">
+        {controller.loginEmail && (
+          <Field>
+            <FieldLabel htmlFor="profile-login-email">
+              {controller.t('userProfile.loginEmail')}
+            </FieldLabel>
+            <Input id="profile-login-email" value={controller.loginEmail} readOnly />
+          </Field>
+        )}
         {!controller.isLocalAuth && (
           <LockedSettingsBanner
             icon={<Lock aria-hidden="true" className="size-4" />}
@@ -1600,7 +1618,8 @@ const TwoFactorSettingsCard: React.FC<{ controller: UserSettingsController }> = 
       controller.authMethod === 'saml' ||
       controller.totpStatus?.applicable === false,
     isTotpEnabled: controller.totpStatus?.enabled === true,
-    isFeatureDisabled: controller.totpStatus?.featureEnabled === false,
+    isFeatureDisabled:
+      controller.totpStatus?.featureEnabled === false && !controller.totpStatus.enabled,
     isTotpRequired: controller.totpStatus?.required === true,
   };
 
@@ -1829,6 +1848,7 @@ const RegenerateBackupCodesDialog: React.FC<{ controller: UserSettingsController
       controller.setIsRegenerateDialogOpen(open);
       if (!open) {
         controller.setRegenerateCode('');
+        controller.setRegeneratePassword('');
         controller.setRegenerateError('');
         controller.setRegeneratedBackupCodes(null);
       }
@@ -1904,6 +1924,18 @@ const RegenerateBackupCodesForm: React.FC<{ controller: UserSettingsController }
       <DialogDescription>{controller.t('twoFactor.enterCodeLabel')}</DialogDescription>
     </DialogHeader>
     <div className="flex flex-col items-center gap-4 py-4">
+      <Field>
+        <FieldLabel htmlFor="regenerate-password" required>
+          {controller.t('twoFactor.disablePasswordLabel')}
+        </FieldLabel>
+        <Input
+          id="regenerate-password"
+          type="password"
+          autoComplete="current-password"
+          value={controller.regeneratePassword}
+          onChange={(event) => controller.setRegeneratePassword(event.target.value)}
+        />
+      </Field>
       <InputOTP
         maxLength={TOTP_CODE_LENGTH}
         value={controller.regenerateCode}
@@ -1943,7 +1975,9 @@ const RegenerateBackupCodesForm: React.FC<{ controller: UserSettingsController }
       <Button
         type="submit"
         disabled={
-          controller.isRegeneratingCodes || controller.regenerateCode.length !== TOTP_CODE_LENGTH
+          controller.isRegeneratingCodes ||
+          !controller.regeneratePassword ||
+          controller.regenerateCode.length !== TOTP_CODE_LENGTH
         }
       >
         {controller.isRegeneratingCodes ? (

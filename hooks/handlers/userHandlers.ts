@@ -1,6 +1,6 @@
 import type React from 'react';
 import api from '../../services/api';
-import type { Role, User, UserAuthMethod, WorkUnit, WorkUnitMutationPayload } from '../../types';
+import type { Role, User, WorkUnit, WorkUnitMutationPayload } from '../../types';
 import { getErrorMessage } from '../../utils/errors';
 import { TOP_MANAGER_ROLE_ID } from '../../utils/permissions';
 import { toastError } from '../../utils/toast';
@@ -39,12 +39,13 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
   const addUser = async (
     name: string,
     username: string,
-    password: string,
+    password: string | undefined,
     role: string,
-    email?: string,
+    email: string,
+    identity?: { authProviderId: string; authSubject: string },
   ) => {
     try {
-      const user = await api.users.create(name, username, password, role, email);
+      const user = await api.users.create(name, username, password, role, email, identity);
       setUsers((prev) => [...prev, user]);
       await refreshMfaExemptionUsers();
       return { success: true } as const;
@@ -85,21 +86,6 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
     } catch (err) {
       console.error('Failed to update user roles:', err);
       toastError(`Failed to update user roles: ${getErrorMessage(err)}`);
-      throw err;
-    }
-  };
-
-  const updateUserAuthMethod = async (
-    id: string,
-    authMethod: UserAuthMethod,
-    authProviderId?: string | null,
-  ) => {
-    try {
-      const updated = await api.users.updateAuthMethod(id, authMethod, authProviderId);
-      setUsers((prev) => prev.map((u) => (u.id === id ? updated : u)));
-    } catch (err) {
-      console.error('Failed to update user authentication method:', err);
-      toastError(`Failed to update user authentication method: ${getErrorMessage(err)}`);
       throw err;
     }
   };
@@ -257,7 +243,6 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
     addUser,
     updateUser,
     updateUserRoles,
-    updateUserAuthMethod,
     deleteUser,
     addInternalEmployee,
     addExternalEmployee,

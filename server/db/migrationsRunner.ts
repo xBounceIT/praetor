@@ -8,7 +8,7 @@ import { createDbPoolConfig, getDbConnectionLabel } from './config.ts';
 const logger = createChildLogger({ module: 'db-migrations' });
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const migrationsFolder = join(__dirname, 'migrations');
+const migrationsFolder = join(__dirname, 'initial');
 const MIGRATION_LOCK_KEY = 'praetor:drizzle-migrations';
 const MIGRATION_LOCK_SQL = 'SELECT pg_try_advisory_lock(hashtextextended($1, 0::bigint)) AS locked';
 const MIGRATION_UNLOCK_SQL = 'SELECT pg_advisory_unlock(hashtextextended($1, 0::bigint))';
@@ -140,6 +140,21 @@ export const runDrizzleMigrationsWithClient = async (
 ): Promise<void> => {
   const migrationsDir = options.migrationsDir ?? migrationsFolder;
   const migrations = readMigrationFiles({ migrationsFolder: migrationsDir });
+
+  if (migrationsDir === migrationsFolder) {
+    const { rows } = await client.query<{ ledger: boolean; populated: boolean }>(`
+      SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS ledger,
+        EXISTS (
+          SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+        ) AS populated
+    `);
+    if (rows[0]?.populated && !rows[0].ledger) {
+      throw new Error(
+        'Praetor Better Auth requires an empty database or its own initialized schema',
+      );
+    }
+  }
 
   await client.query(CREATE_MIGRATIONS_SCHEMA_SQL);
   await client.query(CREATE_MIGRATIONS_TABLE_SQL);

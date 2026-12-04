@@ -87,9 +87,13 @@
       "providerMissing": "provider missing",
       "noProviders": "No enabled provider is available for this protocol.",
       "local": "Local",
-      "ldap": "LDAP",
       "oidc": "OpenID Connect",
-      "saml": "SAML"
+      "saml": "SAML",
+      "loginEmail": "Sign-in email",
+      "subject": "Identity provider subject",
+      "subjectRequired": "Enter the identity provider subject.",
+      "passwordLength": "Use 12 to 128 characters.",
+      "roleRequired": "Choose a role."
     },
     "failedToLoadAssignments": "Failed to load assignments. Saving now could overwrite existing data — please close and retry."
   },
