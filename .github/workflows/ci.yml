@@ -224,10 +224,12 @@ jobs:
 
       - name: Verify user and API documentation
         run: |
-          user_docs=$(mktemp)
-          curl -fsS http://localhost:3000/docs/ -o "$user_docs"
-          cmp <(curl -fsS http://localhost:3000/) <(curl -fsS http://localhost:3000/docs/api)
-          grep -Fq 'starlight' "$user_docs"
+          docs_probe=$(mktemp -d)
+          curl -fsS http://localhost:3000/docs/ -o "$docs_probe/user.html"
+          curl -fsS http://localhost:3000/ -o "$docs_probe/app.html"
+          curl -fsS http://localhost:3000/docs/api -o "$docs_probe/api.html"
+          cmp "$docs_probe/app.html" "$docs_probe/api.html"
+          grep -Fq 'starlight' "$docs_probe/user.html"
 
       - name: Verify the two deployment services
         run: |

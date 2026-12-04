@@ -119,6 +119,8 @@ export const buildApp = async ({ staticRoot }: { staticRoot?: string } = {}) => 
     ...GLOBAL_RATE_LIMIT,
     global: true,
     hook: 'onRequest',
+    // Keep page loads and static assets out of the shared API request budget.
+    allowList: ({ routeOptions: { url } }) => url !== '/api' && !url?.startsWith('/api/'),
     errorResponseBuilder: buildRateLimitErrorResponse,
   });
 

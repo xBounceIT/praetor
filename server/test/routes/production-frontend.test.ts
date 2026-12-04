@@ -43,6 +43,31 @@ test('keeps API responses on Fastify, including misses within the API prefix', a
   }
 });
 
+test('keeps frontend and documentation requests out of the API rate limit', async () => {
+  const before = await app.inject('/api/auth/providers');
+  expect(before.statusCode).toBe(200);
+  expect(before.headers['x-ratelimit-limit']).toBeDefined();
+  expect(before.headers['x-ratelimit-remaining']).toBeDefined();
+
+  for (const url of [
+    '/',
+    '/projects/deep-link',
+    '/assets/app-abc12345.js',
+    '/docs/',
+    '/docs/api',
+  ]) {
+    const response = await app.inject(url);
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['x-ratelimit-limit']).toBeUndefined();
+  }
+
+  const after = await app.inject('/api/auth/providers');
+  expect(after.statusCode).toBe(200);
+  expect(Number(after.headers['x-ratelimit-remaining'])).toBe(
+    Number(before.headers['x-ratelimit-remaining']) - 1,
+  );
+});
+
 test('requires a complete static build', async () => {
   await expect(buildApp({ staticRoot: join(root, 'absent') })).rejects.toThrow('index.html');
 });

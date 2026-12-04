@@ -1,18 +1,21 @@
 **/node_modules
 **/dist
 **/.astro
-coverage
+**/coverage
 .git
 .gitignore
 README.md
 Dockerfile
 .dockerignore
-*.log
+**/*.log
 **/.env
 **/.env.*
 
 server/test/
 server/uploads/
+server/.tmp/
+server/certs/
+certs/
 test/
 deploy/
 .github/

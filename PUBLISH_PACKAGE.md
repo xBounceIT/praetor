@@ -99,4 +99,4 @@ docker compose --env-file .env -f deploy/docker-compose.customer.yml up -d
 Recommended convention: `vMAJOR.MINOR.PATCH` (example `v1.2.3`).
 
 - New releases: publish a new tag.
-- Rollback: set previous `PRAETOR_VERSION` in customer `.env` and redeploy.
+- To roll back between unified `praetor` releases, set `PRAETOR_VERSION` to the previous compatible tag and redeploy with its applicable deployment instructions. Keep the matching database backup, uploads and encryption keys available.
