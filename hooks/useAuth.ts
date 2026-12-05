@@ -140,16 +140,18 @@ export function useAuth(opts: UseAuthOptions = {}) {
       logoutAttemptRef.current += 1;
       logoutStartedRef.current = false;
       setLogoutReason(null);
-      resetUserSettings();
+      const accountChanged = currentUser?.id !== user.id;
+      if (accountChanged) resetUserSettings();
       // Run the consumer's reset BEFORE flipping currentUser so any effects keyed on
       // currentUser see the cleaned auth-scoped state in the same render batch - otherwise
       // a login or role-switch can briefly resurface the previous session's data.
       onLoginRef.current?.(user);
       // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- Async login callback queues state after external cleanup; it is not an updater function.
       setCurrentUser(user);
-      await loadUserSettings();
+      // A role switch keeps the account and any settings writes already in flight.
+      if (accountChanged) await loadUserSettings();
     },
-    [loadUserSettings, resetUserSettings],
+    [currentUser?.id, loadUserSettings, resetUserSettings],
   );
 
   const logout = useCallback(
@@ -198,7 +200,9 @@ export function useAuth(opts: UseAuthOptions = {}) {
 
   const switchRole = useCallback(
     async (roleId: string) => {
-      await login(await api.auth.switchRole(roleId));
+      const session = settingsSessionRef.current;
+      const user = await api.auth.switchRole(roleId);
+      if (session === settingsSessionRef.current && !logoutStartedRef.current) await login(user);
     },
     [login],
   );

@@ -88,6 +88,28 @@ test('role switching uses the returned Praetor role and clears auth-scoped state
   expect(onLogin).toHaveBeenCalledWith(reviewer);
 });
 
+test('a role switch for the same account retains its settings and in-flight preference save', async () => {
+  const reviewer = { ...user, role: 'reviewer' };
+  switchRole.mockResolvedValue(reviewer);
+  getSettings.mockResolvedValueOnce({ ...settings, defaultTableRowsPerPage: 20 });
+  getSettings.mockRejectedValueOnce(new ApiErrorStub('Server unavailable', 503));
+  const { promise, resolve } = Promise.withResolvers<Settings>();
+  updateSettings.mockReturnValueOnce(promise);
+
+  const { result } = renderHook(() => useAuth());
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  const save = result.current.updateUserSettings({ defaultTableRowsPerPage: 50 });
+
+  await act(() => result.current.switchRole('reviewer'));
+  expect(result.current.currentUser).toEqual(reviewer);
+  expect(result.current.userSettings.defaultTableRowsPerPage).toBe(20);
+  await act(async () => {
+    resolve({ ...settings, defaultTableRowsPerPage: 50 });
+    await save;
+  });
+  expect(result.current.userSettings.defaultTableRowsPerPage).toBe(50);
+});
+
 test('ignores a pending settings save when another account signs in', async () => {
   const otherUser = { ...user, id: 'u2', name: 'Another User' };
   const otherSettings = { ...settings, fullName: otherUser.name, defaultTableRowsPerPage: null };
@@ -106,5 +128,29 @@ test('ignores a pending settings save when another account signs in', async () =
     resolve({ ...settings, defaultTableRowsPerPage: 50 });
     await pending;
   });
+  expect(result.current.userSettings).toEqual(otherSettings);
+});
+
+test('ignores a late role switch from a previous account', async () => {
+  const otherUser = { ...user, id: 'u2', name: 'Another User' };
+  const otherSettings = {
+    ...settings,
+    fullName: otherUser.name,
+    defaultTableRowsPerPage: 5 as const,
+  };
+  getSettings.mockResolvedValueOnce(settings);
+  getSettings.mockResolvedValueOnce(otherSettings);
+  const { promise, resolve } = Promise.withResolvers<User>();
+  switchRole.mockReturnValueOnce(promise);
+
+  const { result } = renderHook(() => useAuth());
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  const pending = result.current.switchRole('reviewer');
+  await act(() => result.current.login(otherUser));
+  await act(async () => {
+    resolve({ ...user, role: 'reviewer' });
+    await pending;
+  });
+  expect(result.current.currentUser).toEqual(otherUser);
   expect(result.current.userSettings).toEqual(otherSettings);
 });

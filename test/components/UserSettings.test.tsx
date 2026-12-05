@@ -96,6 +96,26 @@ describe('<UserSettings /> profile form', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'title' })).toBeInTheDocument();
   });
 
+  test('initializes the profile form from the loaded account settings', () => {
+    const props = {
+      authMethod: 'local' as const,
+      onUpdate,
+      onUpdatePassword,
+      onListMcpTokens,
+      onCreateMcpToken,
+      onRevokeMcpToken,
+      onGetPersonalAccessToken,
+      onRenewPersonalAccessToken,
+    };
+    const { rerender } = render(
+      <UserSettings {...props} settings={{ fullName: '', email: '' }} isLoading />,
+    );
+    expect(screen.queryByRole('textbox', { name: 'userProfile.fullName' })).not.toBeInTheDocument();
+    rerender(<UserSettings {...props} settings={settings} />);
+    expect(screen.getByDisplayValue('Alice')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('alice@example.com')).toBeInTheDocument();
+  });
+
   test('two rapid submits while save is in flight only call onUpdate once', async () => {
     let resolveSave!: () => void;
     const slowUpdate = mock(

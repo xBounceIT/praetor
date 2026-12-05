@@ -332,7 +332,6 @@ const useUserSettingsController = ({
   loginEmail,
   authMethod = 'local',
   authProviderName = null,
-  isLoading = false,
   rilTransferOptions = EMPTY_RIL_TRANSFER_OPTIONS,
   selectedTab,
   onSelectedTabChange,
@@ -821,7 +820,6 @@ const useUserSettingsController = ({
     hasChanges,
     identityProviderLabel,
     isCreatingMcpToken,
-    isLoading,
     isLoadingMcpTokens,
     isLoadingToken,
     isLocalAuth,
@@ -863,16 +861,8 @@ const useUserSettingsController = ({
 
 type UserSettingsController = ReturnType<typeof useUserSettingsController>;
 
-const UserSettings: React.FC<UserSettingsProps> = (props) => {
+const LoadedUserSettings: React.FC<UserSettingsProps> = (props) => {
   const controller = useUserSettingsController(props);
-  return <UserSettingsLayout controller={controller} />;
-};
-
-const UserSettingsLayout: React.FC<{ controller: UserSettingsController }> = ({ controller }) => {
-  if (controller.isLoading) {
-    return <UserSettingsLoading controller={controller} />;
-  }
-
   return (
     <div className="max-w-4xl mx-auto space-y-8">
       <UserSettingsHeader controller={controller} />
@@ -882,14 +872,20 @@ const UserSettingsLayout: React.FC<{ controller: UserSettingsController }> = ({ 
   );
 };
 
-const UserSettingsLoading: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <div className="max-w-4xl mx-auto flex items-center justify-center py-20">
-    <div className="text-center">
-      <i className="fa-solid fa-circle-notch fa-spin text-praetor text-3xl mb-3"></i>
-      <p className="text-zinc-500 font-medium">{controller.t('common:states.loading')}</p>
+const UserSettingsLoading: React.FC = () => {
+  const { t } = useTranslation('common');
+  return (
+    <div className="max-w-4xl mx-auto flex items-center justify-center py-20">
+      <div className="text-center">
+        <i className="fa-solid fa-circle-notch fa-spin text-praetor text-3xl mb-3"></i>
+        <p className="text-zinc-500 font-medium">{t('common:states.loading')}</p>
+      </div>
     </div>
-  </div>
-);
+  );
+};
+
+const UserSettings: React.FC<UserSettingsProps> = (props) =>
+  props.isLoading ? <UserSettingsLoading /> : <LoadedUserSettings {...props} />;
 
 const UserSettingsHeader: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
   <PageHeader title={controller.t('title')} subtitle={controller.t('subtitle')} />
