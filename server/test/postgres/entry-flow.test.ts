@@ -506,6 +506,122 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     }
   });
 
+  test('adds one task user without replacing assignments and invalidates a stale reciprocal edit', async () => {
+    const activityId = `${prefix}-add-user`;
+    const parentClientId = `${prefix}-add-client`;
+    const parentProjectId = `${prefix}-add-project`;
+    const addUser = (id: string) => `/api/tasks/${activityId}/users/${id}`;
+    const usersUrl = `/api/tasks/${activityId}/users`;
+    const ownerAssignments = `/api/users/${ownerId}/assignments`;
+    const permissions = [
+      'projects.assignments.view',
+      'projects.assignments.update',
+      'projects.tasks_all.view',
+      'hr.employee_assignments.update',
+    ];
+    await db.transaction(async (tx) => {
+      await tx.insert(clients).values({ id: parentClientId, name: 'Activity customer' });
+      await tx.insert(projects).values({
+        id: parentProjectId,
+        clientId: parentClientId,
+        name: 'Activity job',
+      });
+      await tx.insert(tasks).values({
+        id: activityId,
+        name: 'Add a task user',
+        projectId: parentProjectId,
+      });
+      await tx.insert(userTasks).values({
+        userId: reviewerId,
+        taskId: activityId,
+        assignmentSource: 'top_manager_auto',
+      });
+      await tx
+        .insert(rolePermissions)
+        .values([
+          { roleId: memberRole, permission: 'projects.assignments.update' },
+          ...permissions.map((permission) => ({ roleId: reviewerRole, permission })),
+        ]);
+    });
+
+    try {
+      const add = (id: string, headers?: { cookie: string }) =>
+        request(addUser(id), { method: 'PUT', headers });
+      expect((await add(ownerId)).status).toBe(401);
+      expect((await add(ownerId, await signIn(ownerId))).status).toBe(403);
+
+      const editor = await signIn(reviewerId);
+      const before = await request<{ taskIds: string[] }>(ownerAssignments, { headers: editor });
+      expect(before.body.taskIds).toEqual([taskId]);
+      expect((await request(usersUrl, { headers: editor })).body).toEqual([reviewerId]);
+      expect((await add('u1', editor)).status).toBe(400);
+      const results = await Promise.all([add(ownerId, editor), add(ownerId, editor)]);
+      expect(results.map(({ status }) => status)).toEqual([204, 204]);
+      expect((await add(reviewerId, editor)).status).toBe(204);
+
+      expect((await request<string[]>(usersUrl, { headers: editor })).body.sort()).toEqual(
+        [reviewerId, ownerId].sort(),
+      );
+      const stored = await db.select().from(userTasks).where(eq(userTasks.taskId, activityId));
+      expect(stored).toHaveLength(2);
+      expect(stored).toContainEqual(
+        expect.objectContaining({
+          userId: reviewerId,
+          taskId: activityId,
+          assignmentSource: 'top_manager_auto',
+        }),
+      );
+      const reciprocal = await request<{ taskIds: string[] }>(ownerAssignments, {
+        headers: editor,
+      });
+      expect(reciprocal.body.taskIds.sort()).toEqual([taskId, activityId].sort());
+      const catalogs = await request(`/api/users/${ownerId}/tracker-catalogs`, { headers: editor });
+      expect(catalogs.status).toBe(200);
+      expect(catalogs.body).toMatchObject({
+        clients: expect.arrayContaining([
+          expect.objectContaining({ id: parentClientId, name: 'Activity customer' }),
+        ]),
+        projects: expect.arrayContaining([
+          expect.objectContaining({ id: parentProjectId, name: 'Activity job' }),
+        ]),
+      });
+      expect(
+        await db.select().from(userProjects).where(eq(userProjects.projectId, parentProjectId)),
+      ).toHaveLength(0);
+
+      const stale = await request(ownerAssignments, {
+        method: 'POST',
+        headers: editor,
+        payload: {
+          taskIds: [taskId],
+          expectedAssignments: { taskIds: before.body.taskIds },
+        },
+      });
+      expect(stale.status).toBe(409);
+      expect(stale.body).toMatchObject({ errorCode: 'stale_assignments' });
+    } finally {
+      await db.transaction(async (tx) => {
+        await tx.delete(clients).where(eq(clients.id, parentClientId));
+        await tx
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, reviewerRole),
+              inArray(rolePermissions.permission, permissions),
+            ),
+          );
+        await tx
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              eq(rolePermissions.permission, 'projects.assignments.update'),
+            ),
+          );
+      });
+    }
+  });
+
   test('serializes competing assignment edits and retains the original association source', async () => {
     const first = `${prefix}-first-edit`;
     const second = `${prefix}-second-edit`;

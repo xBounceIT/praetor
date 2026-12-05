@@ -249,7 +249,7 @@ export const listByIds = async (
         NULL::numeric as total_sent_quotes,
         NULL::numeric as total_accepted_orders
       FROM clients c
-      WHERE c.id = ANY(${ids})
+      WHERE c.id = ANY(${sql.param(ids)}::text[])
       ORDER BY c.name`,
   );
   return new Map(

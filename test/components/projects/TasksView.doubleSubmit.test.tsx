@@ -9,11 +9,14 @@ import { render } from '../../helpers/render';
 
 installI18nMock();
 
+const addTaskUser = mock(async (_taskId: string, _userId: string) => {});
+
 // Mock the sub-module the component imports so we don't hit the network.
 mock.module('../../../services/api/tasks', () => ({
   tasksApi: {
     getHoursForProjects: () => Promise.resolve({}),
     getUsers: () => Promise.resolve([]),
+    addUser: addTaskUser,
     updateUsers: () => Promise.resolve(),
   },
 }));
@@ -94,6 +97,8 @@ const renderTasksView = (
     onUpdateTask?: ReturnType<typeof mock>;
     onDeleteTask?: ReturnType<typeof mock>;
     tasks?: ProjectTask[];
+    users?: User[];
+    permissions?: string[];
   } = {},
 ) => {
   const onAddTask = overrides.onAddTask ?? mock(() => Promise.resolve());
@@ -105,8 +110,8 @@ const renderTasksView = (
       tasks={overrides.tasks ?? [TASK]}
       projects={[PROJECT]}
       clients={[CLIENT]}
-      permissions={PERMISSIONS}
-      users={USERS}
+      permissions={overrides.permissions ?? PERMISSIONS}
+      users={overrides.users ?? USERS}
       roles={ROLES}
       currency="$"
       onAddTask={onAddTask as unknown as never}
@@ -131,6 +136,40 @@ const findEditForm = () => {
   if (!form) throw new Error('Edit task form not found');
   return form as HTMLFormElement;
 };
+
+test('the Users picker distinguishes people with the same name and adds the selected account', async () => {
+  addTaskUser.mockClear();
+  const people: User[] = [
+    {
+      id: 'u-1',
+      name: 'Andrea Rossi',
+      username: 'andrea.rossi',
+      avatarInitials: 'AR',
+      role: 'user',
+    },
+    {
+      id: 'u-2',
+      name: 'Andrea Rossi',
+      username: 'andrea.rossi2',
+      avatarInitials: 'AR',
+      role: 'user',
+    },
+  ];
+  renderTasksView({
+    users: people,
+    permissions: [...PERMISSIONS, 'projects.assignments.update'],
+  });
+  const user = userEvent.setup();
+  await user.click(screen.getByText(TASK.name));
+  await user.click(screen.getByRole('tab', { name: 'tasks.users.tab' }));
+  await user.click(await screen.findByRole('button', { name: 'common:buttons.add' }));
+  await user.click(screen.getByRole('button', { name: 'common:labels.user' }));
+  await user.click(await screen.findByRole('option', { name: 'Andrea Rossi (andrea.rossi2)' }));
+  await user.click(screen.getByRole('button', { name: 'common:buttons.confirm' }));
+
+  await waitFor(() => expect(addTaskUser).toHaveBeenCalledWith(TASK.id, people[1].id));
+  expect(await screen.findByText('Andrea Rossi (andrea.rossi2)')).toBeInTheDocument();
+});
 
 describe('<TasksView /> double-submit guards', () => {
   test('handleSubmit (create): rapid clicks call onAddTask only once', async () => {

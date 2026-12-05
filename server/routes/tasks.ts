@@ -9,6 +9,7 @@ import {
 import * as projectsRepo from '../repositories/projectsRepo.ts';
 import * as tasksRepo from '../repositories/tasksRepo.ts';
 import * as userAssignmentsRepo from '../repositories/userAssignmentsRepo.ts';
+import * as usersRepo from '../repositories/usersRepo.ts';
 import {
   messageResponseSchema,
   standardErrorResponses,
@@ -26,6 +27,7 @@ import {
   STORED_BILLING_TYPES,
 } from '../utils/billing.ts';
 import { todayLocalDateOnly } from '../utils/date.ts';
+import { getForeignKeyViolation } from '../utils/db-errors.ts';
 import { ForeignKeyError } from '../utils/http-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import { requestHasPermission as hasPermission, makeAccessChecker } from '../utils/permissions.ts';
@@ -776,6 +778,80 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
       return tasksRepo.findAssignedUserIds(idResult.value);
+    },
+  );
+
+  fastify.put(
+    '/:id/users/:userId',
+    {
+      onRequest: [authenticateToken, requirePermission('projects.assignments.update')],
+      schema: {
+        tags: ['tasks'],
+        summary: 'Add one user to a task',
+        description:
+          'Applies the same task scope and user eligibility as bulk assignment. Repeating an eligible association leaves it and all other assignments unchanged.',
+        params: {
+          type: 'object',
+          properties: { ...idParamSchema.properties, userId: { type: 'string' } },
+          required: ['id', 'userId'],
+        },
+        response: {
+          204: { type: 'null' },
+          ...standardErrorResponses,
+        },
+      },
+    },
+    async (request, reply) => {
+      const params = request.params as { id: string; userId: string };
+      const taskId = requireNonEmptyString(params.id, 'id');
+      if (!taskId.ok) return badRequest(reply, taskId.message);
+      const userId = requireNonEmptyString(params.userId, 'userId');
+      if (!userId.ok) return badRequest(reply, userId.message);
+      const entity = { entityType: 'task', entityId: taskId.value };
+
+      if (!(await canAccessTaskAssignments(request, taskId.value))) {
+        return replyError(request, reply, {
+          ...entity,
+          statusCode: 403,
+          message: 'Insufficient permissions',
+          action: 'task.assign_users.denied',
+          details: { secondaryLabel: 'task_access_denied' },
+        });
+      }
+
+      const taskNotFound = () =>
+        replyError(request, reply, {
+          ...entity,
+          statusCode: 404,
+          message: 'Task not found',
+          action: 'task.assign_users.not_found',
+        });
+      const task = await tasksRepo.findNameAndProjectId(taskId.value);
+      if (!task) return taskNotFound();
+
+      let inserted: number | null;
+      try {
+        inserted = await withDbTransaction(async (tx) => {
+          // Use the same user lock as Users → Tasks so its expected snapshot sees concurrent additions.
+          if (!(await usersRepo.lockById(userId.value, tx))) return null;
+          const ineligible = await findIneligibleTaskAssigneeIds(request, [userId.value], tx);
+          if (ineligible.length) return null;
+          return tasksRepo.addManualAssignments(taskId.value, [userId.value], tx);
+        });
+      } catch (error) {
+        if (getForeignKeyViolation(error)) return taskNotFound();
+        throw error;
+      }
+      if (inserted === null) return badRequest(reply, 'User is not eligible for task assignment');
+      if (inserted > 0) {
+        await logAudit({
+          request,
+          ...entity,
+          action: 'task.users_assigned',
+          details: { targetLabel: task.name, counts: { users: inserted } },
+        });
+      }
+      return reply.code(204).send();
     },
   );
 

@@ -101,6 +101,8 @@ Quando una regola è verificata può eseguire una o più azioni: inviare notific
 
 Dal comando **Assegna Utenti** / **Gestisci Membri** nell'header della pagina di dettaglio gestisci chi è assegnato alla **commessa**. Per assegnare i membri a una **attività**, usa l'azione nella colonna **Azioni** della tabella **Attività della Commessa** (stessa azione disponibile anche nella vista Attività). L'accesso a queste finestre è governato dal permesso **Assegnazioni Progetto**: l'azione **View** consente di aprire le assegnazioni di qualsiasi commessa o attività indipendentemente dalla propria appartenenza, mentre **Update** consente di modificarle. I permessi di modifica delle attività non autorizzano la gestione delle assegnazioni. Manager e Top Manager dispongono di entrambi i permessi di assegnazione per impostazione predefinita, quindi possono gestire le assegnazioni anche quando non sono membri della commessa o dell'attività. Per le attività, il server accetta soltanto utenti abilitati, visibili a chi esegue la modifica e idonei all'assegnazione; utenti disabilitati, Top Manager e utenti con il solo ruolo Admin vengono rifiutati anche nelle richieste API dirette.
 
+Da **Commesse → Attività**, apri l’attività e seleziona **Utenti** per vedere gli utenti associati che puoi visualizzare. Se puoi modificare le assegnazioni, scegli **Aggiungi**, seleziona un utente e conferma. L’associazione è subito visibile anche in **Utenti → Attività**.
+
 ## Competence Center
 
 I Competence Center collegano risorse, costi e assegnazioni. Sono utili per analisi HR e controllo economico delle commesse.

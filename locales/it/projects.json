@@ -553,6 +553,14 @@
   "tasks": {
     "title": "Attività",
     "subtitle": "Gestisci attività e assegnazioni",
+    "users": {
+      "detailsTab": "Dettagli",
+      "tab": "Utenti",
+      "empty": "Nessun utente associato.",
+      "noVisibleUsers": "Nessun utente associato visibile.",
+      "addUser": "Associa utente",
+      "addFailed": "Impossibile associare l’utente. Riprova."
+    },
     "addTask": "Aggiungi Attività",
     "editTask": "Modifica Attività",
     "taskDetails": "Dettagli Attività",
