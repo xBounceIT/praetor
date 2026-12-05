@@ -63,7 +63,11 @@ import { TABLE_CONTROL_BUTTON_CLASSNAME } from '../shared/tableControlStyles';
 import UserAssignmentModal from '../shared/UserAssignmentModal';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
 import { ProjectStatusInfoTooltip } from './ProjectStatusInfoTooltip';
-import { projectOfferOptions, projectOrderOptions } from './projectLinkOptions';
+import {
+  projectClientOptions,
+  projectOfferOptions,
+  projectOrderOptions,
+} from './projectLinkOptions';
 import {
   getProjectStatusBadgeType,
   getProjectStatusIcon,
@@ -348,6 +352,7 @@ const useProjectsController = ({
   const canViewCommissions = hasScopedActionPermission(permissions, 'projects.manage', 'view');
   const canViewTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'view');
   const canCreateProjects = hasScopedActionPermission(permissions, 'projects.manage', 'create');
+  const canCreateProjectsForAnyClient = hasPermission(permissions, 'projects.manage_all.create');
   const canUpdateProjects = hasScopedActionPermission(permissions, 'projects.manage', 'update');
   const canDeleteProjects = hasScopedActionPermission(permissions, 'projects.manage', 'delete');
   const canManageAssignments = hasPermission(
@@ -652,12 +657,19 @@ const useProjectsController = ({
     translatedStatusOptions.find((option) => option.id === (value ?? LEGACY_PROJECT_STATUS))
       ?.name ?? '-';
 
-  const clientOptions = includeSelectedOption(
-    clients.map((client) => ({ id: client.id, name: client.name })),
+  // Project-wide creation permits customers outside the CRM assignment list.
+  const availableClientOptions = useMemo(
+    () => projectClientOptions(clients, canCreateProjectsForAnyClient ? orders : []),
+    [canCreateProjectsForAnyClient, clients, orders],
+  );
+  const selectedClientOptions = includeSelectedOption(
+    availableClientOptions,
     initialOrder?.clientId === clientId ? clientId : undefined,
     initialOrder?.clientName,
   );
-  if (clientId) clientOptions.unshift({ id: '', name: t('projects:projects.clearClient') });
+  const clientOptions = clientId
+    ? [{ id: '', name: t('projects:projects.clearClient') }, ...selectedClientOptions]
+    : selectedClientOptions;
   const orderOptions = projectOrderOptions(orders, clientId);
   const offerOptions = projectOfferOptions(
     offers,

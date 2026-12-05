@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import {
+  projectClientOptions,
   projectOfferOptions,
   projectOrderOptions,
 } from '../../../components/projects/projectLinkOptions';
@@ -17,6 +18,22 @@ const offer = (id: string, clientId: string, status: ClientOffer['status']) => (
   clientId,
   clientName: clientId,
   status,
+});
+
+test('job customer options retain CRM labels and add distinct customers from confirmed orders', () => {
+  const clients = [
+    { id: 'a', name: 'Amber CRM' },
+    { id: 'empty', name: 'No orders' },
+  ];
+  const orders = [
+    order('a-confirmed', 'a', 'confirmed'),
+    order('b-confirmed', 'b', 'confirmed'),
+    order('b-extra', 'b', 'confirmed'),
+    order('c-draft', 'c', 'draft'),
+  ];
+
+  expect(projectClientOptions(clients, orders)).toEqual([...clients, { id: 'b', name: 'b' }]);
+  expect(projectClientOptions(clients, [])).toEqual(clients);
 });
 
 test('job order options require the customer and keep confirmed-only eligibility', () => {

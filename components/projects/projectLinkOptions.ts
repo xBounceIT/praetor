@@ -1,13 +1,24 @@
-import type { ClientOffer, ClientsOrder } from '../../types';
+import type { Client, ClientOffer, ClientsOrder } from '../../types';
 import { formatDocumentCode } from '../../utils/document-code';
+
+type ProjectOrder = Pick<ClientsOrder, 'id' | 'clientId' | 'clientName' | 'status'>;
 
 export const formatProjectOrderId = (id: string) => `#${id.replace('co-', '')}`;
 
-export const projectOrderOptions = (
-  orders: Pick<ClientsOrder, 'id' | 'clientId' | 'clientName' | 'status'>[],
-  clientId: string,
-  selectedId = '',
-) =>
+export const projectClientOptions = (
+  clients: readonly Pick<Client, 'id' | 'name'>[],
+  orders: readonly ProjectOrder[],
+) => {
+  const namesById = new Map(clients.map(({ id, name }) => [id, name]));
+  for (const order of orders) {
+    if (order.status === 'confirmed' && !namesById.has(order.clientId)) {
+      namesById.set(order.clientId, order.clientName);
+    }
+  }
+  return Array.from(namesById, ([id, name]) => ({ id, name }));
+};
+
+export const projectOrderOptions = (orders: ProjectOrder[], clientId: string, selectedId = '') =>
   orders.flatMap((order) =>
     clientId &&
     order.clientId === clientId &&
