@@ -164,6 +164,27 @@ export const listForUser = async (userId: string, exec: DbExecutor = db): Promis
   return rows.map(mapRawRow);
 };
 
+export const countByLinkedOrder = async (
+  assignedUserId: string | null,
+  exec: DbExecutor = db,
+): Promise<Map<string, number>> => {
+  const assignmentScope =
+    assignedUserId === null
+      ? sql``
+      : sql`AND EXISTS (
+          SELECT 1 FROM user_projects up
+           WHERE up.project_id = p.id AND up.user_id = ${assignedUserId}
+        )`;
+  const rows = await executeRows<{ orderId: string; count: number }>(
+    exec,
+    sql`SELECT p.order_id AS "orderId", COUNT(*)::integer AS count
+          FROM projects p
+         WHERE p.order_id IS NOT NULL ${assignmentScope}
+         GROUP BY p.order_id`,
+  );
+  return new Map(rows.map(({ orderId, count }) => [orderId, count]));
+};
+
 /**
  * Returns only the project fields used to derive RIL order codes. Keeping this query separate
  * avoids the task billing subqueries and the full project payload required by project screens.

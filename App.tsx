@@ -125,7 +125,7 @@ import type {
   View,
   WorkUnit,
 } from './types';
-import { clearAuthScopedState } from './utils/authScopedState';
+import { bindAuthScopedSetter, clearAuthScopedState } from './utils/authScopedState';
 import { ensureClientOfferAvailable } from './utils/clientOfferNavigation';
 import { formatDateOnlyForLocale, getLocalDateString } from './utils/date';
 import { getTechnicalDocsViewFromPathname } from './utils/docsRoutes';
@@ -1332,10 +1332,6 @@ const useAppContentController = () => {
     (value) => dispatchModuleState({ type: 'set', key: 'clientOffers', value }),
     [],
   );
-  const setClientsOrders = useCallback<React.Dispatch<React.SetStateAction<ClientsOrder[]>>>(
-    (value) => dispatchModuleState({ type: 'set', key: 'clientsOrders', value }),
-    [],
-  );
   const setInvoices = useCallback<React.Dispatch<React.SetStateAction<Invoice[]>>>(
     (value) => dispatchModuleState({ type: 'set', key: 'invoices', value }),
     [],
@@ -1739,6 +1735,18 @@ const useAppContentController = () => {
   useLayoutEffect(() => {
     currentUserRef.current = currentUser;
   }, [currentUser]);
+
+  // Order refreshes can finish after a role switch. Their project counts belong to the old role.
+  const setClientsOrders = useMemo(
+    () =>
+      bindAuthScopedSetter(
+        currentUserRef,
+        currentUser,
+        (value: React.SetStateAction<ClientsOrder[]>) =>
+          dispatchModuleState({ type: 'set', key: 'clientsOrders', value }),
+      ),
+    [currentUser],
+  );
 
   // The inactivity timer is global session state, so load its admin policy once per
   // authenticated session instead of depending on whichever module datasets happen to run.
@@ -4268,7 +4276,13 @@ const AccountingRoutes: React.FC<{ controller: AuthenticatedAppContentController
             onUpdateClientsOrder={handleUpdateClientsOrder}
             onDeleteClientsOrder={handleDeleteClientsOrder}
             onOrderRestored={(restored) => {
-              setClientsOrders((prev) => prev.map((o) => (o.id === restored.id ? restored : o)));
+              setClientsOrders((prev) =>
+                prev.map((o) =>
+                  o.id === restored.id
+                    ? { ...restored, linkedProjectCount: o.linkedProjectCount }
+                    : o,
+                ),
+              );
             }}
             currency={generalSettings.currency}
             canViewInternalListing={hasViewAccess(

@@ -48,6 +48,7 @@
     "total": "Totale",
     "margin": "Margine",
     "orderNumber": "Numero ordine",
+    "linkedProjects": "Commesse",
     "supplierOrderColumn": "Ordine fornitore",
     "noSupplierOrder": "Nessun ordine fornitore",
     "openSupplierOrderInNewTab": "Apri l'ordine fornitore in una nuova scheda",

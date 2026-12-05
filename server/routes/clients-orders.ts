@@ -6,6 +6,7 @@ import * as clientsOrdersRepo from '../repositories/clientsOrdersRepo.ts';
 import * as clientsRepo from '../repositories/clientsRepo.ts';
 import * as orderVersionsRepo from '../repositories/orderVersionsRepo.ts';
 import * as productsRepo from '../repositories/productsRepo.ts';
+import * as projectsRepo from '../repositories/projectsRepo.ts';
 import * as supplierQuotesRepo from '../repositories/supplierQuotesRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import {
@@ -32,7 +33,7 @@ import { type DurationUnit, defaultDurationMonthsForUnit } from '../utils/durati
 import { normalizeNullableNumber, normalizeNullableString } from '../utils/normalize.ts';
 import { generatePrefixedId, ITEM_ID_PREFIXES } from '../utils/order-ids.ts';
 import { requirePathSegment } from '../utils/path-segments.ts';
-import { requestHasPermission } from '../utils/permissions.ts';
+import { canViewProjectDetails, requestHasPermission } from '../utils/permissions.ts';
 import {
   inheritPricingSemanticsVersions,
   LEGACY_PRICING_SEMANTICS_VERSION,
@@ -747,15 +748,35 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['clients-orders'],
         summary: 'List client orders',
         response: {
-          200: { type: 'array', items: clientOrderSchema },
+          200: {
+            type: 'array',
+            items: {
+              ...clientOrderSchema,
+              properties: {
+                ...clientOrderSchema.properties,
+                linkedProjectCount: {
+                  type: 'integer',
+                  minimum: 0,
+                  description: 'Number of projects whose link to this order the caller can view.',
+                },
+              },
+              required: [...clientOrderSchema.required, 'linkedProjectCount'],
+            },
+          },
           ...standardRateLimitedErrorResponses,
         },
       },
     },
-    async (_request: FastifyRequest, _reply: FastifyReply) => {
-      const [orders, items] = await Promise.all([
+    async (request: FastifyRequest, _reply: FastifyReply) => {
+      const user = request.user;
+      const [orders, items, projectCounts] = await Promise.all([
         clientsOrdersRepo.listAll(),
         clientsOrdersRepo.listAllItems(),
+        user && canViewProjectDetails(user.permissions)
+          ? projectsRepo.countByLinkedOrder(
+              requestHasPermission(request, 'projects.manage_all.view') ? null : user.id,
+            )
+          : undefined,
       ]);
 
       const itemsByOrder = new Map<string, clientsOrdersRepo.ClientOrderItem[]>();
@@ -767,6 +788,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       return orders.map((order) => ({
         ...order,
         items: itemsByOrder.get(order.id) ?? [],
+        linkedProjectCount: projectCounts?.get(order.id) ?? 0,
       }));
     },
   );

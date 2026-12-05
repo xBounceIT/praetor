@@ -18,6 +18,7 @@ import {
   projects,
   rolePermissions,
   roles,
+  sales,
   tasks,
   timeEntries,
   userClients,
@@ -39,6 +40,7 @@ const reviewerId = `${prefix}-reviewer`;
 const clientId = `${prefix}-client`;
 const projectId = `${prefix}-project`;
 const taskId = `${prefix}-task`;
+const orderIds = [`${prefix}-order-zero`, `${prefix}-order-one`, `${prefix}-order-many`];
 const password = 'Fixture password for disposable database only';
 const adminEmail = 'admin@auth-contract.test';
 const bootstrapEnv = { BOOTSTRAP_ADMIN_EMAIL: adminEmail, BOOTSTRAP_ADMIN_PASSWORD: password };
@@ -107,10 +109,15 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         { roleId: memberRole, permission: 'notifications.view' },
         { roleId: memberRole, permission: 'timesheets.tracker.create' },
         { roleId: memberRole, permission: 'timesheets.tracker.update' },
+        { roleId: memberRole, permission: 'accounting.clients_orders.view' },
+        { roleId: memberRole, permission: 'projects.manage.view' },
+        { roleId: memberRole, permission: 'projects.details.view' },
         { roleId: reviewerRole, permission: 'timesheets.tracker_all.view' },
         { roleId: reviewerRole, permission: 'administration.user_management.view' },
         { roleId: reviewerRole, permission: 'administration.user_management_all.view' },
         { roleId: reviewerRole, permission: 'reports.cost.view' },
+        { roleId: reviewerRole, permission: 'accounting.clients_orders.view' },
+        { roleId: reviewerRole, permission: 'projects.manage_all.view' },
       ]);
       await tx.insert(users).values([
         {
@@ -148,9 +155,33 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         name: entry.projectName,
         status: 'in_corso',
       });
+      await tx.insert(sales).values(
+        orderIds.map((id) => ({
+          id,
+          clientId,
+          clientName: entry.clientName,
+          status: 'confirmed',
+        })),
+      );
+      const assignedProjectId = `${prefix}-linked-assigned`;
+      await tx.insert(projects).values([
+        { id: `${prefix}-linked-one`, clientId, name: 'Unassigned project', orderId: orderIds[1] },
+        { id: assignedProjectId, clientId, name: 'Assigned project', orderId: orderIds[2] },
+        {
+          id: `${prefix}-linked-archived`,
+          clientId,
+          name: 'Archived project',
+          orderId: orderIds[2],
+          isDisabled: true,
+        },
+      ]);
       await tx.insert(tasks).values({ id: taskId, projectId, name: entry.task });
       await tx.insert(userClients).values({ userId: ownerId, clientId });
-      await tx.insert(userProjects).values({ userId: ownerId, projectId });
+      await tx.insert(userProjects).values([
+        { userId: ownerId, projectId },
+        { userId: ownerId, projectId: assignedProjectId },
+        { userId: reviewerId, projectId: assignedProjectId },
+      ]);
       await tx.insert(userTasks).values({ userId: ownerId, taskId });
     });
     fixtureReady = true;
@@ -170,6 +201,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           await tx.delete(users).where(inArray(users.id, fixtureUserIds));
           if (bootstrapResults.includes(true)) await tx.delete(authBootstrap);
 
+          await tx.delete(sales).where(inArray(sales.id, orderIds));
           await tx.delete(clients).where(eq(clients.id, clientId));
           await tx.delete(roles).where(inArray(roles.id, [memberRole, reviewerRole]));
         });
@@ -272,6 +304,34 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     );
     const audit = await db.select().from(auditLogs).where(eq(auditLogs.userId, ownerId));
     expect(audit).toContainEqual(expect.objectContaining({ action: 'user.login' }));
+  });
+
+  test('lists direct project links per order according to project detail and assignment access', async () => {
+    const path = '/api/clients-orders';
+    expect((await request(path)).status).toBe(401);
+    const countsByOrder = async (headers: { cookie: string }) => {
+      const response = await request<{ id: string; linkedProjectCount: number }[]>(path, {
+        headers,
+      });
+      expect(response.status).toBe(200);
+      return orderIds.map(
+        (orderId) => response.body.find((order) => order.id === orderId)?.linkedProjectCount,
+      );
+    };
+    expect(await countsByOrder(await signIn(ownerId))).toEqual([0, 0, 1]);
+    const reviewer = await signIn(reviewerId);
+    expect(await countsByOrder(reviewer)).toEqual([0, 0, 0]);
+    const permission = 'projects.details.view';
+    await db.insert(rolePermissions).values({ roleId: reviewerRole, permission });
+    try {
+      expect(await countsByOrder(reviewer)).toEqual([0, 1, 2]);
+    } finally {
+      await db
+        .delete(rolePermissions)
+        .where(
+          and(eq(rolePermissions.roleId, reviewerRole), eq(rolePermissions.permission, permission)),
+        );
+    }
   });
 
   test('persists duplicate-key entries, scopes reads, and protects cost reporting and writes', async () => {
