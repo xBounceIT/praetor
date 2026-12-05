@@ -91,6 +91,7 @@ import { ProjectStatusInfoTooltip } from './ProjectStatusInfoTooltip';
 import ProjectTasksTable from './ProjectTasksTable';
 import {
   formatProjectOrderId,
+  projectClientOptions,
   projectOfferOptions,
   projectOrderOptions,
 } from './projectLinkOptions';
@@ -351,6 +352,7 @@ const useProjectDetailController = ({
   const currentUserId = useCurrentUserId();
 
   const canUpdateProjects = hasScopedActionPermission(permissions, 'projects.manage', 'update');
+  const canUpdateProjectsForAnyClient = hasPermission(permissions, 'projects.manage_all.update');
   const canDeleteProjects = hasScopedActionPermission(permissions, 'projects.manage', 'delete');
   const canCreateTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'create');
   const canUpdateTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'update');
@@ -841,8 +843,13 @@ const useProjectDetailController = ({
     return { rows, avg };
   }, [entries, i18n.language]);
 
-  const clientOptions = clients.map((client) => ({ id: client.id, name: client.name }));
-  if (clientId) clientOptions.unshift({ id: '', name: t('projects:projects.clearClient') });
+  const availableClientOptions = useMemo(
+    () => projectClientOptions(clients, canUpdateProjectsForAnyClient ? orders : []),
+    [canUpdateProjectsForAnyClient, clients, orders],
+  );
+  const clientOptions = clientId
+    ? [{ id: '', name: t('projects:projects.clearClient') }, ...availableClientOptions]
+    : availableClientOptions;
   const orderOptions = projectOrderOptions(orders, clientId, orderId);
   const offerOptions = projectOfferOptions(
     offers,
