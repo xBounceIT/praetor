@@ -99,7 +99,7 @@ Puoi allegare i file del fornitore (**xlsx**, **pdf** o **docx**, fino a 10 MB c
 
 Gli ordini clienti e fornitori consolidano le informazioni operative. Prima di confermare, verifica anagrafica, righe, sconti, condizioni di pagamento e collegamenti con documenti precedenti.
 
-Nella tabella degli ordini clienti, **Commesse collegate** indica quante commesse sono collegate direttamente a ciascun ordine e visibili con i permessi del tuo ruolo. La colonna mostra **0** quando non ci sono collegamenti visibili.
+In **Ordini Clienti**, la colonna **Commesse** mostra quante commesse collegate a ciascun ordine puoi vedere. Se non ci sono commesse visibili, mostra **0**.
 
 Un ordine di vendita creato automaticamente da un'offerta accettata nasce in stato **Bozza**: righe, sconti, note e condizioni di pagamento restano modificabili, mentre il **cliente** deve coincidere con quello dell'offerta collegata e non può essere sostituito. Dopo la conferma mantiene bloccati anche il **codice ordine**, mentre righe, sconti, note e condizioni di pagamento restano modificabili. Un ordine **Rifiutato** resta invece completamente in sola lettura.
 

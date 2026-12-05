@@ -99,7 +99,7 @@ You can attach the supplier's files (**xlsx**, **pdf**, or **docx**, up to 10 MB
 
 Customer and supplier orders consolidate operational information. Before confirming, check the record, rows, discounts, payment terms, and links to previous documents.
 
-In the customer orders table, **Linked projects** counts the projects directly linked to each order that your role allows you to see. The column shows **0** when there are no visible links.
+In **Client's Orders**, the **Jobs** column shows how many jobs linked to each order you can see. If there are no visible jobs, it shows **0**.
 
 A sale order created automatically from an accepted offer starts as a **Draft**: rows, discounts, notes, and payment terms remain editable, while its **client** must match the linked offer and cannot be replaced. After confirmation, the **order code** also stays locked while rows, discounts, notes, and payment terms remain editable. A **Denied** order remains fully read-only.
 
