@@ -47,6 +47,8 @@ Le viste condivise sono gestite dagli endpoint `GET/POST/PUT/DELETE /api/views/*
 
 In **Impostazioni → Preferenze**, scegli **Righe per pagina predefinite** per applicare 5, 10, 20 o 50 righe alle tabelle in cui non hai scelto il numero di righe per pagina. La scelta viene salvata nel tuo account. Il numero che scegli nel piè di pagina di una tabella ha la precedenza per quella tabella nel browser in uso. Seleziona **Usa il valore predefinito di ogni tabella** per ripristinare i valori originali delle tabelle senza una scelta individuale.
 
+All’aggiornamento, Praetor ripristina la paginazione delle tabelle per cui il browser aveva salvato una scelta senza associarla a un account. Le scelte già associate al tuo account vengono conservate.
+
 Apri il menu in fondo alla barra laterale, dove compaiono il tuo nome e il tuo ruolo, per accedere alle impostazioni, consultare la documentazione, cambiare ruolo se hai più profili o uscire. Quando la barra laterale è compressa, apri lo stesso menu dall’avatar. Il pulsante nella parte superiore della barra laterale la comprime o la espande. Su uno schermo piccolo, aprila dal pulsante in alto a sinistra. Puoi cambiare lingua e tema dalle impostazioni.
 
 Se il logout dal server non può essere confermato, Praetor cancella comunque la sessione locale e mostra un avviso perché le altre sessioni Praetor e quella presso il provider di identità, se usato, potrebbero essere ancora attive. Prima di accedere di nuovo, chiudi il browser o esci direttamente dal provider, soprattutto su un dispositivo condiviso.

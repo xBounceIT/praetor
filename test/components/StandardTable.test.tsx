@@ -339,7 +339,7 @@ describe('<StandardTable />', () => {
         />
       </CurrentUserIdProvider>
     );
-    localStorage.setItem('praetor_table_rows_people', '25');
+    localStorage.setItem('praetor_table_rows_people:alice', '25');
     const { rerender } = render(tables('alice', null));
     const sizes = () => screen.getAllByRole('combobox').map((trigger) => trigger.textContent);
     expect(sizes()).toEqual(['10', '5']);
@@ -357,14 +357,22 @@ describe('<StandardTable />', () => {
     expect(sizes()).toEqual(['50', '5']);
   });
 
-  test('retains explicit device overrides created before account settings existed', () => {
+  test('signed-in users ignore legacy overrides with no account identifier', () => {
     localStorage.setItem('praetor_table_rows_people', '50');
-    render(
-      <CurrentUserIdProvider userId="alice" defaultTableRowsPerPage={20}>
+    localStorage.setItem('praetor_table_rows_people:alice', '10');
+    const people = (userId: string, preference: TablePageSize | null) => (
+      <CurrentUserIdProvider userId={userId} defaultTableRowsPerPage={preference}>
         <StandardTable title="People" data={sampleRows} columns={sampleColumns} />
-      </CurrentUserIdProvider>,
+      </CurrentUserIdProvider>
     );
-    expect(screen.getByRole('combobox')).toHaveTextContent('50');
+    const { rerender } = render(people('alice', 20));
+    expect(screen.getByRole('combobox')).toHaveTextContent('10');
+
+    rerender(people('bob', null));
+    expect(screen.getByRole('combobox')).toHaveTextContent('10');
+    rerender(people('bob', 5));
+    expect(screen.getByRole('combobox')).toHaveTextContent('5');
+    expect(localStorage.getItem('praetor_table_rows_people:bob')).toBeNull();
   });
 
   test('persistenceKey isolates rows, widths, and saved views while migrating its legacy font', async () => {

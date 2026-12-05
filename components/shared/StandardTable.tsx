@@ -1171,14 +1171,10 @@ const useStandardTableController = <T extends object>({
   const storageIdentity = persistenceKey ?? title;
   const userId = useContext(CurrentUserIdContext);
   const preferredRowsPerPage = useContext(TablePageSizeContext);
-  const legacyRowsKey = getStorageKey(storageIdentity, STORAGE_SUFFIX.rows);
-  const rowsKey = userId ? `${legacyRowsKey}:${encodeURIComponent(userId)}` : legacyRowsKey;
-  // Legacy overrides were saved for the browser without an account identifier.
-  // Keep reading them for compatibility, but write signed-in changes to the user's key.
-  const savedRowsPerPage = useMemo(
-    () => readRowsPerPageOverride(rowsKey) ?? readRowsPerPageOverride(legacyRowsKey),
-    [rowsKey, legacyRowsKey],
-  );
+  const baseRowsKey = getStorageKey(storageIdentity, STORAGE_SUFFIX.rows);
+  // An old browser-wide value has no owner, so signed-in users only read their own key.
+  const rowsKey = userId ? `${baseRowsKey}:${encodeURIComponent(userId)}` : baseRowsKey;
+  const savedRowsPerPage = useMemo(() => readRowsPerPageOverride(rowsKey), [rowsKey]);
   const isServerBacked = viewKey != null;
   const hasResolvedColumns = columns !== undefined;
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
