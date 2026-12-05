@@ -17,6 +17,9 @@
       "revenue": "Fatturato (M€)",
       "contactName": "Nome Contatto",
       "address": "Indirizzo",
+      "streetNumber": "Civico",
+      "postalCode": "CAP",
+      "city": "Comune",
       "description": "Descrizione",
       "atecoCode": "Codice Ateco",
       "website": "Sito Web"

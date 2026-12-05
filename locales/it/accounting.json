@@ -159,6 +159,7 @@
     "noQuoteLink": "Nessun preventivo collegato",
     "paymentTerms": "Termini di Pagamento",
     "discount": "Sconto %",
+    "orderDiscount": "Sconto ordine",
     "status": "Stato",
     "total": "Totale",
     "notes": "Note",

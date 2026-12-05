@@ -12,6 +12,7 @@ import { formatNumber } from '../../utils/numbers';
 import { hasScopedActionPermission } from '../../utils/permissions';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import HeaderAddButton from '../shared/HeaderAddButton';
+import { optionalTextColumn } from '../shared/optionalTextColumn';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
 import UserAssignmentModal from '../shared/UserAssignmentModal';
@@ -414,6 +415,7 @@ const useTaskColumns = ({
           return <StatusBadge type="active" label={t('projects:projects.statusActive')} />;
         },
       },
+      optionalTextColumn<ProjectTask>(t('common:labels.notes'), 'notes'),
       {
         header: t('projects.tableHeaders.actions'),
         id: 'actions',

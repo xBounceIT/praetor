@@ -40,6 +40,7 @@ import {
   ModalHeader,
   ModalTitle,
 } from '../shared/ModalLayout';
+import { optionalTextColumn } from '../shared/optionalTextColumn';
 import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
@@ -740,6 +741,7 @@ const useResalesController = ({
             <span className="text-xs text-muted-foreground">-</span>
           ),
       },
+      optionalTextColumn<Resale>(t('common:labels.notes'), 'notes'),
       {
         id: 'actions',
         header: t('common:labels.actions'),

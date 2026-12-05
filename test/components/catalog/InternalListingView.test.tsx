@@ -80,13 +80,13 @@ afterEach(() => {
 const PRODUCTS_VIEWS_KEY = 'praetor_table_customviews_crm_internallisting_title';
 const PRODUCTS_ACTIVE_VIEW_KEY = 'praetor_table_activeview_crm_internallisting_title';
 
-describe('<InternalListingView /> productFilterId', () => {
-  const settleCatalogLoad = async () => {
-    await act(async () => {
-      await Promise.resolve();
-    });
-  };
+const settleCatalogLoad = async () => {
+  await act(async () => {
+    await Promise.resolve();
+  });
+};
 
+describe('<InternalListingView /> productFilterId', () => {
   test('shows every product when no filter is supplied', async () => {
     render(<InternalListingView {...baseProps} products={products} />);
     await settleCatalogLoad();
@@ -191,7 +191,46 @@ describe('<InternalListingView /> productFilterId', () => {
   });
 });
 
-describe('<InternalListingView /> product type badges', () => {
+describe('<InternalListingView /> product types', () => {
+  test('uses the same unit for prices and the selectable unit column', async () => {
+    productTypes = [
+      {
+        id: 'type-consulting',
+        name: 'consulting',
+        costUnit: 'hours',
+        productCount: 1,
+        categoryCount: 0,
+      },
+    ];
+    const user = userEvent.setup();
+    render(
+      <InternalListingView
+        {...baseProps}
+        products={[
+          buildProduct({ name: 'Consulting', type: 'consulting', costUnit: 'unit' }),
+          buildProduct({ id: 'prod-2', name: 'Legacy part', type: 'removed', costUnit: 'unit' }),
+        ]}
+      />,
+    );
+    await settleCatalogLoad();
+    const consulting = screen.getByRole('row', { name: /Consulting/ });
+    expect(within(consulting).getAllByText(/EUR \/ crm:internalListing.hour/)).toHaveLength(2);
+
+    await user.click(screen.getByRole('button', { name: 'table.columnSettings' }));
+    const units = screen.getByRole('menuitemcheckbox', {
+      name: 'crm:internalListing.unitOfMeasure',
+    });
+    expect(units).toHaveAttribute('aria-checked', 'false');
+    await user.click(units);
+    await user.keyboard('{Escape}');
+
+    expect(
+      within(consulting).getByRole('cell', { name: 'crm:internalListing.hour' }),
+    ).toBeVisible();
+    const legacy = screen.getByRole('row', { name: /Legacy part/ });
+    expect(within(legacy).getByRole('cell', { name: 'crm:internalListing.unit' })).toBeVisible();
+  });
+
   test('renders user-managed product types with a generic badge', async () => {
     productTypes = [
       {
@@ -209,9 +248,7 @@ describe('<InternalListingView /> product type badges', () => {
         products={[buildProduct({ name: 'Server Rack', type: 'hardware' })]}
       />,
     );
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await settleCatalogLoad();
 
     const productTypeBadge = screen
       .getByText('Hardware')

@@ -86,6 +86,7 @@
     "selectOffer": "Select Offer...",
     "noOfferLinked": "No offer linked",
     "projectRevenue": "Job revenue",
+    "plannedRevenue": "Planned revenue",
     "revenueFromActivities": "Computed from the sum of activity total revenues.",
     "revenueManualHint": "Enter the expected job revenue.",
     "projectTasks": "Job Tasks",

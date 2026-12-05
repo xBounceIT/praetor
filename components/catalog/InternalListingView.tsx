@@ -36,6 +36,7 @@ import {
   ModalHeader,
   ModalTitle,
 } from '../shared/ModalLayout';
+import { optionalTextColumn } from '../shared/optionalTextColumn';
 import SelectControl, { type Option } from '../shared/SelectControl';
 import StandardTable from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
@@ -262,6 +263,11 @@ const useInternalListingController = ({
     isSavingSubcategory,
     formData,
   } = state;
+
+  const costUnitByProductType = useMemo(
+    () => new Map(productTypes.map(({ name, costUnit }) => [name, costUnit])),
+    [productTypes],
+  );
 
   // Mirror of formData for stable useCallback closures that previously read the
   // latest value via setFormData((prev) => ...). Keeps callback identities stable
@@ -961,6 +967,7 @@ const useInternalListingController = ({
     categoryError,
     categoryOptions,
     confirmDelete,
+    costUnitByProductType,
     currency,
     dispatch,
     editingCategory,
@@ -2118,6 +2125,13 @@ const getInternalListingProductColumns = (controller: InternalListingController)
       </span>
     ),
   },
+  optionalTextColumn<Product>(controller.t('common:labels.description'), 'description'),
+  {
+    header: controller.t('crm:internalListing.unitOfMeasure'),
+    id: 'costUnit',
+    accessorFn: (row: Product) => getInternalListingUnitLabel(controller, row),
+    defaultHidden: true,
+  },
   {
     header: controller.t('common:labels.status'),
     accessorKey: 'isDisabled' as const,
@@ -2149,23 +2163,21 @@ const getInternalListingProductColumns = (controller: InternalListingController)
   },
 ];
 
+const getInternalListingUnitLabel = (controller: InternalListingController, product: Product) =>
+  (controller.costUnitByProductType.get(product.type) ?? product.costUnit) === 'hours'
+    ? controller.t('crm:internalListing.hour')
+    : controller.t('crm:internalListing.unit');
+
 const InternalListingCurrencyCell: React.FC<{
   controller: InternalListingController;
   product: Product;
   value: unknown;
-}> = ({ controller, product, value }) => {
-  const typeData = controller.productTypes.find((type) => type.name === product.type);
-  const costUnit = typeData?.costUnit || product.costUnit || 'unit';
-
-  return (
-    <span className="text-sm font-semibold text-zinc-700">
-      {formatDecimal(Number(value))} {controller.currency} /{' '}
-      {costUnit === 'hours'
-        ? controller.t('crm:internalListing.hour')
-        : controller.t('crm:internalListing.unit')}
-    </span>
-  );
-};
+}> = ({ controller, product, value }) => (
+  <span className="text-sm font-semibold text-zinc-700">
+    {formatDecimal(Number(value))} {controller.currency} /{' '}
+    {getInternalListingUnitLabel(controller, product)}
+  </span>
+);
 
 const renderInternalListingProductActions = (
   controller: InternalListingController,

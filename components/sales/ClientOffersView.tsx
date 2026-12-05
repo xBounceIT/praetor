@@ -103,6 +103,7 @@ import {
 } from '../shared/ModalLayout';
 import { ModalReadOnlyStatusBanner } from '../shared/ModalReadOnlyStatusBanner';
 import { ModalRestoreToDraftButton } from '../shared/ModalRestoreToDraftButton';
+import { optionalTextColumn } from '../shared/optionalTextColumn';
 import QuickViewLinkButton from '../shared/QuickViewLinkButton';
 import SelectControl from '../shared/SelectControl';
 import StaleSupplierDataButton from '../shared/StaleSupplierDataButton';
@@ -846,6 +847,17 @@ const useClientOffersController = ({
       accessorKey: 'linkedQuoteId',
       filterParents: ['clientName'],
       hidden: true,
+    },
+    optionalTextColumn<ClientOffer>(t('common:labels.notes'), 'notes'),
+    {
+      header: t('sales:clientOffers.expirationDate'),
+      accessorKey: 'expirationDate',
+      defaultHidden: true,
+      disableFiltering: true,
+      className: 'whitespace-nowrap',
+      filterFormat: (value) => formatDateOnlyForLocale(String(value), i18n.language),
+      cell: ({ row }) =>
+        row.expirationDate ? formatDateOnlyForLocale(row.expirationDate, i18n.language) : '—',
     },
     {
       header: t('sales:clientOffers.actionsColumn', { defaultValue: 'Actions' }),

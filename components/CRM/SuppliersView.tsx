@@ -40,6 +40,7 @@ import {
   ModalHeader,
   ModalTitle,
 } from '../shared/ModalLayout';
+import { optionalTextColumn } from '../shared/optionalTextColumn';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
 import {
@@ -664,6 +665,7 @@ type SuppliersTableProps = {
   suppliers: Supplier[];
   supplierOrders: SupplierSaleOrder[];
   currency: string;
+  canViewSupplierDetails: boolean;
   canUpdateSuppliers: boolean;
   canDeleteSuppliers: boolean;
   onEditSupplier: (supplier: Supplier) => void;
@@ -675,6 +677,7 @@ const SuppliersTable: React.FC<SuppliersTableProps> = ({
   suppliers,
   supplierOrders,
   currency,
+  canViewSupplierDetails,
   canUpdateSuppliers,
   canDeleteSuppliers,
   onEditSupplier,
@@ -753,6 +756,13 @@ const SuppliersTable: React.FC<SuppliersTableProps> = ({
           <span className="font-mono text-xs text-zinc-400">{row.taxCode || '-'}</span>
         ),
       },
+      ...(canViewSupplierDetails
+        ? [
+            optionalTextColumn<Supplier>(t('crm:suppliers.address'), 'address'),
+            optionalTextColumn<Supplier>(t('crm:suppliers.paymentTerms'), 'paymentTerms'),
+            optionalTextColumn<Supplier>(t('crm:suppliers.notes'), 'notes'),
+          ]
+        : []),
       {
         header: t('crm:suppliers.tableHeaders.totalOrders'),
         id: 'totalOrders',
@@ -849,6 +859,7 @@ const SuppliersTable: React.FC<SuppliersTableProps> = ({
     ],
     [
       t,
+      canViewSupplierDetails,
       canUpdateSuppliers,
       canDeleteSuppliers,
       onStatusUpdate,
@@ -1138,6 +1149,7 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
         suppliers={suppliers}
         supplierOrders={supplierOrders}
         currency={currency}
+        canViewSupplierDetails={hasPermission(permissions, 'crm.suppliers_all.view')}
         canUpdateSuppliers={canUpdateSuppliers}
         canDeleteSuppliers={canDeleteSuppliers}
         onEditSupplier={openEditModal}

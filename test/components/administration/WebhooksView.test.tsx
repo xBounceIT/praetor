@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { Webhook, WebhookPayload } from '../../../types';
 import { resolveAuthFieldsForType, resolveSecretForPayload } from '../../../utils/webhookPayload';
 import { installI18nMock } from '../../helpers/i18n';
@@ -85,6 +86,24 @@ describe('<WebhooksView />', () => {
     expect(screen.getByText('https://hooks.slack.com/x')).toBeDefined();
   });
 
+  test('offers the description as a column without listing credential fields', async () => {
+    listMock.mockResolvedValue([{ ...SAMPLE, description: 'Synthetic notifications' }]);
+    render(<WebhooksView permissions={FULL_PERMS} />);
+    await screen.findByText('Slack hook');
+
+    expect(screen.queryByRole('columnheader', { name: /webhooks.fields.description/ })).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'table.columnSettings' }));
+    expect(screen.getAllByRole('menuitemcheckbox')).toHaveLength(6);
+    await user.click(
+      screen.getByRole('menuitemcheckbox', {
+        name: 'administration:webhooks.fields.description',
+      }),
+    );
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('columnheader', { name: /webhooks.fields.description/ })).toBeVisible();
+  });
+
   test('shows the empty state when there are no webhooks', async () => {
     listMock.mockResolvedValue([]);
     render(<WebhooksView permissions={FULL_PERMS} />);
@@ -144,18 +163,22 @@ describe('<WebhooksView />', () => {
     await screen.findByText('Slack hook');
 
     expect(screen.queryByText('administration:webhooks.createWebhook')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'common:buttons.edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'common:buttons.delete' })).toBeNull();
   });
 
-  test('exposes edit and delete row actions when permitted', async () => {
+  test('keeps edit and delete directly available on the row', async () => {
     listMock.mockResolvedValue([SAMPLE]);
     render(<WebhooksView permissions={FULL_PERMS} />);
     await screen.findByText('Slack hook');
 
-    // Complements the gating test above (which asserts these are hidden without permission). The
-    // delete request itself is covered end-to-end by the backend route tests.
-    expect(screen.getByRole('button', { name: 'common:buttons.edit' })).toBeDefined();
-    expect(screen.getByRole('button', { name: 'common:buttons.delete' })).toBeDefined();
+    const user = userEvent.setup();
+    expect(screen.getByRole('button', { name: 'common:buttons.edit' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'common:buttons.delete' }));
+    expect(
+      screen.getByRole('dialog', { name: 'administration:webhooks.deleteWebhook' }),
+    ).toBeVisible();
+    expect(deleteMock).not.toHaveBeenCalled();
   });
 
   test('keeps a masked custom header without exposing or echoing its value', async () => {

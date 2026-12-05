@@ -131,6 +131,38 @@ describe('SuppliersView CRUD failure surfacing', () => {
   });
 });
 
+describe('<SuppliersView /> optional detail columns', () => {
+  for (const canViewDetails of [true, false]) {
+    test(`requires the full supplier view permission (granted: ${canViewDetails})`, async () => {
+      const user = userEvent.setup();
+      renderSuppliersView({
+        suppliers: [{ ...supplier, address: 'Via Test 1446', paymentTerms: '30 days net' }],
+        permissions: [canViewDetails ? 'crm.suppliers_all.view' : 'crm.suppliers.view'],
+      });
+
+      expect(screen.queryByRole('columnheader', { name: /crm:suppliers.address/ })).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'table.columnSettings' }));
+      const address = screen.queryByRole('menuitemcheckbox', { name: 'crm:suppliers.address' });
+
+      if (!canViewDetails) {
+        expect(address).toBeNull();
+        expect(screen.queryByText('Via Test 1446')).toBeNull();
+        return;
+      }
+
+      expect(address).toHaveAttribute('aria-checked', 'false');
+      if (!address) throw new Error('Address option is missing');
+      await user.click(address);
+      await user.keyboard('{Escape}');
+      expect(screen.getByRole('columnheader', { name: /crm:suppliers.address/ })).toBeVisible();
+      expect(screen.getByRole('cell', { name: 'Via Test 1446' })).toBeVisible();
+      expect(
+        screen.queryByRole('button', { name: 'table.filters crm:suppliers.address' }),
+      ).toBeNull();
+    });
+  }
+});
+
 describe('<SuppliersView /> bulk creation actions', () => {
   test('shows the split button with create permission', async () => {
     const user = userEvent.setup();
