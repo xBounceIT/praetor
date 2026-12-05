@@ -3,6 +3,7 @@ import {
   ALL_AUTH_SCOPED_KEYS,
   type AuthScopedStateKey,
   type AuthScopedStateResetters,
+  bindAuthScopedSetter,
   clearAuthScopedState,
 } from '../../utils/authScopedState';
 
@@ -44,6 +45,22 @@ const buildResetters = (recorder: (key: AuthScopedStateKey) => void): AuthScoped
 };
 
 describe('authScopedState', () => {
+  test('ignores writes from an earlier role and applies writes for the active role', () => {
+    const manager = { id: 'user', role: 'manager' };
+    const reviewer = { id: 'user', role: 'reviewer' };
+    const activeScope = { current: manager };
+    const setCount = mock((_count: number) => {});
+    const applyManagerCount = bindAuthScopedSetter(activeScope, manager, setCount);
+
+    applyManagerCount(3);
+    activeScope.current = reviewer;
+    const applyReviewerCount = bindAuthScopedSetter(activeScope, reviewer, setCount);
+    applyReviewerCount(0);
+    applyManagerCount(2);
+
+    expect(setCount.mock.calls).toEqual([[3], [0]]);
+  });
+
   describe('ALL_AUTH_SCOPED_KEYS', () => {
     test('contains exactly the keys in the AuthScopedStateKey union', () => {
       // If the union grows but the array doesn't (or vice versa), this fails.

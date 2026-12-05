@@ -80,3 +80,13 @@ export function clearAuthScopedState(resetters: AuthScopedStateResetters): void 
     resetters[key]();
   }
 }
+
+export function bindAuthScopedSetter<Scope, Value>(
+  activeScope: { readonly current: Scope },
+  scope: Scope,
+  set: (value: Value) => void,
+): (value: Value) => void {
+  return (value) => {
+    if (activeScope.current === scope) set(value);
+  };
+}
