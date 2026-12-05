@@ -9,6 +9,7 @@ import { DEFAULT_BILLING_FREQUENCY, DEFAULT_BILLING_TYPE } from '@/utils/billing
 import { tasksApi } from '../../services/api';
 import type { BillingFrequency, ProjectTask, StoredBillingType } from '../../types';
 import { formatNumber } from '../../utils/numbers';
+import { optionalTextColumn } from '../shared/optionalTextColumn';
 import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import { TABLE_CONTROL_BUTTON_CLASSNAME } from '../shared/tableControlStyles';
@@ -122,6 +123,7 @@ const useProjectTaskColumns = ({
           />
         ),
       },
+      optionalTextColumn<ProjectTask>(t('projects:tasks.description'), 'description'),
       {
         header: t('projects:projects.billingType'),
         id: 'billingType',

@@ -73,6 +73,7 @@ import {
   ModalTitle,
 } from '../shared/ModalLayout';
 import { ModalReadOnlyStatusBanner } from '../shared/ModalReadOnlyStatusBanner';
+import { optionalTextColumn } from '../shared/optionalTextColumn';
 import QuickViewLinkButton from '../shared/QuickViewLinkButton';
 import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
@@ -814,6 +815,7 @@ const useClientsOrdersController = ({
           </div>
         ),
       },
+      optionalTextColumn<ClientsOrder>(t('common:labels.notes'), 'notes'),
       {
         header: t('accounting:clientsOrders.actionsColumn'),
         id: 'actions',

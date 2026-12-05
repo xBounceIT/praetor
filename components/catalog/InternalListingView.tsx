@@ -36,6 +36,7 @@ import {
   ModalHeader,
   ModalTitle,
 } from '../shared/ModalLayout';
+import { optionalTextColumn } from '../shared/optionalTextColumn';
 import SelectControl, { type Option } from '../shared/SelectControl';
 import StandardTable from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
@@ -2117,6 +2118,18 @@ const getInternalListingProductColumns = (controller: InternalListingController)
         {formatDecimal(Number(value))} {controller.currency}
       </span>
     ),
+  },
+  optionalTextColumn<Product>(controller.t('common:labels.description'), 'description'),
+  {
+    header: controller.t('crm:internalListing.unitOfMeasure'),
+    id: 'costUnit',
+    accessorFn: (row: Product) => {
+      const type = controller.productTypes.find((type) => type.name === row.type);
+      return (type?.costUnit ?? row.costUnit) === 'hours'
+        ? controller.t('crm:internalListing.hour')
+        : controller.t('crm:internalListing.unit');
+    },
+    defaultHidden: true,
   },
   {
     header: controller.t('common:labels.status'),

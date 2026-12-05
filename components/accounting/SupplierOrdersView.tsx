@@ -23,6 +23,7 @@ import { createLineItemIndexResolver } from '../../utils/lineItemIndex';
 import {
   durationValueToMonths,
   formatDecimal,
+  formatDiscountValue,
   getDiscountedLineTotal,
   getDiscountedUnitPrice,
   getDocumentDiscountAmount,
@@ -54,6 +55,7 @@ import {
   ModalTitle,
 } from '../shared/ModalLayout';
 import { ModalReadOnlyStatusBanner } from '../shared/ModalReadOnlyStatusBanner';
+import { optionalTextColumn } from '../shared/optionalTextColumn';
 import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge, { type StatusType } from '../shared/StatusBadge';
@@ -598,6 +600,15 @@ const useSupplierOrdersController = ({
             />
           </div>
         ),
+      },
+      optionalTextColumn<SupplierSaleOrder>(t('common:labels.notes'), 'notes'),
+      {
+        header: t('accounting:supplierOrders.orderDiscount'),
+        id: 'globalDiscount',
+        accessorFn: (row) => formatDiscountValue(row.discount, row.discountType, currency),
+        defaultHidden: true,
+        disableSorting: true,
+        className: 'whitespace-nowrap',
       },
       {
         header: t('accounting:supplierOrders.actionsColumn'),

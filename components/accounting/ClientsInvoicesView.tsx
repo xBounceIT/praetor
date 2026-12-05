@@ -43,6 +43,7 @@ import {
   ModalHeader,
   ModalTitle,
 } from '../shared/ModalLayout';
+import { optionalTextColumn } from '../shared/optionalTextColumn';
 import QuickViewLinkButton from '../shared/QuickViewLinkButton';
 import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
@@ -618,6 +619,7 @@ const useClientsInvoicesController = ({
           />
         ),
       },
+      optionalTextColumn<Invoice>(t('common:labels.notes'), 'notes'),
       {
         header: t('accounting:clientsInvoices.actionsColumn'),
         id: 'actions',

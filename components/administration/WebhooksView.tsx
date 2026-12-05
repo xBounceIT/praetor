@@ -15,14 +15,6 @@ import {
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { webhooksApi } from '../../services/api/webhooks';
@@ -50,8 +42,10 @@ import {
   ModalHeader,
   ModalTitle,
 } from '../shared/ModalLayout';
+import { optionalTextColumn } from '../shared/optionalTextColumn';
 import SecretField from '../shared/SecretField';
 import SelectControl from '../shared/SelectControl';
+import StandardTable, { type Column } from '../shared/StandardTable';
 
 export interface WebhooksViewProps {
   permissions: string[];
@@ -290,81 +284,93 @@ const WebhooksTable: React.FC<{
 }> = ({ webhooks, showActions, canUpdate, canDelete, onEdit, onDelete }) => {
   const { t } = useTranslation(['common', 'administration']);
 
-  return (
-    <div className="overflow-hidden rounded-lg border border-border bg-card">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t('administration:webhooks.columns.name')}</TableHead>
-            <TableHead>{t('administration:webhooks.columns.url')}</TableHead>
-            <TableHead>{t('administration:webhooks.columns.method')}</TableHead>
-            <TableHead>{t('administration:webhooks.columns.auth')}</TableHead>
-            <TableHead>{t('administration:webhooks.columns.status')}</TableHead>
-            {showActions && (
-              <TableHead className="text-right">
-                {t('administration:webhooks.columns.actions')}
-              </TableHead>
-            )}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {webhooks.map((webhook) => (
-            <TableRow key={webhook.id}>
-              <TableCell>
-                <div className="font-medium text-foreground">{webhook.name}</div>
-                {webhook.description && (
-                  <div className="line-clamp-1 text-xs text-muted-foreground">
-                    {webhook.description}
-                  </div>
+  const columns: Column<Webhook>[] = [
+    {
+      header: t('administration:webhooks.columns.name'),
+      accessorKey: 'name',
+      cell: ({ row }) => (
+        <>
+          <div className="font-medium text-foreground">{row.name}</div>
+          {row.description && (
+            <div className="line-clamp-1 text-xs text-muted-foreground">{row.description}</div>
+          )}
+        </>
+      ),
+    },
+    {
+      header: t('administration:webhooks.columns.url'),
+      accessorKey: 'url',
+      minWidth: 180,
+      cell: ({ row }) => (
+        <span className="block truncate font-mono text-xs text-muted-foreground" title={row.url}>
+          {row.url}
+        </span>
+      ),
+    },
+    {
+      header: t('administration:webhooks.columns.method'),
+      accessorKey: 'httpMethod',
+      cell: ({ row }) => <Badge variant="outline">{row.httpMethod}</Badge>,
+    },
+    {
+      header: t('administration:webhooks.columns.auth'),
+      id: 'authType',
+      accessorFn: (row) => t(`administration:webhooks.authTypes.${row.authType}`),
+    },
+    {
+      header: t('administration:webhooks.columns.status'),
+      id: 'enabled',
+      accessorFn: (row) =>
+        row.enabled
+          ? t('administration:webhooks.status.active')
+          : t('administration:webhooks.status.disabled'),
+      cell: ({ row, value }) => (
+        <Badge variant={row.enabled ? 'default' : 'secondary'}>{value as string}</Badge>
+      ),
+    },
+    optionalTextColumn<Webhook>(t('administration:webhooks.fields.description'), 'description'),
+    ...(showActions
+      ? ([
+          {
+            header: t('administration:webhooks.columns.actions'),
+            id: 'actions',
+            align: 'right',
+            inlineActions: true,
+            minWidth: 88,
+            disableFiltering: true,
+            disableSorting: true,
+            cell: ({ row }) => (
+              <div className="flex justify-end gap-1">
+                {canUpdate && (
+                  <ActionButton
+                    icon={<Pen />}
+                    label={t('common:buttons.edit')}
+                    onClick={() => onEdit(row)}
+                  />
                 )}
-              </TableCell>
-              <TableCell>
-                <span
-                  className="block max-w-[260px] truncate font-mono text-xs text-muted-foreground"
-                  title={webhook.url}
-                >
-                  {webhook.url}
-                </span>
-              </TableCell>
-              <TableCell>
-                <Badge variant="outline">{webhook.httpMethod}</Badge>
-              </TableCell>
-              <TableCell className="text-sm text-muted-foreground">
-                {t(`administration:webhooks.authTypes.${webhook.authType}`)}
-              </TableCell>
-              <TableCell>
-                <Badge variant={webhook.enabled ? 'default' : 'secondary'}>
-                  {webhook.enabled
-                    ? t('administration:webhooks.status.active')
-                    : t('administration:webhooks.status.disabled')}
-                </Badge>
-              </TableCell>
-              {showActions && (
-                <TableCell className="text-right">
-                  <div className="flex justify-end gap-1">
-                    {canUpdate && (
-                      <ActionButton
-                        icon={<Pen />}
-                        label={t('common:buttons.edit')}
-                        onClick={() => onEdit(webhook)}
-                      />
-                    )}
-                    {canDelete && (
-                      <ActionButton
-                        icon={<Trash2 />}
-                        label={t('common:buttons.delete')}
-                        destructive
-                        onClick={() => onDelete(webhook)}
-                      />
-                    )}
-                  </div>
-                </TableCell>
-              )}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+                {canDelete && (
+                  <ActionButton
+                    icon={<Trash2 />}
+                    label={t('common:buttons.delete')}
+                    destructive
+                    onClick={() => onDelete(row)}
+                  />
+                )}
+              </div>
+            ),
+          },
+        ] satisfies Column<Webhook>[])
+      : []),
+  ];
+
+  return (
+    <StandardTable<Webhook>
+      title={t('administration:webhooks.title')}
+      persistenceKey="administration.webhooks"
+      data={webhooks}
+      columns={columns}
+      minBodyRows={0}
+    />
   );
 };
 

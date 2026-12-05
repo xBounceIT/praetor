@@ -33,7 +33,7 @@ import {
 import { formatInsertDate } from '../../utils/date';
 import { downloadImportWorkbook } from '../../utils/entityImportWorkbook';
 import { formatNumber } from '../../utils/numbers';
-import { hasScopedActionPermission } from '../../utils/permissions';
+import { hasPermission, hasScopedActionPermission } from '../../utils/permissions';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import Modal from '../shared/Modal';
 import {
@@ -44,6 +44,7 @@ import {
   ModalHeader,
   ModalTitle,
 } from '../shared/ModalLayout';
+import { optionalTextColumn } from '../shared/optionalTextColumn';
 import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
@@ -1011,6 +1012,19 @@ const useClientsController = ({
         accessorKey: 'address',
         cell: ({ row }) => <span className="text-xs text-zinc-600">{row.address || '-'}</span>,
       },
+      ...(hasPermission(permissions, 'crm.clients.view')
+        ? [
+            optionalTextColumn<Client>(t('crm:clients.streetAddress'), 'addressLine'),
+            optionalTextColumn<Client>(
+              t('crm:clients.tableHeaders.streetNumber'),
+              'addressCivicNumber',
+            ),
+            optionalTextColumn<Client>(t('crm:clients.tableHeaders.postalCode'), 'addressCap'),
+            optionalTextColumn<Client>(t('crm:clients.tableHeaders.city'), 'addressState'),
+            optionalTextColumn<Client>(t('crm:clients.province'), 'addressProvince'),
+            optionalTextColumn<Client>(t('crm:clients.country'), 'addressCountry'),
+          ]
+        : []),
       {
         header: t('crm:clients.tableHeaders.description'),
         accessorKey: 'description',
@@ -1164,6 +1178,7 @@ const useClientsController = ({
   }, [
     t,
     language,
+    permissions,
     canUpdateClients,
     canDeleteClients,
     onUpdateClient,

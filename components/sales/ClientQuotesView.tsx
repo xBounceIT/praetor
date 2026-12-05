@@ -130,6 +130,7 @@ import {
 } from '../shared/ModalLayout';
 import { ModalReadOnlyStatusBanner } from '../shared/ModalReadOnlyStatusBanner';
 import { ModalRestoreToDraftButton } from '../shared/ModalRestoreToDraftButton';
+import { optionalTextColumn } from '../shared/optionalTextColumn';
 import QuickViewLinkButton from '../shared/QuickViewLinkButton';
 import SelectControl, { type Option } from '../shared/SelectControl';
 import StaleSupplierDataButton from '../shared/StaleSupplierDataButton';
@@ -2040,6 +2041,7 @@ const useClientQuotesController = ({
         );
       },
     },
+    optionalTextColumn<Quote>(t('common:labels.notes'), 'notes'),
     {
       header: t('sales:clientQuotes.actionsColumn'),
       id: 'actions',

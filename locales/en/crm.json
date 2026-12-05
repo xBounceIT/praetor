@@ -17,6 +17,9 @@
       "revenue": "Revenue (M€)",
       "contactName": "Contact Name",
       "address": "Address",
+      "streetNumber": "Street Number",
+      "postalCode": "Postal Code",
+      "city": "City / Town",
       "description": "Description",
       "atecoCode": "Ateco Code",
       "website": "Website"

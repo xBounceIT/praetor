@@ -737,6 +737,8 @@ export type Column<T> = {
     legacyColumnId: string,
   ) => string | number | boolean | null | undefined;
   sticky?: 'right';
+  /** Render action buttons directly while keeping the column outside layout preferences. */
+  inlineActions?: boolean;
   onCellDoubleClick?: (row: T) => void; // Cell-level double click handler
 };
 
@@ -3835,9 +3837,10 @@ const StandardTableHeaderCell = <T extends object>({
   const isBeforeActionSpacer =
     shouldAnchorTrailingActionColumn && !isActionColumn && colIdx === headerCount - 2;
   const isBeforeTrailingSpacer = hasTrailingSpacer && colIdx === headerCount - 1;
-  const effectiveAlign = isActionColumn
-    ? 'center'
-    : (col.align ?? (isFirstColumn ? 'left' : isLastColumn ? 'right' : undefined));
+  const effectiveAlign =
+    isActionColumn && !col.inlineActions
+      ? 'center'
+      : (col.align ?? (isFirstColumn ? 'left' : isLastColumn ? 'right' : undefined));
   const minColumnWidth = getColumnMinWidth(col);
   const colWidth = Math.max(header.getSize(), minColumnWidth);
   const sorted = header.column.getIsSorted();
@@ -4179,7 +4182,7 @@ const StandardTableDataRow = <T extends object>({
       ? rowActionColumn.cell({ getValue: () => rowActionValue, row, value: rowActionValue })
       : flexRender(rowActionCell.column.columnDef.cell, rowActionCell.getContext())
     : null;
-  const hasRowActions = hasActionMenuItems(rowActionContent);
+  const hasRowActions = !rowActionColumn?.inlineActions && hasActionMenuItems(rowActionContent);
   const isActionMenuOpen = openActionMenuRowId === tableRow.id;
   const isContextMenuOpen = openContextMenuRowId === tableRow.id;
   const rowElement = (
@@ -4337,6 +4340,7 @@ const StandardTableDataCell = <T extends object>({
   const col = colsById.get(colId);
   if (!col) return null;
   const isActionColumn = isRowActionColumn(col);
+  const usesActionMenu = isActionColumn && !col.inlineActions;
   const isStickyRightColumn = col.sticky === 'right' || isActionColumn;
   const isFirstColumn = colIdx === 0;
   const isLastColumn = colIdx === visibleCellCount - 1;
@@ -4377,7 +4381,7 @@ const StandardTableDataCell = <T extends object>({
             ? 'standard-table-value-cell max-w-0 overflow-hidden text-ellipsis font-normal'
             : ''
         } ${
-          isActionColumn
+          usesActionMenu
             ? 'w-auto text-center'
             : isStickyRightColumn
               ? 'w-auto text-right'
@@ -4394,7 +4398,7 @@ const StandardTableDataCell = <T extends object>({
             : ''
         } ${col.className || ''}`}
       >
-        {isActionColumn ? (
+        {usesActionMenu ? (
           hasRowActions ? (
             <DropdownMenu
               open={isActionMenuOpen}

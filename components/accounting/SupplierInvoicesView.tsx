@@ -47,6 +47,7 @@ import {
   ModalHeader,
   ModalTitle,
 } from '../shared/ModalLayout';
+import { optionalTextColumn } from '../shared/optionalTextColumn';
 import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge, { type StatusType } from '../shared/StatusBadge';
@@ -421,6 +422,7 @@ const useSupplierInvoicesController = ({
           </div>
         ),
       },
+      optionalTextColumn<SupplierInvoice>(t('common:labels.notes'), 'notes'),
       {
         header: t('accounting:supplierInvoices.actionsColumn'),
         id: 'actions',

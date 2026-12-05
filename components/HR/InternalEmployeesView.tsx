@@ -37,6 +37,7 @@ import {
   validateEmployeeHrForm,
   validateHourlyCostPeriods,
 } from './employeeHrProfile';
+import { employeeProfileColumns } from './employeeProfileColumns';
 import { useEmployeeViewState } from './useEmployeeViewState';
 
 export interface InternalEmployeesViewProps {
@@ -134,7 +135,7 @@ const InternalEmployeesTable: React.FC<InternalEmployeesTableProps> = ({
   onEditEmployee,
   onDeleteEmployee,
 }) => {
-  const { t } = useTranslation(['hr', 'common']);
+  const { t, i18n } = useTranslation(['hr', 'common']);
   const notSetLabel = t('employeeProfile.notSet');
   const displayEmployees = useMemo(
     () =>
@@ -254,6 +255,7 @@ const InternalEmployeesTable: React.FC<InternalEmployeesTableProps> = ({
             },
           ]
         : []),
+      ...employeeProfileColumns(t, i18n.language),
       {
         header: t('employeeProfile.hrStatus'),
         id: 'hrStatus',
@@ -364,6 +366,7 @@ const InternalEmployeesTable: React.FC<InternalEmployeesTableProps> = ({
       canOpenEmployee,
       canViewCosts,
       currency,
+      i18n.language,
       notSetLabel,
       onDeleteEmployee,
       onEditEmployee,

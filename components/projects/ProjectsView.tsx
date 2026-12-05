@@ -39,9 +39,15 @@ import type {
 } from '../../types';
 import { DEFAULT_PROJECT_STATUS, LEGACY_PROJECT_STATUS, PROJECT_TIPOS } from '../../types';
 import { formatDateOnlyForLocale, formatInsertDate } from '../../utils/date';
+import { formatDocumentCode } from '../../utils/document-code';
 import { formatNumber } from '../../utils/numbers';
 import { includeSelectedOption } from '../../utils/options';
-import { buildPermission, hasPermission, hasScopedActionPermission } from '../../utils/permissions';
+import {
+  buildPermission,
+  canViewProjectDetails,
+  hasPermission,
+  hasScopedActionPermission,
+} from '../../utils/permissions';
 import { isProjectEndDateRequired, isProjectStartDateRequired } from '../../utils/projectStatus';
 import DateField from '../shared/DateField';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
@@ -64,6 +70,7 @@ import UserAssignmentModal from '../shared/UserAssignmentModal';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
 import { ProjectStatusInfoTooltip } from './ProjectStatusInfoTooltip';
 import {
+  formatProjectOrderId,
   projectClientOptions,
   projectOfferOptions,
   projectOrderOptions,
@@ -994,6 +1001,30 @@ const useProjectsController = ({
         </span>
       ),
     },
+    ...(canViewProjectDetails(permissions)
+      ? ([
+          {
+            header: t('projects:projects.linkedOrder'),
+            id: 'orderId',
+            accessorFn: (row) => (row.orderId ? formatProjectOrderId(row.orderId) : null),
+            defaultHidden: true,
+          },
+          {
+            header: t('projects:projects.offerReference'),
+            id: 'offerId',
+            accessorFn: (row) => formatDocumentCode(row.offerId, row.offerRevisionCode),
+            defaultHidden: true,
+          },
+          {
+            header: `${t('projects:projects.plannedRevenue')} (${currency})`,
+            accessorKey: 'revenue',
+            defaultHidden: true,
+            align: 'right',
+            filterFormat: (value) => formatDraftNumber(Number(value), 2),
+            cell: ({ row }) => (row.revenue == null ? '—' : formatDraftNumber(row.revenue, 2)),
+          },
+        ] satisfies Column<Project>[])
+      : []),
     {
       header: t('projects:projects.tableHeaders.progress'),
       id: 'progress',
