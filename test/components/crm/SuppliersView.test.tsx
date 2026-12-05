@@ -156,6 +156,9 @@ describe('<SuppliersView /> optional detail columns', () => {
       await user.keyboard('{Escape}');
       expect(screen.getByRole('columnheader', { name: /crm:suppliers.address/ })).toBeVisible();
       expect(screen.getByRole('cell', { name: 'Via Test 1446' })).toBeVisible();
+      expect(
+        screen.queryByRole('button', { name: 'table.filters crm:suppliers.address' }),
+      ).toBeNull();
     });
   }
 });

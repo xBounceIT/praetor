@@ -853,6 +853,7 @@ const useClientOffersController = ({
       header: t('sales:clientOffers.expirationDate'),
       accessorKey: 'expirationDate',
       defaultHidden: true,
+      disableFiltering: true,
       className: 'whitespace-nowrap',
       filterFormat: (value) => formatDateOnlyForLocale(String(value), i18n.language),
       cell: ({ row }) =>
