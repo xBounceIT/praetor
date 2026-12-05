@@ -1,8 +1,10 @@
+import { Users } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Trans, useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useBillingFrequencyOptions, useBillingTypeOptions } from '../../hooks/useBillingOptions';
 import { tasksApi } from '../../services/api/tasks';
@@ -17,6 +19,7 @@ import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
 import UserAssignmentModal from '../shared/UserAssignmentModal';
 import TaskFormModal, { type RecurringConfig } from './TaskFormModal';
+import TaskUsersPanel from './TaskUsersPanel';
 
 type TaskHoursLoadState = 'idle' | 'loading' | 'error';
 
@@ -126,6 +129,7 @@ type TaskColumnsInput = {
   projects: Project[];
   clients: Client[];
   canManageAssignments: boolean;
+  canViewAssignments: boolean;
   canUpdateTasks: boolean;
   canDeleteTasks: boolean;
   currency: string;
@@ -143,6 +147,7 @@ const useTaskColumns = ({
   projects,
   clients,
   canManageAssignments,
+  canViewAssignments,
   canUpdateTasks,
   canDeleteTasks,
   currency,
@@ -424,7 +429,7 @@ const useTaskColumns = ({
         disableSorting: true,
         disableFiltering: true,
         cell: ({ row }) => {
-          if (!canManageAssignments && !canUpdateTasks && !canDeleteTasks) return null;
+          if (!canViewAssignments && !canUpdateTasks && !canDeleteTasks) return null;
           const project = projects.find((p) => p.id === row.projectId);
           const client = clients.find((c) => c.id === project?.clientId);
           const isInheritedDisabled = project?.isDisabled || client?.isDisabled;
@@ -432,6 +437,20 @@ const useTaskColumns = ({
 
           return (
             <div className="flex items-center justify-end gap-2">
+              {canViewAssignments && !canUpdateTasks && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t('tasks.users.tab')}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpenEdit(row);
+                  }}
+                >
+                  <Users aria-hidden="true" />
+                </Button>
+              )}
               {canManageAssignments && (
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -534,6 +553,7 @@ const useTaskColumns = ({
       projects,
       clients,
       canManageAssignments,
+      canViewAssignments,
       canUpdateTasks,
       canDeleteTasks,
       onUpdateTask,
@@ -574,6 +594,10 @@ const TasksView: React.FC<TasksViewProps> = ({
     'projects.assignments',
     'update',
   );
+  const canViewAssignments =
+    canManageAssignments ||
+    canUpdateTasks ||
+    hasScopedActionPermission(permissions, 'projects.assignments', 'view');
   const [state, dispatch] = useReducer(tasksViewReducer, undefined, createTasksViewState);
   const {
     editingTask,
@@ -639,10 +663,10 @@ const TasksView: React.FC<TasksViewProps> = ({
 
   const openEditModal = useCallback(
     (task: ProjectTask) => {
-      if (!canUpdateTasks) return;
+      if (!canUpdateTasks && !canViewAssignments) return;
       dispatch({ type: 'openEdit', task });
     },
-    [canUpdateTasks],
+    [canUpdateTasks, canViewAssignments],
   );
 
   const confirmDelete = useCallback(
@@ -665,6 +689,7 @@ const TasksView: React.FC<TasksViewProps> = ({
     projects,
     clients,
     canManageAssignments,
+    canViewAssignments,
     canUpdateTasks,
     canDeleteTasks,
     currency,
@@ -765,6 +790,17 @@ const TasksView: React.FC<TasksViewProps> = ({
         onUpdate={onUpdateTask}
         onDelete={() => confirmDelete()}
         onViewOrder={onViewOrder}
+        usersPanel={
+          editingTask &&
+          canViewAssignments && (
+            <TaskUsersPanel
+              taskId={editingTask.id}
+              directory={users}
+              assignableUsers={assignableUsers}
+              canAdd={canManageAssignments}
+            />
+          )
+        }
       />
 
       {/* Header */}
@@ -781,7 +817,7 @@ const TasksView: React.FC<TasksViewProps> = ({
         data={tasks}
         columns={columns}
         defaultRowsPerPage={5}
-        onRowClick={canUpdateTasks ? openEditModal : undefined}
+        onRowClick={canUpdateTasks || canViewAssignments ? openEditModal : undefined}
         rowClassName={(row) => {
           const project = projects.find((p) => p.id === row.projectId);
           const client = clients.find((c) => c.id === project?.clientId);

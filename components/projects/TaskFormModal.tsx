@@ -1,10 +1,11 @@
 import type React from 'react';
-import { useCallback, useMemo, useReducer } from 'react';
+import { useCallback, useMemo, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LinkedRecordBanner } from '@/components/shared/LinkedRecordBanner';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useBillingFrequencyOptions, useBillingTypeOptions } from '@/hooks/useBillingOptions';
 import {
@@ -74,6 +75,7 @@ export interface TaskFormModalProps {
   onViewOrder?: (orderId: string) => void;
   initialProjectId?: string;
   projectLocked?: boolean;
+  usersPanel?: React.ReactNode;
 }
 
 type TaskFormState = {
@@ -249,7 +251,8 @@ const TaskFormHeader: React.FC<{
   isEditing: boolean;
   isSubmitting: boolean;
   onClose: () => void;
-}> = ({ isEditing, isSubmitting, onClose }) => {
+  taskName?: string;
+}> = ({ isEditing, isSubmitting, onClose, taskName }) => {
   const { t } = useTranslation(['projects']);
 
   return (
@@ -261,7 +264,9 @@ const TaskFormHeader: React.FC<{
             aria-hidden="true"
           ></i>
         </span>
-        {isEditing ? t('tasks.editTask') : t('tasks.createNewTask')}
+        <span className="wrap-anywhere">
+          {taskName ?? (isEditing ? t('tasks.editTask') : t('tasks.createNewTask'))}
+        </span>
       </ModalTitle>
       <ModalCloseButton onClick={onClose} disabled={isSubmitting} />
     </ModalHeader>
@@ -445,6 +450,7 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
   onViewOrder,
   initialProjectId,
   projectLocked = false,
+  usersPanel,
 }) => {
   const { t } = useTranslation(['projects', 'common']);
   const [formState, dispatch] = useReducer(taskFormReducer, undefined, () =>
@@ -481,6 +487,9 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
 
   const canSubmit = mode === 'edit' ? canUpdate : canCreate;
   const isEditing = mode === 'edit' && Boolean(editingTask);
+  const hasUsersTab = isEditing && Boolean(usersPanel);
+  const [tab, setTab] = useState(canUpdate ? 'details' : 'users');
+  const showDetails = !hasUsersTab || (canUpdate && tab === 'details');
   // Task updates do not persist projectId server-side; keep the selector locked in edit mode
   // so the UI cannot offer a silent no-op move.
   const isProjectLocked = projectLocked || isEditing;
@@ -492,7 +501,7 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmitting || !showDetails) return;
     if (isEditing && !canUpdate) return;
     if (!isEditing && !canCreate) return;
     if (!name || !projectId) return;
@@ -528,148 +537,188 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
   const isInheritedDisabled = isProjectDisabled || isClientDisabled;
   const isCurrentlyDisabled = tempIsDisabled || isInheritedDisabled;
 
-  return (
-    <Modal isOpen={isOpen} onClose={requestClose}>
-      <ModalContent size="2xl">
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-col">
-          <TaskFormHeader
-            isEditing={isEditing}
-            isSubmitting={isSubmitting}
-            onClose={requestClose}
+  const details = (
+    <>
+      <ModalBody className="space-y-6">
+        {isEditing && orderId ? (
+          <LinkedRecordBanner
+            label={t('projects:projects.linkedOrder')}
+            value={formatOrderId(orderId)}
+            action={
+              onViewOrder
+                ? {
+                    label: t('projects:projects.viewOrder'),
+                    onClick: () => onViewOrder(orderId),
+                  }
+                : undefined
+            }
           />
+        ) : null}
 
-          <ModalBody className="space-y-6">
-            {isEditing && orderId ? (
-              <LinkedRecordBanner
-                label={t('projects:projects.linkedOrder')}
-                value={formatOrderId(orderId)}
-                action={
-                  onViewOrder
-                    ? {
-                        label: t('projects:projects.viewOrder'),
-                        onClick: () => onViewOrder(orderId),
-                      }
-                    : undefined
-                }
+        <div className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            {clientOptions.length > 0 && (!isProjectLocked || client) && (
+              <SelectControl
+                id="task-client"
+                options={clientOptions}
+                value={clientId}
+                onChange={(value) => {
+                  const nextClientId = value as string;
+                  if (nextClientId === clientId) return;
+                  dispatch({
+                    type: 'selectClient',
+                    clientId: nextClientId,
+                    keepProject: Boolean(nextClientId && project?.clientId === nextClientId),
+                  });
+                }}
+                label={t('projects:projects.client')}
+                placeholder={t('projects:projects.selectClient')}
+                searchable
+                disabled={isProjectLocked}
+                buttonClassName="h-9"
               />
-            ) : null}
+            )}
+            <SelectControl
+              id="task-project"
+              options={projectSelectOptions}
+              value={projectId}
+              onChange={(val) => {
+                if (isProjectLocked) return;
+                const nextProjectId = val as string;
+                const nextProject = projects.find((item) => item.id === nextProjectId);
+                dispatch({
+                  type: 'selectProject',
+                  projectId: nextProjectId,
+                  clientId: nextProject?.clientId,
+                  billing: deriveBillingFromProject(nextProject),
+                });
+              }}
+              label={t('tasks.project')}
+              required
+              placeholder={t('common:labels.selectOption')}
+              searchable={true}
+              disabled={isProjectLocked}
+              buttonClassName="h-9"
+            />
 
-            <div className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-2">
-                {clientOptions.length > 0 && (!isProjectLocked || client) && (
-                  <SelectControl
-                    id="task-client"
-                    options={clientOptions}
-                    value={clientId}
-                    onChange={(value) => {
-                      const nextClientId = value as string;
-                      if (nextClientId === clientId) return;
-                      dispatch({
-                        type: 'selectClient',
-                        clientId: nextClientId,
-                        keepProject: Boolean(nextClientId && project?.clientId === nextClientId),
-                      });
-                    }}
-                    label={t('projects:projects.client')}
-                    placeholder={t('projects:projects.selectClient')}
-                    searchable
-                    disabled={isProjectLocked}
-                    buttonClassName="h-9"
-                  />
-                )}
-                <SelectControl
-                  id="task-project"
-                  options={projectSelectOptions}
-                  value={projectId}
-                  onChange={(val) => {
-                    if (isProjectLocked) return;
-                    const nextProjectId = val as string;
-                    const nextProject = projects.find((item) => item.id === nextProjectId);
-                    dispatch({
-                      type: 'selectProject',
-                      projectId: nextProjectId,
-                      clientId: nextProject?.clientId,
-                      billing: deriveBillingFromProject(nextProject),
-                    });
-                  }}
-                  label={t('tasks.project')}
-                  required
-                  placeholder={t('common:labels.selectOption')}
-                  searchable={true}
-                  disabled={isProjectLocked}
-                  buttonClassName="h-9"
-                />
+            <Field>
+              <FieldLabel htmlFor="task-name" required>
+                {t('tasks.name')}
+              </FieldLabel>
+              <Input
+                id="task-name"
+                type="text"
+                value={name}
+                onChange={(e) =>
+                  dispatch({ type: 'setTextField', field: 'name', value: e.target.value })
+                }
+                placeholder={t('tasks.taskNamePlaceholder')}
+              />
+            </Field>
+          </div>
 
-                <Field>
-                  <FieldLabel htmlFor="task-name" required>
-                    {t('tasks.name')}
-                  </FieldLabel>
-                  <Input
-                    id="task-name"
-                    type="text"
-                    value={name}
-                    onChange={(e) =>
-                      dispatch({ type: 'setTextField', field: 'name', value: e.target.value })
-                    }
-                    placeholder={t('tasks.taskNamePlaceholder')}
-                  />
-                </Field>
-              </div>
+          <Field>
+            <FieldLabel htmlFor="task-description">{t('tasks.description')}</FieldLabel>
+            <Textarea
+              id="task-description"
+              value={description}
+              onChange={(e) =>
+                dispatch({ type: 'setTextField', field: 'description', value: e.target.value })
+              }
+              placeholder={t('tasks.taskDescriptionPlaceholder')}
+              rows={3}
+              className="min-h-20 resize-none"
+            />
+          </Field>
 
-              <Field>
-                <FieldLabel htmlFor="task-description">{t('tasks.description')}</FieldLabel>
-                <Textarea
-                  id="task-description"
-                  value={description}
-                  onChange={(e) =>
-                    dispatch({ type: 'setTextField', field: 'description', value: e.target.value })
-                  }
-                  placeholder={t('tasks.taskDescriptionPlaceholder')}
-                  rows={3}
-                  className="min-h-20 resize-none"
-                />
-              </Field>
+          <TaskBillingFields formState={formState} currency={currency} dispatch={dispatch} />
 
-              <TaskBillingFields formState={formState} currency={currency} dispatch={dispatch} />
+          <Field>
+            <FieldLabel htmlFor="task-notes">{t('projects:projects.taskNotes')}</FieldLabel>
+            <Textarea
+              id="task-notes"
+              value={notes}
+              onChange={(e) =>
+                dispatch({ type: 'setTextField', field: 'notes', value: e.target.value })
+              }
+              placeholder={t('common:form.placeholderNotes')}
+              rows={3}
+              className="min-h-20 resize-none"
+            />
+          </Field>
 
-              <Field>
-                <FieldLabel htmlFor="task-notes">{t('projects:projects.taskNotes')}</FieldLabel>
-                <Textarea
-                  id="task-notes"
-                  value={notes}
-                  onChange={(e) =>
-                    dispatch({ type: 'setTextField', field: 'notes', value: e.target.value })
-                  }
-                  placeholder={t('common:form.placeholderNotes')}
-                  rows={3}
-                  className="min-h-20 resize-none"
-                />
-              </Field>
+          {isEditing && (
+            <TaskDisabledToggleField
+              checked={isCurrentlyDisabled}
+              disabled={isInheritedDisabled}
+              inheritedFromClient={isClientDisabled}
+              clientName={client?.name}
+              projectName={project?.name}
+              onToggle={() => {
+                if (!isInheritedDisabled) {
+                  dispatch({ type: 'toggleDisabled' });
+                }
+              }}
+            />
+          )}
+        </div>
+      </ModalBody>
 
-              {isEditing && (
-                <TaskDisabledToggleField
-                  checked={isCurrentlyDisabled}
-                  disabled={isInheritedDisabled}
-                  inheritedFromClient={isClientDisabled}
-                  clientName={client?.name}
-                  projectName={project?.name}
-                  onToggle={() => {
-                    if (!isInheritedDisabled) {
-                      dispatch({ type: 'toggleDisabled' });
-                    }
-                  }}
-                />
+      <TaskFormFooter
+        state={{ isEditing, canDelete, canSubmit, isSubmitting }}
+        onDelete={onDelete}
+        onCancel={requestClose}
+      />
+    </>
+  );
+
+  const form = (
+    <form onSubmit={handleSubmit} className="flex min-h-0 flex-col gap-0">
+      <TaskFormHeader
+        isEditing={isEditing}
+        isSubmitting={isSubmitting}
+        onClose={requestClose}
+        taskName={showDetails ? undefined : editingTask?.name}
+      />
+      {hasUsersTab ? (
+        <Tabs
+          value={showDetails ? 'details' : 'users'}
+          onValueChange={setTab}
+          className="min-h-0 gap-0"
+        >
+          <div className="shrink-0 border-b border-border px-6">
+            <TabsList variant="line" aria-label={t('common:labels.task')}>
+              {canUpdate && (
+                <TabsTrigger value="details" disabled={isSubmitting}>
+                  {t('tasks.users.detailsTab')}
+                </TabsTrigger>
               )}
-            </div>
-          </ModalBody>
+              <TabsTrigger value="users" disabled={isSubmitting}>
+                {t('tasks.users.tab')}
+              </TabsTrigger>
+            </TabsList>
+          </div>
+          {canUpdate && (
+            <TabsContent
+              value="details"
+              className="flex min-h-0 flex-col data-[state=inactive]:hidden"
+            >
+              {details}
+            </TabsContent>
+          )}
+          <TabsContent value="users" className="min-h-0 overflow-y-auto">
+            <ModalBody>{usersPanel}</ModalBody>
+          </TabsContent>
+        </Tabs>
+      ) : (
+        details
+      )}
+    </form>
+  );
 
-          <TaskFormFooter
-            state={{ isEditing, canDelete, canSubmit, isSubmitting }}
-            onDelete={onDelete}
-            onCancel={requestClose}
-          />
-        </form>
-      </ModalContent>
+  return (
+    <Modal isOpen={isOpen} onClose={requestClose} ariaLabel={null}>
+      <ModalContent size="2xl">{form}</ModalContent>
     </Modal>
   );
 };

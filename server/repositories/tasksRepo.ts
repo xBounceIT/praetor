@@ -282,14 +282,16 @@ export const addManualAssignments = async (
   taskId: string,
   userIds: string[],
   exec: DbExecutor = db,
-): Promise<void> => {
-  if (userIds.length === 0) return;
-  await executeRows(
+): Promise<number> => {
+  if (userIds.length === 0) return 0;
+  const inserted = await executeRows<{ user_id: string }>(
     exec,
     sql`INSERT INTO user_tasks (user_id, task_id, assignment_source)
         SELECT unnest(${sql.param(userIds)}::text[]), ${taskId}, ${MANUAL_ASSIGNMENT_SOURCE}
-        ON CONFLICT DO NOTHING`,
+        ON CONFLICT DO NOTHING
+        RETURNING user_id`,
   );
+  return inserted.length;
 };
 
 // Aliased table references shared by the time-entries → tasks join and its callers.

@@ -112,6 +112,11 @@ export const tasksApi = {
   getUsers: (id: string, signal?: AbortSignal): Promise<string[]> =>
     fetchApi(`/tasks/${id}/users`, { signal }),
 
+  addUser: (taskId: string, userId: string): Promise<void> =>
+    fetchApi(`/tasks/${encodeURIComponent(taskId)}/users/${encodeURIComponent(userId)}`, {
+      method: 'PUT',
+    }),
+
   updateUsers: (id: string, userIds: string[]): Promise<void> =>
     fetchApi(`/tasks/${id}/users`, {
       method: 'POST',

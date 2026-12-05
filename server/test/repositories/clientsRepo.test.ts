@@ -269,7 +269,7 @@ describe('listByIds', () => {
     const result = await clientsRepo.listByIds(['c-1'], testDb);
 
     expect(exec.calls[0].sql).toContain('WHERE c.id = ANY');
-    expect(exec.calls[0].params).toContain('c-1');
+    expect(exec.calls[0].params).toEqual([['c-1']]);
     expect(result.get('c-1')?.id).toBe('c-1');
     expect(result.get('c-1')?.totalSentQuotes).toBeUndefined();
   });

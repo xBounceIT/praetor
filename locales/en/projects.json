@@ -551,6 +551,14 @@
     }
   },
   "tasks": {
+    "users": {
+      "detailsTab": "Details",
+      "tab": "Users",
+      "empty": "No associated users.",
+      "noVisibleUsers": "No associated users are visible.",
+      "addUser": "Associate user",
+      "addFailed": "Could not associate the user. Try again."
+    },
     "title": "Tasks",
     "subtitle": "Manage tasks and assignments",
     "addTask": "Add Task",
