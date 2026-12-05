@@ -45,7 +45,7 @@ Shared views are backed by the `GET/POST/PUT/DELETE /api/views/*` endpoints docu
 
 ## Personal settings
 
-Open the menu with your name and role at the bottom of the sidebar to access settings, read the documentation, switch roles if you have multiple profiles, or sign out. Use the avatar when the sidebar is collapsed. On a small screen, open the sidebar with the button at the top left.
+Open the menu with your name and role at the bottom of the sidebar to access settings, read the documentation, switch roles if you have multiple profiles, or sign out. Use the button at the top of the sidebar to collapse or expand it. Use the avatar when the sidebar is collapsed. On a small screen, open the sidebar with the button at the top left.
 
 Choose **Settings** to open the dialog over your current page. Use **Search settings** above the section list to find a section or a preference such as theme, language, or table page size. Choose a result to open its section. Close the dialog with **Close settings** or **Escape** to return to the page.
 

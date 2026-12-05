@@ -49,7 +49,7 @@ In **Impostazioni → Preferenze**, scegli **Righe per pagina predefinite** per 
 
 All’aggiornamento, Praetor ripristina la paginazione delle tabelle per cui il browser aveva salvato una scelta senza associarla a un account. Le scelte già associate al tuo account vengono conservate.
 
-Apri il menu con il tuo nome e ruolo in fondo alla barra laterale per accedere alle impostazioni, consultare la documentazione, cambiare ruolo se hai più profili o uscire. Usa l’avatar quando la barra laterale è compressa. Su uno schermo piccolo, apri la barra laterale dal pulsante in alto a sinistra.
+Apri il menu con il tuo nome e ruolo in fondo alla barra laterale per accedere alle impostazioni, consultare la documentazione, cambiare ruolo se hai più profili o uscire. Usa il pulsante in cima alla barra laterale per comprimerla o espanderla. Usa l’avatar quando la barra laterale è compressa. Su uno schermo piccolo, apri la barra laterale dal pulsante in alto a sinistra.
 
 Scegli **Impostazioni** per aprire la finestra sopra la pagina corrente. Usa **Cerca nelle impostazioni**, sopra l’elenco delle sezioni, per trovare una sezione o una preferenza come tema, lingua o righe per pagina. Seleziona un risultato per aprire la sezione. Premi **Chiudi impostazioni** o **Esc** per tornare alla pagina.
 
