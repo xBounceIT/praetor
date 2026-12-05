@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Webhook, WebhookPayload } from '../../../types';
 import { resolveAuthFieldsForType, resolveSecretForPayload } from '../../../utils/webhookPayload';
 import { installI18nMock } from '../../helpers/i18n';
+import { LineDeleteConfirmStub } from '../../helpers/lineItemDeleteConfirm';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
 import { render } from '../../helpers/render';
 import { toastMock } from '../../helpers/toastMock';
@@ -38,6 +39,10 @@ mock.module('../../../services/api/webhooks', () => ({
     update: updateMock,
     delete: deleteMock,
   },
+}));
+
+mock.module('../../../components/shared/DeleteConfirmModal', () => ({
+  default: LineDeleteConfirmStub,
 }));
 
 const toastSuccessMock = mock(() => {});
@@ -157,26 +162,24 @@ describe('<WebhooksView />', () => {
     expect(createMock).not.toHaveBeenCalled();
   });
 
-  test('hides create and row actions without the matching permissions', async () => {
+  test('hides unavailable actions and requires confirmation before deleting a webhook', async () => {
     listMock.mockResolvedValue([SAMPLE]);
-    render(<WebhooksView permissions={['administration.webhooks.view']} />);
+    const { rerender } = render(<WebhooksView permissions={['administration.webhooks.view']} />);
     await screen.findByText('Slack hook');
 
     expect(screen.queryByText('administration:webhooks.createWebhook')).toBeNull();
     expect(screen.queryByRole('button', { name: 'common:buttons.edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'common:buttons.delete' })).toBeNull();
-  });
 
-  test('keeps edit and delete directly available on the row', async () => {
-    listMock.mockResolvedValue([SAMPLE]);
-    render(<WebhooksView permissions={FULL_PERMS} />);
-    await screen.findByText('Slack hook');
-
-    const user = userEvent.setup();
+    rerender(<WebhooksView permissions={FULL_PERMS} />);
     expect(screen.getByRole('button', { name: 'common:buttons.edit' })).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'common:buttons.delete' }));
+    const deleteButton = screen.getByRole('button', { name: 'common:buttons.delete' });
+    expect(deleteButton).toBeVisible();
+    fireEvent.click(deleteButton);
     expect(
-      screen.getByRole('dialog', { name: 'administration:webhooks.deleteWebhook' }),
+      within(await screen.findByTestId('line-delete-confirm')).getByText(
+        'administration:webhooks.deleteWebhook',
+      ),
     ).toBeVisible();
     expect(deleteMock).not.toHaveBeenCalled();
   });
