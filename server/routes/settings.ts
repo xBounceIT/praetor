@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { TABLE_PAGE_SIZES, type TablePageSize } from '../db/schema/settings.ts';
 import { authenticateToken, requireSessionAuth } from '../middleware/auth.ts';
 import * as mcpTokensRepo from '../repositories/mcpTokensRepo.ts';
 import * as personalAccessTokensRepo from '../repositories/personalAccessTokensRepo.ts';
@@ -69,6 +70,13 @@ const parseRilWeekdayTransferDefaults = (
   return { ok: true, value: out };
 };
 
+const defaultTableRowsPerPageSchema = {
+  type: 'integer',
+  nullable: true,
+  enum: [...TABLE_PAGE_SIZES, null],
+  description: 'Default rows per page for tables without an override; null uses the table default',
+} as const;
+
 const settingsSchema = {
   type: 'object',
   properties: {
@@ -76,8 +84,15 @@ const settingsSchema = {
     email: { type: 'string' },
     language: { type: 'string', enum: [...settingsRepo.LANGUAGES] },
     rilWeekdayTransferDefaults: rilWeekdayTransferDefaultsSchema,
+    defaultTableRowsPerPage: defaultTableRowsPerPageSchema,
   },
-  required: ['fullName', 'email', 'language', 'rilWeekdayTransferDefaults'],
+  required: [
+    'fullName',
+    'email',
+    'language',
+    'rilWeekdayTransferDefaults',
+    'defaultTableRowsPerPage',
+  ],
 } as const;
 
 const settingsUpdateBodySchema = {
@@ -87,6 +102,7 @@ const settingsUpdateBodySchema = {
     email: { type: 'string' },
     language: { type: 'string', enum: [...settingsRepo.LANGUAGES] },
     rilWeekdayTransferDefaults: rilWeekdayTransferDefaultsSchema,
+    defaultTableRowsPerPage: defaultTableRowsPerPageSchema,
   },
 } as const;
 
@@ -212,12 +228,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       if (!assertAuthenticated(request, reply)) return;
 
-      const { fullName, email, language, rilWeekdayTransferDefaults } = request.body as {
-        fullName?: string;
-        email?: string;
-        language?: string;
-        rilWeekdayTransferDefaults?: unknown;
-      };
+      const { fullName, email, language, rilWeekdayTransferDefaults, defaultTableRowsPerPage } =
+        request.body as {
+          fullName?: string;
+          email?: string;
+          language?: string;
+          rilWeekdayTransferDefaults?: unknown;
+          defaultTableRowsPerPage?: TablePageSize | null;
+        };
       const fullNameResult = optionalNonEmptyString(fullName, 'fullName');
       if (!fullNameResult.ok) return badRequest(reply, fullNameResult.message);
 
@@ -231,7 +249,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!weekdayTransferResult.ok) return badRequest(reply, weekdayTransferResult.message);
 
       // Identity fields (name, email) are mastered by the upstream IdP for
-      // non-local users; only the UI-preference `language` field stays editable.
+      // non-local users; their UI preferences stay editable.
       if (fullNameResult.value !== null || emailResult.value !== null) {
         const userCore = await usersRepo.findCoreById(request.user.id);
         if (userCore && userCore.authMethod !== 'local') {
@@ -244,6 +262,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         email: emailResult.value,
         language: languageResult.value,
         rilWeekdayTransferDefaults: weekdayTransferResult.value,
+        ...(defaultTableRowsPerPage === undefined ? {} : { defaultTableRowsPerPage }),
       });
     },
   );

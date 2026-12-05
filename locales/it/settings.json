@@ -20,6 +20,12 @@
     "italian": "Italiano",
     "italianDesc": "Interfaccia in italiano"
   },
+  "preferences": {
+    "title": "Preferenze",
+    "defaultRowsPerPage": "Righe per pagina predefinite",
+    "useTableDefault": "Usa il valore predefinito di ogni tabella",
+    "defaultRowsPerPageDescription": "Si applica alle tabelle in cui non hai scelto il numero di righe per pagina."
+  },
   "appearance": {
     "title": "Aspetto",
     "description": "Scegli il tema dell'interfaccia di Praetor.",

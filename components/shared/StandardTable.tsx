@@ -54,12 +54,15 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { CurrentUserIdContext } from '../../contexts/currentUserIdContext';
+import { TablePageSizeContext } from '../../contexts/tablePageSizeContext';
 import { useLatestRef } from '../../hooks/useLatestRef';
 import { ApiError } from '../../services/api/client';
 import { type SavedViewAccess, type SavedViewDto, viewsApi } from '../../services/api/views';
 import { readTextFromClipboard, writeTextToClipboard } from '../../utils/clipboard';
 import { downloadCsv } from '../../utils/csv';
 import { getLocalDateString } from '../../utils/date';
+import { isTablePageSize, TABLE_PAGE_SIZES, type TablePageSize } from '../../utils/tablePageSize';
 import { Button } from '../ui/button';
 import {
   ContextMenu,
@@ -876,14 +879,14 @@ const readInitialCustomViews = (title: string, isServerBacked: boolean) => {
   return parseStoredViews(localStorage.getItem(getStorageKey(title, STORAGE_SUFFIX.customViews)));
 };
 
-const readInitialRowsPerPage = (title: string, defaultRowsPerPage: number) => {
-  if (typeof window === 'undefined') return defaultRowsPerPage;
-  const saved = localStorage.getItem(getStorageKey(title, STORAGE_SUFFIX.rows));
-  if (saved) {
-    const value = Number(saved);
-    if ([5, 10, 20, 50].includes(value)) return value;
+const readRowsPerPageOverride = (key: string) => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const value = Number(localStorage.getItem(key));
+    return isTablePageSize(value) ? value : null;
+  } catch {
+    return null;
   }
-  return defaultRowsPerPage;
 };
 
 const readLegacyFontSize = (title: string): FontSize | null => {
@@ -925,7 +928,7 @@ type StandardTableUiState = {
   gearOpen: boolean;
   openActionMenuRowId: string | null;
   openContextMenuRowId: string | null;
-  rowsPerPage: number;
+  rowsPerPageOverride: { key: string; value: TablePageSize } | null;
   fontSize: FontSize;
   columnSizing: ColumnSizingState;
   customViews: CustomView[];
@@ -960,12 +963,10 @@ const resolveStateUpdate = <T,>(current: T, update: StateUpdate<T>): T =>
 
 const createInitialStandardTableUiState = ({
   title,
-  defaultRowsPerPage,
   isServerBacked,
   viewKey,
 }: {
   title: string;
-  defaultRowsPerPage: number;
   isServerBacked: boolean;
   viewKey: string | undefined;
 }): StandardTableUiState => ({
@@ -973,7 +974,7 @@ const createInitialStandardTableUiState = ({
   gearOpen: false,
   openActionMenuRowId: null,
   openContextMenuRowId: null,
-  rowsPerPage: readInitialRowsPerPage(title, defaultRowsPerPage),
+  rowsPerPageOverride: null,
   fontSize: readInitialFontSize(title),
   columnSizing: readInitialColumnSizing(title),
   customViews: readInitialCustomViews(title, isServerBacked),
@@ -1168,6 +1169,12 @@ const useStandardTableController = <T extends object>({
 }: StandardTableProps<T>) => {
   const { t } = useTranslation('common');
   const storageIdentity = persistenceKey ?? title;
+  const userId = useContext(CurrentUserIdContext);
+  const preferredRowsPerPage = useContext(TablePageSizeContext);
+  const baseRowsKey = getStorageKey(storageIdentity, STORAGE_SUFFIX.rows);
+  // An old browser-wide value has no owner, so signed-in users only read their own key.
+  const rowsKey = userId ? `${baseRowsKey}:${encodeURIComponent(userId)}` : baseRowsKey;
+  const savedRowsPerPage = useMemo(() => readRowsPerPageOverride(rowsKey), [rowsKey]);
   const isServerBacked = viewKey != null;
   const hasResolvedColumns = columns !== undefined;
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
@@ -1201,7 +1208,7 @@ const useStandardTableController = <T extends object>({
 
   const [tableUiState, dispatchTableUi] = useReducer(
     standardTableUiReducer,
-    { title: storageIdentity, defaultRowsPerPage, isServerBacked, viewKey },
+    { title: storageIdentity, isServerBacked, viewKey },
     createInitialStandardTableUiState,
   );
   const setTableUiField = useCallback(
@@ -1218,7 +1225,7 @@ const useStandardTableController = <T extends object>({
     gearOpen,
     openActionMenuRowId,
     openContextMenuRowId,
-    rowsPerPage,
+    rowsPerPageOverride,
     fontSize,
     columnSizing,
     customViews,
@@ -1240,6 +1247,10 @@ const useStandardTableController = <T extends object>({
     pasteError,
     filterSearchByColumnId,
   } = tableUiState;
+  const rowsPerPage =
+    (rowsPerPageOverride?.key === rowsKey ? rowsPerPageOverride.value : savedRowsPerPage) ??
+    preferredRowsPerPage ??
+    defaultRowsPerPage;
   const setCurrentPage = useCallback(
     (update: StateUpdate<number>) => setTableUiField('currentPage', update),
     [setTableUiField],
@@ -1254,10 +1265,6 @@ const useStandardTableController = <T extends object>({
   );
   const setOpenContextMenuRowId = useCallback(
     (update: StateUpdate<string | null>) => setTableUiField('openContextMenuRowId', update),
-    [setTableUiField],
-  );
-  const setRowsPerPage = useCallback(
-    (update: StateUpdate<number>) => setTableUiField('rowsPerPage', update),
     [setTableUiField],
   );
   const setFontSize = useCallback(
@@ -1412,11 +1419,6 @@ const useStandardTableController = <T extends object>({
       setGearOpen(open);
     },
     [setGearOpen, setViewsSubmenuOpen],
-  );
-
-  const storageKey = useMemo(
-    () => getStorageKey(storageIdentity, STORAGE_SUFFIX.rows),
-    [storageIdentity],
   );
 
   const updateCustomViews = useCallback(
@@ -2109,14 +2111,14 @@ const useStandardTableController = <T extends object>({
     (updater: Updater<PaginationState>) => {
       const next = functionalUpdate(updater, pagination);
       setCurrentPage(next.pageIndex + 1);
-      if (next.pageSize !== rowsPerPage) {
-        setRowsPerPage(next.pageSize);
-        if (storageKey) {
-          localStorage.setItem(storageKey, String(next.pageSize));
-        }
+      if (next.pageSize !== rowsPerPage && isTablePageSize(next.pageSize)) {
+        setTableUiField('rowsPerPageOverride', { key: rowsKey, value: next.pageSize });
+        try {
+          localStorage.setItem(rowsKey, String(next.pageSize));
+        } catch {}
       }
     },
-    [pagination, rowsPerPage, setCurrentPage, setRowsPerPage, storageKey],
+    [pagination, rowsPerPage, rowsKey, setCurrentPage, setTableUiField],
   );
 
   const onColumnVisibilityChange = useCallback(
@@ -2828,11 +2830,9 @@ const useStandardTableController = <T extends object>({
           </span>
           <Select
             value={rowsPerPage.toString()}
-            onValueChange={(val) => {
-              const newValue = Number(val);
-              table.setPageIndex(0);
-              table.setPageSize(newValue);
-            }}
+            onValueChange={(value) =>
+              table.setPagination({ pageIndex: 0, pageSize: Number(value) })
+            }
           >
             <SelectTrigger
               size="sm"
@@ -2841,7 +2841,7 @@ const useStandardTableController = <T extends object>({
               <SelectValue />
             </SelectTrigger>
             <StandardTableSelectContent>
-              {[5, 10, 20, 50].map((value) => (
+              {TABLE_PAGE_SIZES.map((value) => (
                 <SelectItem key={value} value={String(value)}>
                   {value}
                 </SelectItem>

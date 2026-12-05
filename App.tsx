@@ -1706,7 +1706,8 @@ const useAppContentController = () => {
     logoutReason,
     clearLogoutReason,
     userSettings,
-    setUserSettings,
+    isLoadingUserSettings,
+    updateUserSettings,
     login,
     logout,
     switchRole,
@@ -3352,8 +3353,7 @@ const useAppContentController = () => {
 
   const handleUpdateUserSettings = async (updates: Partial<Settings>) => {
     try {
-      const updated = await api.settings.update(updates);
-      setUserSettings((prev) => ({ ...prev, ...updated }));
+      await updateUserSettings(updates);
     } catch (err) {
       console.error('Failed to update user settings:', err);
       toastError('Failed to update settings');
@@ -3580,6 +3580,7 @@ const useAppContentController = () => {
     handleUpdateGeneralSettings,
     handleUpdateGeneralSettingsStrict,
     handleUpdateUserSettings,
+    isLoadingUserSettings,
     handleUpdateUserPassword,
     handleListMcpTokens,
     handleCreateMcpToken,
@@ -3696,10 +3697,14 @@ const AuthenticatedAppShell: React.FC<{ controller: AppContentController }> = ({
     roles,
     setActiveView,
     unreadNotificationCount,
+    userSettings,
   } = controller;
 
   return (
-    <CurrentUserIdProvider userId={currentUser.id}>
+    <CurrentUserIdProvider
+      userId={currentUser.id}
+      defaultTableRowsPerPage={userSettings.defaultTableRowsPerPage}
+    >
       <SessionTimeoutHandler
         onLogout={() => handleLogout('inactivity')}
         sessionIdleTimeoutMinutes={generalSettings.sessionIdleTimeoutMinutes}
@@ -4697,6 +4702,7 @@ const SettingsAndReportsRoutes: React.FC<{
     handleRevokeMcpToken,
     handleUpdateUserPassword,
     handleUpdateUserSettings,
+    isLoadingUserSettings,
     reportsSettingsFailed,
     setUserSettingsTab,
     tApp,
@@ -4712,6 +4718,7 @@ const SettingsAndReportsRoutes: React.FC<{
           loginEmail={currentUser.loginEmail}
           authMethod={currentUser.authMethod ?? 'local'}
           authProviderName={currentUser.authProviderName ?? null}
+          isLoading={isLoadingUserSettings}
           rilTransferOptions={
             hasViewAccess(currentUser.permissions, 'timesheets/ril')
               ? generalSettings.rilTransferOptions

@@ -20,6 +20,12 @@
     "italian": "Italiano",
     "italianDesc": "Interfaccia in italiano"
   },
+  "preferences": {
+    "title": "Preferences",
+    "defaultRowsPerPage": "Default rows per page",
+    "useTableDefault": "Use each table’s default",
+    "defaultRowsPerPageDescription": "Applies to tables where you haven’t chosen a page size."
+  },
   "appearance": {
     "title": "Appearance",
     "description": "Choose the theme for the Praetor interface.",

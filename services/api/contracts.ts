@@ -1,3 +1,5 @@
+import type { TablePageSize } from '../../utils/tablePageSize';
+
 export type RilWeekday = 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday';
 export type RilWeekdayTransferDefaults = Partial<Record<RilWeekday, string>>;
 
@@ -6,6 +8,7 @@ export interface Settings {
   email: string;
   language?: 'en' | 'it' | 'auto';
   rilWeekdayTransferDefaults?: RilWeekdayTransferDefaults;
+  defaultTableRowsPerPage?: TablePageSize | null;
 }
 
 // The five user-editable fields of one RIL row, persisted as a draft.

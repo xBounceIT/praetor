@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn } from 'bun:test';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { CurrentUserIdProvider } from '../../contexts/CurrentUserContext';
+import type { TablePageSize } from '../../utils/tablePageSize';
 import { THEME_STORAGE_KEY } from '../../utils/theme';
 import { installI18nMock } from '../helpers/i18n';
 import { settleComponentTasks, reactTest as test } from '../helpers/reactTest';
@@ -322,6 +324,55 @@ describe('<StandardTable />', () => {
 
     // localStorage should hold the newly-selected value, not just any value.
     expect(localStorage.getItem('praetor_table_rows_people')).toBe('20');
+  });
+
+  test('uses the account default across tables and keeps individual choices local to the account', async () => {
+    const user = userEvent.setup();
+    const tables = (userId: string, preference: TablePageSize | null) => (
+      <CurrentUserIdProvider userId={userId} defaultTableRowsPerPage={preference}>
+        <StandardTable title="People" data={sampleRows} columns={sampleColumns} />
+        <StandardTable
+          title="Contacts"
+          data={sampleRows}
+          columns={sampleColumns}
+          defaultRowsPerPage={5}
+        />
+      </CurrentUserIdProvider>
+    );
+    localStorage.setItem('praetor_table_rows_people:alice', '25');
+    const { rerender } = render(tables('alice', null));
+    const sizes = () => screen.getAllByRole('combobox').map((trigger) => trigger.textContent);
+    expect(sizes()).toEqual(['10', '5']);
+
+    rerender(tables('alice', 20));
+    expect(sizes()).toEqual(['20', '20']);
+    await user.click(screen.getAllByRole('combobox')[0]);
+    await user.click(screen.getByRole('option', { name: '50' }));
+    expect(sizes()).toEqual(['50', '20']);
+    expect(localStorage.getItem('praetor_table_rows_people:alice')).toBe('50');
+
+    rerender(tables('bob', null));
+    expect(sizes()).toEqual(['10', '5']);
+    rerender(tables('alice', 5));
+    expect(sizes()).toEqual(['50', '5']);
+  });
+
+  test('signed-in users ignore legacy overrides with no account identifier', () => {
+    localStorage.setItem('praetor_table_rows_people', '50');
+    localStorage.setItem('praetor_table_rows_people:alice', '10');
+    const people = (userId: string, preference: TablePageSize | null) => (
+      <CurrentUserIdProvider userId={userId} defaultTableRowsPerPage={preference}>
+        <StandardTable title="People" data={sampleRows} columns={sampleColumns} />
+      </CurrentUserIdProvider>
+    );
+    const { rerender } = render(people('alice', 20));
+    expect(screen.getByRole('combobox')).toHaveTextContent('10');
+
+    rerender(people('bob', null));
+    expect(screen.getByRole('combobox')).toHaveTextContent('10');
+    rerender(people('bob', 5));
+    expect(screen.getByRole('combobox')).toHaveTextContent('5');
+    expect(localStorage.getItem('praetor_table_rows_people:bob')).toBeNull();
   });
 
   test('persistenceKey isolates rows, widths, and saved views while migrating its legacy font', async () => {

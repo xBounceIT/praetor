@@ -123,6 +123,7 @@ const HAPPY_SETTINGS = {
   email: 'alice@example.com',
   language: 'en',
   rilWeekdayTransferDefaults: {},
+  defaultTableRowsPerPage: null,
 };
 
 const HAPPY_PERSONAL_ACCESS_TOKEN = {
@@ -246,6 +247,38 @@ describe('GET /api/settings', () => {
 });
 
 describe('PUT /api/settings', () => {
+  test.each([5, 10, 20, 50, null])('accepts rows per page %s for an SSO user', async (size) => {
+    findCoreByIdMock.mockResolvedValue({ ...LOCAL_CORE_USER, authMethod: 'oidc' });
+    upsertForUserMock.mockResolvedValue({ ...HAPPY_SETTINGS, defaultTableRowsPerPage: size });
+
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      headers: authHeader(),
+      payload: { defaultTableRowsPerPage: size },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().defaultTableRowsPerPage).toBe(size);
+    expect(findCoreByIdMock).not.toHaveBeenCalled();
+    expect(upsertForUserMock).toHaveBeenCalledWith(
+      'u1',
+      expect.objectContaining({ defaultTableRowsPerPage: size }),
+    );
+  });
+
+  test('rejects an unsupported rows-per-page setting', async () => {
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      headers: authHeader(),
+      payload: { defaultTableRowsPerPage: 25 },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(upsertForUserMock).not.toHaveBeenCalled();
+  });
+
   test('200 happy update', async () => {
     upsertForUserMock.mockResolvedValue({
       ...HAPPY_SETTINGS,

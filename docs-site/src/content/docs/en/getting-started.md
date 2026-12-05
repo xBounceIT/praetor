@@ -39,13 +39,17 @@ Use the handle in a column header to drag that column into position; with the ke
 
 Named views are stored on the server and owned by whoever creates them, so they stay available from any device and can be shared. The owner can **share** a view with specific users, granting each one **read** access (apply only) or **write** access (edit, rename, and re-save it — and the change then applies to everyone the view is shared with). Only the owner can **delete** a view or manage its sharing; read recipients can still **duplicate** it into their own editable copy. Views shared with you show a badge with the author and your access level, and edits made by write recipients propagate the next time you load or apply the view, not in real time.
 
-View-only preferences such as row density, text size, column widths, and which view is active stay local to the browser, and are therefore private to each device. Text size is a single preference shared by all common tables: changing it in one view also applies it to the others and scales status badges consistently.
+Individual table page sizes, text size, column widths, and the active view are stored in the browser. Text size is a single preference shared by all common tables: changing it in one view also applies it to the others and scales status badges consistently.
 
 Shared views are backed by the `GET/POST/PUT/DELETE /api/views/*` endpoints documented in the **API** section. On the development side, a table enables the server-backed, shareable mode only when it receives a stable `viewKey` (for example `projects.directory`): the key namespaces the view and prevents collisions between different tables; tables without a `viewKey` keep saving views in the browser only.
 
 ## Personal settings
 
 Open the menu with your name and role at the bottom of the sidebar to access settings, read the documentation, switch roles if you have multiple profiles, or sign out. In the collapsed sidebar, use the avatar to open the same menu. Use the button at the top of the sidebar to collapse or expand it. On a small screen, open the sidebar with the button at the top left. Language and appearance preferences are in settings.
+
+In **Settings → Preferences**, choose **Default rows per page** to apply 5, 10, 20, or 50 rows to tables where you have not selected a page size. The choice is saved to your account. A page size you choose in a table’s footer takes precedence for that table in the current browser. Select **Use each table’s default** to restore the original defaults for tables without an individual choice.
+
+On upgrade, Praetor resets old table page sizes stored in the browser without an account. Table choices already associated with your account are preserved.
 
 If server logout cannot be confirmed, Praetor still clears the local session and displays a warning because other Praetor sessions and the identity-provider session, if used, may remain active. Before signing in again, close the browser or sign out directly from the provider, especially on a shared device.
 

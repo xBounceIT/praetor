@@ -1,5 +1,6 @@
 import { beforeEach, expect, mock, test } from 'bun:test';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import type { Settings } from '../../services/api/contracts';
 import type { User } from '../../types';
 import { ApiErrorStub } from '../helpers/apiErrorStub';
 
@@ -13,12 +14,17 @@ const user: User = {
 const me = mock(async () => user);
 const switchRole = mock(async (_id: string) => user);
 const logout = mock(async () => {});
-const getSettings = mock(async () => ({ fullName: user.name, email: '', language: 'en' }));
+const settings: Settings = { fullName: user.name, email: '', language: 'en' };
+const getSettings = mock(async () => settings);
+const updateSettings = mock<(_patch: Partial<Settings>) => Promise<Settings>>();
 
 mock.module('../../services/api', () => ({
   default: {
     auth: { me: () => me(), logout: () => logout(), switchRole: (id: string) => switchRole(id) },
-    settings: { get: () => getSettings() },
+    settings: {
+      get: () => getSettings(),
+      update: (patch: Partial<Settings>) => updateSettings(patch),
+    },
   },
   ApiError: ApiErrorStub,
 }));
@@ -32,7 +38,9 @@ beforeEach(() => {
   switchRole.mockResolvedValue(user);
   logout.mockReset();
   logout.mockResolvedValue(undefined);
-  getSettings.mockClear();
+  getSettings.mockReset();
+  getSettings.mockResolvedValue(settings);
+  updateSettings.mockReset();
 });
 
 test('restores a browser session by asking for the current Praetor user', async () => {
@@ -78,4 +86,71 @@ test('role switching uses the returned Praetor role and clears auth-scoped state
   await act(() => result.current.switchRole('reviewer'));
   expect(result.current.currentUser).toEqual(reviewer);
   expect(onLogin).toHaveBeenCalledWith(reviewer);
+});
+
+test('a role switch for the same account retains its settings and in-flight preference save', async () => {
+  const reviewer = { ...user, role: 'reviewer' };
+  switchRole.mockResolvedValue(reviewer);
+  getSettings.mockResolvedValueOnce({ ...settings, defaultTableRowsPerPage: 20 });
+  getSettings.mockRejectedValueOnce(new ApiErrorStub('Server unavailable', 503));
+  const { promise, resolve } = Promise.withResolvers<Settings>();
+  updateSettings.mockReturnValueOnce(promise);
+
+  const { result } = renderHook(() => useAuth());
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  const save = result.current.updateUserSettings({ defaultTableRowsPerPage: 50 });
+
+  await act(() => result.current.switchRole('reviewer'));
+  expect(result.current.currentUser).toEqual(reviewer);
+  expect(result.current.userSettings.defaultTableRowsPerPage).toBe(20);
+  await act(async () => {
+    resolve({ ...settings, defaultTableRowsPerPage: 50 });
+    await save;
+  });
+  expect(result.current.userSettings.defaultTableRowsPerPage).toBe(50);
+});
+
+test('ignores a pending settings save when another account signs in', async () => {
+  const otherUser = { ...user, id: 'u2', name: 'Another User' };
+  const otherSettings = { ...settings, fullName: otherUser.name, defaultTableRowsPerPage: null };
+  getSettings.mockResolvedValueOnce({ ...settings, defaultTableRowsPerPage: 20 });
+  getSettings.mockResolvedValueOnce(otherSettings);
+  const { promise, resolve } = Promise.withResolvers<Settings>();
+  updateSettings.mockReturnValueOnce(promise);
+
+  const { result } = renderHook(() => useAuth());
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  expect(result.current.userSettings.defaultTableRowsPerPage).toBe(20);
+
+  const pending = result.current.updateUserSettings({ defaultTableRowsPerPage: 50 });
+  await act(() => result.current.login(otherUser));
+  await act(async () => {
+    resolve({ ...settings, defaultTableRowsPerPage: 50 });
+    await pending;
+  });
+  expect(result.current.userSettings).toEqual(otherSettings);
+});
+
+test('ignores a late role switch from a previous account', async () => {
+  const otherUser = { ...user, id: 'u2', name: 'Another User' };
+  const otherSettings = {
+    ...settings,
+    fullName: otherUser.name,
+    defaultTableRowsPerPage: 5 as const,
+  };
+  getSettings.mockResolvedValueOnce(settings);
+  getSettings.mockResolvedValueOnce(otherSettings);
+  const { promise, resolve } = Promise.withResolvers<User>();
+  switchRole.mockReturnValueOnce(promise);
+
+  const { result } = renderHook(() => useAuth());
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  const pending = result.current.switchRole('reviewer');
+  await act(() => result.current.login(otherUser));
+  await act(async () => {
+    resolve({ ...user, role: 'reviewer' });
+    await pending;
+  });
+  expect(result.current.currentUser).toEqual(otherUser);
+  expect(result.current.userSettings).toEqual(otherSettings);
 });

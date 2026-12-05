@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Save,
   Shield,
+  SlidersHorizontal,
   Sun,
   SunMoon,
   Trash2,
@@ -71,6 +72,7 @@ import type {
 } from '../services/api';
 import type { UserAuthMethod } from '../types';
 import { applyLanguagePreference } from '../utils/language';
+import { isTablePageSize, TABLE_PAGE_SIZES } from '../utils/tablePageSize';
 import { applyTheme, getTheme, THEMES, type Theme } from '../utils/theme';
 
 export interface UserSettingsProps {
@@ -84,7 +86,7 @@ export interface UserSettingsProps {
   rilTransferOptions?: string[];
   selectedTab?: UserSettingsTab;
   onSelectedTabChange?: (tab: UserSettingsTab) => void;
-  onUpdate: (updates: Partial<Settings>) => void;
+  onUpdate: (updates: Partial<Settings>) => void | Promise<void>;
   onUpdatePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onListMcpTokens: () => Promise<McpToken[]>;
   onCreateMcpToken: (name: string, scope: McpTokenScope) => Promise<CreatedMcpToken>;
@@ -94,6 +96,7 @@ export interface UserSettingsProps {
 }
 
 type LanguagePreference = NonNullable<Settings['language']>;
+const USE_TABLE_DEFAULT = 'table-default';
 type ThemeSwatchVariant = 'default' | 'praetor';
 
 const THEME_OPTION_META: Record<
@@ -223,7 +226,14 @@ const RIL_WEEKDAY_KEYS: readonly RilWeekday[] = [
   'friday',
 ];
 
-export type UserSettingsTab = 'profile' | 'appearance' | 'language' | 'security' | 'mcp' | 'ril';
+export type UserSettingsTab =
+  | 'profile'
+  | 'appearance'
+  | 'language'
+  | 'preferences'
+  | 'security'
+  | 'mcp'
+  | 'ril';
 
 type StateUpdate<T> = T | ((prev: T) => T);
 
@@ -322,7 +332,6 @@ const useUserSettingsController = ({
   loginEmail,
   authMethod = 'local',
   authProviderName = null,
-  isLoading = false,
   rilTransferOptions = EMPTY_RIL_TRANSFER_OPTIONS,
   selectedTab,
   onSelectedTabChange,
@@ -335,6 +344,7 @@ const useUserSettingsController = ({
   onRenewPersonalAccessToken,
 }: UserSettingsProps) => {
   const { t, i18n } = useTranslation(['settings', 'common']);
+  const [isSavingRowsPerPage, setIsSavingRowsPerPage] = useState(false);
   const translateRef = useRef(t);
   const isLocalAuth = authMethod === 'local';
   const identityProviderLabel = isLocalAuth
@@ -613,6 +623,19 @@ const useUserSettingsController = ({
     }
   };
 
+  const handleRowsPerPageChange = async (value: string) => {
+    const size = value === USE_TABLE_DEFAULT ? null : Number(value);
+    if (isSavingRowsPerPage || (size !== null && !isTablePageSize(size))) return;
+    setIsSavingRowsPerPage(true);
+    try {
+      await onUpdate({ defaultTableRowsPerPage: size });
+    } catch {
+      // The settings handler reports the error and the select retains the saved value.
+    } finally {
+      setIsSavingRowsPerPage(false);
+    }
+  };
+
   const handlePasswordUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordError('');
@@ -780,6 +803,7 @@ const useUserSettingsController = ({
     confirmPassword,
     currentPassword,
     currentTheme,
+    defaultTableRowsPerPage: settings.defaultTableRowsPerPage,
     email,
     formatPersonalAccessTokenDate,
     fullName,
@@ -788,6 +812,7 @@ const useUserSettingsController = ({
     handlePasswordUpdate,
     handleRenewPersonalAccessToken,
     handleRevokeMcpToken,
+    handleRowsPerPageChange,
     handleSave,
     handleTabChange,
     handleThemeChange,
@@ -795,7 +820,6 @@ const useUserSettingsController = ({
     hasChanges,
     identityProviderLabel,
     isCreatingMcpToken,
-    isLoading,
     isLoadingMcpTokens,
     isLoadingToken,
     isLocalAuth,
@@ -803,6 +827,7 @@ const useUserSettingsController = ({
     isSaved,
     isSaving,
     isSavingPassword,
+    isSavingRowsPerPage,
     language,
     mcpEndpointUrl,
     mcpError,
@@ -836,16 +861,8 @@ const useUserSettingsController = ({
 
 type UserSettingsController = ReturnType<typeof useUserSettingsController>;
 
-const UserSettings: React.FC<UserSettingsProps> = (props) => {
+const LoadedUserSettings: React.FC<UserSettingsProps> = (props) => {
   const controller = useUserSettingsController(props);
-  return <UserSettingsLayout controller={controller} />;
-};
-
-const UserSettingsLayout: React.FC<{ controller: UserSettingsController }> = ({ controller }) => {
-  if (controller.isLoading) {
-    return <UserSettingsLoading controller={controller} />;
-  }
-
   return (
     <div className="max-w-4xl mx-auto space-y-8">
       <UserSettingsHeader controller={controller} />
@@ -855,14 +872,20 @@ const UserSettingsLayout: React.FC<{ controller: UserSettingsController }> = ({ 
   );
 };
 
-const UserSettingsLoading: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <div className="max-w-4xl mx-auto flex items-center justify-center py-20">
-    <div className="text-center">
-      <i className="fa-solid fa-circle-notch fa-spin text-praetor text-3xl mb-3"></i>
-      <p className="text-zinc-500 font-medium">{controller.t('common:states.loading')}</p>
+const UserSettingsLoading: React.FC = () => {
+  const { t } = useTranslation('common');
+  return (
+    <div className="max-w-4xl mx-auto flex items-center justify-center py-20">
+      <div className="text-center">
+        <i className="fa-solid fa-circle-notch fa-spin text-praetor text-3xl mb-3"></i>
+        <p className="text-zinc-500 font-medium">{t('common:states.loading')}</p>
+      </div>
     </div>
-  </div>
-);
+  );
+};
+
+const UserSettings: React.FC<UserSettingsProps> = (props) =>
+  props.isLoading ? <UserSettingsLoading /> : <LoadedUserSettings {...props} />;
 
 const UserSettingsHeader: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
   <PageHeader title={controller.t('title')} subtitle={controller.t('subtitle')} />
@@ -878,6 +901,13 @@ const UserSettingsTabs: React.FC<{ controller: UserSettingsController }> = ({ co
     </UserSettingsTabButton>
     <UserSettingsTabButton controller={controller} tab="language" iconClass="fa-solid fa-language">
       {controller.t('language.title')}
+    </UserSettingsTabButton>
+    <UserSettingsTabButton
+      controller={controller}
+      tab="preferences"
+      icon={<SlidersHorizontal aria-hidden="true" className="inline size-4 mr-2 align-[-2px]" />}
+    >
+      {controller.t('preferences.title')}
     </UserSettingsTabButton>
     <UserSettingsTabButton controller={controller} tab="security" iconClass="fa-solid fa-lock">
       {controller.t('security.title')}
@@ -934,12 +964,63 @@ const UserSettingsActivePanel: React.FC<{ controller: UserSettingsController }> 
     return <AppearanceSettingsPanel controller={controller} />;
   }
   if (controller.activeTab === 'language') return <LanguageSettingsPanel controller={controller} />;
+  if (controller.activeTab === 'preferences') {
+    return <PreferencesSettingsPanel controller={controller} />;
+  }
   if (controller.activeTab === 'security') return <SecuritySettingsPanel controller={controller} />;
   if (controller.activeTab === 'mcp') return <McpSettingsPanel controller={controller} />;
   if (controller.activeTab === 'ril' && controller.showRilPreferences) {
     return <RilSettingsPanel controller={controller} />;
   }
   return null;
+};
+
+const PreferencesSettingsPanel: React.FC<{ controller: UserSettingsController }> = ({
+  controller,
+}) => {
+  const { defaultTableRowsPerPage, handleRowsPerPageChange, isSavingRowsPerPage, t } = controller;
+
+  return (
+    <Card className="gap-0 overflow-hidden rounded-lg border-border bg-background py-0">
+      <CardHeader className="border-b border-border bg-muted/40 px-6 py-4 [.border-b]:pb-4">
+        <CardTitle className="flex items-center gap-3 text-base">
+          <SlidersHorizontal aria-hidden="true" className="size-4 text-praetor" />
+          {t('preferences.title')}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="p-6">
+        <Field className="max-w-sm">
+          <FieldLabel htmlFor="default-table-rows-per-page">
+            {t('preferences.defaultRowsPerPage')}
+          </FieldLabel>
+          <Select
+            value={defaultTableRowsPerPage?.toString() ?? USE_TABLE_DEFAULT}
+            onValueChange={(value) => void handleRowsPerPageChange(value)}
+            disabled={isSavingRowsPerPage}
+          >
+            <SelectTrigger
+              id="default-table-rows-per-page"
+              aria-describedby="default-table-rows-per-page-description"
+              className="w-full"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={USE_TABLE_DEFAULT}>{t('preferences.useTableDefault')}</SelectItem>
+              {TABLE_PAGE_SIZES.map((size) => (
+                <SelectItem key={size} value={String(size)}>
+                  {size}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <FieldDescription id="default-table-rows-per-page-description">
+            {t('preferences.defaultRowsPerPageDescription')}
+          </FieldDescription>
+        </Field>
+      </CardContent>
+    </Card>
+  );
 };
 
 const ProfileSettingsPanel: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
