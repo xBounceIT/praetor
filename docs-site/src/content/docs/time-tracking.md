@@ -64,6 +64,8 @@ Prima dell'esportazione, ogni giorno feriale valido e ogni riga straordinaria la
 
 ## Attività ricorrenti
 
+Nell’archivio delle ricorrenze, il filtro Cliente restringe le commesse disponibili. Cliente e Commessa restringono le attività.
+
 Le attività ricorrenti permettono di generare registrazioni ripetitive, per esempio riunioni settimanali o attività amministrative periodiche.
 
 Quando configuri una ricorrenza, controlla frequenza, data di inizio, eventuale data di fine e descrizione. Se una ricorrenza non serve più, disattivala invece di creare registrazioni manuali duplicate.

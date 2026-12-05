@@ -200,6 +200,7 @@ const useTaskColumns = ({
       },
       {
         header: t('tasks.project'),
+        filterParents: [t('common:labels.client')],
         accessorFn: (task) => {
           const project = projects.find((p) => p.id === task.projectId);
           return project?.name || t('projects.unknown');
@@ -223,6 +224,7 @@ const useTaskColumns = ({
       {
         header: t('tasks.name'),
         accessorKey: 'name',
+        filterParents: [t('common:labels.client'), t('tasks.project')],
         cell: ({ value, row }) => {
           const isDisabled = row.isDisabled || checkInheritedDisabled(row);
           return (

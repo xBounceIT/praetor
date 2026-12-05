@@ -484,14 +484,6 @@ const useSupplierOrdersController = ({
   const columns = useMemo(
     () => [
       {
-        header: t('accounting:supplierOrders.orderNumber'),
-        id: 'id',
-        accessorFn: (row: SupplierSaleOrder) => row.id,
-        cell: ({ row }: { row: SupplierSaleOrder }) => (
-          <span className="font-bold text-foreground">{row.id}</span>
-        ),
-      },
-      {
         header: t('accounting:supplierOrders.supplier'),
         id: 'supplierName',
         accessorFn: (row: SupplierSaleOrder) => row.supplierName,
@@ -508,6 +500,7 @@ const useSupplierOrdersController = ({
       {
         header: t('accounting:supplierOrders.linkedQuote'),
         id: 'linkedQuote',
+        filterParents: ['supplierName'],
         accessorFn: (row: SupplierSaleOrder) =>
           row.linkedQuoteId
             ? formatDocumentCode(
@@ -542,6 +535,15 @@ const useSupplierOrdersController = ({
             </span>
           );
         },
+      },
+      {
+        header: t('accounting:supplierOrders.orderNumber'),
+        id: 'id',
+        filterParents: ['supplierName', 'linkedQuote'],
+        accessorFn: (row: SupplierSaleOrder) => row.id,
+        cell: ({ row }: { row: SupplierSaleOrder }) => (
+          <span className="font-bold text-foreground">{row.id}</span>
+        ),
       },
       {
         header: t('accounting:supplierOrders.total'),

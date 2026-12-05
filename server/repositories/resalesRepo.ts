@@ -67,6 +67,7 @@ export type Resale = {
 
 export type ResaleOrderOption = {
   clientOrderId: string;
+  clientId: string;
   clientName: string;
   supplierOrders: Array<{
     id: string;
@@ -535,12 +536,14 @@ export const deleteCategoryIfUnused = async (
 export const listOrderOptions = async (exec: DbExecutor = db): Promise<ResaleOrderOption[]> => {
   const rows = await executeRows<{
     clientOrderId: string;
+    clientId: string;
     clientName: string;
     supplierOrderId: string;
     supplierName: string;
   }>(
     exec,
     sql`SELECT s.id AS "clientOrderId",
+              s.client_id AS "clientId",
               s.client_name AS "clientName",
               ss.id AS "supplierOrderId",
               ss.supplier_name AS "supplierName"
@@ -548,7 +551,7 @@ export const listOrderOptions = async (exec: DbExecutor = db): Promise<ResaleOrd
          JOIN sale_items si ON si.sale_id = s.id
          JOIN supplier_sales ss ON ss.id = si.supplier_sale_id
         WHERE si.supplier_sale_id IS NOT NULL
-        GROUP BY s.id, s.client_name, s.created_at, ss.id, ss.supplier_name, ss.created_at
+        GROUP BY s.id, s.client_id, s.client_name, s.created_at, ss.id, ss.supplier_name, ss.created_at
         ORDER BY s.created_at DESC, ss.created_at DESC`,
   );
 
@@ -566,6 +569,7 @@ export const listOrderOptions = async (exec: DbExecutor = db): Promise<ResaleOrd
       options.get(row.clientOrderId) ??
       ({
         clientOrderId: row.clientOrderId,
+        clientId: row.clientId,
         clientName: row.clientName,
         supplierOrders: [],
       } satisfies ResaleOrderOption);

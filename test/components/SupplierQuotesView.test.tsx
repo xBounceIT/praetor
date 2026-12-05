@@ -100,14 +100,16 @@ afterEach(() => {
 });
 
 describe('<SupplierQuotesView /> list columns', () => {
-  test('renders description immediately after the quote code', () => {
+  test('renders customer and supplier before the quote code and description', () => {
     const { container } = render(<SupplierQuotesView {...baseProps} />);
 
     const headerLabels = Array.from(container.querySelectorAll('[data-column-header-label]')).map(
       (header) => header.textContent?.trim(),
     );
 
-    expect(headerLabels.slice(0, 2)).toEqual([
+    expect(headerLabels.slice(0, 4)).toEqual([
+      'sales:supplierQuotes.client',
+      'sales:supplierQuotes.supplier',
       'sales:supplierQuotes.quoteCode',
       'sales:supplierQuotes.description',
     ]);

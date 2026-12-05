@@ -58,6 +58,7 @@ const RecurringManager: React.FC<RecurringManagerProps> = ({
       {
         header: t('common:labels.project'),
         id: 'project',
+        filterParents: ['client'],
         accessorFn: (task) => projectsById.get(task.projectId)?.name || '',
         cell: ({ row: task }) => {
           const project = projectsById.get(task.projectId);
@@ -67,6 +68,7 @@ const RecurringManager: React.FC<RecurringManagerProps> = ({
       {
         header: t('common:labels.task'),
         id: 'task',
+        filterParents: ['client', 'project'],
         accessorFn: (task) => task.name,
         cell: ({ value }) => <span className="text-zinc-700">{value as string}</span>,
       },

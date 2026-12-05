@@ -633,8 +633,22 @@ const useClientsOrdersController = ({
   const columns = useMemo(
     () => [
       {
+        header: t('accounting:clientsOrders.clientColumn'),
+        accessorFn: (row: ClientsOrder) => row.clientName,
+        cell: ({ row }: { row: ClientsOrder }) => (
+          <div>
+            <div
+              className={`font-bold ${isDeniedRow(row.status) ? 'text-muted-foreground' : 'text-foreground'}`}
+            >
+              {row.clientName}
+            </div>
+          </div>
+        ),
+      },
+      {
         header: t('accounting:clientsOrders.orderNumber', { defaultValue: 'Order Number' }),
         id: 'id',
+        filterParents: [t('accounting:clientsOrders.clientColumn')],
         accessorFn: (row: ClientsOrder) => row.id,
         cell: ({ row }: { row: ClientsOrder }) => (
           <span className="font-bold text-foreground">{row.id}</span>
@@ -667,19 +681,6 @@ const useClientsOrdersController = ({
           if (!Number.isFinite(timestamp) || timestamp <= 0) return '-';
           return formatInsertDate(timestamp, i18n.language);
         },
-      },
-      {
-        header: t('accounting:clientsOrders.clientColumn'),
-        accessorFn: (row: ClientsOrder) => row.clientName,
-        cell: ({ row }: { row: ClientsOrder }) => (
-          <div>
-            <div
-              className={`font-bold ${isDeniedRow(row.status) ? 'text-muted-foreground' : 'text-foreground'}`}
-            >
-              {row.clientName}
-            </div>
-          </div>
-        ),
       },
       {
         header: t('sales:clientQuotes.globalDiscount'),

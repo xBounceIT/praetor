@@ -1151,7 +1151,7 @@ describe('normalizeResaleCategory', () => {
 describe('normalizeResaleOrderOption', () => {
   test('normalizes supplier order totals and missing supplier order arrays', () => {
     const option = make<ResaleOrderOption>(
-      { clientOrderId: 'ord-1', clientName: 'Acme', supplierOrders: [] },
+      { clientOrderId: 'ord-1', clientId: 'acme', clientName: 'Acme', supplierOrders: [] },
       { supplierOrders: [{ id: 'so-1', supplierName: 'Supplier', total: '42.5' }] },
     );
 
@@ -1161,7 +1161,7 @@ describe('normalizeResaleOrderOption', () => {
     expect(
       normalizeResaleOrderOption(
         make<ResaleOrderOption>(
-          { clientOrderId: 'ord-2', clientName: 'Beta', supplierOrders: [] },
+          { clientOrderId: 'ord-2', clientId: 'beta', clientName: 'Beta', supplierOrders: [] },
           {
             supplierOrders: undefined,
           },

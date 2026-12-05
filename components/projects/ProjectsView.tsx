@@ -927,6 +927,7 @@ const useProjectsController = ({
     {
       header: t('projects:projects.tableHeaders.projectName'),
       accessorKey: 'name',
+      filterParents: ['client'],
       cell: ({ row }) => (
         <span
           className={`text-sm font-bold ${

@@ -331,14 +331,6 @@ const useSupplierInvoicesController = ({
   const columns = useMemo(
     () => [
       {
-        header: t('accounting:supplierInvoices.invoiceNumber'),
-        id: 'id',
-        accessorFn: (row: SupplierInvoice) => row.id,
-        cell: ({ row }: { row: SupplierInvoice }) => (
-          <span className="font-bold text-foreground">{row.id}</span>
-        ),
-      },
-      {
         header: t('accounting:supplierInvoices.supplier'),
         id: 'supplierName',
         accessorFn: (row: SupplierInvoice) => row.supplierName,
@@ -351,6 +343,15 @@ const useSupplierInvoicesController = ({
             </span>
           );
         },
+      },
+      {
+        header: t('accounting:supplierInvoices.invoiceNumber'),
+        id: 'id',
+        filterParents: ['supplierName'],
+        accessorFn: (row: SupplierInvoice) => row.id,
+        cell: ({ row }: { row: SupplierInvoice }) => (
+          <span className="font-bold text-foreground">{row.id}</span>
+        ),
       },
       {
         header: t('common:labels.date'),

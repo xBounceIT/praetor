@@ -453,6 +453,7 @@ export interface Resale {
 
 export interface ResaleOrderOption {
   clientOrderId: string;
+  clientId: string;
   clientName: string;
   supplierOrders: Array<{
     id: string;

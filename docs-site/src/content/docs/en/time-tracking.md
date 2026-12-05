@@ -64,6 +64,8 @@ Before export, every valid weekday and every worked overtime row must have **Sta
 
 ## Recurring tasks
 
+In the recurring-task archive, filtering by client narrows the available projects. The client and project filters narrow the available tasks.
+
 Recurring tasks generate repeated entries, such as weekly meetings or periodic administrative work.
 
 When configuring a recurrence, check frequency, start date, optional end date, and description. If a recurrence is no longer needed, disable it instead of creating duplicate manual entries.

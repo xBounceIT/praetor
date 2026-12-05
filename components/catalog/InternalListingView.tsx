@@ -2005,8 +2005,43 @@ const InternalListingProductsTable: React.FC<{ controller: InternalListingContro
 
 const getInternalListingProductColumns = (controller: InternalListingController) => [
   {
+    header: controller.t('crm:internalListing.type'),
+    accessorKey: 'type' as const,
+    cell: ({ row: product }: { row: Product }) => (
+      <Badge
+        data-standard-table-preserve-style
+        variant="secondary"
+        className="text-[10px] font-black uppercase tracking-wider"
+      >
+        {getDisplayTypeName(product.type)}
+      </Badge>
+    ),
+    accessorFn: (row: Product) => getDisplayTypeName(row.type),
+  },
+  {
+    header: controller.t('crm:internalListing.category'),
+    accessorKey: 'category' as const,
+    filterParents: ['type'],
+    cell: ({ row: product }: { row: Product }) => (
+      <span className="text-[11px] font-bold text-zinc-600 uppercase tracking-tight whitespace-nowrap">
+        {product.category || '-'}
+      </span>
+    ),
+  },
+  {
+    header: controller.t('crm:internalListing.subcategory'),
+    accessorKey: 'subcategory' as const,
+    filterParents: ['type', 'category'],
+    cell: ({ row: product }: { row: Product }) => (
+      <span className="text-[11px] font-medium text-zinc-500 whitespace-nowrap">
+        {product.subcategory || '-'}
+      </span>
+    ),
+  },
+  {
     header: controller.t('crm:internalListing.productCode'),
     accessorKey: 'productCode' as const,
+    filterParents: ['type', 'category', 'subcategory'],
     cell: ({ row: product }: { row: Product }) => (
       <span className="font-bold text-zinc-700">{product.productCode || '-'}</span>
     ),
@@ -2026,42 +2061,11 @@ const getInternalListingProductColumns = (controller: InternalListingController)
   {
     header: controller.t('common:labels.name'),
     accessorKey: 'name' as const,
+    filterParents: ['type', 'category', 'subcategory'],
     className: 'px-6 py-5 font-bold text-zinc-800 min-w-[200px]',
     cell: ({ row: product }: { row: Product }) => (
       <div className="font-bold text-zinc-800">{product.name}</div>
     ),
-  },
-  {
-    header: controller.t('crm:internalListing.category'),
-    accessorKey: 'category' as const,
-    cell: ({ row: product }: { row: Product }) => (
-      <span className="text-[11px] font-bold text-zinc-600 uppercase tracking-tight whitespace-nowrap">
-        {product.category || '-'}
-      </span>
-    ),
-  },
-  {
-    header: controller.t('crm:internalListing.subcategory'),
-    accessorKey: 'subcategory' as const,
-    cell: ({ row: product }: { row: Product }) => (
-      <span className="text-[11px] font-medium text-zinc-500 whitespace-nowrap">
-        {product.subcategory || '-'}
-      </span>
-    ),
-  },
-  {
-    header: controller.t('crm:internalListing.type'),
-    accessorKey: 'type' as const,
-    cell: ({ row: product }: { row: Product }) => (
-      <Badge
-        data-standard-table-preserve-style
-        variant="secondary"
-        className="text-[10px] font-black uppercase tracking-wider"
-      >
-        {getDisplayTypeName(product.type)}
-      </Badge>
-    ),
-    accessorFn: (row: Product) => getDisplayTypeName(row.type),
   },
   {
     header: controller.t('crm:internalListing.cost'),

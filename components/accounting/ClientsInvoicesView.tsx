@@ -524,21 +524,22 @@ const useClientsInvoicesController = ({
   const columns = useMemo(
     () => [
       {
-        header: t('accounting:clientsInvoices.invoiceNumber'),
-        id: 'id',
-        accessorFn: (row: Invoice) => row.id,
-        className: 'whitespace-nowrap',
-        headerClassName: 'min-w-[8rem]',
-        cell: ({ row }: { row: Invoice }) => (
-          <span className="font-bold text-foreground">{row.id}</span>
-        ),
-      },
-      {
         header: t('accounting:clientsInvoices.client'),
         id: 'clientName',
         accessorFn: (row: Invoice) => row.clientName,
         cell: ({ row }: { row: Invoice }) => (
           <span className="font-bold text-foreground">{row.clientName}</span>
+        ),
+      },
+      {
+        header: t('accounting:clientsInvoices.invoiceNumber'),
+        id: 'id',
+        filterParents: ['clientName'],
+        accessorFn: (row: Invoice) => row.id,
+        className: 'whitespace-nowrap',
+        headerClassName: 'min-w-[8rem]',
+        cell: ({ row }: { row: Invoice }) => (
+          <span className="font-bold text-foreground">{row.id}</span>
         ),
       },
       {

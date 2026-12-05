@@ -132,14 +132,14 @@ describe('<ClientOffersView /> list', () => {
     expect(description.closest('.grid')).toBeNull();
   });
 
-  test('renders issue 461 offer-list columns in the requested order', () => {
+  test('renders the client before the offer and keeps the remaining columns in order', () => {
     render(<ClientOffersView {...baseProps} />);
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
     expect(headers.slice(0, 12)).toEqual([
+      'sales:clientOffers.clientColumn',
       'sales:clientOffers.offerColumn',
       'sales:clientOffers.description',
       'sales:clientOffers.deliveryDateColumn',
-      'sales:clientOffers.clientColumn',
       'sales:clientOffers.subtotal',
       'sales:clientOffers.discountPercentColumn',
       'common:labels.totalDiscount',

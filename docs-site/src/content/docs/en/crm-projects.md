@@ -39,7 +39,7 @@ A customer or supplier cannot be deleted while any related financial document (q
 
 ## Internal catalog
 
-The catalog contains products, categories, units, and pricing logic. Catalog data feeds quotes, offers, and accounting documents.
+The catalog contains products, categories, units, and pricing logic. Catalog data feeds quotes, offers, and accounting documents. The catalog table narrows categories and subcategories after you filter by type. In the job and task archives, selecting a customer narrows the job options.
 
 In the create or edit product form, the **Manage** button above the **Type**, **Category**, and **Subcategory** fields opens the corresponding list of values. From there you can add or rename a value and delete it when existing links do not protect it. Type and category names must be unique case-insensitively.
 
@@ -79,7 +79,7 @@ When a job ends, move its status to **Terminato** to block new time entries, the
 
 ### Resales
 
-The **Resales** entry in the Projects module manages economic resale operations separately from operational tasks, timesheets, and user assignments. The page is split into **Resales** and **Activities** tabs: the first tab shows the resales list with start and end dates, while Activities becomes available after selecting a resale and contains the economic summary plus resale activities. With create permission, the active tab’s add button appears to the right of the tabs. When creating a resale, you must select a **client order**, exactly one **supplier order** linked to that client order, set the required **start date** and **resale due date**, and add at least one **resale activity** in the initial activities table: the system accepts the supplier order only when at least one client-order line references it.
+The **Resales** entry in the Projects module manages economic resale operations separately from operational tasks, timesheets, and user assignments. The page is split into **Resales** and **Activities** tabs: the first tab shows the resales list with start and end dates, while Activities becomes available after selecting a resale and contains the economic summary plus resale activities. With create permission, the active tab’s add button appears to the right of the tabs. When creating a resale, choose the customer first to see their eligible **client orders**. Select a client order, exactly one **supplier order** linked to that client order, set the required **start date** and **resale due date**, and add at least one **resale activity** in the initial activities table: the system accepts the supplier order only when at least one client-order line references it.
 
 Each resale shows **Resale revenue** as the sum of the revenues entered on its activities. The official **Resale cost** is imported from the supplier order total and is not edited manually. The create form shows both values as read-only fields while you fill in the activities. Resale activities are entered manually and include activity name, billing frequency (monthly, quarterly, annual, or one-time), category, cost, revenue, released status, independent due date, and notes.
 

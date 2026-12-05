@@ -7,6 +7,8 @@ sidebar:
 
 ## Customer quotes and offers
 
+In document archives, filtering by customer or supplier narrows the available document codes. Changing the selected party clears any selected codes outside its scope.
+
 Quotes and offers include products, quantities, prices, discounts, and terms. Use the catalog to start from consistent data and always check totals, margins, and validity before sending a document.
 
 The free-text **Description** field provides a short identifier for customer quotes, offers, and orders. You can enter it in the document details section; lists show it immediately after the code so you can recognize the content without opening the record. When you select a quote's winning candidate, the generated offer inherits the description, and the order created from that offer inherits it again. While the document status allows edits, you can change the derived document's description without changing its source.

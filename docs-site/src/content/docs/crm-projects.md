@@ -39,7 +39,7 @@ Non è possibile eliminare un cliente o un fornitore se sono presenti documenti 
 
 ## Catalogo interno
 
-Il catalogo contiene prodotti, categorie, unità di misura e logiche di prezzo. Le informazioni del catalogo alimentano preventivi, offerte e documenti contabili.
+Il catalogo contiene prodotti, categorie, unità di misura e logiche di prezzo. Le informazioni del catalogo alimentano preventivi, offerte e documenti contabili. Nella tabella del catalogo, il filtro Tipo restringe categorie e sottocategorie. Negli archivi Commesse e Attività, selezionando un cliente si restringono le opzioni delle commesse.
 
 Nel modulo di creazione o modifica di un prodotto, il pulsante **Gestisci** sopra i campi **Tipo**, **Categoria** e **Sottocategoria** apre l'elenco delle relative voci. Da qui puoi aggiungere o rinominare una voce e, quando non è protetta da collegamenti esistenti, eliminarla. I nomi di tipo e di categoria devono essere univoci senza distinzione tra maiuscole e minuscole.
 
@@ -79,7 +79,7 @@ Quando una commessa termina, passa lo stato a **Terminato** per impedire nuove o
 
 ### Rivendite
 
-La voce **Rivendite** nel modulo Progetti gestisce operazioni economiche separate da attività operative, timesheet e assegnazioni utenti. La pagina è divisa nelle tab **Rivendite** e **Attività**: la prima mostra l'elenco rivendite con data inizio e data fine, mentre la tab attività si abilita dopo aver selezionato una rivendita e contiene riepilogo economico e attività rivendita. Se hai il permesso di creazione, trovi il pulsante per aggiungere una rivendita o un'attività a destra delle tab. In creazione devi selezionare un **ordine cliente**, un solo **ordine fornitore** collegato a quell'ordine cliente, indicare **data inizio** e **scadenza rivendita** obbligatorie e aggiungere almeno una **attività rivendita** nella tabella iniziale: il sistema accetta l'ordine fornitore solo se almeno una riga dell'ordine cliente lo referenzia.
+La voce **Rivendite** nel modulo Progetti gestisce operazioni economiche separate da attività operative, timesheet e assegnazioni utenti. La pagina è divisa nelle tab **Rivendite** e **Attività**: la prima mostra l'elenco rivendite con data inizio e data fine, mentre la tab attività si abilita dopo aver selezionato una rivendita e contiene riepilogo economico e attività rivendita. Se hai il permesso di creazione, trovi il pulsante per aggiungere una rivendita o un'attività a destra delle tab. In creazione scegli prima il cliente per vedere gli **ordini cliente** idonei. Seleziona un ordine cliente, un solo **ordine fornitore** collegato a quell'ordine cliente, indicare **data inizio** e **scadenza rivendita** obbligatorie e aggiungere almeno una **attività rivendita** nella tabella iniziale: il sistema accetta l'ordine fornitore solo se almeno una riga dell'ordine cliente lo referenzia.
 
 Ogni rivendita mostra il **Ricavo Rivendita** come somma dei ricavi inseriti nelle sue attività. Il **Costo Rivendita** ufficiale è invece importato dal totale dell'ordine fornitore e non viene modificato manualmente. Nel form di creazione entrambi i valori sono mostrati in sola lettura mentre compili le attività. Le attività rivendita restano compilate a mano e includono nome attività, fatturazione (mensile, trimestrale, annuale o una tantum), categoria, costo, ricavo, stato rilasciato, scadenza indipendente e note.
 

@@ -128,7 +128,7 @@ describe('<ClientsOrdersView />', () => {
     expect(detailsGrid?.contains(description)).toBe(false);
   });
 
-  test('shows description immediately after the order number', () => {
+  test('shows client before the order number and description', () => {
     render(
       <ClientsOrdersView
         orders={orders}
@@ -141,7 +141,8 @@ describe('<ClientsOrdersView />', () => {
     );
 
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
-    expect(headers.slice(0, 2)).toEqual([
+    expect(headers.slice(0, 3)).toEqual([
+      'accounting:clientsOrders.clientColumn',
       'accounting:clientsOrders.orderNumber',
       'accounting:clientsOrders.description',
     ]);
