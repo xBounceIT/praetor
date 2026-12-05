@@ -77,7 +77,7 @@ jobs:
         working-directory: server
 
       - name: Run tests
-        run: bun run test
+        run: bun run test:ci
 
   db-migrations:
     name: PostgreSQL Migrations & API Contracts
@@ -156,9 +156,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Prepare environment file
         run: |

@@ -10,21 +10,23 @@ RUN --mount=type=cache,id=praetor-spa-deps,target=/var/cache/bun,sharing=locked 
 # User docs have no dependency on application source or Vite build arguments.
 FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS docs-builder
 WORKDIR /app
-COPY --from=frontend-deps /temp/node_modules node_modules
 COPY package.json ./
 COPY docs-site/ ./docs-site/
 ENV NODE_ENV=production
-RUN bun run docs:user
+# Mount dependencies only for the build. Build tools can write temporary files
+# here without adding a duplicate node_modules tree to the stage.
+RUN --mount=type=bind,from=frontend-deps,source=/temp/node_modules,target=/app/node_modules,rw \
+    bun run docs:user
 
 # Build and smoke-test the SPA without rebuilding the user docs.
 FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS builder
 WORKDIR /app
-COPY --from=frontend-deps /temp/node_modules node_modules
 COPY --exclude=docs-site --exclude=server --exclude=docker-compose.yml . .
 
 ENV VITE_API_URL=/api
 ENV NODE_ENV=production
-RUN bun run vite build && bun scripts/verify-production-build.mjs dist
+RUN --mount=type=bind,from=frontend-deps,source=/temp/node_modules,target=/app/node_modules,rw \
+    bun run vite build && bun scripts/verify-production-build.mjs dist
 
 # Install the API dependencies independently of the SPA and docs.
 FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS server-deps
@@ -40,8 +42,8 @@ ENV NODE_ENV=production UPLOAD_PATH=/app/uploads
 # A newly created uploads volume inherits the directory's owner.
 RUN mkdir -p /app/uploads && chown bun:bun /app/uploads
 
-COPY --from=server-deps /temp/node_modules node_modules
-COPY server/ ./
+COPY --link --from=server-deps /temp/node_modules node_modules
+COPY --link server/ ./
 COPY --link --from=builder /app/dist/ /app/dist/
 COPY --link --from=docs-builder /app/docs-site/dist/ /app/dist/docs/
 

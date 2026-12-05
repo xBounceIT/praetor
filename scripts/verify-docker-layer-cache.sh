@@ -60,7 +60,7 @@ check_frontend() {
 check_backend() {
   local log=$1 source_result=$2
   assert_step "$log" 'release' 'mkdir -p /app/uploads' CACHED
-  assert_step "$log" 'release' 'COPY server/ ./' "$source_result"
+  assert_step "$log" 'release' 'COPY --link server/ ./' "$source_result"
 }
 
 printf '\n<!-- Temporary frontend cache probe: %s -->\n' "$probe_id" >> "$frontend"
