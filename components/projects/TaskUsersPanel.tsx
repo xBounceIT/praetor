@@ -133,12 +133,6 @@ export default function TaskUsersPanel({
     return () => controller.abort();
   }, [taskId, retry]);
 
-  const assigned = new Set(assignedIds);
-  const assignedUsers = directory.filter((user) => assigned.has(user.id));
-  const options = assignableUsers
-    .filter((user) => !assigned.has(user.id))
-    .map(({ id, name }) => ({ id, name }));
-
   if (assignedIds === undefined) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
@@ -165,6 +159,18 @@ export default function TaskUsersPanel({
     );
   }
 
+  const assigned = new Set(assignedIds);
+  const assignedUsers = directory.filter((user) => assigned.has(user.id));
+  const nameCounts = new Map<string, number>();
+  for (const user of directory) {
+    const name = user.name.trim().toLowerCase();
+    nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  }
+  const userLabel = (user: User) =>
+    (nameCounts.get(user.name.trim().toLowerCase()) ?? 0) > 1
+      ? `${user.name} (${user.username})`
+      : user.name;
+
   return (
     <div className="space-y-4">
       {canAdd && (
@@ -183,7 +189,7 @@ export default function TaskUsersPanel({
         >
           {assignedUsers.map((user) => (
             <li key={user.id} className="wrap-anywhere px-4 py-3 text-sm font-medium">
-              {user.name}
+              {userLabel(user)}
             </li>
           ))}
         </ul>
@@ -194,7 +200,9 @@ export default function TaskUsersPanel({
       )}
       {isAdding && canAdd && (
         <AddUserDialog
-          options={options}
+          options={assignableUsers
+            .filter((user) => !assigned.has(user.id))
+            .map((user) => ({ id: user.id, name: userLabel(user) }))}
           onClose={() => setIsAdding(false)}
           onRestoreFocus={() => addButton.current?.focus()}
           onAdd={async (userId) => {
