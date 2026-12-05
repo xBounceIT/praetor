@@ -1,5 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { type DbExecutor, db, executeRows, runAtomically } from '../db/drizzle.ts';
+import type { AssignmentSource } from '../db/schema/_userAssignmentTable.ts';
 import type {
   UserAuthMethod,
   UserContractType,
@@ -7,7 +8,7 @@ import type {
   UserWorkLocation,
 } from '../db/schema/users.ts';
 import { users } from '../db/schema/users.ts';
-import { parseDbNumber } from '../utils/parse.ts';
+import { parseDbNumber, parseNullableDbNumber } from '../utils/parse.ts';
 import { ADMIN_ROLE_ID, TOP_MANAGER_ROLE_ID } from '../utils/permissions.ts';
 import { revokeSessionsForUser } from './authRepo.ts';
 
@@ -245,6 +246,19 @@ export type UserAssignments = {
   clientIds: string[];
   projectIds: string[];
   taskIds: string[];
+  taskDetails?: {
+    taskId: string;
+    assignmentSource: AssignmentSource;
+    time: { loggedHours: number; entryCount: number; lastEntryDate: string } | null;
+  }[];
+};
+
+type TaskAssignmentRow = {
+  taskId: string;
+  assignmentSource: AssignmentSource;
+  loggedHours?: string | null;
+  entryCount?: number;
+  lastEntryDate?: string | null;
 };
 
 export type ManagerScopeOptions = {
@@ -887,24 +901,58 @@ export const canManageUser = async (
 export const getAssignments = async (
   userId: string,
   exec: DbExecutor = db,
+  taskDetails?: { includeTime: boolean },
 ): Promise<UserAssignments> => {
-  const [clientsRows, projectsRows, tasksRows] = await Promise.all([
+  const loadClients = () =>
     executeRows<{ clientId: string }>(
       exec,
       sql`SELECT client_id AS "clientId" FROM user_clients WHERE user_id = ${userId}`,
-    ),
+    );
+  const loadProjects = () =>
     executeRows<{ projectId: string }>(
       exec,
       sql`SELECT project_id AS "projectId" FROM user_projects WHERE user_id = ${userId}`,
-    ),
-    executeRows<{ taskId: string }>(
+    );
+  // A name match cannot establish that an unlinked entry belongs to this task.
+  const loadTasks = () =>
+    executeRows<TaskAssignmentRow>(
       exec,
-      sql`SELECT task_id AS "taskId" FROM user_tasks WHERE user_id = ${userId}`,
-    ),
-  ]);
+      taskDetails?.includeTime
+        ? sql`SELECT ut.task_id AS "taskId", ut.assignment_source AS "assignmentSource",
+                     SUM(te.duration) AS "loggedHours", COUNT(te.id)::int AS "entryCount",
+                     TO_CHAR(MAX(te.date), 'YYYY-MM-DD') AS "lastEntryDate"
+                FROM user_tasks ut
+                LEFT JOIN time_entries te
+                  ON te.user_id = ut.user_id AND te.task_id = ut.task_id
+                 AND te.is_placeholder IS NOT TRUE
+               WHERE ut.user_id = ${userId}
+               GROUP BY ut.task_id, ut.assignment_source`
+        : sql`SELECT task_id AS "taskId", assignment_source AS "assignmentSource"
+                FROM user_tasks WHERE user_id = ${userId}`,
+    );
+  // A supplied transaction shares a single PostgreSQL connection.
+  const [clientsRows, projectsRows, tasksRows] =
+    exec === db
+      ? await Promise.all([loadClients(), loadProjects(), loadTasks()])
+      : [await loadClients(), await loadProjects(), await loadTasks()];
   return {
     clientIds: clientsRows.map((r) => r.clientId),
     projectIds: projectsRows.map((r) => r.projectId),
     taskIds: tasksRows.map((r) => r.taskId),
+    ...(taskDetails && {
+      taskDetails: tasksRows.map(
+        ({ taskId, assignmentSource, loggedHours, entryCount, lastEntryDate }) => {
+          const hours = parseNullableDbNumber(loggedHours);
+          return {
+            taskId,
+            assignmentSource,
+            time:
+              hours != null && entryCount != null && lastEntryDate != null
+                ? { loggedHours: hours, entryCount, lastEntryDate }
+                : null,
+          };
+        },
+      ),
+    }),
   };
 };

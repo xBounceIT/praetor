@@ -342,7 +342,7 @@ describe('<InternalEmployeesView /> row click', () => {
 
     await user.click(screen.getByRole('button', { name: 'table.rowActions' }));
     expect(
-      await screen.findByRole('button', { name: 'common:buttons.delete' }),
+      await screen.findByRole('menuitem', { name: 'common:buttons.delete' }),
     ).toBeInTheDocument();
   });
 
@@ -353,8 +353,10 @@ describe('<InternalEmployeesView /> row click', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'table.rowActions' }));
-    await screen.findByRole('button', { name: 'internalEmployees.editEmployee' });
-    expect(screen.queryByRole('button', { name: 'common:buttons.delete' })).not.toBeInTheDocument();
+    await screen.findByRole('menuitem', { name: 'internalEmployees.editEmployee' });
+    expect(
+      screen.queryByRole('menuitem', { name: 'common:buttons.delete' }),
+    ).not.toBeInTheDocument();
   });
 
   test.each(['oidc', 'saml'] as const)(

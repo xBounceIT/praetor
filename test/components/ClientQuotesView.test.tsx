@@ -207,7 +207,7 @@ describe('<ClientQuotesView /> revision creation', () => {
     );
 
     await openItemActions();
-    fireEvent.click(screen.getByRole('button', { name: 'sales:clientQuotes.markAsSent' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'sales:clientQuotes.markAsSent' }));
 
     await waitFor(() =>
       expect(onUpdateQuote).toHaveBeenCalledWith(
@@ -353,14 +353,14 @@ describe('<ClientQuotesView /> per-line quick-view links', () => {
     await openItemActions();
 
     // StandardTable exposes the shortcuts from the row action menu.
-    const supplierLinks = screen.getAllByRole('link', { name: SUPPLIER_QUOTE_LINK });
+    const supplierLinks = screen.getAllByRole('menuitem', { name: SUPPLIER_QUOTE_LINK });
     expect(supplierLinks.length).toBeGreaterThan(0);
     for (const link of supplierLinks) {
       expect(link).toHaveAttribute('href', '#/sales/supplier-quotes?filterId=SQ-1');
       expect(link).toHaveAttribute('target', '_blank');
     }
 
-    const productLinks = screen.getAllByRole('link', { name: PRODUCT_LINK });
+    const productLinks = screen.getAllByRole('menuitem', { name: PRODUCT_LINK });
     expect(productLinks.length).toBeGreaterThan(0);
     for (const link of productLinks) {
       expect(link).toHaveAttribute('href', '#/catalog/internal-listing?filterId=prod-1');
@@ -392,9 +392,9 @@ describe('<ClientQuotesView /> per-line quick-view links', () => {
     // The supplier-quote view is permission-gated: the shortcut is hidden entirely
     // (no link AND no disabled placeholder), while the still-accessible product
     // shortcut remains active.
-    expect(screen.queryAllByRole('link', { name: SUPPLIER_QUOTE_LINK })).toHaveLength(0);
-    expect(screen.queryAllByRole('button', { name: SUPPLIER_QUOTE_DISABLED })).toHaveLength(0);
-    expect(screen.getAllByRole('link', { name: PRODUCT_LINK }).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole('menuitem', { name: SUPPLIER_QUOTE_LINK })).toHaveLength(0);
+    expect(screen.queryAllByRole('menuitem', { name: SUPPLIER_QUOTE_DISABLED })).toHaveLength(0);
+    expect(screen.getAllByRole('menuitem', { name: PRODUCT_LINK }).length).toBeGreaterThan(0);
   });
 
   test('hides the product shortcut when the user cannot access the listing view', async () => {
@@ -419,9 +419,11 @@ describe('<ClientQuotesView /> per-line quick-view links', () => {
     await openItemActions();
 
     // No internal-listing access → the product shortcut is hidden entirely.
-    expect(screen.queryAllByRole('link', { name: PRODUCT_LINK })).toHaveLength(0);
-    expect(screen.queryAllByRole('button', { name: PRODUCT_DISABLED })).toHaveLength(0);
-    expect(screen.getAllByRole('link', { name: SUPPLIER_QUOTE_LINK }).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole('menuitem', { name: PRODUCT_LINK })).toHaveLength(0);
+    expect(screen.queryAllByRole('menuitem', { name: PRODUCT_DISABLED })).toHaveLength(0);
+    expect(screen.getAllByRole('menuitem', { name: SUPPLIER_QUOTE_LINK }).length).toBeGreaterThan(
+      0,
+    );
   });
 
   test('disables (does not hide) the product shortcut when the linked product no longer exists', async () => {
@@ -454,9 +456,11 @@ describe('<ClientQuotesView /> per-line quick-view links', () => {
     // A stale product id (hard-deleted) would dead-end on the full listing, so the
     // shortcut renders disabled (present but non-navigating) rather than as a link;
     // the still-existing supplier-quote link stays active.
-    expect(screen.queryAllByRole('link', { name: PRODUCT_LINK })).toHaveLength(0);
-    expect(screen.getAllByRole('button', { name: PRODUCT_DISABLED }).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('link', { name: SUPPLIER_QUOTE_LINK }).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole('menuitem', { name: PRODUCT_LINK })).toHaveLength(0);
+    expect(screen.getAllByRole('menuitem', { name: PRODUCT_DISABLED }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('menuitem', { name: SUPPLIER_QUOTE_LINK }).length).toBeGreaterThan(
+      0,
+    );
   });
 
   test('disables the supplier-quote shortcut when the linked quote no longer exists', async () => {
@@ -486,11 +490,11 @@ describe('<ClientQuotesView /> per-line quick-view links', () => {
     fireEvent.click(screen.getByText('Q-STALE-SQ'));
     await openItemActions();
 
-    expect(screen.queryAllByRole('link', { name: SUPPLIER_QUOTE_LINK })).toHaveLength(0);
-    expect(screen.getAllByRole('button', { name: SUPPLIER_QUOTE_DISABLED }).length).toBeGreaterThan(
-      0,
-    );
-    expect(screen.getAllByRole('link', { name: PRODUCT_LINK }).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole('menuitem', { name: SUPPLIER_QUOTE_LINK })).toHaveLength(0);
+    expect(
+      screen.getAllByRole('menuitem', { name: SUPPLIER_QUOTE_DISABLED }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByRole('menuitem', { name: PRODUCT_LINK }).length).toBeGreaterThan(0);
   });
 
   test('disables the supplier-quote shortcut when the row has no supplier quote', async () => {
@@ -518,11 +522,11 @@ describe('<ClientQuotesView /> per-line quick-view links', () => {
     fireEvent.click(screen.getByText('Q-PRODUCT-ONLY'));
     await openItemActions();
 
-    expect(screen.queryAllByRole('link', { name: SUPPLIER_QUOTE_LINK })).toHaveLength(0);
-    expect(screen.getAllByRole('button', { name: SUPPLIER_QUOTE_DISABLED }).length).toBeGreaterThan(
-      0,
-    );
-    expect(screen.getAllByRole('link', { name: PRODUCT_LINK }).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole('menuitem', { name: SUPPLIER_QUOTE_LINK })).toHaveLength(0);
+    expect(
+      screen.getAllByRole('menuitem', { name: SUPPLIER_QUOTE_DISABLED }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByRole('menuitem', { name: PRODUCT_LINK }).length).toBeGreaterThan(0);
   });
 
   test('renders both shortcuts disabled (not navigating) for an unreferenced row', async () => {
@@ -552,12 +556,12 @@ describe('<ClientQuotesView /> per-line quick-view links', () => {
 
     // Nothing to open on either field, but the shortcuts still occupy their slot —
     // both render as disabled placeholders, neither as an active link.
-    expect(screen.queryAllByRole('link', { name: SUPPLIER_QUOTE_LINK })).toHaveLength(0);
-    expect(screen.queryAllByRole('link', { name: PRODUCT_LINK })).toHaveLength(0);
-    expect(screen.getAllByRole('button', { name: SUPPLIER_QUOTE_DISABLED }).length).toBeGreaterThan(
-      0,
-    );
-    expect(screen.getAllByRole('button', { name: PRODUCT_DISABLED }).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole('menuitem', { name: SUPPLIER_QUOTE_LINK })).toHaveLength(0);
+    expect(screen.queryAllByRole('menuitem', { name: PRODUCT_LINK })).toHaveLength(0);
+    expect(
+      screen.getAllByRole('menuitem', { name: SUPPLIER_QUOTE_DISABLED }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByRole('menuitem', { name: PRODUCT_DISABLED }).length).toBeGreaterThan(0);
   });
 });
 

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import type { QueryResultRow } from 'pg';
 import type { DbExecutor } from '../../db/drizzle.ts';
 import * as usersRepo from '../../repositories/usersRepo.ts';
 import { type FakeExecutor, setupTestDb } from '../helpers/fakeExecutor.ts';
@@ -718,7 +719,18 @@ describe('canManageUser', () => {
 });
 
 describe('getAssignments', () => {
-  test('returns clientIds, projectIds, taskIds from the three parallel queries', async () => {
+  test('reads all assignment groups using one query at a time on a transaction connection', async () => {
+    const query = exec.query.bind(exec);
+    let active = false;
+    exec.query = async <T extends QueryResultRow>(text: string, params?: unknown[]) => {
+      if (active) throw new Error('Only one query may execute on this connection');
+      active = true;
+      try {
+        return await query<T>(text, params);
+      } finally {
+        active = false;
+      }
+    };
     exec.enqueue({ rows: [{ clientId: 'c1' }, { clientId: 'c2' }] });
     exec.enqueue({ rows: [{ projectId: 'p1' }] });
     exec.enqueue({ rows: [{ taskId: 't1' }, { taskId: 't2' }] });

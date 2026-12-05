@@ -1568,8 +1568,14 @@ describe('<StandardTable />', () => {
 
   test('sticky-right body cell collapses actions behind an ellipsis menu', async () => {
     const user = userEvent.setup();
+    const onAction = mock((_rowId: string) => {});
     const actionCell = mock(({ row }: { row: Row }) => (
-      <button type="button" aria-label={`Edit ${row.name}`} data-testid={`action-${row.id}`}>
+      <button
+        type="button"
+        aria-label={`Edit ${row.name}`}
+        data-testid={`action-${row.id}`}
+        onClick={() => onAction(row.id)}
+      >
         X
       </button>
     ));
@@ -1582,9 +1588,14 @@ describe('<StandardTable />', () => {
         cell: actionCell,
       },
     ];
-    render(<StandardTable<Row> title="People" data={sampleRows} columns={cols} />);
+    const renderRows = (data: Row[]) => (
+      <StandardTable<Row> title="People" data={data} columns={cols} getRowId={(row) => row.id} />
+    );
+    const { rerender } = render(renderRows(sampleRows));
     expect(screen.queryByTestId('action-1')).not.toBeInTheDocument();
-    const firstActionCell = screen.getAllByLabelText('table.rowActions')[0].closest('td');
+    const [firstTrigger, secondTrigger] = screen.getAllByLabelText('table.rowActions');
+    const firstActionCell = firstTrigger.closest('td');
+    expect(firstTrigger.querySelector('svg')).toBeInTheDocument();
     expect(firstActionCell?.className).toContain('bg-background');
     expect(firstActionCell?.className).toContain('text-center');
     expect(firstActionCell?.className).toContain('shadow-[-1px_0_0_0_var(--border)]');
@@ -1592,7 +1603,10 @@ describe('<StandardTable />', () => {
     expect(Number.parseInt(firstActionCell?.style.minWidth ?? '0', 10)).toBeGreaterThanOrEqual(64);
     expect(firstActionCell?.className).not.toContain('bg-card');
 
-    await user.click(screen.getAllByLabelText('table.rowActions')[0]);
+    firstTrigger.focus();
+    await user.keyboard('{Enter}');
+    const item = screen.getByRole('menuitem', { name: 'Edit Alice' });
+    await waitFor(() => expect(item).toHaveFocus());
     expect(screen.getByTestId('action-1')).toBeInTheDocument();
     expect(screen.getByText('Edit Alice')).toBeInTheDocument();
     const actionMenu = screen
@@ -1603,6 +1617,20 @@ describe('<StandardTable />', () => {
     expect(actionMenu.className).toContain('w-max');
     expect(actionMenu.className).toContain('min-w-[9rem]');
     expect(screen.getByTestId('action-1').className).toContain('text-popover-foreground');
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(firstTrigger).toHaveFocus());
+    expect(item).not.toBeInTheDocument();
+    expect(onAction).not.toHaveBeenCalled();
+
+    secondTrigger.focus();
+    await user.keyboard('{ArrowDown}');
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Edit Bob' })).toHaveFocus());
+    rerender(renderRows(sampleRows.slice(1)));
+    expect(screen.getByRole('menuitem', { name: 'Edit Bob' })).toHaveFocus();
+    await user.keyboard(' ');
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction).toHaveBeenCalledWith('2');
   });
 
   test('action cells render once per visible row before a menu opens', () => {
@@ -1727,7 +1755,7 @@ describe('<StandardTable />', () => {
 
     const triggers = screen.getAllByLabelText('table.rowActions');
     await user.click(triggers[0]);
-    const link = screen.getByRole('link', { name: 'Open Alice' });
+    const link = screen.getByRole('menuitem', { name: 'Open Alice' });
     expect(link).toHaveAttribute('href', '#/people/1');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
@@ -1735,7 +1763,7 @@ describe('<StandardTable />', () => {
 
     await user.keyboard('{Escape}');
     await user.click(screen.getAllByLabelText('table.rowActions')[1]);
-    expect(screen.getByRole('button', { name: 'Cannot open Bob' })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: 'Cannot open Bob' })).toBeDisabled();
   });
 
   test('row action trigger is hidden when the action cell has no items', async () => {
@@ -2296,7 +2324,7 @@ describe('<StandardTable />', () => {
     expect(importItem.className).toContain('flex-1');
   });
 
-  test('loading a stored view restores and normalizes its column order', () => {
+  test('an older stored view restores its order and keeps new optional columns hidden', () => {
     const stored = [
       {
         id: 'ordered-view',
@@ -2310,7 +2338,11 @@ describe('<StandardTable />', () => {
     localStorage.setItem('praetor_table_customviews_columnload', JSON.stringify(stored));
     localStorage.setItem('praetor_table_activeview_columnload', 'ordered-view');
 
-    render(<StandardTable<Row> title="ColumnLoad" data={sampleRows} columns={sampleColumns} />);
+    const columns = [
+      ...sampleColumns,
+      { header: 'Source', id: 'source', accessorFn: () => 'Manual', defaultHidden: true },
+    ];
+    render(<StandardTable<Row> title="ColumnLoad" data={sampleRows} columns={columns} />);
 
     expect(getRenderedColumnIds()).toEqual(['age', 'name']);
     expect(localStorage.getItem('praetor_table_activeview_columnload')).toBe('ordered-view');

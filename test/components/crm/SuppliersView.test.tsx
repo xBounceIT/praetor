@@ -501,7 +501,7 @@ describe('<SuppliersView /> multiple contacts', () => {
     const lauraRow = (await screen.findByText('Laura Bianchi')).closest('tr');
     if (!lauraRow) throw new Error('secondary contact row not found');
     await user.click(within(lauraRow).getByRole('button', { name: 'table.rowActions' }));
-    await user.click(await screen.findByRole('button', { name: 'common:buttons.edit' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'common:buttons.edit' }));
 
     const fullNameInput = await screen.findByPlaceholderText('crm:suppliers.fullNamePlaceholder');
     await user.clear(fullNameInput);
@@ -551,7 +551,7 @@ describe('<SuppliersView /> multiple contacts', () => {
     const lauraRow = (await screen.findByText('Laura Bianchi')).closest('tr');
     if (!lauraRow) throw new Error('secondary contact row not found');
     await user.click(within(lauraRow).getByRole('button', { name: 'table.rowActions' }));
-    await user.click(await screen.findByRole('button', { name: 'common:buttons.delete' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'common:buttons.delete' }));
     expect(screen.queryByText('Laura Bianchi')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'common:buttons.update' }));

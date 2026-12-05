@@ -108,6 +108,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         { roleId: memberRole, permission: 'timesheets.tracker.create' },
         { roleId: memberRole, permission: 'timesheets.tracker.update' },
         { roleId: reviewerRole, permission: 'timesheets.tracker_all.view' },
+        { roleId: reviewerRole, permission: 'administration.user_management.view' },
+        { roleId: reviewerRole, permission: 'administration.user_management_all.view' },
         { roleId: reviewerRole, permission: 'reports.cost.view' },
       ]);
       await tx.insert(users).values([
@@ -324,6 +326,190 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     const stored = await db.select().from(timeEntries).where(eq(timeEntries.projectId, projectId));
     expect(stored.map((item) => item.id).sort()).toEqual([first.id, second.body.id].sort());
   });
+  test('returns assignment hours for the selected user and task, preserving zero and missing time', async () => {
+    const reviewer = await signIn(reviewerId);
+    const sharedTaskId = `${prefix}-shared`;
+    const emptyTaskId = `${prefix}-empty`;
+    const ownerEntryId = `${prefix}-owner-hours`;
+    const placeholderId = `${prefix}-placeholder`;
+    const zeroId = `${prefix}-zero`;
+    const legacyId = `${prefix}-unlinked`;
+    const rows = {
+      clientId,
+      clientName: entry.clientName,
+      projectId,
+      projectName: entry.projectName,
+    };
+    const assignmentUrl = (userId: string) =>
+      `/api/users/${userId}/assignments?includeTaskDetails=true`;
+    const directoryPermission = 'administration.user_management_all.view';
+    await db.transaction(async (tx) => {
+      await tx
+        .insert(rolePermissions)
+        .values({ roleId: memberRole, permission: directoryPermission });
+      await tx.insert(tasks).values([
+        { id: sharedTaskId, projectId, name: 'Shared task' },
+        { id: emptyTaskId, projectId, name: 'No entries' },
+      ]);
+      await tx.insert(userTasks).values([
+        { userId: ownerId, taskId: sharedTaskId },
+        { userId: reviewerId, taskId: sharedTaskId },
+        { userId: reviewerId, taskId: emptyTaskId, assignmentSource: 'top_manager_auto' },
+      ]);
+      await tx.insert(timeEntries).values([
+        {
+          ...rows,
+          id: ownerEntryId,
+          userId: ownerId,
+          date: '2026-06-16',
+          task: 'Old task name',
+          taskId: sharedTaskId,
+          duration: '5.25',
+          hourlyCost: '45',
+        },
+        {
+          ...rows,
+          id: zeroId,
+          userId: reviewerId,
+          date: '2026-06-17',
+          task: 'Shared task',
+          taskId: sharedTaskId,
+          duration: '0',
+        },
+        {
+          ...rows,
+          id: placeholderId,
+          userId: reviewerId,
+          date: '2026-06-20',
+          task: 'Shared task',
+          taskId: sharedTaskId,
+          duration: '8',
+          isPlaceholder: true,
+        },
+        {
+          ...rows,
+          id: legacyId,
+          userId: reviewerId,
+          date: '2026-06-19',
+          task: 'Shared task',
+          duration: '6',
+        },
+      ]);
+    });
+    try {
+      const owner = await request(assignmentUrl(ownerId), { headers: reviewer });
+      expect(owner.status).toBe(200);
+      expect(owner.body).toMatchObject({
+        taskDetails: expect.arrayContaining([
+          {
+            taskId: sharedTaskId,
+            assignmentSource: 'manual',
+            time: { loggedHours: 5.25, entryCount: 1, lastEntryDate: '2026-06-16' },
+          },
+        ]),
+      });
+      const own = await request(assignmentUrl(reviewerId), { headers: reviewer });
+      expect(own.status).toBe(200);
+      expect(own.body).toMatchObject({
+        taskDetails: expect.arrayContaining([
+          {
+            taskId: sharedTaskId,
+            assignmentSource: 'manual',
+            time: { loggedHours: 0, entryCount: 1, lastEntryDate: '2026-06-17' },
+          },
+          { taskId: emptyTaskId, assignmentSource: 'top_manager_auto', time: null },
+        ]),
+      });
+      const member = await signIn(ownerId);
+      const masked = await request(assignmentUrl(reviewerId), { headers: member });
+      expect(masked.status).toBe(200);
+      expect(masked.body).toMatchObject({
+        taskDetails: expect.arrayContaining([
+          { taskId: sharedTaskId, assignmentSource: 'manual', time: null },
+        ]),
+      });
+    } finally {
+      await db.transaction(async (tx) => {
+        await tx
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              eq(rolePermissions.permission, directoryPermission),
+            ),
+          );
+        await tx
+          .delete(timeEntries)
+          .where(inArray(timeEntries.id, [ownerEntryId, zeroId, placeholderId, legacyId]));
+        await tx.delete(tasks).where(inArray(tasks.id, [sharedTaskId, emptyTaskId]));
+      });
+    }
+  });
+
+  test('serializes competing assignment edits and retains the original association source', async () => {
+    const first = `${prefix}-first-edit`;
+    const second = `${prefix}-second-edit`;
+    const editPermission = 'hr.employee_assignments.update';
+    const url = `/api/users/${ownerId}/assignments`;
+    await db.transaction(async (tx) => {
+      await tx.insert(rolePermissions).values({ roleId: reviewerRole, permission: editPermission });
+      await tx.insert(tasks).values([
+        { id: first, projectId, name: 'First task edit' },
+        { id: second, projectId, name: 'Second task edit' },
+      ]);
+      await tx
+        .update(userTasks)
+        .set({ assignmentSource: 'project_cascade' })
+        .where(and(eq(userTasks.userId, ownerId), eq(userTasks.taskId, taskId)));
+    });
+    try {
+      const headers = await signIn(reviewerId);
+      const responses = await Promise.all(
+        [first, second].map((id) =>
+          request(url, {
+            method: 'POST',
+            headers,
+            payload: { taskIds: [taskId, id], expectedAssignments: { taskIds: [taskId] } },
+          }),
+        ),
+      );
+      expect(responses.map(({ status }) => status).sort()).toEqual([200, 409]);
+      expect(responses.find(({ status }) => status === 409)?.body).toMatchObject({
+        errorCode: 'stale_assignments',
+      });
+      const winningId = responses[0].status === 200 ? first : second;
+      const saved = await request<{
+        taskIds: string[];
+        taskDetails: { taskId: string; assignmentSource: string }[];
+      }>(`${url}?includeTaskDetails=true`, { headers });
+      expect(saved.body.taskIds.toSorted()).toEqual([taskId, winningId].toSorted());
+      expect(
+        Object.fromEntries(
+          saved.body.taskDetails.map((detail) => [detail.taskId, detail.assignmentSource]),
+        ),
+      ).toEqual({
+        [taskId]: 'project_cascade',
+        [winningId]: 'manual',
+      });
+    } finally {
+      await db.transaction(async (tx) => {
+        await tx
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, reviewerRole),
+              eq(rolePermissions.permission, editPermission),
+            ),
+          );
+        await tx.delete(tasks).where(inArray(tasks.id, [first, second]));
+        await tx
+          .update(userTasks)
+          .set({ assignmentSource: 'manual' })
+          .where(and(eq(userTasks.userId, ownerId), eq(userTasks.taskId, taskId)));
+      });
+    }
+  });
+
   test('rejects a stale edit and keeps the last committed entry version', async () => {
     const headers = await signIn(ownerId);
     const created = await request<EntryResponse>('/api/entries', {

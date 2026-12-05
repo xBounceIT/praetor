@@ -3162,6 +3162,15 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "includeTaskDetails",
+            "required": false,
+            "description": "Include task assignment source and time summaries where Tracker access permits."
           }
         ],
         "responses": {
@@ -3188,6 +3197,53 @@
                       "type": "array",
                       "items": {
                         "type": "string"
+                      }
+                    },
+                    "taskDetails": {
+                      "type": "array",
+                      "description": "Included when includeTaskDetails is true. Rows cover current task assignments.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "taskId": {
+                            "type": "string"
+                          },
+                          "assignmentSource": {
+                            "type": "string",
+                            "enum": [
+                              "manual",
+                              "top_manager_auto",
+                              "project_cascade"
+                            ]
+                          },
+                          "time": {
+                            "type": "object",
+                            "nullable": true,
+                            "description": "Non-placeholder entries linked by task ID for the selected user. Null when there are no matching entries or Tracker access is unavailable.",
+                            "properties": {
+                              "loggedHours": {
+                                "type": "number"
+                              },
+                              "entryCount": {
+                                "type": "integer"
+                              },
+                              "lastEntryDate": {
+                                "type": "string",
+                                "format": "date"
+                              }
+                            },
+                            "required": [
+                              "loggedHours",
+                              "entryCount",
+                              "lastEntryDate"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "taskId",
+                          "assignmentSource",
+                          "time"
+                        ]
                       }
                     }
                   },
@@ -3356,6 +3412,30 @@
                     "type": "array",
                     "items": {
                       "type": "string"
+                    }
+                  },
+                  "expectedAssignments": {
+                    "type": "object",
+                    "description": "Previously loaded IDs for each edited group. A stale group returns 409. Unchanged associations retain their source.",
+                    "properties": {
+                      "clientIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "projectIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "taskIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
                     }
                   }
                 }

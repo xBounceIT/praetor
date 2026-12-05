@@ -303,8 +303,10 @@ describe('<InternalListingView /> managed catalog values', () => {
   };
 
   const deleteCurrentValue = async (user: ReturnType<typeof userEvent.setup>) => {
-    expect(await screen.findByRole('button', { name: 'common:buttons.edit' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'common:buttons.delete' }));
+    expect(
+      await screen.findByRole('menuitem', { name: 'common:buttons.edit' }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'common:buttons.delete' }));
   };
 
   test('localizes Manage and exposes type edit/delete actions', async () => {

@@ -1283,7 +1283,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
 
     await openRowActions(user);
     await user.click(
-      await screen.findByRole('button', { name: 'sales:clientQuotes.duplicateQuote' }),
+      await screen.findByRole('menuitem', { name: 'sales:clientQuotes.duplicateQuote' }),
     );
 
     expect(onAddQuote).not.toHaveBeenCalled();
@@ -1410,7 +1410,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
 
     await openRowActions(user);
     await user.click(
-      await screen.findByRole('button', { name: 'sales:clientQuotes.duplicateQuote' }),
+      await screen.findByRole('menuitem', { name: 'sales:clientQuotes.duplicateQuote' }),
     );
 
     const dialog = await screen.findByRole('dialog');
@@ -1491,7 +1491,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
 
     await openRowActions(user);
     await user.click(
-      await screen.findByRole('button', { name: 'sales:clientQuotes.duplicateQuote' }),
+      await screen.findByRole('menuitem', { name: 'sales:clientQuotes.duplicateQuote' }),
     );
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('tab', { name: /Variante B/ }));
@@ -1531,7 +1531,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
 
     await openRowActions(user);
     await user.click(
-      await screen.findByRole('button', { name: 'sales:clientQuotes.convertToOffer' }),
+      await screen.findByRole('menuitem', { name: 'sales:clientQuotes.convertToOffer' }),
     );
 
     expect(onCreateOfferFromLegacyQuote).toHaveBeenCalledTimes(1);
@@ -1572,7 +1572,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
 
     await openRowActions(user);
     expect(
-      screen.queryByRole('button', { name: 'sales:clientQuotes.convertToOffer' }),
+      screen.queryByRole('menuitem', { name: 'sales:clientQuotes.convertToOffer' }),
     ).not.toBeInTheDocument();
   });
 
@@ -1597,7 +1597,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
 
     await openRowActions(user);
     expect(
-      await screen.findByRole('button', { name: 'sales:clientQuotes.markAsSent' }),
+      await screen.findByRole('menuitem', { name: 'sales:clientQuotes.markAsSent' }),
     ).toBeDisabled();
 
     rerender(
@@ -1621,7 +1621,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
       />,
     );
     expect(
-      await screen.findByRole('button', {
+      await screen.findByRole('menuitem', {
         name: 'sales:clientQuotes.convertToOffer',
       }),
     ).toBeDisabled();
@@ -1659,7 +1659,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
 
     await openRowActions(user);
     await user.click(
-      await screen.findByRole('button', { name: 'sales:clientQuotes.convertToOffer' }),
+      await screen.findByRole('menuitem', { name: 'sales:clientQuotes.convertToOffer' }),
     );
 
     await waitFor(() =>
@@ -1667,8 +1667,8 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await openRowActions(user);
-    const deny = screen.getByRole('button', { name: 'sales:clientQuotes.markAsDenied' });
-    const restore = screen.getByRole('button', { name: 'sales:clientQuotes.restoreQuote' });
+    const deny = screen.getByRole('menuitem', { name: 'sales:clientQuotes.markAsDenied' });
+    const restore = screen.getByRole('menuitem', { name: 'sales:clientQuotes.restoreQuote' });
     expect(deny).toBeDisabled();
     expect(restore).toBeDisabled();
 
@@ -1720,7 +1720,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
     );
 
     await openRowActions(user);
-    const choose = await screen.findByRole('button', {
+    const choose = await screen.findByRole('menuitem', {
       name: 'sales:clientQuotes.candidates.chooseTitle',
     });
     expect(choose).not.toBeDisabled();
@@ -1802,7 +1802,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
 
     await openRowActions(user);
     await user.click(
-      await screen.findByRole('button', { name: 'sales:clientQuotes.candidates.chooseTitle' }),
+      await screen.findByRole('menuitem', { name: 'sales:clientQuotes.candidates.chooseTitle' }),
     );
     const comparisonDialog = await screen.findByRole('dialog');
     expect(comparisonDialog.querySelector('[data-slot="modal-content"]')).toHaveClass('max-w-6xl');
@@ -1828,7 +1828,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
     renderQuote({ ...quotes[0], id: 'Q-EXPIRED', status: 'sent', expirationDate: '2000-01-01' });
 
     await openRowActions(user);
-    const edit = await screen.findByRole('button', { name: 'sales:clientQuotes.editQuote' });
+    const edit = await screen.findByRole('menuitem', { name: 'sales:clientQuotes.editQuote' });
     expect(edit).not.toBeDisabled();
   });
 
@@ -2054,7 +2054,9 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
     );
 
     await openRowActions(user);
-    const restore = await screen.findByRole('button', { name: 'sales:clientQuotes.restoreQuote' });
+    const restore = await screen.findByRole('menuitem', {
+      name: 'sales:clientQuotes.restoreQuote',
+    });
     expect(restore).not.toBeDisabled();
     await user.click(restore);
     await waitFor(() => {
@@ -2088,7 +2090,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
     );
 
     await openRowActions(user);
-    const restore = await screen.findByRole('button', {
+    const restore = await screen.findByRole('menuitem', {
       name: 'sales:clientQuotes.restoreDisabledOfferStatus',
     });
     expect(restore).toBeDisabled();
@@ -2120,7 +2122,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
     );
 
     await openRowActions(user);
-    const restore = await screen.findByRole('button', {
+    const restore = await screen.findByRole('menuitem', {
       name: 'sales:clientQuotes.historyActionsDisabled',
     });
     expect(restore).toBeDisabled();

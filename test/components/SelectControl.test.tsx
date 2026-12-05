@@ -140,6 +140,27 @@ describe('<SelectControl />', () => {
     expect(onChange).toHaveBeenCalledWith('b');
   });
 
+  test('keyboard selection distinguishes options with the same label', async () => {
+    const user = userEvent.setup();
+    const onChange = mock((_value: string | string[]) => {});
+    render(
+      <SelectControl
+        options={[
+          { id: 'a', name: 'Collaudo' },
+          { id: 'b', name: 'Collaudo' },
+        ]}
+        value=""
+        onChange={onChange}
+        searchable
+      />,
+    );
+
+    await user.click(screen.getByRole('button'));
+    await user.keyboard('{ArrowDown}{Enter}');
+
+    expect(onChange).toHaveBeenCalledWith('b');
+  });
+
   test('searchable combobox exposes option descriptions on hover and keyboard navigation', async () => {
     const user = userEvent.setup();
     render(
