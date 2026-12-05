@@ -5,7 +5,8 @@ FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f1456
 WORKDIR /temp
 COPY package.json bun.lock ./
 RUN --mount=type=cache,id=praetor-spa-deps,target=/var/cache/bun,sharing=locked \
-    BUN_INSTALL_CACHE_DIR=/var/cache/bun HUSKY=0 bun install --frozen-lockfile
+    BUN_INSTALL_CACHE_DIR=/var/cache/bun HUSKY=0 bun install --frozen-lockfile \
+    && mkdir -p node_modules/.vite node_modules/.vite-temp
 
 # User docs have no dependency on application source or Vite build arguments.
 FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS docs-builder
@@ -13,9 +14,8 @@ WORKDIR /app
 COPY package.json ./
 COPY docs-site/ ./docs-site/
 ENV NODE_ENV=production
-# Mount dependencies only for the build. Build tools can write temporary files
-# here without adding a duplicate node_modules tree to the stage.
-RUN --mount=type=bind,from=frontend-deps,source=/temp/node_modules,target=/app/node_modules,rw \
+# Astro keeps its generated files under the docs root.
+RUN --mount=type=bind,from=frontend-deps,source=/temp/node_modules,target=/app/node_modules \
     bun run docs:user
 
 # Build and smoke-test the SPA without rebuilding the user docs.
@@ -25,7 +25,10 @@ COPY --exclude=docs-site --exclude=server --exclude=docker-compose.yml . .
 
 ENV VITE_API_URL=/api
 ENV NODE_ENV=production
-RUN --mount=type=bind,from=frontend-deps,source=/temp/node_modules,target=/app/node_modules,rw \
+# Vite writes its bundled config and build lock to these temporary directories.
+RUN --mount=type=bind,from=frontend-deps,source=/temp/node_modules,target=/app/node_modules \
+    --mount=type=tmpfs,target=/app/node_modules/.vite \
+    --mount=type=tmpfs,target=/app/node_modules/.vite-temp \
     bun run vite build && bun scripts/verify-production-build.mjs dist
 
 # Install the API dependencies independently of the SPA and docs.
