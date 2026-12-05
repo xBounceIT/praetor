@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  integer,
   jsonb,
   numeric,
   pgTable,
@@ -14,6 +15,9 @@ import { users } from './users.ts';
 // Default RIL "Trasferta" (location) value to pre-fill per weekday, keyed by lowercase English
 // weekday name ('monday'..'friday'). Sparse: only carries weekdays the user configured.
 export type StoredRilWeekdayTransferDefaults = Record<string, string>;
+
+export const TABLE_PAGE_SIZES = [5, 10, 20, 50] as const;
+export type TablePageSize = (typeof TABLE_PAGE_SIZES)[number];
 
 // Per-user app preferences.
 export const settings = pgTable(
@@ -40,6 +44,7 @@ export const settings = pgTable(
       .$type<StoredRilWeekdayTransferDefaults>()
       .notNull()
       .default(sql`'{}'::jsonb`),
+    defaultTableRowsPerPage: integer('default_table_rows_per_page').$type<TablePageSize>(),
     updatedAt: timestamp('updated_at').default(sql`CURRENT_TIMESTAMP`),
   },
   (table) => [
@@ -48,6 +53,10 @@ export const settings = pgTable(
     check(
       'settings_ril_weekday_transfer_defaults_object_check',
       sql`jsonb_typeof(${table.rilWeekdayTransferDefaults}) = 'object'`,
+    ),
+    check(
+      'settings_default_table_rows_per_page_check',
+      sql`${table.defaultTableRowsPerPage} IN (${sql.raw(TABLE_PAGE_SIZES.join(', '))})`,
     ),
   ],
 );

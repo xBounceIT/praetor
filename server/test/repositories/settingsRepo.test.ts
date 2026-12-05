@@ -11,11 +11,11 @@ beforeEach(() => {
 });
 
 // Rows are positional in SETTINGS_PROJECTION order: [fullName, email, language,
-// rilWeekdayTransferDefaults].
+// rilWeekdayTransferDefaults, defaultTableRowsPerPage].
 
 describe('getOrCreateForUser', () => {
   test('returns the existing row and skips the INSERT when one is found', async () => {
-    exec.enqueue({ rows: [['Alice', 'a@x', 'en', { monday: 'Telelavoro' }]] });
+    exec.enqueue({ rows: [['Alice', 'a@x', 'en', { monday: 'Telelavoro' }, null]] });
     const result = await settingsRepo.getOrCreateForUser(
       'user-1',
       { fullName: 'fallback', email: 'fb@x' },
@@ -26,6 +26,7 @@ describe('getOrCreateForUser', () => {
       email: 'a@x',
       language: 'en',
       rilWeekdayTransferDefaults: { monday: 'Telelavoro' },
+      defaultTableRowsPerPage: null,
     });
     expect(exec.calls).toHaveLength(1);
     expect(exec.calls[0].params).toContain('user-1');
@@ -33,7 +34,7 @@ describe('getOrCreateForUser', () => {
 
   test('inserts with the provided defaults when no row exists', async () => {
     exec.enqueue({ rows: [] });
-    exec.enqueue({ rows: [['Bob', 'b@x', 'auto', {}]] });
+    exec.enqueue({ rows: [['Bob', 'b@x', 'auto', {}, null]] });
     const result = await settingsRepo.getOrCreateForUser(
       'user-2',
       { fullName: 'Bob', email: 'b@x' },
@@ -44,6 +45,7 @@ describe('getOrCreateForUser', () => {
       email: 'b@x',
       language: 'auto',
       rilWeekdayTransferDefaults: {},
+      defaultTableRowsPerPage: null,
     });
     expect(exec.calls).toHaveLength(2);
     const insertSql = exec.calls[1].sql.toLowerCase();
@@ -56,7 +58,7 @@ describe('getOrCreateForUser', () => {
   });
 
   test('coerces null language from an existing row to DEFAULT_LANGUAGE', async () => {
-    exec.enqueue({ rows: [['Eve', 'e@x', null, {}]] });
+    exec.enqueue({ rows: [['Eve', 'e@x', null, {}, null]] });
     const result = await settingsRepo.getOrCreateForUser(
       'user-6',
       { fullName: 'Eve', email: 'e@x' },
@@ -66,7 +68,7 @@ describe('getOrCreateForUser', () => {
   });
 
   test('coerces null weekday defaults from an existing row to an empty object', async () => {
-    exec.enqueue({ rows: [['Eve', 'e@x', 'en', null]] });
+    exec.enqueue({ rows: [['Eve', 'e@x', 'en', null, null]] });
     const result = await settingsRepo.getOrCreateForUser(
       'user-6b',
       { fullName: 'Eve', email: 'e@x' },
@@ -78,7 +80,7 @@ describe('getOrCreateForUser', () => {
   test('falls back to the winning row when a concurrent insert wins the race', async () => {
     exec.enqueue({ rows: [] }); // initial SELECT: no row yet
     exec.enqueue({ rows: [] }); // INSERT ... ON CONFLICT DO NOTHING returns no row
-    exec.enqueue({ rows: [['Winner', 'w@x', 'en', {}]] }); // re-SELECT returns the winner
+    exec.enqueue({ rows: [['Winner', 'w@x', 'en', {}, null]] }); // re-SELECT returns the winner
 
     const result = await settingsRepo.getOrCreateForUser(
       'user-9',
@@ -91,6 +93,7 @@ describe('getOrCreateForUser', () => {
       email: 'w@x',
       language: 'en',
       rilWeekdayTransferDefaults: {},
+      defaultTableRowsPerPage: null,
     });
     expect(exec.calls).toHaveLength(3);
     expect(exec.calls[1].sql.toLowerCase()).toContain('on conflict');
@@ -110,7 +113,7 @@ describe('getOrCreateForUser', () => {
 
 describe('upsertForUser', () => {
   test('passes userId, fullName, email, and language in the params', async () => {
-    exec.enqueue({ rows: [['C', 'c@x', 'it', {}]] });
+    exec.enqueue({ rows: [['C', 'c@x', 'it', {}, null]] });
     await settingsRepo.upsertForUser(
       'user-3',
       { fullName: 'C', email: 'c@x', language: 'it' },
@@ -123,7 +126,7 @@ describe('upsertForUser', () => {
   });
 
   test('falls back to DEFAULT_LANGUAGE on insert when language is null', async () => {
-    exec.enqueue({ rows: [[null, null, 'auto', {}]] });
+    exec.enqueue({ rows: [[null, null, 'auto', {}, null]] });
     await settingsRepo.upsertForUser(
       'user-4',
       { fullName: null, email: null, language: null },
@@ -133,7 +136,7 @@ describe('upsertForUser', () => {
   });
 
   test('returns the row from RETURNING', async () => {
-    exec.enqueue({ rows: [['D', 'd@x', 'en', { friday: 'In sede' }]] });
+    exec.enqueue({ rows: [['D', 'd@x', 'en', { friday: 'In sede' }, null]] });
     const result = await settingsRepo.upsertForUser(
       'user-5',
       { fullName: 'D', email: 'd@x', language: 'en' },
@@ -144,11 +147,12 @@ describe('upsertForUser', () => {
       email: 'd@x',
       language: 'en',
       rilWeekdayTransferDefaults: { friday: 'In sede' },
+      defaultTableRowsPerPage: null,
     });
   });
 
   test('coerces null language from RETURNING to DEFAULT_LANGUAGE', async () => {
-    exec.enqueue({ rows: [['F', 'f@x', null, {}]] });
+    exec.enqueue({ rows: [['F', 'f@x', null, {}, null]] });
     const result = await settingsRepo.upsertForUser(
       'user-7',
       { fullName: 'F', email: 'f@x', language: null },
@@ -158,7 +162,7 @@ describe('upsertForUser', () => {
   });
 
   test('emits ON CONFLICT DO UPDATE for the upsert', async () => {
-    exec.enqueue({ rows: [['G', 'g@x', 'en', {}]] });
+    exec.enqueue({ rows: [['G', 'g@x', 'en', {}, null]] });
     await settingsRepo.upsertForUser(
       'user-8',
       { fullName: 'G', email: 'g@x', language: 'en' },
@@ -170,7 +174,7 @@ describe('upsertForUser', () => {
   });
 
   test('binds a stringified jsonb param when weekday defaults are provided', async () => {
-    exec.enqueue({ rows: [['H', 'h@x', 'en', { monday: 'Telelavoro' }]] });
+    exec.enqueue({ rows: [['H', 'h@x', 'en', { monday: 'Telelavoro' }, null]] });
     await settingsRepo.upsertForUser(
       'user-11',
       {
@@ -185,7 +189,7 @@ describe('upsertForUser', () => {
   });
 
   test('binds NULL for weekday defaults when omitted (COALESCE preserves the column)', async () => {
-    exec.enqueue({ rows: [['I', 'i@x', 'en', { monday: 'Telelavoro' }]] });
+    exec.enqueue({ rows: [['I', 'i@x', 'en', { monday: 'Telelavoro' }, null]] });
     await settingsRepo.upsertForUser(
       'user-12',
       { fullName: 'I', email: 'i@x', language: 'en' },

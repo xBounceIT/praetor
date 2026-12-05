@@ -27,11 +27,13 @@ export function useAuth(opts: UseAuthOptions = {}) {
   const [isLoading, setIsLoading] = useState(true);
   const [logoutReason, setLogoutReason] = useState<LogoutNotice | null>(null);
   const [userSettings, setUserSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [isLoadingUserSettings, setIsLoadingUserSettings] = useState(false);
   const [serverUnreachable, setServerUnreachable] = useState(false);
 
   const onLoginRef = useRef(opts.onLogin);
   const onLogoutRef = useRef(opts.onLogout);
   const logoutAttemptRef = useRef(0);
+  const settingsSessionRef = useRef(0);
   const logoutStartedRef = useRef(false);
   const retryDelaysRef = useRef(opts.retryDelaysMs ?? AUTH_CHECK_RETRY_DELAYS_MS);
   // Tie the ref-sync effect to the callback identities so we don't burn a
@@ -43,12 +45,36 @@ export function useAuth(opts: UseAuthOptions = {}) {
   }, [opts.onLogin, opts.onLogout]);
 
   const loadUserSettings = useCallback(async () => {
+    const session = settingsSessionRef.current;
+    setIsLoadingUserSettings(true);
     try {
       const settings = await api.settings.get();
+      if (session !== settingsSessionRef.current) return;
       setUserSettings(settings);
       applyLanguagePreference(settings.language);
     } catch {
       // Settings may not exist yet for a fresh user - non-fatal.
+    } finally {
+      if (session === settingsSessionRef.current) setIsLoadingUserSettings(false);
+    }
+  }, []);
+
+  const resetUserSettings = useCallback(() => {
+    settingsSessionRef.current += 1;
+    setUserSettings(DEFAULT_SETTINGS);
+    setIsLoadingUserSettings(false);
+  }, []);
+
+  const updateUserSettings = useCallback(async (updates: Partial<Settings>) => {
+    const session = settingsSessionRef.current;
+    const updated = await api.settings.update(updates);
+    if (session === settingsSessionRef.current) {
+      // Use only the requested fields so overlapping saves of different preferences
+      // cannot restore stale values from each other's response snapshots.
+      const savedFields = Object.fromEntries(
+        Object.keys(updates).map((key) => [key, updated[key as keyof Settings]]),
+      );
+      setUserSettings((prev) => ({ ...prev, ...savedFields }));
     }
   }, []);
 
@@ -114,6 +140,7 @@ export function useAuth(opts: UseAuthOptions = {}) {
       logoutAttemptRef.current += 1;
       logoutStartedRef.current = false;
       setLogoutReason(null);
+      resetUserSettings();
       // Run the consumer's reset BEFORE flipping currentUser so any effects keyed on
       // currentUser see the cleaned auth-scoped state in the same render batch - otherwise
       // a login or role-switch can briefly resurface the previous session's data.
@@ -122,28 +149,32 @@ export function useAuth(opts: UseAuthOptions = {}) {
       setCurrentUser(user);
       await loadUserSettings();
     },
-    [loadUserSettings],
+    [loadUserSettings, resetUserSettings],
   );
 
-  const logout = useCallback((reason?: 'inactivity') => {
-    if (logoutStartedRef.current) return;
-    logoutStartedRef.current = true;
-    const logoutAttempt = ++logoutAttemptRef.current;
-    void (async () => {
-      let finalReason: LogoutNotice | null = reason ?? null;
-      try {
-        await api.auth.logout();
-      } catch {
-        finalReason = 'logout-incomplete';
-      }
-      if (logoutAttemptRef.current !== logoutAttempt) return;
-      clearSessionExpiry();
-      logoutStartedRef.current = false;
-      setCurrentUser(null);
-      setLogoutReason(finalReason);
-      onLogoutRef.current?.(reason ?? null);
-    })();
-  }, []);
+  const logout = useCallback(
+    (reason?: 'inactivity') => {
+      if (logoutStartedRef.current) return;
+      logoutStartedRef.current = true;
+      const logoutAttempt = ++logoutAttemptRef.current;
+      void (async () => {
+        let finalReason: LogoutNotice | null = reason ?? null;
+        try {
+          await api.auth.logout();
+        } catch {
+          finalReason = 'logout-incomplete';
+        }
+        if (logoutAttemptRef.current !== logoutAttempt) return;
+        clearSessionExpiry();
+        logoutStartedRef.current = false;
+        resetUserSettings();
+        setCurrentUser(null);
+        setLogoutReason(finalReason);
+        onLogoutRef.current?.(reason ?? null);
+      })();
+    },
+    [resetUserSettings],
+  );
 
   useEffect(() => {
     if (!currentUser) return;
@@ -151,6 +182,7 @@ export function useAuth(opts: UseAuthOptions = {}) {
       if (logoutStartedRef.current) return;
       const code = (event as CustomEvent<string>).detail;
       clearSessionExpiry();
+      resetUserSettings();
       setCurrentUser(null);
       const reason = code === 'session_expired' ? 'inactivity' : null;
       setLogoutReason(reason);
@@ -158,7 +190,7 @@ export function useAuth(opts: UseAuthOptions = {}) {
     };
     window.addEventListener('praetor-session-ended', sessionEnded);
     return () => window.removeEventListener('praetor-session-ended', sessionEnded);
-  }, [currentUser]);
+  }, [currentUser, resetUserSettings]);
 
   const clearLogoutReason = useCallback(() => {
     setLogoutReason(null);
@@ -179,7 +211,8 @@ export function useAuth(opts: UseAuthOptions = {}) {
     logoutReason,
     clearLogoutReason,
     userSettings,
-    setUserSettings,
+    isLoadingUserSettings,
+    updateUserSettings,
     login,
     logout,
     switchRole,

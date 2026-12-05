@@ -178,6 +178,16 @@ describe('<UserSettings /> profile form', () => {
   });
 });
 
+test('an SSO user can save the default rows per page from Preferences', async () => {
+  renderSettings({ authMethod: 'oidc' });
+  fireEvent.click(screen.getByRole('button', { name: 'preferences.title' }));
+  const selection = screen.getByRole('combobox', { name: 'preferences.defaultRowsPerPage' });
+  expect(selection).toHaveTextContent('preferences.useTableDefault');
+  fireEvent.click(selection);
+  fireEvent.click(screen.getByRole('option', { name: '20' }));
+  await waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ defaultTableRowsPerPage: 20 }));
+});
+
 describe('<UserSettings /> Security tab', () => {
   beforeEach(() => {
     for (const m of [

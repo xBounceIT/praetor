@@ -15,6 +15,13 @@
       "when": 1796381303814,
       "tag": "0001_reference_data",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796474797001,
+      "tag": "0002_add_default_table_rows_per_page",
+      "breakpoints": true
     }
   ]
 }

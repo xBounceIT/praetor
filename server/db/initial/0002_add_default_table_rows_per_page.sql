@@ -1,0 +1,2 @@
+ALTER TABLE "settings" ADD COLUMN "default_table_rows_per_page" integer;--> statement-breakpoint
+ALTER TABLE "settings" ADD CONSTRAINT "settings_default_table_rows_per_page_check" CHECK ("settings"."default_table_rows_per_page" IN (5, 10, 20, 50));

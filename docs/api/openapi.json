@@ -19435,13 +19435,26 @@
                         }
                       },
                       "additionalProperties": false
+                    },
+                    "defaultTableRowsPerPage": {
+                      "type": "integer",
+                      "nullable": true,
+                      "enum": [
+                        5,
+                        10,
+                        20,
+                        50,
+                        null
+                      ],
+                      "description": "Default rows per page for tables without an override; null uses the table default"
                     }
                   },
                   "required": [
                     "fullName",
                     "email",
                     "language",
-                    "rilWeekdayTransferDefaults"
+                    "rilWeekdayTransferDefaults",
+                    "defaultTableRowsPerPage"
                   ]
                 }
               }
@@ -19647,6 +19660,18 @@
                       }
                     },
                     "additionalProperties": false
+                  },
+                  "defaultTableRowsPerPage": {
+                    "type": "integer",
+                    "nullable": true,
+                    "enum": [
+                      5,
+                      10,
+                      20,
+                      50,
+                      null
+                    ],
+                    "description": "Default rows per page for tables without an override; null uses the table default"
                   }
                 }
               }
@@ -19700,13 +19725,26 @@
                         }
                       },
                       "additionalProperties": false
+                    },
+                    "defaultTableRowsPerPage": {
+                      "type": "integer",
+                      "nullable": true,
+                      "enum": [
+                        5,
+                        10,
+                        20,
+                        50,
+                        null
+                      ],
+                      "description": "Default rows per page for tables without an override; null uses the table default"
                     }
                   },
                   "required": [
                     "fullName",
                     "email",
                     "language",
-                    "rilWeekdayTransferDefaults"
+                    "rilWeekdayTransferDefaults",
+                    "defaultTableRowsPerPage"
                   ]
                 }
               }

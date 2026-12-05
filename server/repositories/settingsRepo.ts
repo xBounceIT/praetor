@@ -1,6 +1,10 @@
 import { eq, sql } from 'drizzle-orm';
 import { type DbExecutor, db, runAtomically } from '../db/drizzle.ts';
-import { type StoredRilWeekdayTransferDefaults, settings } from '../db/schema/settings.ts';
+import {
+  type StoredRilWeekdayTransferDefaults,
+  settings,
+  type TablePageSize,
+} from '../db/schema/settings.ts';
 
 export const LANGUAGES = ['en', 'it', 'auto'] as const;
 export type Language = (typeof LANGUAGES)[number];
@@ -17,6 +21,7 @@ export type Settings = {
   email: string | null;
   language: Language;
   rilWeekdayTransferDefaults: RilWeekdayTransferDefaults;
+  defaultTableRowsPerPage: TablePageSize | null;
 };
 
 const SETTINGS_PROJECTION = {
@@ -24,6 +29,7 @@ const SETTINGS_PROJECTION = {
   email: settings.email,
   language: settings.language,
   rilWeekdayTransferDefaults: settings.rilWeekdayTransferDefaults,
+  defaultTableRowsPerPage: settings.defaultTableRowsPerPage,
 } as const;
 
 type SettingsRow = {
@@ -31,6 +37,7 @@ type SettingsRow = {
   email: string | null;
   language: string | null;
   rilWeekdayTransferDefaults: RilWeekdayTransferDefaults | null;
+  defaultTableRowsPerPage: TablePageSize | null;
 };
 
 const mapRow = (row: SettingsRow): Settings => ({
@@ -38,6 +45,7 @@ const mapRow = (row: SettingsRow): Settings => ({
   email: row.email,
   language: (row.language as Language | null) ?? DEFAULT_LANGUAGE,
   rilWeekdayTransferDefaults: row.rilWeekdayTransferDefaults ?? {},
+  defaultTableRowsPerPage: row.defaultTableRowsPerPage,
 });
 
 const findByUserId = async (userId: string, exec: DbExecutor): Promise<Settings | undefined> => {
@@ -84,6 +92,7 @@ export const upsertForUser = async (
     language: Language | null;
     // Identity updates can omit this field to preserve the existing value.
     rilWeekdayTransferDefaults?: RilWeekdayTransferDefaults | null;
+    defaultTableRowsPerPage?: TablePageSize | null;
   },
   exec: DbExecutor = db,
 ): Promise<Settings> => {
@@ -101,6 +110,7 @@ export const upsertForUser = async (
       email: patch.email,
       language: patch.language ?? DEFAULT_LANGUAGE,
       rilWeekdayTransferDefaults: patch.rilWeekdayTransferDefaults ?? {},
+      defaultTableRowsPerPage: patch.defaultTableRowsPerPage,
     })
     .onConflictDoUpdate({
       target: settings.userId,
@@ -109,6 +119,7 @@ export const upsertForUser = async (
         email: sql`COALESCE(${patch.email}, ${settings.email})`,
         language: sql`COALESCE(${patch.language}, ${settings.language})`,
         rilWeekdayTransferDefaults: sql`COALESCE(${rilWeekdayParam}::jsonb, ${settings.rilWeekdayTransferDefaults})`,
+        defaultTableRowsPerPage: patch.defaultTableRowsPerPage,
         updatedAt: sql`CURRENT_TIMESTAMP`,
       },
     })
