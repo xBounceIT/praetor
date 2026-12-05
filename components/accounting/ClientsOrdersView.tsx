@@ -94,7 +94,7 @@ export interface ClientsOrdersViewProps {
   onDeleteClientsOrder: (id: string) => Promise<void>;
   onOrderRestored?: (order: ClientsOrder) => void;
   onViewOffer?: (offerId: string) => void;
-  onCreateProjectFromOrder?: (order: ClientsOrder) => void;
+  getCreateProjectFromOrderAction?: (order: ClientsOrder) => (() => void) | undefined;
   currency: string;
   canViewInternalListing?: boolean;
   canViewSupplierOrders?: boolean;
@@ -245,7 +245,7 @@ const useClientsOrdersController = ({
   onDeleteClientsOrder,
   onOrderRestored,
   onViewOffer,
-  onCreateProjectFromOrder,
+  getCreateProjectFromOrderAction,
   currency,
   canViewInternalListing = true,
   canViewSupplierOrders = true,
@@ -949,8 +949,8 @@ const useClientsOrdersController = ({
   );
 
   const createProjectFromCurrentOrder =
-    editingOrder?.status === 'confirmed' && !previewVersion && onCreateProjectFromOrder
-      ? () => onCreateProjectFromOrder(editingOrder)
+    editingOrder?.status === 'confirmed' && !previewVersion
+      ? getCreateProjectFromOrderAction?.(editingOrder)
       : undefined;
 
   return {

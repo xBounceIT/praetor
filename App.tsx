@@ -1583,7 +1583,7 @@ const useAppContentController = () => {
   const programmaticHashTracker = programmaticHashTrackerRef.current;
   const [initialProjectOrder, setInitialProjectOrder] = useState<Pick<
     ClientsOrder,
-    'id' | 'clientId'
+    'id' | 'clientId' | 'clientName'
   > | null>(null);
   const setActiveView = useCallback<React.Dispatch<React.SetStateAction<View | '404'>>>(
     (next) => {
@@ -4247,6 +4247,13 @@ const AccountingRoutes: React.FC<{ controller: AuthenticatedAppContentController
     supplierQuoteFilterId,
     suppliers,
   } = controller;
+  const { permissions } = currentUser;
+  const canCreateProjectFromOrder =
+    hasViewAccess(permissions, 'projects/manage') &&
+    hasScopedActionPermission(permissions, 'projects.manage', 'create');
+  const canCreateProjectForAnyClient =
+    hasPermission(permissions, 'projects.manage_all.create') ||
+    hasPermission(permissions, 'crm.clients_all.view');
 
   return (
     <>
@@ -4278,12 +4285,24 @@ const AccountingRoutes: React.FC<{ controller: AuthenticatedAppContentController
               setActiveView('sales/client-offers');
             }}
             offerFilterId={clientOfferFilterId}
-            onCreateProjectFromOrder={
-              hasViewAccess(currentUser.permissions, 'projects/manage') &&
-              hasScopedActionPermission(currentUser.permissions, 'projects.manage', 'create')
+            getCreateProjectFromOrderAction={
+              canCreateProjectFromOrder
                 ? (order) => {
-                    setInitialProjectOrder({ id: order.id, clientId: order.clientId });
-                    setActiveView('projects/manage');
+                    // The clients endpoint returns assigned clients for scoped users.
+                    if (
+                      !canCreateProjectForAnyClient &&
+                      !clients.some((client) => client.id === order.clientId)
+                    ) {
+                      return undefined;
+                    }
+                    return () => {
+                      setInitialProjectOrder({
+                        id: order.id,
+                        clientId: order.clientId,
+                        clientName: order.clientName,
+                      });
+                      setActiveView('projects/manage');
+                    };
                   }
                 : undefined
             }

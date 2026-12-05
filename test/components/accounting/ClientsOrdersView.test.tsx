@@ -101,6 +101,42 @@ const orders: ClientsOrder[] = [
 ];
 
 describe('<ClientsOrdersView />', () => {
+  test.each([true, false])(
+    'shows the confirmed-order project action only when available (available: %s)',
+    async (available) => {
+      const confirmedOrder: ClientsOrder = { ...orders[0], status: 'confirmed' };
+      const createProject = mock(() => {});
+      const getAction = mock(() => (available ? createProject : undefined));
+      render(
+        <ClientsOrdersView
+          orders={[confirmedOrder]}
+          clients={clients}
+          products={[]}
+          currency="EUR"
+          onUpdateClientsOrder={mock(() => Promise.resolve())}
+          onDeleteClientsOrder={mock(() => Promise.resolve())}
+          getCreateProjectFromOrderAction={getAction}
+        />,
+      );
+
+      fireEvent.click(screen.getByText(confirmedOrder.description ?? ''));
+      const dialog = await screen.findByRole('dialog');
+      const action = within(dialog).queryByRole('button', {
+        name: 'projects:projects.createFromOrder',
+      });
+      expect(getAction).toHaveBeenCalledWith(confirmedOrder);
+      if (available) {
+        expect(action).toBeInTheDocument();
+        fireEvent.click(
+          within(dialog).getByRole('button', { name: 'projects:projects.createFromOrder' }),
+        );
+        expect(createProject).toHaveBeenCalledTimes(1);
+      } else {
+        expect(action).not.toBeInTheDocument();
+      }
+    },
+  );
+
   test('shows the free-text description in the order editor', async () => {
     render(
       <ClientsOrdersView

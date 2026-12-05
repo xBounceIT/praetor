@@ -40,6 +40,7 @@ import type {
 import { DEFAULT_PROJECT_STATUS, LEGACY_PROJECT_STATUS, PROJECT_TIPOS } from '../../types';
 import { formatDateOnlyForLocale, formatInsertDate } from '../../utils/date';
 import { formatNumber } from '../../utils/numbers';
+import { includeSelectedOption } from '../../utils/options';
 import { buildPermission, hasPermission, hasScopedActionPermission } from '../../utils/permissions';
 import { isProjectEndDateRequired, isProjectStartDateRequired } from '../../utils/projectStatus';
 import DateField from '../shared/DateField';
@@ -174,7 +175,7 @@ export interface ProjectsViewProps {
   onUpdateTask: (id: string, updates: Partial<ProjectTask>) => void | Promise<void>;
   onDeleteTask: (id: string) => void | Promise<void>;
   onViewOrder?: (orderId: string) => void;
-  initialOrder?: Pick<ClientsOrder, 'id' | 'clientId'> | null;
+  initialOrder?: Pick<ClientsOrder, 'id' | 'clientId' | 'clientName'> | null;
   onClearInitialOrder?: () => void;
   onNavigateToProject?: (projectId: string) => void;
   activeTab?: ProjectsViewTab;
@@ -651,7 +652,11 @@ const useProjectsController = ({
     translatedStatusOptions.find((option) => option.id === (value ?? LEGACY_PROJECT_STATUS))
       ?.name ?? '-';
 
-  const clientOptions = clients.map((client) => ({ id: client.id, name: client.name }));
+  const clientOptions = includeSelectedOption(
+    clients.map((client) => ({ id: client.id, name: client.name })),
+    initialOrder?.clientId === clientId ? clientId : undefined,
+    initialOrder?.clientName,
+  );
   if (clientId) clientOptions.unshift({ id: '', name: t('projects:projects.clearClient') });
   const orderOptions = projectOrderOptions(orders, clientId);
   const offerOptions = projectOfferOptions(
