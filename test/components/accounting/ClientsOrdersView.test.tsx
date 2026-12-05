@@ -101,6 +101,37 @@ const orders: ClientsOrder[] = [
 ];
 
 describe('<ClientsOrdersView />', () => {
+  test('shows the linked project count next to each order, including zero', () => {
+    const visibleOrders = [
+      { ...orders[0], id: 'order-zero' },
+      { ...orders[0], id: 'order-one', linkedProjectCount: 1 },
+      { ...orders[0], id: 'order-many', linkedProjectCount: 3 },
+    ];
+    render(
+      <ClientsOrdersView
+        orders={visibleOrders}
+        clients={clients}
+        products={[]}
+        currency="EUR"
+        onUpdateClientsOrder={mock(() => Promise.resolve())}
+        onDeleteClientsOrder={mock(() => Promise.resolve())}
+      />,
+    );
+
+    const header = screen.getByRole('columnheader', {
+      name: /accounting:clientsOrders.linkedProjects/,
+    }) as HTMLTableCellElement;
+    for (const [id, count] of [
+      ['order-zero', '0'],
+      ['order-one', '1'],
+      ['order-many', '3'],
+    ]) {
+      const row = screen.getByText(id).closest('tr');
+      if (!row) throw new Error(`Missing order row ${id}`);
+      expect(row.cells[header.cellIndex]).toHaveTextContent(new RegExp(`^${count}$`));
+    }
+  });
+
   test.each([true, false])(
     'shows the confirmed-order project action only when available (available: %s)',
     async (available) => {

@@ -4268,7 +4268,13 @@ const AccountingRoutes: React.FC<{ controller: AuthenticatedAppContentController
             onUpdateClientsOrder={handleUpdateClientsOrder}
             onDeleteClientsOrder={handleDeleteClientsOrder}
             onOrderRestored={(restored) => {
-              setClientsOrders((prev) => prev.map((o) => (o.id === restored.id ? restored : o)));
+              setClientsOrders((prev) =>
+                prev.map((o) =>
+                  o.id === restored.id
+                    ? { ...restored, linkedProjectCount: o.linkedProjectCount }
+                    : o,
+                ),
+              );
             }}
             currency={generalSettings.currency}
             canViewInternalListing={hasViewAccess(

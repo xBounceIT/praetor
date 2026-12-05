@@ -960,6 +960,7 @@ export interface ClientsOrderItem {
 export interface ClientsOrder {
   id: string;
   description?: string | null;
+  linkedProjectCount?: number; // Live count returned by the Orders list API
   linkedQuoteId?: string; // Reference to source quote
   linkedQuoteRevisionCode?: string | null;
   linkedOfferId?: string;
@@ -993,7 +994,10 @@ export type OrderVersionReason = 'update' | 'restore';
 
 export interface OrderVersionSnapshot {
   schemaVersion: 1;
-  order: Omit<ClientsOrder, 'items' | 'linkedQuoteId' | 'linkedOfferId' | 'warnings'>;
+  order: Omit<
+    ClientsOrder,
+    'items' | 'linkedQuoteId' | 'linkedOfferId' | 'linkedProjectCount' | 'warnings'
+  >;
   items: ClientsOrderItem[];
 }
 

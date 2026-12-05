@@ -38731,6 +38731,11 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "linkedProjectCount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Number of projects whose link to this order the caller can view."
                       }
                     },
                     "required": [
@@ -38742,7 +38747,8 @@
                       "status",
                       "createdAt",
                       "updatedAt",
-                      "items"
+                      "items",
+                      "linkedProjectCount"
                     ]
                   }
                 }

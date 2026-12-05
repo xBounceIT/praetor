@@ -664,6 +664,12 @@ const useClientsOrdersController = ({
         ),
       },
       {
+        header: t('accounting:clientsOrders.linkedProjects'),
+        id: 'linkedProjectCount',
+        accessorFn: (row: ClientsOrder) => row.linkedProjectCount ?? 0,
+        className: 'whitespace-nowrap tabular-nums',
+      },
+      {
         header: t('crm:clients.tableHeaders.insertDate'),
         id: 'createdAt',
         accessorFn: (row: ClientsOrder) => row.createdAt ?? 0,
