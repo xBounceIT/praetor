@@ -934,7 +934,7 @@ const UserSettingsDialog: React.FC<UserSettingsDialogProps> = ({
           titleRef.current.focus({ preventScroll: true });
         }}
         onCloseAutoFocus={onCloseAutoFocus}
-        className="grid h-[min(43rem,calc(100dvh-1rem))] max-w-[calc(100%-1rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 data-[state=closed]:animate-none sm:max-w-[min(62rem,calc(100%-2rem))]"
+        className="shadcn-theme-bridge grid h-[min(43rem,calc(100dvh-1rem))] max-w-[calc(100%-1rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 data-[state=closed]:animate-none sm:max-w-[min(62rem,calc(100%-2rem))]"
       >
         <DialogHeader className="relative gap-1 border-b border-border px-4 py-4 pr-14 text-left sm:px-6 sm:pr-14">
           <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">
