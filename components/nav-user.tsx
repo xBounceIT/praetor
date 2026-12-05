@@ -1,4 +1,5 @@
 import { BookOpen, Check, ChevronsUpDown, LogOut, Settings, ShieldCheck } from 'lucide-react';
+import { useRef } from 'react';
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
@@ -29,7 +30,7 @@ interface NavUserProps {
   documentationLabel: string;
   logoutLabel: string;
   switchRoleLabel: string;
-  onSettings: () => void;
+  onSettings: (returnFocus: HTMLButtonElement | null) => void;
   onDocumentation: () => void;
   onLogout: () => void;
   onSwitchRole: (roleId: string) => void;
@@ -86,7 +87,8 @@ export function NavUser({
   onLogout,
   onSwitchRole,
 }: NavUserProps) {
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile, triggerRef } = useSidebar();
+  const accountTriggerRef = useRef<HTMLButtonElement>(null);
   const availableRoles = user.availableRoles ?? roles;
   const canSwitchRole = availableRoles.length > 1;
   const closeMobileSidebar = () => {
@@ -99,6 +101,7 @@ export function NavUser({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
+              ref={accountTriggerRef}
               aria-label={`${user.name}, ${roleLabel}`}
               size="lg"
               className="group/menu-button text-sidebar-foreground focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground [&>svg]:text-sidebar-foreground/70 data-[state=open]:[&>svg]:text-sidebar-accent-foreground/70"
@@ -148,8 +151,9 @@ export function NavUser({
                 </DropdownMenuSub>
               )}
               <DropdownMenuItem
+                aria-haspopup="dialog"
                 onSelect={() => {
-                  onSettings();
+                  onSettings(isMobile ? triggerRef.current : accountTriggerRef.current);
                   closeMobileSidebar();
                 }}
               >

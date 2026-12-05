@@ -1096,7 +1096,6 @@ export type View =
   | 'reports/ai-reporting'
   | 'reports/time-report'
   // Standalone
-  | 'settings'
   | 'docs'
   | 'docs/api';
 

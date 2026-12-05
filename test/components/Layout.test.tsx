@@ -83,6 +83,7 @@ const renderLayout = ({ children, ...props }: Partial<React.ComponentProps<typeo
     <Layout
       activeView="timesheets/tracker"
       onViewChange={() => {}}
+      onOpenUserSettings={() => {}}
       currentUser={mockUser}
       onLogout={() => {}}
       onSwitchRole={() => {}}
@@ -124,6 +125,7 @@ describe('<Layout />', () => {
     const props = {
       currentUser: mockUser,
       onViewChange: () => {},
+      onOpenUserSettings: () => {},
       onLogout: () => {},
       onSwitchRole: () => {},
       roles: mockRoles,
@@ -410,6 +412,7 @@ describe('<Layout />', () => {
       <Layout
         activeView="timesheets/ril"
         onViewChange={() => {}}
+        onOpenUserSettings={() => {}}
         currentUser={{
           ...mockUser,
           permissions: ['timesheets.ril.view'],
@@ -526,6 +529,7 @@ describe('<Layout />', () => {
       <Layout
         activeView="crm/clients"
         onViewChange={() => {}}
+        onOpenUserSettings={() => {}}
         currentUser={mockUser}
         onLogout={() => {}}
         onSwitchRole={() => {}}
@@ -557,16 +561,19 @@ describe('<Layout />', () => {
   test('mobile user menu settings closes the sidebar sheet', async () => {
     setMobileViewport(true);
     const onViewChange = mock(() => {});
+    const onOpenUserSettings = mock(() => {});
     const user = userEvent.setup();
-    renderLayout({ onViewChange });
+    renderLayout({ onViewChange, onOpenUserSettings });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
+    const sidebar = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    fireEvent.click(sidebar);
     expect(screen.getByRole('dialog')).toBeDefined();
 
     await user.click(screen.getByRole('button', { name: 'Test User, hr:roles.manager' }));
     await user.click(await screen.findByRole('menuitem', { name: 'menu.settings' }));
 
-    expect(onViewChange).toHaveBeenCalledWith('settings');
+    expect(onOpenUserSettings).toHaveBeenCalledWith(sidebar);
+    expect(onViewChange).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -582,10 +589,10 @@ describe('<Layout />', () => {
   });
 
   test('keeps logout in the keyboard-accessible account menu when expanded or collapsed', async () => {
-    const onViewChange = mock(() => {});
+    const onOpenUserSettings = mock(() => {});
     const onLogout = mock(() => {});
     const user = userEvent.setup();
-    const { container } = renderLayout({ onViewChange, onLogout });
+    const { container } = renderLayout({ onOpenUserSettings, onLogout });
     const footer = container.querySelector('[data-slot="sidebar-footer"]') as HTMLElement;
     const account = within(footer).getByRole('button', { name: /Test User/ });
     expect(within(footer).getAllByRole('button')).toEqual([account]);
@@ -604,14 +611,14 @@ describe('<Layout />', () => {
     await user.click(account);
     expect(await screen.findByRole('menuitem', { name: 'menu.logout' })).toBeVisible();
     await user.click(await screen.findByRole('menuitem', { name: 'menu.settings' }));
-    expect(onViewChange).toHaveBeenLastCalledWith('settings');
+    expect(onOpenUserSettings).toHaveBeenCalledWith(account);
   });
 
   test('mobile account menu retains logout after collapsing on desktop', async () => {
     localStorage.setItem(THEME_STORAGE_KEY, 'dark');
-    const onViewChange = mock(() => {});
+    const onOpenUserSettings = mock(() => {});
     const user = userEvent.setup();
-    renderLayout({ onViewChange });
+    renderLayout({ onOpenUserSettings });
 
     await user.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
     act(() => setMobileViewport(true));
@@ -625,7 +632,7 @@ describe('<Layout />', () => {
     await user.click(dialog.getByRole('button', { name: /Test User/ }));
     expect(await screen.findByRole('menuitem', { name: 'menu.logout' })).toBeVisible();
     await user.click(await screen.findByRole('menuitem', { name: 'menu.settings' }));
-    expect(onViewChange).toHaveBeenCalledWith('settings');
+    expect(onOpenUserSettings).toHaveBeenCalledWith(trigger);
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(document.activeElement === trigger).toBe(true));
   });

@@ -18,10 +18,8 @@ describe('moduleScopedState', () => {
     });
 
     test('modules with no module-scoped state stale everything', () => {
-      // Reports/settings own no module-scoped arrays, so every leftover key
-      // is stale and should be cleared when entering them.
+      // Reports owns no module-scoped arrays, so every leftover key is stale.
       expect(getStaleModuleScopedKeys('reports')).toEqual(ALL_MODULE_SCOPED_KEYS.slice());
-      expect(getStaleModuleScopedKeys('settings')).toEqual(ALL_MODULE_SCOPED_KEYS.slice());
     });
 
     test('CRM keeps clients and suppliers but stales everything else', () => {
@@ -195,7 +193,6 @@ describe('moduleScopedState', () => {
       expect(stale).toContain('administration');
       // Modules without owned state are never stale (nothing to clear).
       expect(stale).not.toContain('reports');
-      expect(stale).not.toContain('settings');
     });
 
     test('navigating from CRM to sales does not stale CRM (shared keys preserved)', () => {
