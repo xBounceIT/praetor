@@ -39,8 +39,8 @@ import type {
 } from '../../types';
 import { DEFAULT_PROJECT_STATUS, LEGACY_PROJECT_STATUS, PROJECT_TIPOS } from '../../types';
 import { formatDateOnlyForLocale, formatInsertDate } from '../../utils/date';
-import { formatDocumentCode } from '../../utils/document-code';
 import { formatNumber } from '../../utils/numbers';
+import { includeSelectedOption } from '../../utils/options';
 import { buildPermission, hasPermission, hasScopedActionPermission } from '../../utils/permissions';
 import { isProjectEndDateRequired, isProjectStartDateRequired } from '../../utils/projectStatus';
 import DateField from '../shared/DateField';
@@ -64,14 +64,17 @@ import UserAssignmentModal from '../shared/UserAssignmentModal';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
 import { ProjectStatusInfoTooltip } from './ProjectStatusInfoTooltip';
 import {
+  projectClientOptions,
+  projectOfferOptions,
+  projectOrderOptions,
+} from './projectLinkOptions';
+import {
   getProjectStatusBadgeType,
   getProjectStatusIcon,
   translateProjectStatusOptions,
 } from './projectStatusUi';
 import type { RecurringConfig } from './TaskFormModal';
 import TasksView from './TasksView';
-
-const formatOrderId = (id: string) => `#${id.replace('co-', '')}`;
 
 type DraftTask = {
   _id: string;
@@ -176,6 +179,8 @@ export interface ProjectsViewProps {
   onUpdateTask: (id: string, updates: Partial<ProjectTask>) => void | Promise<void>;
   onDeleteTask: (id: string) => void | Promise<void>;
   onViewOrder?: (orderId: string) => void;
+  initialOrder?: Pick<ClientsOrder, 'id' | 'clientId' | 'clientName'> | null;
+  onClearInitialOrder?: () => void;
   onNavigateToProject?: (projectId: string) => void;
   activeTab?: ProjectsViewTab;
   onTabChange?: (tab: ProjectsViewTab) => void;
@@ -337,6 +342,8 @@ const useProjectsController = ({
   onUpdateTask,
   onDeleteTask,
   onViewOrder,
+  initialOrder,
+  onClearInitialOrder,
   onNavigateToProject,
   activeTab,
   onTabChange,
@@ -345,6 +352,7 @@ const useProjectsController = ({
   const canViewCommissions = hasScopedActionPermission(permissions, 'projects.manage', 'view');
   const canViewTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'view');
   const canCreateProjects = hasScopedActionPermission(permissions, 'projects.manage', 'create');
+  const canCreateProjectsForAnyClient = hasPermission(permissions, 'projects.manage_all.create');
   const canUpdateProjects = hasScopedActionPermission(permissions, 'projects.manage', 'update');
   const canDeleteProjects = hasScopedActionPermission(permissions, 'projects.manage', 'delete');
   const canManageAssignments = hasPermission(
@@ -352,7 +360,16 @@ const useProjectsController = ({
     buildPermission('projects.assignments', 'update'),
   );
 
-  const [state, dispatch] = useReducer(projectsViewReducer, INITIAL_PROJECTS_STATE);
+  const [state, dispatch] = useReducer(projectsViewReducer, initialOrder, (order) =>
+    order && canViewCommissions && canCreateProjects
+      ? {
+          ...INITIAL_PROJECTS_STATE,
+          isModalOpen: true,
+          clientId: order.clientId,
+          orderId: order.id,
+        }
+      : INITIAL_PROJECTS_STATE,
+  );
   const {
     isModalOpen,
     isDeleteConfirmOpen,
@@ -478,31 +495,15 @@ const useProjectsController = ({
 
   const closeModal = () => {
     dispatch({ type: 'closeModal' });
-  };
-
-  // Reset a currently-bound order/offer if it no longer matches `nextClientId`. The
-  // `keep` flag lets the order/offer pickers skip the link they just set themselves.
-  const clearStaleClientLinks = (nextClientId: string, keep: 'order' | 'offer' | null) => {
-    if (keep !== 'offer' && offerId) {
-      const current = offers.find((o) => o.id === offerId);
-      if (!current || current.clientId !== nextClientId) {
-        dispatch({ type: 'setOfferId', value: '' });
-        if (errors.offerId) dispatch({ type: 'patchErrors', value: { offerId: '' } });
-      }
-    }
-    if (keep !== 'order' && orderId) {
-      const current = orders.find((o) => o.id === orderId);
-      if (!current || current.clientId !== nextClientId) {
-        dispatch({ type: 'setOrderId', value: '' });
-        if (errors.orderId) dispatch({ type: 'patchErrors', value: { orderId: '' } });
-      }
-    }
+    onClearInitialOrder?.();
   };
 
   const applyClientChange = (nextClientId: string) => {
+    if (nextClientId === clientId) return;
     dispatch({ type: 'setClientId', value: nextClientId });
-    if (errors.clientId) dispatch({ type: 'patchErrors', value: { clientId: '' } });
-    clearStaleClientLinks(nextClientId, null);
+    dispatch({ type: 'setOrderId', value: '' });
+    dispatch({ type: 'setOfferId', value: '' });
+    dispatch({ type: 'patchErrors', value: { clientId: '', orderId: '', offerId: '' } });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -656,41 +657,26 @@ const useProjectsController = ({
     translatedStatusOptions.find((option) => option.id === (value ?? LEGACY_PROJECT_STATUS))
       ?.name ?? '-';
 
-  const clientOptions = clients.map((c: Client) => ({ id: c.id, name: c.name }));
-
-  const orderOptions = orders.reduce<Array<{ id: string; name: string }>>((options, order) => {
-    if (order.status === 'confirmed') {
-      options.push({
-        id: order.id,
-        name: `${order.clientName} - ${formatOrderId(order.id)}`,
-      });
-    }
-    return options;
-  }, []);
-
-  const selectedOrder = orderId ? orders.find((o) => o.id === orderId) : undefined;
-
-  const offerOptions = offers.reduce<Array<{ id: string; name: string }>>(
-    (options, offer) => {
-      if (offer.status !== 'sent' && offer.status !== 'accepted') return options;
-      if (clientId && offer.clientId !== clientId) return options;
-      options.push({
-        id: offer.id,
-        name: `${offer.clientName} - ${formatDocumentCode(offer.id, offer.revisionCode)}`,
-      });
-      return options;
-    },
-    [{ id: '', name: t('projects:projects.noOfferLinked') }],
+  // Project-wide creation permits customers outside the CRM assignment list.
+  const availableClientOptions = useMemo(
+    () => projectClientOptions(clients, canCreateProjectsForAnyClient ? orders : []),
+    [canCreateProjectsForAnyClient, clients, orders],
   );
-  if (offerId && !offerOptions.some((o) => o.id === offerId)) {
-    const fallback = offers.find((o) => o.id === offerId);
-    if (fallback) {
-      offerOptions.unshift({
-        id: fallback.id,
-        name: `${fallback.clientName} - ${formatDocumentCode(fallback.id, fallback.revisionCode)}`,
-      });
-    }
-  }
+  const selectedClientOptions = includeSelectedOption(
+    availableClientOptions,
+    initialOrder?.clientId === clientId ? clientId : undefined,
+    initialOrder?.clientName,
+  );
+  const clientOptions = clientId
+    ? [{ id: '', name: t('projects:projects.clearClient') }, ...selectedClientOptions]
+    : selectedClientOptions;
+  const orderOptions = projectOrderOptions(orders, clientId);
+  const offerOptions = projectOfferOptions(
+    offers,
+    clientId,
+    offerId,
+    t('projects:projects.noOfferLinked'),
+  );
 
   const activitiesRevenueSum = sumActivityRevenue(draftTasks);
   const revenueSource = resolveRevenueSource(activitiesRevenueSum);
@@ -958,6 +944,7 @@ const useProjectsController = ({
     {
       header: t('projects:projects.tableHeaders.projectName'),
       accessorKey: 'name',
+      filterParents: ['client'],
       cell: ({ row }) => (
         <span
           className={`text-sm font-bold ${
@@ -1172,7 +1159,6 @@ const useProjectsController = ({
     canViewCommissions,
     companyDisplayName,
     canViewTasks,
-    clearStaleClientLinks,
     clientId,
     clientOptions,
     clients,
@@ -1197,7 +1183,6 @@ const useProjectsController = ({
     name,
     offerId,
     offerOptions,
-    offers,
     onAddTask,
     onDeleteTask,
     onNavigateToProject,
@@ -1206,7 +1191,6 @@ const useProjectsController = ({
     openAddModal,
     orderId,
     orderOptions,
-    orders,
     permissions,
     projectColumns,
     projectToDelete,
@@ -1215,7 +1199,6 @@ const useProjectsController = ({
     revenueHintBySource,
     revenueSource,
     roles,
-    selectedOrder,
     selectedTab,
     startDate,
     status,
@@ -1293,38 +1276,6 @@ const CreateProjectFormFields: React.FC<{ controller: ProjectsController }> = ({
 
 const ProjectClientOrderFields: React.FC<{ controller: ProjectsController }> = ({ controller }) => (
   <div className="grid gap-4 md:grid-cols-2">
-    {!controller.isInternalProject && (
-      <div className="space-y-1.5">
-        <SelectControl
-          id="project-order"
-          options={controller.orderOptions}
-          value={controller.orderId}
-          onChange={(value) => {
-            const nextOrderId = value as string;
-            controller.dispatch({ type: 'setOrderId', value: nextOrderId });
-            if (controller.errors.orderId) {
-              controller.dispatch({ type: 'patchErrors', value: { orderId: '' } });
-            }
-            const nextOrder = controller.orders.find((order) => order.id === nextOrderId);
-            if (!nextOrder) return;
-            controller.dispatch({ type: 'setClientId', value: nextOrder.clientId });
-            if (controller.errors.clientId) {
-              controller.dispatch({ type: 'patchErrors', value: { clientId: '' } });
-            }
-            controller.clearStaleClientLinks(nextOrder.clientId, 'order');
-          }}
-          label={
-            <>
-              {controller.t('projects:projects.order')} <RequiredMark />
-            </>
-          }
-          placeholder={controller.t('projects:projects.selectOrder')}
-          searchable={true}
-          buttonClassName="h-9"
-        />
-        <FieldError className="text-xs">{controller.errors.orderId}</FieldError>
-      </div>
-    )}
     {controller.isInternalProject ? (
       <Field>
         <div className="relative w-fit">
@@ -1358,21 +1309,38 @@ const ProjectClientOrderFields: React.FC<{ controller: ProjectsController }> = (
           }
           placeholder={controller.t('projects:projects.selectClient')}
           searchable={true}
-          disabled={Boolean(controller.selectedOrder)}
           buttonClassName="h-9"
         />
         <FieldError className="text-xs">{controller.errors.clientId}</FieldError>
-        {controller.selectedOrder && (
-          <div className="mt-1.5 flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
-            <i className="fa-solid fa-link text-xs text-muted-foreground" aria-hidden="true"></i>
-            <span className="text-xs text-muted-foreground">
-              {controller.t('projects:projects.inheritedClientLabel')}:
-            </span>
-            <span className="text-xs font-medium text-foreground">
-              {controller.selectedOrder.clientName}
-            </span>
-          </div>
-        )}
+      </div>
+    )}
+    {!controller.isInternalProject && (
+      <div className="space-y-1.5">
+        <SelectControl
+          id="project-order"
+          options={controller.orderOptions}
+          value={controller.orderId}
+          onChange={(value) => {
+            controller.dispatch({ type: 'setOrderId', value: value as string });
+            if (controller.errors.orderId) {
+              controller.dispatch({ type: 'patchErrors', value: { orderId: '' } });
+            }
+          }}
+          label={
+            <>
+              {controller.t('projects:projects.order')} <RequiredMark />
+            </>
+          }
+          placeholder={controller.t(
+            controller.clientId
+              ? 'projects:projects.selectOrder'
+              : 'projects:projects.selectClientFirst',
+          )}
+          disabled={!controller.clientId}
+          searchable={true}
+          buttonClassName="h-9"
+        />
+        <FieldError className="text-xs">{controller.errors.orderId}</FieldError>
       </div>
     )}
     <Field data-invalid={Boolean(controller.errors.name)} className="md:col-span-2">
@@ -1477,23 +1445,18 @@ const ProjectOfferRevenueFields: React.FC<{ controller: ProjectsController }> = 
           options={controller.offerOptions}
           value={controller.offerId}
           onChange={(value) => {
-            const nextOfferId = value as string;
-            controller.dispatch({ type: 'setOfferId', value: nextOfferId });
+            controller.dispatch({ type: 'setOfferId', value: value as string });
             if (controller.errors.offerId) {
               controller.dispatch({ type: 'patchErrors', value: { offerId: '' } });
             }
-            const nextOffer = controller.offers.find((offer) => offer.id === nextOfferId);
-            if (!nextOffer) return;
-            if (nextOffer.clientId !== controller.clientId) {
-              controller.dispatch({ type: 'setClientId', value: nextOffer.clientId });
-              if (controller.errors.clientId) {
-                controller.dispatch({ type: 'patchErrors', value: { clientId: '' } });
-              }
-            }
-            controller.clearStaleClientLinks(nextOffer.clientId, 'offer');
           }}
           label={controller.t('projects:projects.offerOptionalLabel')}
-          placeholder={controller.t('projects:projects.selectOffer')}
+          placeholder={controller.t(
+            controller.clientId
+              ? 'projects:projects.selectOffer'
+              : 'projects:projects.selectClientFirst',
+          )}
+          disabled={!controller.clientId}
           searchable={true}
           buttonClassName="h-9"
         />

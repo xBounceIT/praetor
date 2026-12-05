@@ -189,7 +189,7 @@ describe('ProjectDetailView wiring', () => {
     );
     expect(source).toContain('offerId: isInternalProject ? null : offerId || null,');
     expect(source).toContain("label={t('projects:projects.offerOptionalLabel')}");
-    expect(source).toContain("{ id: '', name: t('projects:projects.noOfferLinked') }");
+    expect(source).toContain("t('projects:projects.noOfferLinked')");
     expect(source).toContain("if (nextTipo === 'interno')");
     expect(source).toContain('if (orderId || offerId)');
     expect(source).toContain('onChange={(val) => requestTipoChange(val as ProjectTipo)}');

@@ -7,6 +7,8 @@ sidebar:
 
 ## Preventivi e offerte clienti
 
+Negli archivi documentali, filtrando per cliente o fornitore si restringono i codici disponibili. Quando cambi il soggetto, Praetor rimuove eventuali selezioni di codici fuori dal nuovo filtro.
+
 I preventivi e le offerte raccolgono prodotti, quantità, prezzi, sconti e condizioni. Usa il catalogo per partire da dati coerenti e controlla sempre totali, margini e validità prima di inviare il documento.
 
 Il campo libero **Descrizione** identifica sinteticamente preventivi, offerte e ordini clienti. Puoi compilarlo nella sezione dei dettagli del documento; nelle liste compare subito dopo il codice, così puoi riconoscere il contenuto senza aprire la scheda. Quando scegli il candidato vincente di un preventivo, la descrizione viene riportata nell'offerta generata e poi nell'ordine creato dall'offerta; finché lo stato consente le modifiche, puoi aggiornarla sul documento derivato senza cambiare quello di origine.

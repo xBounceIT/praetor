@@ -137,6 +137,7 @@ describe('listOrderOptions', () => {
       rows: [
         {
           clientOrderId: 'ORD-2026-0001',
+          clientId: 'client-acme',
           clientName: 'Acme Corp',
           supplierOrderId: 'so-1',
           supplierName: 'CloudSeat Licensing',
@@ -152,6 +153,7 @@ describe('listOrderOptions', () => {
     expect(options).toEqual([
       {
         clientOrderId: 'ORD-2026-0001',
+        clientId: 'client-acme',
         clientName: 'Acme Corp',
         supplierOrders: [{ id: 'so-1', supplierName: 'CloudSeat Licensing', total: 9 }],
       },

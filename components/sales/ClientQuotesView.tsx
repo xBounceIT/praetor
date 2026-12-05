@@ -1761,8 +1761,21 @@ const useClientQuotesController = ({
   // Column definitions for StandardTable
   const columns: Column<Quote>[] = [
     {
+      header: t('sales:clientQuotes.clientColumn'),
+      accessorKey: 'clientName',
+      cell: ({ row }) => {
+        const history = isHistoryRow(row);
+        return (
+          <div className={history ? 'font-bold text-zinc-400' : 'font-bold text-zinc-800'}>
+            {row.clientName}
+          </div>
+        );
+      },
+    },
+    {
       header: t('sales:clientQuotes.quoteCodeColumn'),
       id: 'id',
+      filterParents: ['clientName'],
       accessorFn: (row) => formatDocumentCode(row.id, row.revisionCode),
       className: 'whitespace-nowrap',
       headerClassName: 'min-w-[8rem]',
@@ -1797,18 +1810,6 @@ const useClientQuotesController = ({
         const timestamp = typeof value === 'number' ? value : Number(value);
         if (!Number.isFinite(timestamp) || timestamp <= 0) return '-';
         return formatInsertDate(timestamp);
-      },
-    },
-    {
-      header: t('sales:clientQuotes.clientColumn'),
-      accessorKey: 'clientName',
-      cell: ({ row }) => {
-        const history = isHistoryRow(row);
-        return (
-          <div className={history ? 'font-bold text-zinc-400' : 'font-bold text-zinc-800'}>
-            {row.clientName}
-          </div>
-        );
       },
     },
     {

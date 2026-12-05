@@ -660,8 +660,16 @@ const useClientOffersController = ({
 
   const columns: Column<ClientOffer>[] = [
     {
+      header: t('sales:clientOffers.clientColumn', { defaultValue: 'Client' }),
+      accessorKey: 'clientName',
+      cell: ({ row }) => {
+        return <div className="font-bold text-zinc-800">{row.clientName}</div>;
+      },
+    },
+    {
       header: t('sales:clientOffers.offerColumn', { defaultValue: 'Offer' }),
       id: 'id',
+      filterParents: ['clientName'],
       accessorFn: (row) => formatDocumentCode(row.id, row.revisionCode),
       className: 'whitespace-nowrap',
       headerClassName: 'min-w-[8rem]',
@@ -696,13 +704,6 @@ const useClientOffersController = ({
       filterFormat: (value) => {
         if (typeof value !== 'string' || !value) return '-';
         return formatDateOnlyForLocale(value, i18n.language);
-      },
-    },
-    {
-      header: t('sales:clientOffers.clientColumn', { defaultValue: 'Client' }),
-      accessorKey: 'clientName',
-      cell: ({ row }) => {
-        return <div className="font-bold text-zinc-800">{row.clientName}</div>;
       },
     },
     {
@@ -843,6 +844,7 @@ const useClientOffersController = ({
     {
       header: 'linkedQuoteId',
       accessorKey: 'linkedQuoteId',
+      filterParents: ['clientName'],
       hidden: true,
     },
     {

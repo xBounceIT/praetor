@@ -492,12 +492,14 @@ const TimeReportView = ({
       },
       project: {
         id: 'project',
+        filterParents: ['client'],
         header: t('timeReport.columns.project'),
         accessorFn: (row) => row.projectName ?? '',
         ...common,
       },
       task: {
         id: 'task',
+        filterParents: ['client', 'project'],
         header: t('timeReport.columns.task'),
         accessorFn: (row) => row.taskName ?? '',
         ...common,

@@ -94,6 +94,7 @@ export interface ClientsOrdersViewProps {
   onDeleteClientsOrder: (id: string) => Promise<void>;
   onOrderRestored?: (order: ClientsOrder) => void;
   onViewOffer?: (offerId: string) => void;
+  getCreateProjectFromOrderAction?: (order: ClientsOrder) => (() => void) | undefined;
   currency: string;
   canViewInternalListing?: boolean;
   canViewSupplierOrders?: boolean;
@@ -244,6 +245,7 @@ const useClientsOrdersController = ({
   onDeleteClientsOrder,
   onOrderRestored,
   onViewOffer,
+  getCreateProjectFromOrderAction,
   currency,
   canViewInternalListing = true,
   canViewSupplierOrders = true,
@@ -631,8 +633,22 @@ const useClientsOrdersController = ({
   const columns = useMemo(
     () => [
       {
+        header: t('accounting:clientsOrders.clientColumn'),
+        accessorFn: (row: ClientsOrder) => row.clientName,
+        cell: ({ row }: { row: ClientsOrder }) => (
+          <div>
+            <div
+              className={`font-bold ${isDeniedRow(row.status) ? 'text-muted-foreground' : 'text-foreground'}`}
+            >
+              {row.clientName}
+            </div>
+          </div>
+        ),
+      },
+      {
         header: t('accounting:clientsOrders.orderNumber', { defaultValue: 'Order Number' }),
         id: 'id',
+        filterParents: [t('accounting:clientsOrders.clientColumn')],
         accessorFn: (row: ClientsOrder) => row.id,
         cell: ({ row }: { row: ClientsOrder }) => (
           <span className="font-bold text-foreground">{row.id}</span>
@@ -665,19 +681,6 @@ const useClientsOrdersController = ({
           if (!Number.isFinite(timestamp) || timestamp <= 0) return '-';
           return formatInsertDate(timestamp, i18n.language);
         },
-      },
-      {
-        header: t('accounting:clientsOrders.clientColumn'),
-        accessorFn: (row: ClientsOrder) => row.clientName,
-        cell: ({ row }: { row: ClientsOrder }) => (
-          <div>
-            <div
-              className={`font-bold ${isDeniedRow(row.status) ? 'text-muted-foreground' : 'text-foreground'}`}
-            >
-              {row.clientName}
-            </div>
-          </div>
-        ),
       },
       {
         header: t('sales:clientQuotes.globalDiscount'),
@@ -945,6 +948,11 @@ const useClientsOrdersController = ({
     ],
   );
 
+  const createProjectFromCurrentOrder =
+    editingOrder?.status === 'confirmed' && !previewVersion
+      ? getCreateProjectFromOrderAction?.(editingOrder)
+      : undefined;
+
   return {
     activeClients,
     addProductRow,
@@ -976,6 +984,7 @@ const useClientsOrdersController = ({
     isReadOnly,
     isVersionRestoreLocked,
     onViewOffer,
+    createProjectFromCurrentOrder,
     offers,
     openEditModal,
     orderToDelete,
@@ -1098,6 +1107,15 @@ const ClientsOrderModal: React.FC<{ controller: ClientsOrdersController }> = ({ 
           <OrderNotesSummarySection controller={controller} />
         </ModalBody>
         <ModalFooter>
+          {controller.createProjectFromCurrentOrder && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={controller.createProjectFromCurrentOrder}
+            >
+              {controller.t('projects:projects.createFromOrder')}
+            </Button>
+          )}
           <Button type="button" variant="outline" onClick={controller.closeEditModal}>
             {controller.t('common:buttons.cancel')}
           </Button>

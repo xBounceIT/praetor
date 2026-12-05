@@ -170,7 +170,7 @@ describe('ResalesView wiring', () => {
   test('filters supplier orders from the selected client order option', async () => {
     const source = await readSource();
     expect(source).toMatch(
-      /orderOptions\.find\([\s\S]*option\.clientOrderId === resaleForm\.clientOrderId/,
+      /clientOrders\.find\([\s\S]*option\.clientOrderId === resaleForm\.clientOrderId/,
     );
     expect(source).toMatch(/selectedOrderOption\?\.supplierOrders\.map\(\(order\) =>/);
   });

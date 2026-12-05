@@ -62,7 +62,6 @@ import type {
 } from '../../types';
 import { LEGACY_PROJECT_STATUS, PROJECT_TIPOS } from '../../types';
 import { formatInsertDate } from '../../utils/date';
-import { formatDocumentCode } from '../../utils/document-code';
 import { formatNumber } from '../../utils/numbers';
 import { hasPermission, hasScopedActionPermission } from '../../utils/permissions';
 import { isProjectEndDateRequired } from '../../utils/projectStatus';
@@ -90,6 +89,12 @@ import type { DashboardWidgetDef } from './dashboardLayout';
 import ProjectRules from './ProjectRules';
 import { ProjectStatusInfoTooltip } from './ProjectStatusInfoTooltip';
 import ProjectTasksTable from './ProjectTasksTable';
+import {
+  formatProjectOrderId,
+  projectClientOptions,
+  projectOfferOptions,
+  projectOrderOptions,
+} from './projectLinkOptions';
 import {
   getProjectStatusBadgeType,
   getProjectStatusIcon,
@@ -130,7 +135,6 @@ const DASHBOARD_WIDGETS: readonly DashboardWidgetDef[] = [
   { id: 'monthlyActivity', x: 6, y: 12, w: 6, h: 6, minW: 4, minH: 4 },
 ];
 
-const formatOrderId = (id: string) => `#${id.replace('co-', '')}`;
 const formatOneDecimal = (value: number) => formatNumber(value, { maximumFractionDigits: 1 });
 
 const tipoOptions = PROJECT_TIPOS.map((id) => ({
@@ -348,6 +352,7 @@ const useProjectDetailController = ({
   const currentUserId = useCurrentUserId();
 
   const canUpdateProjects = hasScopedActionPermission(permissions, 'projects.manage', 'update');
+  const canUpdateProjectsForAnyClient = hasPermission(permissions, 'projects.manage_all.update');
   const canDeleteProjects = hasScopedActionPermission(permissions, 'projects.manage', 'delete');
   const canCreateTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'create');
   const canUpdateTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'update');
@@ -838,47 +843,20 @@ const useProjectDetailController = ({
     return { rows, avg };
   }, [entries, i18n.language]);
 
-  const clientOptions = clients.map((c) => ({ id: c.id, name: c.name }));
-  const orderOptions = orders.reduce<Array<{ id: string; name: string }>>((options, order) => {
-    if (order.status === 'confirmed') {
-      options.push({
-        id: order.id,
-        name: `${order.clientName} - ${formatOrderId(order.id)}`,
-      });
-    }
-    return options;
-  }, []);
-  if (orderId && !orderOptions.some((o) => o.id === orderId)) {
-    const fallback = orders.find((o) => o.id === orderId);
-    if (fallback) {
-      orderOptions.unshift({
-        id: fallback.id,
-        name: `${fallback.clientName} - ${formatOrderId(fallback.id)}`,
-      });
-    }
-  }
-  // Single pass: filter to accepted/sent offers belonging to the current client and
-  // shape into the option struct (vs. .filter().filter().map() iterating thrice).
-  const offerOptions: { id: string; name: string }[] = [
-    { id: '', name: t('projects:projects.noOfferLinked') },
-  ];
-  for (const o of offers) {
-    if (o.status !== 'sent' && o.status !== 'accepted') continue;
-    if (clientId && o.clientId !== clientId) continue;
-    offerOptions.push({
-      id: o.id,
-      name: `${o.clientName} - ${formatDocumentCode(o.id, o.revisionCode)}`,
-    });
-  }
-  if (offerId && !offerOptions.some((o) => o.id === offerId)) {
-    const fallback = offers.find((o) => o.id === offerId);
-    if (fallback) {
-      offerOptions.unshift({
-        id: fallback.id,
-        name: `${fallback.clientName} - ${formatDocumentCode(fallback.id, fallback.revisionCode)}`,
-      });
-    }
-  }
+  const availableClientOptions = useMemo(
+    () => projectClientOptions(clients, canUpdateProjectsForAnyClient ? orders : []),
+    [canUpdateProjectsForAnyClient, clients, orders],
+  );
+  const clientOptions = clientId
+    ? [{ id: '', name: t('projects:projects.clearClient') }, ...availableClientOptions]
+    : availableClientOptions;
+  const orderOptions = projectOrderOptions(orders, clientId, orderId);
+  const offerOptions = projectOfferOptions(
+    offers,
+    clientId,
+    offerId,
+    t('projects:projects.noOfferLinked'),
+  );
 
   const translatedBillingTypeOptions = useBillingTypeOptions();
   const translatedBillingFrequencyOptions = useBillingFrequencyOptions();
@@ -955,10 +933,6 @@ const useProjectDetailController = ({
     return Math.round((totalCost / displayedRevenue) * 100);
   }, [canViewCost, entriesError, displayedRevenue, totalCost]);
 
-  // Order locks the client — server enforces FK against the order's client, so let the UI
-  // mirror it instead of allowing a save that the API will reject.
-  const isClientLockedByOrder = !isInternalProject && Boolean(orderId);
-
   // A manager who lacks `timesheets.tracker_all.view` only sees entries from themselves and
   // their managed users, so chart totals exclude any teammate outside that scope. Surface a
   // small note so totals aren't read as project-wide.
@@ -990,21 +964,12 @@ const useProjectDetailController = ({
     // raises the save bar; for a confirmed project this fires only on an actual tipo change.
     tipo !== baselineTipo;
 
-  const clearStaleClientLinks = (nextClientId: string, keep: 'order' | 'offer' | null) => {
-    if (keep !== 'offer' && offerId) {
-      const currentOffer = offers.find((o) => o.id === offerId);
-      if (!currentOffer || currentOffer.clientId !== nextClientId) {
-        setOfferId('');
-        if (errors.offerId) setErrors((prev) => ({ ...prev, offerId: '' }));
-      }
-    }
-    if (keep !== 'order' && orderId) {
-      const currentOrder = orders.find((o) => o.id === orderId);
-      if (!currentOrder || currentOrder.clientId !== nextClientId) {
-        setOrderId('');
-        if (errors.orderId) setErrors((prev) => ({ ...prev, orderId: '' }));
-      }
-    }
+  const applyClientChange = (nextClientId: string) => {
+    if (nextClientId === clientId) return;
+    setClientId(nextClientId);
+    setOrderId('');
+    setOfferId('');
+    setErrors((previous) => ({ ...previous, clientId: '', orderId: '', offerId: '' }));
   };
 
   const applyInternalTipo = () => {
@@ -1314,8 +1279,7 @@ const useProjectDetailController = ({
     linkedOrder,
     orderOptions,
     clientOptions,
-    isClientLockedByOrder,
-    clearStaleClientLinks,
+    applyClientChange,
     offerOptions,
     revenueSource,
     displayedRevenue,
@@ -1499,7 +1463,7 @@ const ProjectDetailLinkedOrderBanner: React.FC<{ controller: ProjectDetailContro
   return (
     <LinkedRecordBanner
       label={t('projects:projects.linkedOrder')}
-      value={formatOrderId(linkedOrder.id) + ' · ' + linkedOrder.clientName}
+      value={formatProjectOrderId(linkedOrder.id) + ' · ' + linkedOrder.clientName}
       action={
         onViewOrder
           ? {
@@ -1517,8 +1481,8 @@ const ProjectDetailFieldsGrid: React.FC<{ controller: ProjectDetailController }>
 }) => (
   <div className="grid gap-4 md:grid-cols-2">
     <ProjectDetailTipoField controller={controller} />
-    {!controller.isInternalProject && <ProjectDetailOrderField controller={controller} />}
     <ProjectDetailClientField controller={controller} />
+    {!controller.isInternalProject && <ProjectDetailOrderField controller={controller} />}
     <ProjectDetailNameField controller={controller} />
     <ProjectDetailDescriptionField controller={controller} />
     <ProjectDetailStartDateField controller={controller} />
@@ -1535,18 +1499,8 @@ const ProjectDetailFieldsGrid: React.FC<{ controller: ProjectDetailController }>
 const ProjectDetailOrderField: React.FC<{ controller: ProjectDetailController }> = ({
   controller,
 }) => {
-  const {
-    t,
-    orderOptions,
-    orderId,
-    setOrderId,
-    errors,
-    setErrors,
-    orders,
-    setClientId,
-    clearStaleClientLinks,
-    canUpdateProjects,
-  } = controller;
+  const { t, clientId, orderOptions, orderId, setOrderId, errors, setErrors, canUpdateProjects } =
+    controller;
   return (
     <div className="space-y-1.5">
       <SelectControl
@@ -1554,24 +1508,20 @@ const ProjectDetailOrderField: React.FC<{ controller: ProjectDetailController }>
         options={orderOptions}
         value={orderId}
         onChange={(val) => {
-          const nextOrderId = val as string;
-          setOrderId(nextOrderId);
+          setOrderId(val as string);
           if (errors.orderId) setErrors((prev) => ({ ...prev, orderId: '' }));
-          const nextOrder = orders.find((o) => o.id === nextOrderId);
-          if (!nextOrder) return;
-          setClientId(nextOrder.clientId);
-          if (errors.clientId) setErrors((prev) => ({ ...prev, clientId: '' }));
-          clearStaleClientLinks(nextOrder.clientId, 'order');
         }}
         label={
           <>
             {t('projects:projects.order')} <RequiredMark />
           </>
         }
-        placeholder={t('projects:projects.selectOrder')}
+        placeholder={t(
+          clientId ? 'projects:projects.selectOrder' : 'projects:projects.selectClientFirst',
+        )}
         searchable
         buttonClassName="h-9"
-        disabled={!canUpdateProjects}
+        disabled={!canUpdateProjects || !clientId}
       />
       <FieldError className="text-xs">{errors.orderId}</FieldError>
     </div>
@@ -1603,30 +1553,14 @@ const ProjectDetailClientField: React.FC<{ controller: ProjectDetailController }
       </Field>
     );
   }
-  const {
-    t,
-    clientOptions,
-    clientId,
-    setClientId,
-    errors,
-    setErrors,
-    clearStaleClientLinks,
-    canUpdateProjects,
-    isClientLockedByOrder,
-    linkedOrder,
-  } = controller;
+  const { t, clientOptions, clientId, errors, applyClientChange, canUpdateProjects } = controller;
   return (
     <div className="space-y-1.5">
       <SelectControl
         id="detail-client"
         options={clientOptions}
         value={clientId}
-        onChange={(val) => {
-          const nextClientId = val as string;
-          setClientId(nextClientId);
-          if (errors.clientId) setErrors((prev) => ({ ...prev, clientId: '' }));
-          clearStaleClientLinks(nextClientId, null);
-        }}
+        onChange={(value) => applyClientChange(value as string)}
         label={
           <>
             {t('projects:projects.client')} <RequiredMark />
@@ -1635,18 +1569,9 @@ const ProjectDetailClientField: React.FC<{ controller: ProjectDetailController }
         placeholder={t('projects:projects.selectClient')}
         searchable
         buttonClassName="h-9"
-        disabled={!canUpdateProjects || isClientLockedByOrder}
+        disabled={!canUpdateProjects}
       />
       <FieldError className="text-xs">{errors.clientId}</FieldError>
-      {isClientLockedByOrder && linkedOrder && (
-        <div className="mt-1.5 flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
-          <i className="fa-solid fa-link text-xs text-muted-foreground" aria-hidden="true"></i>
-          <span className="text-xs text-muted-foreground">
-            {t('projects:projects.inheritedClientLabel')}:
-          </span>
-          <span className="text-xs font-medium text-foreground">{linkedOrder.clientName}</span>
-        </div>
-      )}
     </div>
   );
 };
@@ -1789,7 +1714,8 @@ const ProjectDetailDateRangeError: React.FC<{ controller: ProjectDetailControlle
 const ProjectDetailOfferField: React.FC<{ controller: ProjectDetailController }> = ({
   controller,
 }) => {
-  const { t, offerOptions, offerId, setOfferId, errors, setErrors, canUpdateProjects } = controller;
+  const { t, clientId, offerOptions, offerId, setOfferId, errors, setErrors, canUpdateProjects } =
+    controller;
 
   return (
     <div className="space-y-1.5">
@@ -1802,10 +1728,12 @@ const ProjectDetailOfferField: React.FC<{ controller: ProjectDetailController }>
           if (errors.offerId) setErrors((prev) => ({ ...prev, offerId: '' }));
         }}
         label={t('projects:projects.offerOptionalLabel')}
-        placeholder={t('projects:projects.selectOffer')}
+        placeholder={t(
+          clientId ? 'projects:projects.selectOffer' : 'projects:projects.selectClientFirst',
+        )}
         searchable
         buttonClassName="h-9"
-        disabled={!canUpdateProjects}
+        disabled={!canUpdateProjects || !clientId}
       />
       <FieldError className="text-xs">{errors.offerId}</FieldError>
     </div>

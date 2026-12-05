@@ -1581,6 +1581,10 @@ const useAppContentController = () => {
     programmaticHashTrackerRef.current = createProgrammaticHashTracker();
   }
   const programmaticHashTracker = programmaticHashTrackerRef.current;
+  const [initialProjectOrder, setInitialProjectOrder] = useState<Pick<
+    ClientsOrder,
+    'id' | 'clientId' | 'clientName'
+  > | null>(null);
   const setActiveView = useCallback<React.Dispatch<React.SetStateAction<View | '404'>>>(
     (next) => {
       const resolved =
@@ -1588,6 +1592,7 @@ const useAppContentController = () => {
           ? (next as (prev: View | '404') => View | '404')(activeViewRef.current)
           : next;
       dispatchNavigation({ type: 'set-active-view', activeView: resolved });
+      if (resolved !== 'projects/manage') setInitialProjectOrder(null);
       if (resolved !== 'projects/detail') {
         setSelectedProjectId(null);
       }
@@ -1629,6 +1634,7 @@ const useAppContentController = () => {
     moduleLoadTokenRef.current++;
     entriesStreamTokenRef.current++;
     loadedTrackerUserIdRef.current = null;
+    setInitialProjectOrder(null);
     resetModuleLoader();
     const setModuleState = <Key extends keyof AppModuleState>(
       key: Key,
@@ -3473,6 +3479,8 @@ const useAppContentController = () => {
     setActiveView,
     setUserSettingsTab,
     setProjectsViewTab,
+    initialProjectOrder,
+    setInitialProjectOrder,
     currentUser,
     isLoading,
     logoutReason,
@@ -4230,6 +4238,7 @@ const AccountingRoutes: React.FC<{ controller: AuthenticatedAppContentController
     setClientOfferFilterId,
     setClientQuoteFilterId,
     setClientsOrders,
+    setInitialProjectOrder,
     setSupplierQuoteFilterId,
     supplierInvoices,
     supplierOrderFilterId,
@@ -4238,6 +4247,13 @@ const AccountingRoutes: React.FC<{ controller: AuthenticatedAppContentController
     supplierQuoteFilterId,
     suppliers,
   } = controller;
+  const { permissions } = currentUser;
+  const canCreateProjectFromOrder =
+    hasViewAccess(permissions, 'projects/manage') &&
+    hasScopedActionPermission(permissions, 'projects.manage', 'create');
+  const canCreateProjectForAnyClient =
+    hasPermission(permissions, 'projects.manage_all.create') ||
+    hasPermission(permissions, 'crm.clients_all.view');
 
   return (
     <>
@@ -4269,6 +4285,27 @@ const AccountingRoutes: React.FC<{ controller: AuthenticatedAppContentController
               setActiveView('sales/client-offers');
             }}
             offerFilterId={clientOfferFilterId}
+            getCreateProjectFromOrderAction={
+              canCreateProjectFromOrder
+                ? (order) => {
+                    // The clients endpoint returns assigned clients for scoped users.
+                    if (
+                      !canCreateProjectForAnyClient &&
+                      !clients.some((client) => client.id === order.clientId)
+                    ) {
+                      return undefined;
+                    }
+                    return () => {
+                      setInitialProjectOrder({
+                        id: order.id,
+                        clientId: order.clientId,
+                        clientName: order.clientName,
+                      });
+                      setActiveView('projects/manage');
+                    };
+                  }
+                : undefined
+            }
             orderFilterId={clientsOrderFilterId}
           />
         )}
@@ -4438,11 +4475,13 @@ const ProjectsListRoute: React.FC<{
     handleDeleteProjectTaskWithToast,
     handleUpdateProject,
     handleUpdateTask,
+    initialProjectOrder,
     projectTasks,
     projects,
     roles,
     setActiveView,
     setClientsOrderFilterId,
+    setInitialProjectOrder,
     setSelectedProjectId,
     setProjectsViewTab,
   } = controller;
@@ -4460,6 +4499,8 @@ const ProjectsListRoute: React.FC<{
       users={availableUsers}
       roles={roles}
       tasks={projectTasks}
+      initialOrder={initialProjectOrder}
+      onClearInitialOrder={() => setInitialProjectOrder(null)}
       onAddProject={addProject}
       onUpdateProject={handleUpdateProject}
       onDeleteProject={handleDeleteProject}

@@ -54,6 +54,7 @@ const billingFrequencyValues: ResaleBillingFrequency[] = [
 ];
 
 type ResaleFormState = {
+  clientId: string;
   clientOrderId: string;
   supplierOrderId: string;
   startDate: string;
@@ -89,6 +90,7 @@ type ActivityFormState = {
 };
 
 const initialResaleForm: ResaleFormState = {
+  clientId: '',
   clientOrderId: '',
   supplierOrderId: '',
   startDate: '',
@@ -354,12 +356,46 @@ const useResalesController = ({
     name: category.name,
   }));
 
-  const clientOrderOptions = orderOptions.map((option) => ({
-    id: option.clientOrderId,
-    name: `${option.clientName} - ${option.clientOrderId}`,
+  const clientOptions = Array.from(
+    new Map(orderOptions.map(({ clientId, clientName }) => [clientId, clientName])),
+    ([id, name]) => ({ id, name }),
+  ).sort((a, b) => a.name.localeCompare(b.name, i18n.language));
+  if (resaleForm.clientId) {
+    clientOptions.unshift({ id: '', name: t('projects:projects.clearClient') });
+  }
+  const clientOrders = orderOptions.filter((order) => order.clientId === resaleForm.clientId);
+  const clientOrderOptions = clientOrders.map((order) => ({
+    id: order.clientOrderId,
+    name: `${order.clientName} - ${order.clientOrderId}`,
   }));
 
-  const selectedOrderOption = orderOptions.find(
+  const handleClientChange = (clientId: string) => {
+    setResaleForm((previous) =>
+      previous.clientId === clientId
+        ? previous
+        : {
+            ...previous,
+            clientId,
+            clientOrderId: '',
+            supplierOrderId: '',
+            errors: { ...previous.errors, clientOrderId: '', supplierOrderId: '' },
+          },
+    );
+  };
+
+  const handleClientOrderChange = (clientOrderId: string) => {
+    const order = clientOrders.find((option) => option.clientOrderId === clientOrderId);
+    setResaleForm((previous) => ({
+      ...previous,
+      clientOrderId,
+      supplierOrderId: order?.supplierOrders.some(({ id }) => id === previous.supplierOrderId)
+        ? previous.supplierOrderId
+        : '',
+      errors: { ...previous.errors, clientOrderId: '', supplierOrderId: '' },
+    }));
+  };
+
+  const selectedOrderOption = clientOrders.find(
     (option) => option.clientOrderId === resaleForm.clientOrderId,
   );
   const supplierOrderOptions =
@@ -614,20 +650,20 @@ const useResalesController = ({
   const resaleColumns = useMemo<Column<Resale>[]>(
     () => [
       {
+        header: t('common:labels.client'),
+        accessorKey: 'clientName',
+      },
+      {
         id: 'clientOrderId',
         header: t('resales.columns.clientOrder'),
         accessorKey: 'clientOrderId',
-        cell: ({ row }) => (
-          <div className="space-y-0.5">
-            <span className="block text-sm font-semibold text-foreground">{row.clientOrderId}</span>
-            <span className="block text-xs text-muted-foreground">{row.clientName}</span>
-          </div>
-        ),
+        filterParents: ['clientName'],
       },
       {
         id: 'supplierOrderId',
         header: t('resales.columns.supplierOrder'),
         accessorKey: 'supplierOrderId',
+        filterParents: ['clientName', 'clientOrderId'],
         cell: ({ row }) => (
           <div className="space-y-0.5">
             <span className="block text-sm font-semibold text-foreground">
@@ -1069,8 +1105,11 @@ const useResalesController = ({
     categoryError,
     resaleToDelete,
     activityToDelete,
+    clientOptions,
     clientOrderOptions,
     supplierOrderOptions,
+    handleClientChange,
+    handleClientOrderChange,
     billingOptions,
     categoryOptions,
     draftResaleRevenue,
@@ -1289,26 +1328,35 @@ const ResaleCreateModal: React.FC<{ controller: ResalesController }> = ({ contro
           <ModalBody className="space-y-6">
             <div className="space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
+                <SelectControl
+                  id="resale-client"
+                  options={controller.clientOptions}
+                  value={controller.resaleForm.clientId}
+                  onChange={(value) => controller.handleClientChange(value as string)}
+                  label={controller.t('common:labels.client')}
+                  placeholder={controller.t('projects:projects.selectClient')}
+                  required
+                  searchable
+                  buttonClassName="h-9"
+                />
                 <div className="space-y-1.5">
                   <SelectControl
                     id="resale-client-order"
                     options={controller.clientOrderOptions}
                     value={controller.resaleForm.clientOrderId}
-                    onChange={(value) =>
-                      controller.setResaleForm((prev) => ({
-                        ...prev,
-                        clientOrderId: value as string,
-                        supplierOrderId: '',
-                        errors: { ...prev.errors, clientOrderId: '', supplierOrderId: '' },
-                      }))
-                    }
+                    onChange={(value) => controller.handleClientOrderChange(value as string)}
                     label={
                       <>
                         {controller.t('resales.fields.clientOrder')} <RequiredMark />
                       </>
                     }
                     searchable
-                    placeholder={controller.t('resales.placeholders.clientOrder')}
+                    disabled={!controller.resaleForm.clientId}
+                    placeholder={controller.t(
+                      controller.resaleForm.clientId
+                        ? 'resales.placeholders.clientOrder'
+                        : 'projects:projects.selectClientFirst',
+                    )}
                     buttonClassName="h-9"
                   />
                   <FieldError className="text-xs">

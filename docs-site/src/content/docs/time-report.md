@@ -27,6 +27,8 @@ Il ruolo amministratore non può usare questa pagina. I ruoli personalizzati pos
 
 ## Raggruppamenti e totali
 
+Nei risultati senza raggruppamenti, il filtro Cliente della tabella restringe le opzioni del filtro Progetto. Cliente e Progetto restringono le Attività disponibili. Il CSV usa la configurazione del report effettivamente generato.
+
 Puoi impostare fino a tre raggruppamenti distinti e ordinati fra data, utente, cliente, progetto e attività. Il risultato mostra i dettagli, i subtotali gerarchici e il totale generale. **Solo totali** rimuove le righe di dettaglio ed è disponibile solo quando esiste almeno un raggruppamento.
 
 La durata è mostrata in formato `H:MM`; il costo usa la valuta configurata. Se il risultato supera il limite della tabella, Praetor mostra un avviso: conteggio e totale generale continuano a includere tutte le registrazioni.

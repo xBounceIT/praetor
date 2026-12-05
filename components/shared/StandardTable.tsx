@@ -717,6 +717,8 @@ export type Column<T> = {
   headerClassName?: string;
   disableSorting?: boolean;
   disableFiltering?: boolean;
+  /** Column IDs for all data parents, listed from the root to the nearest parent. */
+  filterParents?: readonly string[];
   filterFormat?: (value: T[keyof T] | string | number | boolean | null | undefined) => string;
   align?: 'left' | 'center' | 'right';
   hidden?: boolean;
@@ -1935,6 +1937,50 @@ const useStandardTableController = <T extends object>({
     return m;
   }, [columns, getColId]);
 
+  const matchesFilter = useCallback(
+    (row: T, col: Column<T>, values: string[]) => {
+      if (values.length === 0) return true;
+      const formatted = formatForFilter(getValue(row, col), col).toLowerCase();
+      return values.some((value) => {
+        const legacy = decodeLegacyFilterValue(value);
+        if (!legacy) return formatted === value.toLowerCase();
+        return (
+          col.legacyFilterAccessorFn &&
+          col.legacyFilterColumnIds?.includes(legacy.legacyColumnId) &&
+          formatForFilter(
+            col.legacyFilterAccessorFn(row, legacy.legacyColumnId),
+            col,
+          ).toLowerCase() === legacy.value.toLowerCase()
+        );
+      });
+    },
+    [formatForFilter, getValue],
+  );
+
+  const rowsMatchingParents = useCallback(
+    (col: Column<T>, filters: FilterState) => {
+      const parents = (col.filterParents ?? []).flatMap((id) => {
+        const parent = colsById.get(id);
+        return parent && filters[id]?.length ? [{ parent, values: filters[id] }] : [];
+      });
+      const rows = data ?? [];
+      return parents.length
+        ? rows.filter((row) =>
+            parents.every(({ parent, values }) => matchesFilter(row, parent, values)),
+          )
+        : rows;
+    },
+    [colsById, data, matchesFilter],
+  );
+
+  const filterDependents = useMemo(
+    () =>
+      (columns ?? [])
+        .filter((col) => !col.disableFiltering && col.filterParents?.length)
+        .sort((a, b) => (a.filterParents?.length ?? 0) - (b.filterParents?.length ?? 0)),
+    [columns],
+  );
+
   const tanStackColumns = useMemo<ColumnDef<StandardTableFeatures, T, unknown>[]>(
     () =>
       (columns ?? []).map((col) => {
@@ -1986,38 +2032,16 @@ const useStandardTableController = <T extends object>({
             if (strA > strB) return 1;
             return 0;
           },
-          filterFn: (row, columnId, selectedValues) => {
-            if (shouldBypassFilters?.(row.original)) return true;
+          filterFn: (row, _columnId, selectedValues) => {
             const selected =
               typeof selectedValues === 'string'
                 ? [selectedValues]
                 : Array.isArray(selectedValues)
                   ? selectedValues
                   : [];
-            if (selected.length === 0) return true;
-            const formatted = formatForFilter(row.getValue(columnId), col);
-            const formattedLower = formatted.toLowerCase();
-            const legacyColumnIds = col.legacyFilterColumnIds
-              ? new Set(col.legacyFilterColumnIds)
-              : null;
-            return selected.some((value) => {
-              const legacyValue = decodeLegacyFilterValue(value);
-              if (legacyValue) {
-                if (
-                  !col.legacyFilterAccessorFn ||
-                  !legacyColumnIds?.has(legacyValue.legacyColumnId)
-                ) {
-                  return false;
-                }
-                return (
-                  formatForFilter(
-                    col.legacyFilterAccessorFn(row.original, legacyValue.legacyColumnId),
-                    col,
-                  ).toLowerCase() === legacyValue.value.toLowerCase()
-                );
-              }
-              return formattedLower === value.toLowerCase();
-            });
+            return Boolean(
+              shouldBypassFilters?.(row.original) || matchesFilter(row.original, col, selected),
+            );
           },
         } satisfies ColumnDef<StandardTableFeatures, T, unknown>;
       }),
@@ -2028,7 +2052,7 @@ const useStandardTableController = <T extends object>({
       getColId,
       getColumnMinWidth,
       getValue,
-      formatForFilter,
+      matchesFilter,
       isRowActionColumn,
       shouldBypassFilters,
       sortState,
@@ -2087,6 +2111,23 @@ const useStandardTableController = <T extends object>({
           nextFilterState[filter.id] = [filter.value];
         }
       }
+      for (const col of filterDependents) {
+        const id = getColId(col);
+        const selected = nextFilterState[id];
+        if (
+          !selected ||
+          !col.filterParents?.some(
+            (parentId) => nextFilterState[parentId] !== filterState[parentId],
+          )
+        )
+          continue;
+        const rows = rowsMatchingParents(col, nextFilterState);
+        const compatible = selected.filter((value) =>
+          rows.some((row) => matchesFilter(row, col, [value])),
+        );
+        if (compatible.length > 0) nextFilterState[id] = compatible;
+        else delete nextFilterState[id];
+      }
       dispatchTableView({
         type: 'set-filter-state',
         filterState: nextFilterState,
@@ -2099,7 +2140,16 @@ const useStandardTableController = <T extends object>({
         } catch {}
       }
     },
-    [columnFilters, setCurrentPage, storageIdentity],
+    [
+      columnFilters,
+      filterDependents,
+      filterState,
+      getColId,
+      matchesFilter,
+      rowsMatchingParents,
+      setCurrentPage,
+      storageIdentity,
+    ],
   );
 
   const clearAllFilters = useCallback(() => {
@@ -2281,7 +2331,7 @@ const useStandardTableController = <T extends object>({
     const m = new Map<string, string[]>();
     if (!shouldRenderTable || !data || !columns) return m;
     for (const col of columns) {
-      if (col.disableFiltering) continue;
+      if (col.disableFiltering || col.filterParents?.length) continue;
       const values = new Set<string>();
       for (const row of data) {
         values.add(formatForFilter(getValue(row, col), col));
@@ -2291,7 +2341,30 @@ const useStandardTableController = <T extends object>({
     return m;
   }, [shouldRenderTable, data, columns, getValue, formatForFilter, getColId]);
 
-  const getFilterOptions = (colId: string) => filterOptionsByCol.get(colId) ?? [];
+  const dependentFilterOptions = useMemo(() => {
+    const options = new Map<string, string[]>();
+    if (!shouldRenderTable) return options;
+    for (const col of filterDependents) {
+      const values = new Set(
+        rowsMatchingParents(col, filterState).map((row) =>
+          formatForFilter(getValue(row, col), col),
+        ),
+      );
+      options.set(getColId(col), [...values].sort());
+    }
+    return options;
+  }, [
+    shouldRenderTable,
+    filterDependents,
+    filterState,
+    rowsMatchingParents,
+    formatForFilter,
+    getValue,
+    getColId,
+  ]);
+
+  const getFilterOptions = (colId: string) =>
+    dependentFilterOptions.get(colId) ?? filterOptionsByCol.get(colId) ?? [];
 
   const updateFilterSearch = (columnId: string, value: string) => {
     setFilterSearchByColumnId((prev) => ({ ...prev, [columnId]: value }));

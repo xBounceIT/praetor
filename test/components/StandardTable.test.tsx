@@ -1501,6 +1501,50 @@ describe('<StandardTable />', () => {
     expect(screen.queryByRole('button', { name: 'table.clearFilters' })).toBeNull();
   });
 
+  test('scopes descendant options and clears incompatible descendants of a changed parent', async () => {
+    const { container } = render(
+      <StandardTable
+        title="Assignments"
+        data={[
+          { client: 'Amber', project: 'Amber job', task: 'Amber task', status: 'Open' },
+          { client: 'Blue', project: 'Blue job', task: 'Blue task', status: 'Closed' },
+        ]}
+        columns={[
+          { header: 'Client', accessorKey: 'client' },
+          { header: 'Project', accessorKey: 'project', filterParents: ['client'] },
+          { header: 'Task', accessorKey: 'task', filterParents: ['client', 'project'] },
+          { header: 'Status', accessorKey: 'status' },
+        ]}
+        initialFilterState={{ client: ['Amber'], project: ['Amber job'], task: ['Amber task'] }}
+      />,
+    );
+    const body = container.querySelector('tbody');
+    expect(body).toHaveTextContent('Amber task');
+
+    let user = await openHeaderFilter('Project');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Amber job' })).toBeChecked();
+    expect(screen.queryByRole('menuitemcheckbox', { name: 'Blue job' })).toBeNull();
+    await user.keyboard('{Escape}');
+
+    user = await openHeaderFilter('Status');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Closed' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    user = await selectFilterValue('Client', 'Blue');
+    await user.keyboard('{Escape}');
+    expect(body).toHaveTextContent('Amber task');
+    expect(body).not.toHaveTextContent('Blue task');
+
+    user = await selectFilterValue('Client', 'Amber');
+    await user.keyboard('{Escape}');
+    expect(body).toHaveTextContent('Blue task');
+    expect(body).not.toHaveTextContent('Amber task');
+    user = await openHeaderFilter('Task');
+    expect(screen.queryByRole('menuitemcheckbox', { name: 'Amber task' })).toBeNull();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Blue task' })).not.toBeChecked();
+    await user.keyboard('{Escape}');
+  });
+
   test('header filter menu uses shadcn border tokens and searches filter options', async () => {
     render(<StandardTable<Row> title="People" data={sampleRows} columns={sampleColumns} />);
     const user = await openHeaderFilter('Name');

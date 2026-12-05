@@ -827,8 +827,35 @@ const useSupplierQuotesController = ({
   const columns = useMemo<Column<SupplierQuote>[]>(
     () => [
       {
+        header: t('sales:supplierQuotes.client', { defaultValue: 'Customer' }),
+        id: 'clientName',
+        accessorFn: (row) => row.clientName ?? '',
+        cell: ({ row }) => {
+          const history = isHistoryRow(row);
+          return (
+            <div className={`text-sm ${history ? 'text-zinc-400' : 'text-zinc-600'}`}>
+              {row.clientName || '-'}
+            </div>
+          );
+        },
+        filterFormat: (value) => (value ? String(value) : '-'),
+      },
+      {
+        header: t('sales:supplierQuotes.supplier', { defaultValue: 'Supplier' }),
+        accessorKey: 'supplierName',
+        cell: ({ row }) => {
+          const history = isHistoryRow(row);
+          return (
+            <div className={history ? 'font-bold text-zinc-400' : 'font-bold text-zinc-800'}>
+              {row.supplierName}
+            </div>
+          );
+        },
+      },
+      {
         header: t('sales:supplierQuotes.quoteCode', { defaultValue: 'Quote Code' }),
         id: 'id',
+        filterParents: ['clientName', 'supplierName'],
         accessorFn: (row) => formatDocumentCode(row.id, row.revisionCode),
         className: 'whitespace-nowrap',
         headerClassName: 'min-w-[8rem]',
@@ -864,32 +891,6 @@ const useSupplierQuotesController = ({
           if (!Number.isFinite(timestamp) || timestamp <= 0) return '-';
           return formatInsertDate(timestamp);
         },
-      },
-      {
-        header: t('sales:supplierQuotes.supplier', { defaultValue: 'Supplier' }),
-        accessorKey: 'supplierName',
-        cell: ({ row }) => {
-          const history = isHistoryRow(row);
-          return (
-            <div className={history ? 'font-bold text-zinc-400' : 'font-bold text-zinc-800'}>
-              {row.supplierName}
-            </div>
-          );
-        },
-      },
-      {
-        header: t('sales:supplierQuotes.client', { defaultValue: 'Customer' }),
-        id: 'clientName',
-        accessorFn: (row) => row.clientName ?? '',
-        cell: ({ row }) => {
-          const history = isHistoryRow(row);
-          return (
-            <div className={`text-sm ${history ? 'text-zinc-400' : 'text-zinc-600'}`}>
-              {row.clientName || '-'}
-            </div>
-          );
-        },
-        filterFormat: (value) => (value ? String(value) : '-'),
       },
       {
         header: t('sales:supplierQuotes.total', { defaultValue: 'Total' }),
@@ -1495,8 +1496,8 @@ const SupplierQuoteDetailsSection: React.FC<{ controller: SupplierQuotesControll
     </SupplierQuoteSectionTitle>
     <div className="space-y-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <SupplierQuoteSupplierField controller={controller} />
         <SupplierQuoteClientField controller={controller} />
+        <SupplierQuoteSupplierField controller={controller} />
         <SupplierQuoteCodeField controller={controller} />
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

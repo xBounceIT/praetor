@@ -128,6 +128,7 @@ const orderOptionSchema = {
   type: 'object',
   properties: {
     clientOrderId: { type: 'string' },
+    clientId: { type: 'string' },
     clientName: { type: 'string' },
     supplierOrders: {
       type: 'array',
@@ -142,7 +143,7 @@ const orderOptionSchema = {
       },
     },
   },
-  required: ['clientOrderId', 'clientName', 'supplierOrders'],
+  required: ['clientOrderId', 'clientId', 'clientName', 'supplierOrders'],
 } as const;
 
 const resaleUpdateBodySchema = {

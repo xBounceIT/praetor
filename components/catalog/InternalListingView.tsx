@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useReducer } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/badge';
@@ -24,6 +24,7 @@ import {
   MOL_PERCENTAGE_DECIMALS,
   parseNumberInputValue,
 } from '../../utils/numbers';
+import { includeSelectedOption } from '../../utils/options';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import HeaderAddButton from '../shared/HeaderAddButton';
 import Modal from '../shared/Modal';
@@ -165,7 +166,14 @@ const INITIAL_LISTING_STATE: ListingState = {
 type ListingAction =
   | { type: 'merge'; patch: Partial<ListingState> }
   | { type: 'patchForm'; patch: Partial<Product> }
-  | { type: 'patchErrors'; patch: Record<string, string> };
+  | { type: 'patchErrors'; patch: Record<string, string> }
+  | { type: 'setCategories'; productType: string; values: InternalProductCategory[] }
+  | {
+      type: 'setSubcategories';
+      productType: string;
+      category: string;
+      values: InternalProductSubcategory[];
+    };
 
 const listingReducer = (state: ListingState, action: ListingAction): ListingState => {
   switch (action.type) {
@@ -175,6 +183,15 @@ const listingReducer = (state: ListingState, action: ListingAction): ListingStat
       return { ...state, formData: { ...state.formData, ...action.patch } };
     case 'patchErrors':
       return { ...state, errors: { ...state.errors, ...action.patch } };
+    case 'setCategories':
+      return state.formData.type === action.productType
+        ? { ...state, categories: action.values }
+        : state;
+    case 'setSubcategories':
+      return state.formData.type === action.productType &&
+        state.formData.category === action.category
+        ? { ...state, subcategories: action.values }
+        : state;
     default:
       return state;
   }
@@ -270,41 +287,49 @@ const useInternalListingController = ({
     loadTypes();
   }, []);
 
-  // Load categories when type changes or category modal opens
+  const categoryRequest = useRef(0);
+  const subcategoryRequest = useRef(0);
+
   const loadCategories = useCallback(async (type: string) => {
+    const request = ++categoryRequest.current;
     if (!type) {
-      dispatch({ type: 'merge', patch: { categories: [] } });
+      dispatch({ type: 'merge', patch: { categories: [], isLoadingCategories: false } });
       return [];
     }
     dispatch({ type: 'merge', patch: { isLoadingCategories: true } });
     try {
-      const cats = await api.products.listInternalCategories(type);
-      dispatch({ type: 'merge', patch: { categories: cats } });
-      return cats;
+      const values = await api.products.listInternalCategories(type);
+      if (request !== categoryRequest.current) return [];
+      dispatch({ type: 'setCategories', productType: type, values });
+      return values;
     } catch (err) {
       console.error('Failed to load categories:', err);
       return [];
     } finally {
-      dispatch({ type: 'merge', patch: { isLoadingCategories: false } });
+      if (request === categoryRequest.current) {
+        dispatch({ type: 'merge', patch: { isLoadingCategories: false } });
+      }
     }
   }, []);
 
-  // Load subcategories when category changes or subcategory modal opens
   const loadSubcategories = useCallback(async (type: string, category: string) => {
+    const request = ++subcategoryRequest.current;
     if (!type || !category) {
-      dispatch({ type: 'merge', patch: { subcategories: [] } });
-      return [];
+      dispatch({ type: 'merge', patch: { subcategories: [], isLoadingSubcategories: false } });
+      return;
     }
     dispatch({ type: 'merge', patch: { isLoadingSubcategories: true } });
     try {
-      const subs = await api.products.listInternalSubcategories(type, category);
-      dispatch({ type: 'merge', patch: { subcategories: subs } });
-      return subs;
+      const values = await api.products.listInternalSubcategories(type, category);
+      if (request === subcategoryRequest.current) {
+        dispatch({ type: 'setSubcategories', productType: type, category, values });
+      }
     } catch (err) {
       console.error('Failed to load subcategories:', err);
-      return [];
     } finally {
-      dispatch({ type: 'merge', patch: { isLoadingSubcategories: false } });
+      if (request === subcategoryRequest.current) {
+        dispatch({ type: 'merge', patch: { isLoadingSubcategories: false } });
+      }
     }
   }, []);
 
@@ -319,8 +344,9 @@ const useInternalListingController = ({
         type: 'patchForm',
         patch: { category: firstCategory.name, subcategory: '' },
       });
+      void loadSubcategories(type, firstCategory.name);
     },
-    [formDataRef],
+    [formDataRef, loadSubcategories],
   );
 
   const openAddModal = () => {
@@ -346,11 +372,10 @@ const useInternalListingController = ({
         isModalOpen: true,
       },
     });
+    void loadSubcategories('', '');
     if (defaultTypeName) {
       void loadCategories(defaultTypeName).then((nextCategories) => {
         selectFirstCategoryForType(defaultTypeName, nextCategories);
-        const firstCategory = nextCategories[0];
-        if (firstCategory) void loadSubcategories(defaultTypeName, firstCategory.name);
       });
     }
   };
@@ -383,7 +408,7 @@ const useInternalListingController = ({
       },
     });
     if (typeName) void loadCategories(typeName);
-    if (typeName && categoryName) void loadSubcategories(typeName, categoryName);
+    void loadSubcategories(typeName, categoryName);
   };
 
   const handleNumericValueChange = (field: 'costo' | 'molPercentage') => (value: string) => {
@@ -548,7 +573,9 @@ const useInternalListingController = ({
         formData.category === editingCategory.name &&
         formData.type === editingCategory.type
       ) {
-        dispatch({ type: 'patchForm', patch: { category: newCategoryName.trim() } });
+        const categoryName = newCategoryName.trim();
+        dispatch({ type: 'patchForm', patch: { category: categoryName } });
+        void loadSubcategories(selectedType, categoryName);
       }
 
       // Reset form
@@ -589,6 +616,7 @@ const useInternalListingController = ({
       // If the deleted category was selected, clear it
       if (formData.category === category.name && formData.type === category.type) {
         dispatch({ type: 'patchForm', patch: { category: '', subcategory: '' } });
+        void loadSubcategories('', '');
       }
 
       // Reload categories
@@ -648,14 +676,14 @@ const useInternalListingController = ({
       dispatch({ type: 'merge', patch: { productTypes: types } });
 
       // If the renamed type was selected, update formData
-      if (editingType && formData.type === editingType.name) {
+      if (editingType && formDataRef.current.type === editingType.name) {
+        const type = newTypeName.trim();
         dispatch({
           type: 'patchForm',
-          patch: {
-            type: newTypeName.trim(),
-            costUnit: newTypeCostUnit,
-          },
+          patch: { type, costUnit: newTypeCostUnit },
         });
+        void loadCategories(type);
+        void loadSubcategories(type, formDataRef.current.category || '');
       }
 
       // Reset form
@@ -716,6 +744,10 @@ const useInternalListingController = ({
             subcategory: '',
           },
         });
+        void loadSubcategories('', '');
+        void loadCategories(nextType).then((values) =>
+          selectFirstCategoryForType(nextType, values),
+        );
       }
 
       // Reload types
@@ -863,14 +895,22 @@ const useInternalListingController = ({
     return categories.map((c) => c.name).sort();
   }, [categories]);
 
-  const categoryOptions: Option[] = availableCategories.map((c) => ({ id: c, name: c }));
+  const categoryOptions = includeSelectedOption(
+    availableCategories.map((name) => ({ id: name, name })),
+    formData.category,
+    formData.category,
+  );
 
   // Get available subcategories based on category
   const availableSubcategories = useMemo(() => {
     return subcategories.map((s) => s.name).sort();
   }, [subcategories]);
 
-  const subcategoryOptions: Option[] = availableSubcategories.map((s) => ({ id: s, name: s }));
+  const subcategoryOptions = includeSelectedOption(
+    availableSubcategories.map((name) => ({ id: name, name })),
+    formData.subcategory,
+    formData.subcategory,
+  );
 
   // Build type options from API-loaded product types
   const typeOptions: Option[] = productTypes.map((t) => ({
@@ -878,8 +918,9 @@ const useInternalListingController = ({
     name: getDisplayTypeName(t.name),
   }));
 
-  const handleTypeChange = (val: string) => {
-    const typeName = val;
+  const handleTypeChange = (typeName: string) => {
+    if (typeName === formData.type) return;
+    void loadSubcategories('', '');
     const typeData = productTypes.find((t) => t.name === typeName);
     // Reset category and subcategory, then load the category list for the selected type.
     dispatch({
@@ -900,8 +941,6 @@ const useInternalListingController = ({
     void loadCategories(typeName).then((nextCategories) => {
       if (!editingProduct) {
         selectFirstCategoryForType(typeName, nextCategories);
-        const firstCategory = nextCategories[0];
-        if (firstCategory) void loadSubcategories(typeName, firstCategory.name);
       }
     });
   };
@@ -1749,6 +1788,7 @@ const InternalListingCategorySelect: React.FC<{ controller: InternalListingContr
         value={controller.formData.category || ''}
         onChange={(value) => {
           const categoryName = value as string;
+          if (categoryName === controller.formData.category) return;
           controller.dispatch({
             type: 'merge',
             patch: {
@@ -1760,11 +1800,14 @@ const InternalListingCategorySelect: React.FC<{ controller: InternalListingContr
               },
             },
           });
-          if (controller.formData.type && categoryName) {
-            void controller.loadSubcategories(controller.formData.type, categoryName);
-          }
+          void controller.loadSubcategories(controller.formData.type || '', categoryName);
         }}
-        placeholder={controller.t('crm:internalListing.selectOption')}
+        placeholder={controller.t(
+          controller.isLoadingCategories
+            ? 'common:states.loading'
+            : 'crm:internalListing.selectOption',
+        )}
+        disabled={controller.isLoadingCategories}
         searchable={true}
       />
     </div>
@@ -1797,7 +1840,7 @@ const InternalListingSubcategorySelect: React.FC<{ controller: InternalListingCo
             : controller.t('crm:internalListing.selectOption')
         }
         searchable={true}
-        disabled={!controller.formData.category}
+        disabled={!controller.formData.category || controller.isLoadingSubcategories}
       />
     </div>
   );
@@ -1962,8 +2005,43 @@ const InternalListingProductsTable: React.FC<{ controller: InternalListingContro
 
 const getInternalListingProductColumns = (controller: InternalListingController) => [
   {
+    header: controller.t('crm:internalListing.type'),
+    accessorKey: 'type' as const,
+    cell: ({ row: product }: { row: Product }) => (
+      <Badge
+        data-standard-table-preserve-style
+        variant="secondary"
+        className="text-[10px] font-black uppercase tracking-wider"
+      >
+        {getDisplayTypeName(product.type)}
+      </Badge>
+    ),
+    accessorFn: (row: Product) => getDisplayTypeName(row.type),
+  },
+  {
+    header: controller.t('crm:internalListing.category'),
+    accessorKey: 'category' as const,
+    filterParents: ['type'],
+    cell: ({ row: product }: { row: Product }) => (
+      <span className="text-[11px] font-bold text-zinc-600 uppercase tracking-tight whitespace-nowrap">
+        {product.category || '-'}
+      </span>
+    ),
+  },
+  {
+    header: controller.t('crm:internalListing.subcategory'),
+    accessorKey: 'subcategory' as const,
+    filterParents: ['type', 'category'],
+    cell: ({ row: product }: { row: Product }) => (
+      <span className="text-[11px] font-medium text-zinc-500 whitespace-nowrap">
+        {product.subcategory || '-'}
+      </span>
+    ),
+  },
+  {
     header: controller.t('crm:internalListing.productCode'),
     accessorKey: 'productCode' as const,
+    filterParents: ['type', 'category', 'subcategory'],
     cell: ({ row: product }: { row: Product }) => (
       <span className="font-bold text-zinc-700">{product.productCode || '-'}</span>
     ),
@@ -1983,42 +2061,11 @@ const getInternalListingProductColumns = (controller: InternalListingController)
   {
     header: controller.t('common:labels.name'),
     accessorKey: 'name' as const,
+    filterParents: ['type', 'category', 'subcategory'],
     className: 'px-6 py-5 font-bold text-zinc-800 min-w-[200px]',
     cell: ({ row: product }: { row: Product }) => (
       <div className="font-bold text-zinc-800">{product.name}</div>
     ),
-  },
-  {
-    header: controller.t('crm:internalListing.category'),
-    accessorKey: 'category' as const,
-    cell: ({ row: product }: { row: Product }) => (
-      <span className="text-[11px] font-bold text-zinc-600 uppercase tracking-tight whitespace-nowrap">
-        {product.category || '-'}
-      </span>
-    ),
-  },
-  {
-    header: controller.t('crm:internalListing.subcategory'),
-    accessorKey: 'subcategory' as const,
-    cell: ({ row: product }: { row: Product }) => (
-      <span className="text-[11px] font-medium text-zinc-500 whitespace-nowrap">
-        {product.subcategory || '-'}
-      </span>
-    ),
-  },
-  {
-    header: controller.t('crm:internalListing.type'),
-    accessorKey: 'type' as const,
-    cell: ({ row: product }: { row: Product }) => (
-      <Badge
-        data-standard-table-preserve-style
-        variant="secondary"
-        className="text-[10px] font-black uppercase tracking-wider"
-      >
-        {getDisplayTypeName(product.type)}
-      </Badge>
-    ),
-    accessorFn: (row: Product) => getDisplayTypeName(row.type),
   },
   {
     header: controller.t('crm:internalListing.cost'),

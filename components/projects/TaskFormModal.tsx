@@ -79,6 +79,7 @@ export interface TaskFormModalProps {
 type TaskFormState = {
   name: string;
   projectId: string;
+  clientId?: string;
   description: string;
   billingType: StoredBillingType;
   billingFrequency: BillingFrequency;
@@ -100,9 +101,11 @@ type TaskFormTextField =
 
 type TaskFormAction =
   | { type: 'setTextField'; field: TaskFormTextField; value: string }
+  | { type: 'selectClient'; clientId: string; keepProject: boolean }
   | {
       type: 'selectProject';
       projectId: string;
+      clientId?: string;
       billing?: ReturnType<typeof deriveBillingFromProject>;
     }
   | { type: 'setBillingType'; billingType: StoredBillingType }
@@ -169,10 +172,20 @@ const taskFormReducer = (state: TaskFormState, action: TaskFormAction): TaskForm
   switch (action.type) {
     case 'setTextField':
       return { ...state, [action.field]: action.value };
+    case 'selectClient':
+      return action.keepProject
+        ? { ...state, clientId: action.clientId }
+        : {
+            ...state,
+            clientId: action.clientId,
+            projectId: '',
+            ...deriveBillingFromProject(undefined),
+          };
     case 'selectProject':
       return {
         ...state,
         projectId: action.projectId,
+        clientId: action.clientId ?? state.clientId,
         ...(action.billing ?? {}),
       };
     case 'setBillingType':
@@ -452,9 +465,18 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
     isSubmitting,
   } = formState;
 
+  const project = projects.find((item) => item.id === projectId);
+  const client = clients.find((item) => item.id === project?.clientId);
+  // A scoped job can be visible even when its customer record is unavailable.
+  const clientId = formState.clientId ?? project?.clientId ?? '';
+  const clientOptions = clients.map((item) => ({ id: item.id, name: item.name }));
+  if (clientId) clientOptions.unshift({ id: '', name: t('projects:projects.clearClient') });
   const projectSelectOptions = useMemo(
-    () => projects.map((p) => ({ id: p.id, name: p.name })),
-    [projects],
+    () =>
+      projects.flatMap((item) =>
+        !clientId || item.clientId === clientId ? [{ id: item.id, name: item.name }] : [],
+      ),
+    [clientId, projects],
   );
 
   const canSubmit = mode === 'edit' ? canUpdate : canCreate;
@@ -500,9 +522,7 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
     }
   };
 
-  const project = projects.find((p) => p.id === projectId);
   const orderId = project?.orderId;
-  const client = clients.find((c) => c.id === project?.clientId);
   const isProjectDisabled = project?.isDisabled || false;
   const isClientDisabled = client?.isDisabled || false;
   const isInheritedDisabled = isProjectDisabled || isClientDisabled;
@@ -536,6 +556,27 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
 
             <div className="space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
+                {clientOptions.length > 0 && (!isProjectLocked || client) && (
+                  <SelectControl
+                    id="task-client"
+                    options={clientOptions}
+                    value={clientId}
+                    onChange={(value) => {
+                      const nextClientId = value as string;
+                      if (nextClientId === clientId) return;
+                      dispatch({
+                        type: 'selectClient',
+                        clientId: nextClientId,
+                        keepProject: Boolean(nextClientId && project?.clientId === nextClientId),
+                      });
+                    }}
+                    label={t('projects:projects.client')}
+                    placeholder={t('projects:projects.selectClient')}
+                    searchable
+                    disabled={isProjectLocked}
+                    buttonClassName="h-9"
+                  />
+                )}
                 <SelectControl
                   id="task-project"
                   options={projectSelectOptions}
@@ -547,6 +588,7 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
                     dispatch({
                       type: 'selectProject',
                       projectId: nextProjectId,
+                      clientId: nextProject?.clientId,
                       billing: deriveBillingFromProject(nextProject),
                     });
                   }}

@@ -223,7 +223,7 @@ describe('<ClientQuotesView />', () => {
     expect(description.closest('.grid')).toBeNull();
   });
 
-  test('renders the quote list columns in the requested order with MOL next to margin', () => {
+  test('renders client before quote code and keeps MOL next to margin', () => {
     const { container } = render(
       <ClientQuotesView
         quotes={quotes}
@@ -242,10 +242,10 @@ describe('<ClientQuotesView />', () => {
     );
 
     expect(headerLabels).toEqual([
+      'sales:clientQuotes.clientColumn',
       'sales:clientQuotes.quoteCodeColumn',
       'sales:clientQuotes.description',
       'crm:clients.tableHeaders.insertDate',
-      'sales:clientQuotes.clientColumn',
       'sales:clientQuotes.candidates.column',
       'sales:clientQuotes.subtotal',
       'sales:clientQuotes.discountPercentColumn',
