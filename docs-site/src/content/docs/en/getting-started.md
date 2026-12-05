@@ -45,7 +45,9 @@ Shared views are backed by the `GET/POST/PUT/DELETE /api/views/*` endpoints docu
 
 ## Personal settings
 
-Open the menu with your name and role at the bottom of the sidebar to access settings, read the documentation, switch roles if you have multiple profiles, or sign out. In the collapsed sidebar, use the avatar to open the same menu. Use the button at the top of the sidebar to collapse or expand it. On a small screen, open the sidebar with the button at the top left. Language and appearance preferences are in settings.
+Open the menu with your name and role at the bottom of the sidebar to access settings, read the documentation, switch roles if you have multiple profiles, or sign out. Use the button at the top of the sidebar to collapse or expand it. Use the avatar when the sidebar is collapsed. On a small screen, open the sidebar with the button at the top left.
+
+Choose **Settings** to open the dialog over your current page. Use **Search settings** above the section list to find a section or a preference such as theme, language, or table page size. Choose a result to open its section. Close the dialog with **Close settings** or **Escape** to return to the page.
 
 In **Settings → Preferences**, choose **Default rows per page** to apply 5, 10, 20, or 50 rows to tables where you have not selected a page size. The choice is saved to your account. A page size you choose in a table’s footer takes precedence for that table in the current browser. Select **Use each table’s default** to restore the original defaults for tables without an individual choice.
 

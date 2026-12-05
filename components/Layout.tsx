@@ -110,7 +110,8 @@ export interface LayoutProps {
   onMarkNotificationAsRead?: (id: string) => void;
   onMarkAllNotificationsAsRead?: () => void;
   onDeleteNotification?: (id: string) => void;
-  onOpenRilPreferences?: () => void;
+  onOpenUserSettings: (returnFocus: HTMLButtonElement | null) => void;
+  onOpenRilPreferences?: (returnFocus: HTMLButtonElement | null) => void;
 }
 
 interface LayoutHeaderProps {
@@ -123,7 +124,7 @@ interface LayoutHeaderProps {
   onMarkNotificationAsRead?: (id: string) => void;
   onMarkAllNotificationsAsRead?: () => void;
   onDeleteNotification?: (id: string) => void;
-  onOpenRilPreferences?: () => void;
+  onOpenRilPreferences?: (returnFocus: HTMLButtonElement | null) => void;
 }
 
 const LayoutHeader: React.FC<LayoutHeaderProps> = ({
@@ -431,6 +432,7 @@ const Layout: React.FC<LayoutProps> = ({
   onMarkNotificationAsRead,
   onMarkAllNotificationsAsRead,
   onDeleteNotification,
+  onOpenUserSettings,
   onOpenRilPreferences,
 }) => {
   const { t, i18n } = useTranslation(['layout', 'hr']);
@@ -487,6 +489,7 @@ const Layout: React.FC<LayoutProps> = ({
         companyName={companyName}
         logoUrl={logoUrl}
         onViewChange={onViewChange}
+        onOpenUserSettings={onOpenUserSettings}
         onLogout={onLogout}
         onSwitchRole={onSwitchRole}
         className={cn('z-50 border-none', shadcnThemeClassName)}
@@ -514,7 +517,12 @@ const Layout: React.FC<LayoutProps> = ({
           data-slot="page-canvas"
           className="isolate min-h-0 overflow-clip rounded-tl-2xl bg-background text-foreground"
         >
-          <div ref={canvasScrollRef} data-slot="page-scroll" className="h-full overflow-auto">
+          <div
+            ref={canvasScrollRef}
+            data-slot="page-scroll"
+            tabIndex={-1}
+            className="h-full overflow-auto"
+          >
             <div className="p-4 md:p-8">
               <PageHeaderOutletContext.Provider value={pageHeaderOutlet}>
                 {children}

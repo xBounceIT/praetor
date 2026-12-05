@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock } from 'bun:test';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { UserSettingsProps } from '../../components/UserSettings';
 import type { PersonalAccessToken, Settings } from '../../services/api';
 import type { UserAuthMethod } from '../../types';
 import { installI18nMock } from '../helpers/i18n';
@@ -8,7 +9,11 @@ import { render } from '../helpers/render';
 
 installI18nMock();
 
-const UserSettings = (await import('../../components/UserSettings')).default;
+const UserSettingsDialog = (await import('../../components/UserSettings')).default;
+// biome-ignore lint/style/useComponentExportOnlyModules: Test harness for the controlled dialog.
+const UserSettings = (props: UserSettingsProps) => (
+  <UserSettingsDialog {...props} open onOpenChange={() => {}} />
+);
 
 const settings: Settings = {
   fullName: 'Alice',
@@ -91,9 +96,27 @@ const renderSettings = (
   );
 
 describe('<UserSettings /> profile form', () => {
-  test('renders the page title as the main heading', () => {
+  test('names and describes the settings dialog', () => {
     renderSettings();
-    expect(screen.getByRole('heading', { level: 1, name: 'title' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'title', description: 'subtitle' })).toBeVisible();
+  });
+
+  test('filters sections, preserves the selected panel and restores search focus on clear', () => {
+    renderSettings();
+    const search = screen.getByRole('searchbox', { name: 'dialog.search' });
+    search.focus();
+    fireEvent.change(search, { target: { value: 'preferences' } });
+    expect(screen.getByRole('button', { name: 'preferences.title' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'appearance.title' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: /userProfile.fullName/ })).toBeVisible();
+    expect(search).toHaveFocus();
+
+    fireEvent.change(search, { target: { value: 'ril' } });
+    expect(screen.getByRole('status')).toHaveTextContent('dialog.noResults');
+    fireEvent.click(screen.getByRole('button', { name: 'dialog.clearSearch' }));
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'appearance.title' })).toBeVisible();
   });
 
   test('initializes the profile form from the loaded account settings', () => {
@@ -125,7 +148,7 @@ describe('<UserSettings /> profile form', () => {
         }),
     );
 
-    const { container } = render(
+    render(
       <UserSettings
         settings={settings}
         onUpdate={slowUpdate}
@@ -142,7 +165,7 @@ describe('<UserSettings /> profile form', () => {
     const fullNameInput = screen.getByDisplayValue('Alice') as HTMLInputElement;
     fireEvent.change(fullNameInput, { target: { value: 'Alice Edited' } });
 
-    const form = container.querySelector('form');
+    const form = screen.getByRole('dialog').querySelector('form');
     expect(form).not.toBeNull();
     // Fire the submit event twice back-to-back: the disabled-button guard would
     // miss programmatic submits, so the in-component `if (isSaving) return;`
@@ -686,9 +709,9 @@ describe('<UserSettings /> non-local auth', () => {
   });
 
   test('Profile tab: submitting the form is a no-op for non-local users', async () => {
-    const { container } = renderSettings({ authMethod: 'oidc', authProviderName: 'Acme SSO' });
+    renderSettings({ authMethod: 'oidc', authProviderName: 'Acme SSO' });
 
-    const form = container.querySelector('form');
+    const form = screen.getByRole('dialog').querySelector('form');
     expect(form).not.toBeNull();
     fireEvent.submit(form as HTMLFormElement);
 

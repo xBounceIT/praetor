@@ -32,6 +32,7 @@ interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   companyName?: string | null;
   logoUrl?: string | null;
   onViewChange: (view: View) => void;
+  onOpenUserSettings: (returnFocus: HTMLButtonElement | null) => void;
   onLogout: () => void;
   onSwitchRole: (roleId: string) => void;
 }
@@ -50,6 +51,7 @@ export function AppSidebar({
   companyName,
   logoUrl,
   onViewChange,
+  onOpenUserSettings,
   onLogout,
   onSwitchRole,
   ...props
@@ -121,7 +123,7 @@ export function AppSidebar({
             documentationLabel={documentationLabel}
             logoutLabel={logoutLabel}
             switchRoleLabel={switchRoleLabel}
-            onSettings={() => onViewChange('settings')}
+            onSettings={onOpenUserSettings}
             onDocumentation={() => onViewChange('docs')}
             onLogout={onLogout}
             onSwitchRole={onSwitchRole}

@@ -191,7 +191,7 @@ describe('<NotificationBell />', () => {
   });
 
   test('RIL tip renders localized guidance and opens preferences from its quick action', () => {
-    const onOpenRilPreferences = mock(() => {});
+    const onOpenRilPreferences = mock((_returnFocus: HTMLButtonElement | null) => {});
     const onMarkAsRead = mock((_id: string) => {});
     const tip: Notification = {
       id: 'tip-ril-u1',
@@ -213,7 +213,8 @@ describe('<NotificationBell />', () => {
       />,
     );
 
-    openDropdown();
+    const bell = screen.getByRole('button', { name: 'notifications.title' });
+    fireEvent.click(bell);
     expect(screen.getByText('notifications.rilPreferencesTipTitle')).toBeInTheDocument();
     expect(screen.getByText('notifications.rilPreferencesTipMessage')).toBeInTheDocument();
     expect(container.querySelector('i.fa-lightbulb')).not.toBeNull();
@@ -222,6 +223,7 @@ describe('<NotificationBell />', () => {
 
     expect(onMarkAsRead).toHaveBeenCalledWith('tip-ril-u1');
     expect(onOpenRilPreferences).toHaveBeenCalledTimes(1);
+    expect(onOpenRilPreferences).toHaveBeenCalledWith(bell);
     expect(screen.queryByText('notifications.rilPreferencesTipTitle')).not.toBeInTheDocument();
   });
 

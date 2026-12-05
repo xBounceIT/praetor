@@ -12,7 +12,7 @@ export interface NotificationBellProps {
   onMarkAsRead: (id: string) => void;
   onMarkAllAsRead: () => void;
   onDelete: (id: string) => void;
-  onOpenRilPreferences?: () => void;
+  onOpenRilPreferences?: (returnFocus: HTMLButtonElement | null) => void;
 }
 
 const isRilPreferencesTip = (notification: Notification) =>
@@ -36,6 +36,7 @@ const NotificationBell: React.FC<NotificationBellProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   // Store current time in state to avoid impure Date.now() calls during render
   const [currentTime, setCurrentTime] = useState(() => Date.now());
 
@@ -81,7 +82,7 @@ const NotificationBell: React.FC<NotificationBellProps> = ({
   const handleOpenRilPreferences = (notification: Notification) => {
     if (!notification.isRead) onMarkAsRead(notification.id);
     setIsOpen(false);
-    onOpenRilPreferences?.();
+    onOpenRilPreferences?.(triggerRef.current);
   };
 
   const formatTimeAgo = useCallback(
@@ -135,6 +136,7 @@ const NotificationBell: React.FC<NotificationBellProps> = ({
   return (
     <div className="relative" ref={dropdownRef}>
       <button
+        ref={triggerRef}
         type="button"
         onClick={handleToggleDropdown}
         className="relative rounded-full p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"

@@ -49,7 +49,9 @@ In **Impostazioni → Preferenze**, scegli **Righe per pagina predefinite** per 
 
 All’aggiornamento, Praetor ripristina la paginazione delle tabelle per cui il browser aveva salvato una scelta senza associarla a un account. Le scelte già associate al tuo account vengono conservate.
 
-Apri il menu in fondo alla barra laterale, dove compaiono il tuo nome e il tuo ruolo, per accedere alle impostazioni, consultare la documentazione, cambiare ruolo se hai più profili o uscire. Quando la barra laterale è compressa, apri lo stesso menu dall’avatar. Il pulsante nella parte superiore della barra laterale la comprime o la espande. Su uno schermo piccolo, aprila dal pulsante in alto a sinistra. Puoi cambiare lingua e tema dalle impostazioni.
+Apri il menu con il tuo nome e ruolo in fondo alla barra laterale per accedere alle impostazioni, consultare la documentazione, cambiare ruolo se hai più profili o uscire. Usa il pulsante in cima alla barra laterale per comprimerla o espanderla. Usa l’avatar quando la barra laterale è compressa. Su uno schermo piccolo, apri la barra laterale dal pulsante in alto a sinistra.
+
+Scegli **Impostazioni** per aprire la finestra sopra la pagina corrente. Usa **Cerca nelle impostazioni**, sopra l’elenco delle sezioni, per trovare una sezione o una preferenza come tema, lingua o righe per pagina. Seleziona un risultato per aprire la sezione. Premi **Chiudi impostazioni** o **Esc** per tornare alla pagina.
 
 Se il logout dal server non può essere confermato, Praetor cancella comunque la sessione locale e mostra un avviso perché le altre sessioni Praetor e quella presso il provider di identità, se usato, potrebbero essere ancora attive. Prima di accedere di nuovo, chiudi il browser o esci direttamente dal provider, soprattutto su un dispositivo condiviso.
 

@@ -14,18 +14,19 @@ import {
   Palette,
   RefreshCw,
   Save,
+  Search,
   Shield,
   SlidersHorizontal,
   Sun,
   SunMoon,
   Trash2,
   User,
+  X,
 } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { siModelcontextprotocol } from 'simple-icons';
-import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -49,6 +50,12 @@ import {
 } from '@/components/ui/dialog';
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@/components/ui/input-group';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Select,
@@ -234,6 +241,24 @@ export type UserSettingsTab =
   | 'security'
   | 'mcp'
   | 'ril';
+
+const SETTINGS_SECTIONS = [
+  { tab: 'profile', namespace: 'userProfile', Icon: User },
+  { tab: 'appearance', namespace: 'appearance', Icon: Palette },
+  { tab: 'language', namespace: 'language', Icon: Languages },
+  { tab: 'preferences', namespace: 'preferences', Icon: SlidersHorizontal },
+  { tab: 'security', namespace: 'security', Icon: Lock },
+  { tab: 'mcp', namespace: 'mcp', Icon: McpIcon },
+  { tab: 'ril', namespace: 'ril', Icon: CalendarDays },
+] as const;
+
+const normalizeSettingsSearch = (value: string) =>
+  value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
 
 type StateUpdate<T> = T | ((prev: T) => T);
 
@@ -535,12 +560,12 @@ const useUserSettingsController = ({
   const tokenLoadInFlightRef = useRef(false);
   const isMountedRef = useRef(true);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
       isMountedRef.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   useEffect(() => {
     translateRef.current = t;
@@ -864,10 +889,11 @@ type UserSettingsController = ReturnType<typeof useUserSettingsController>;
 const LoadedUserSettings: React.FC<UserSettingsProps> = (props) => {
   const controller = useUserSettingsController(props);
   return (
-    <div className="max-w-4xl mx-auto space-y-8">
-      <UserSettingsHeader controller={controller} />
-      <UserSettingsTabs controller={controller} />
-      <UserSettingsActivePanel controller={controller} />
+    <div className="grid min-h-0 content-start overflow-y-auto md:grid-cols-[14rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
+      <UserSettingsNavigation controller={controller} />
+      <div key={controller.activeTab} className="min-w-0 p-3 sm:p-6 md:overflow-y-auto">
+        <UserSettingsActivePanel controller={controller} />
+      </div>
     </div>
   );
 };
@@ -875,84 +901,134 @@ const LoadedUserSettings: React.FC<UserSettingsProps> = (props) => {
 const UserSettingsLoading: React.FC = () => {
   const { t } = useTranslation('common');
   return (
-    <div className="max-w-4xl mx-auto flex items-center justify-center py-20">
+    <div role="status" className="flex items-center justify-center py-20">
       <div className="text-center">
-        <i className="fa-solid fa-circle-notch fa-spin text-praetor text-3xl mb-3"></i>
-        <p className="text-zinc-500 font-medium">{t('common:states.loading')}</p>
+        <Loader2 aria-hidden="true" className="mx-auto mb-3 size-7 animate-spin text-primary" />
+        <p className="font-medium text-muted-foreground">{t('common:states.loading')}</p>
       </div>
     </div>
   );
 };
 
-const UserSettings: React.FC<UserSettingsProps> = (props) =>
-  props.isLoading ? <UserSettingsLoading /> : <LoadedUserSettings {...props} />;
+type UserSettingsDialogProps = UserSettingsProps & {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: React.ComponentProps<typeof DialogContent>['onCloseAutoFocus'];
+};
 
-const UserSettingsHeader: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <PageHeader title={controller.t('title')} subtitle={controller.t('subtitle')} />
-);
-
-const UserSettingsTabs: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <div className="flex flex-wrap gap-x-5 gap-y-2 border-b border-zinc-200 sm:gap-x-8">
-    <UserSettingsTabButton controller={controller} tab="profile" iconClass="fa-solid fa-user">
-      {controller.t('userProfile.title')}
-    </UserSettingsTabButton>
-    <UserSettingsTabButton controller={controller} tab="appearance" iconClass="fa-solid fa-palette">
-      {controller.t('appearance.title')}
-    </UserSettingsTabButton>
-    <UserSettingsTabButton controller={controller} tab="language" iconClass="fa-solid fa-language">
-      {controller.t('language.title')}
-    </UserSettingsTabButton>
-    <UserSettingsTabButton
-      controller={controller}
-      tab="preferences"
-      icon={<SlidersHorizontal aria-hidden="true" className="inline size-4 mr-2 align-[-2px]" />}
-    >
-      {controller.t('preferences.title')}
-    </UserSettingsTabButton>
-    <UserSettingsTabButton controller={controller} tab="security" iconClass="fa-solid fa-lock">
-      {controller.t('security.title')}
-    </UserSettingsTabButton>
-    <UserSettingsTabButton
-      controller={controller}
-      tab="mcp"
-      icon={<McpIcon className="inline size-4 mr-2 align-[-2px]" />}
-    >
-      {controller.t('mcp.title')}
-    </UserSettingsTabButton>
-    {controller.showRilPreferences && (
-      <UserSettingsTabButton
-        controller={controller}
-        tab="ril"
-        icon={<CalendarDays aria-hidden="true" className="inline size-4 mr-2 align-[-2px]" />}
-      >
-        {controller.t('ril.title')}
-      </UserSettingsTabButton>
-    )}
-  </div>
-);
-
-const UserSettingsTabButton: React.FC<{
-  controller: UserSettingsController;
-  tab: UserSettingsTab;
-  children: React.ReactNode;
-  iconClass?: string;
-  icon?: React.ReactNode;
-}> = ({ controller, tab, children, iconClass, icon }) => {
-  const isActive = controller.activeTab === tab;
+const UserSettingsDialog: React.FC<UserSettingsDialogProps> = ({
+  open,
+  onOpenChange,
+  onCloseAutoFocus,
+  ...props
+}) => {
+  const { t } = useTranslation('settings');
+  const titleRef = useRef<HTMLHeadingElement>(null);
   return (
-    <button
-      type="button"
-      onClick={() => controller.handleTabChange(tab)}
-      className={`pb-4 text-sm font-bold transition-colors relative ${
-        isActive ? 'text-praetor' : 'text-zinc-400 hover:text-zinc-600'
-      }`}
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        showCloseButton={false}
+        onOpenAutoFocus={(event) => {
+          if (!titleRef.current) return;
+          event.preventDefault();
+          titleRef.current.focus({ preventScroll: true });
+        }}
+        onCloseAutoFocus={onCloseAutoFocus}
+        className="shadcn-theme-bridge grid h-[min(43rem,calc(100dvh-1rem))] max-w-[calc(100%-1rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 data-[state=closed]:animate-none sm:max-w-[min(62rem,calc(100%-2rem))]"
+      >
+        <DialogHeader className="relative gap-1 border-b border-border px-4 py-4 pr-14 text-left sm:px-6 sm:pr-14">
+          <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">
+            {t('title')}
+          </DialogTitle>
+          <DialogDescription>{t('subtitle')}</DialogDescription>
+          <DialogClose asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t('dialog.close')}
+              className="absolute top-3 right-3"
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </DialogClose>
+        </DialogHeader>
+        {props.isLoading ? <UserSettingsLoading /> : <LoadedUserSettings {...props} />}
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+const UserSettingsNavigation: React.FC<{ controller: UserSettingsController }> = ({
+  controller: { activeTab, handleTabChange, showRilPreferences, t },
+}) => {
+  const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  const terms = normalizeSettingsSearch(query).trim().split(/\s+/).filter(Boolean);
+  const sections = SETTINGS_SECTIONS.filter(({ tab, namespace }) => {
+    if (tab === 'ril' && !showRilPreferences) return false;
+    if (!terms.length) return true;
+    const searchText = normalizeSettingsSearch(
+      `${t(`${namespace}.title`)} ${t(`dialog.searchTerms.${tab}`)}`,
+    );
+    return terms.every((term) => searchText.includes(term));
+  });
+
+  return (
+    <nav
+      aria-label={t('dialog.sections')}
+      className="min-w-0 border-b border-border bg-muted/30 p-3 md:overflow-y-auto md:border-r md:border-b-0 md:p-4"
     >
-      {icon ?? <i className={`${iconClass} mr-2`}></i>}
-      {children}
-      {isActive && (
-        <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-praetor rounded-full"></div>
+      <InputGroup className="mb-3 bg-background">
+        <InputGroupInput
+          ref={searchRef}
+          type="search"
+          aria-label={t('dialog.search')}
+          placeholder={t('dialog.search')}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          className="[&::-webkit-search-cancel-button]:appearance-none"
+        />
+        <InputGroupAddon>
+          <Search aria-hidden="true" />
+        </InputGroupAddon>
+        {query && (
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton
+              size="icon-sm"
+              aria-label={t('dialog.clearSearch')}
+              onClick={() => {
+                setQuery('');
+                searchRef.current?.focus();
+              }}
+            >
+              <X aria-hidden="true" />
+            </InputGroupButton>
+          </InputGroupAddon>
+        )}
+      </InputGroup>
+      {sections.length > 0 ? (
+        <ul className="grid grid-cols-2 gap-1 md:grid-cols-1">
+          {sections.map(({ tab, namespace, Icon }) => (
+            <li key={tab} className="min-w-0">
+              <Button
+                type="button"
+                variant="ghost"
+                aria-current={activeTab === tab ? 'true' : undefined}
+                onClick={() => handleTabChange(tab)}
+                className="h-auto min-h-9 w-full justify-start whitespace-normal break-words text-left font-normal aria-[current=true]:bg-accent aria-[current=true]:font-semibold aria-[current=true]:text-accent-foreground"
+              >
+                <Icon className="size-4" />
+                {t(`${namespace}.title`)}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p role="status" className="px-2 py-1 text-sm text-muted-foreground">
+          {t('dialog.noResults')}
+        </p>
       )}
-    </button>
+    </nav>
   );
 };
 
@@ -1762,4 +1838,4 @@ const RilWeekdayTransferField: React.FC<{
   );
 };
 
-export default UserSettings;
+export default UserSettingsDialog;

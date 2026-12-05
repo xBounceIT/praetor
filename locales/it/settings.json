@@ -1,6 +1,22 @@
 {
   "title": "Impostazioni",
   "subtitle": "Gestisci le tue preferenze personali",
+  "dialog": {
+    "close": "Chiudi impostazioni",
+    "sections": "Sezioni delle impostazioni",
+    "search": "Cerca nelle impostazioni",
+    "clearSearch": "Cancella ricerca",
+    "noResults": "Nessuna impostazione trovata.",
+    "searchTerms": {
+      "profile": "nome email indirizzo account accesso identità",
+      "appearance": "tema colore modalità chiaro scuro zebra automatico",
+      "language": "inglese italiano browser localizzazione",
+      "preferences": "righe per pagina predefinite tabella dimensione paginazione",
+      "security": "password token di accesso personale PAT API credenziali",
+      "mcp": "AI IA agente token URL server endpoint configurazione ambito sola lettura",
+      "ril": "timesheet trasferta sede posizione giorni feriali valori predefiniti"
+    }
+  },
   "userProfile": {
     "title": "Profilo",
     "description": "Aggiorna nome e indirizzo email.",
@@ -120,7 +136,7 @@
       "copied": "Copiato",
       "renew": "Rinnova token",
       "renewing": "Rinnovo...",
-      "visibleOnce": "Copia ora questo token. Non verra mostrato di nuovo dopo aver lasciato questa pagina.",
+      "visibleOnce": "Copia ora questo token. Non verrà mostrato di nuovo dopo aver chiuso le impostazioni.",
       "masked": "Il token completo e nascosto. Rinnovalo per generarne e copiarne uno nuovo.",
       "createdAt": "Creato",
       "updatedAt": "Ultimo rinnovo",

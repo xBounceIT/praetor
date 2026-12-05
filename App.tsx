@@ -66,7 +66,7 @@ import EntryEditDialog from './components/timesheet/EntryEditDialog';
 import RecurringManager from './components/timesheet/RecurringManager';
 import RilView from './components/timesheet/RilView';
 import WeeklyView from './components/timesheet/WeeklyView';
-import UserSettings, { type UserSettingsTab } from './components/UserSettings';
+import UserSettingsDialog, { type UserSettingsTab } from './components/UserSettings';
 import { Toaster } from './components/ui/sonner';
 import { appToasterProps, resolveOfferCreatedToastAction } from './components/ui/sonner-presets';
 import WorkUnitsView from './components/WorkUnitsView';
@@ -277,7 +277,7 @@ const appModuleStateReducer = (
 
 type AppNavigationState = {
   activeView: View | '404';
-  userSettingsTab: UserSettingsTab;
+  userSettingsTab: UserSettingsTab | null;
   clientQuoteFilterId: string | null;
   clientOfferFilterId: string | null;
   supplierQuoteFilterId: string | null;
@@ -296,8 +296,7 @@ type AppNavigationNullableKey = Exclude<
 
 type AppNavigationAction =
   | { type: 'set-active-view'; activeView: View | '404' }
-  | { type: 'set-user-settings-tab'; tab: UserSettingsTab }
-  | { type: 'open-user-settings'; tab: UserSettingsTab }
+  | { type: 'set-user-settings-tab'; tab: UserSettingsTab | null }
   | {
       type: 'set-nullable';
       key: AppNavigationNullableKey;
@@ -339,10 +338,11 @@ const VALID_INITIAL_VIEWS: readonly View[] = [
   'hr/work-units',
   'reports/ai-reporting',
   'reports/time-report',
-  'settings',
   'docs',
   'docs/api',
 ];
+
+const LEGACY_SETTINGS_HASH = 'settings';
 
 const resolveInitialActiveView = (initialViewHash: ParsedViewHash): View | '404' => {
   const technicalDocsView = getTechnicalDocsViewFromPathname(window.location.pathname);
@@ -352,14 +352,18 @@ const resolveInitialActiveView = (initialViewHash: ParsedViewHash): View | '404'
   const hash = canonicalHash as View;
   return VALID_INITIAL_VIEWS.includes(hash)
     ? hash
-    : canonicalHash === '' || canonicalHash === 'login'
+    : canonicalHash === '' || canonicalHash === 'login' || canonicalHash === LEGACY_SETTINGS_HASH
       ? 'timesheets/tracker'
       : '404';
 };
 
 const createInitialNavigationState = (initialViewHash: ParsedViewHash): AppNavigationState => ({
   activeView: resolveInitialActiveView(initialViewHash),
-  userSettingsTab: 'profile',
+  userSettingsTab:
+    initialViewHash.path === LEGACY_SETTINGS_HASH &&
+    !getTechnicalDocsViewFromPathname(window.location.pathname)
+      ? 'profile'
+      : null,
   clientQuoteFilterId: null,
   clientOfferFilterId: null,
   supplierQuoteFilterId:
@@ -380,7 +384,6 @@ const appNavigationReducer = (
   switch (action.type) {
     case 'set-active-view': {
       const next: AppNavigationState = { ...state, activeView: action.activeView };
-      if (action.activeView === 'settings') next.userSettingsTab = 'profile';
       if (
         action.activeView !== 'sales/client-quotes' &&
         action.activeView !== 'sales/client-offers'
@@ -417,11 +420,6 @@ const appNavigationReducer = (
       return Object.is(action.tab, state.userSettingsTab)
         ? state
         : { ...state, userSettingsTab: action.tab };
-    case 'open-user-settings':
-      return {
-        ...appNavigationReducer(state, { type: 'set-active-view', activeView: 'settings' }),
-        userSettingsTab: action.tab,
-      };
     case 'set-nullable': {
       const nextValue = resolveAppModuleStateAction(action.value, state[action.key]);
       return Object.is(nextValue, state[action.key])
@@ -530,7 +528,6 @@ const getModuleFromView = (view: View | '404'): string | null => {
   if (view.startsWith('suppliers/')) return 'suppliers';
   if (view.startsWith('reports/')) return 'reports';
   if (view.startsWith('administration/')) return 'administration';
-  if (view === 'settings') return 'settings';
   return null;
 };
 
@@ -1501,7 +1498,6 @@ const useAppContentController = () => {
       // Reports module
       'reports/ai-reporting',
       'reports/time-report',
-      'settings',
       'docs',
       'docs/api',
     ],
@@ -1563,11 +1559,8 @@ const useAppContentController = () => {
     (value) => dispatchNavigation({ type: 'set-string', key: 'viewingUserId', value }),
     [],
   );
-  const setUserSettingsTab = useCallback((tab: UserSettingsTab) => {
+  const setUserSettingsTab = useCallback((tab: UserSettingsTab | null) => {
     dispatchNavigation({ type: 'set-user-settings-tab', tab });
-  }, []);
-  const openRilPreferences = useCallback(() => {
-    dispatchNavigation({ type: 'open-user-settings', tab: 'ril' });
   }, []);
 
   // Navigation-aware setter: clears any *FilterId state that isn't valid for
@@ -1731,6 +1724,7 @@ const useAppContentController = () => {
       viewingUserIdRef.current = '';
       clearAuthScopedAppState();
       setViewingUserId('');
+      setUserSettingsTab(null);
     },
   });
 
@@ -2064,12 +2058,16 @@ const useAppContentController = () => {
     loadedTimesheetsViewRef.current === activeView &&
     (activeView !== 'timesheets/tracker' || loadedTrackerUserIdRef.current === viewingUserId);
 
-  // Redirect to 404 if route is not accessible
+  // Old settings links use the user's first accessible page as their background.
   useEffect(() => {
     if (currentUser && !isRouteAccessible && activeView !== '404') {
-      React.startTransition(() => setActiveView('404'));
+      const destination =
+        parseViewHash(window.location.hash).path === LEGACY_SETTINGS_HASH
+          ? getDefaultViewForPermissions(currentUser.permissions, VALID_VIEWS)
+          : '404';
+      React.startTransition(() => setActiveView(destination));
     }
-  }, [currentUser, isRouteAccessible, activeView, setActiveView]);
+  }, [currentUser, isRouteAccessible, activeView, setActiveView, VALID_VIEWS]);
 
   // Sync hash with activeView
   useEffect(() => {
@@ -2089,14 +2087,16 @@ const useAppContentController = () => {
       // than pushing — otherwise Back would return to the query-bearing hash, which
       // the live resolver below would treat as an unknown view and route to 404.
       const targetPath = currentUser ? activeView : 'login';
-      if (parseViewHash(window.location.hash).path === targetPath) {
+      const currentPath = parseViewHash(window.location.hash).path;
+      if (currentPath === LEGACY_SETTINGS_HASH && currentUser && !isRouteAccessible) return;
+      if (currentPath === targetPath || currentPath === LEGACY_SETTINGS_HASH) {
         window.history.replaceState(null, '', nextHash);
       } else {
         programmaticHashTracker.registerWrite();
         window.location.hash = nextHash.slice(1);
       }
     }
-  }, [activeView, currentUser, isLoading, programmaticHashTracker]);
+  }, [activeView, currentUser, isLoading, isRouteAccessible, programmaticHashTracker]);
 
   // Filter-id cleanup now happens inside `setActiveView` itself - any caller
   // (navigation handlers, hash-change listener, Layout menu) goes through that
@@ -2111,6 +2111,13 @@ const useAppContentController = () => {
     // Strip any deep-link query (`?filterId=...`) before resolving, so a
     // back/forward to a quick-view hash maps to its view instead of a 404.
     const rawHash = parseViewHash(window.location.hash).path;
+    if (rawHash === LEGACY_SETTINGS_HASH) {
+      setUserSettingsTab('profile');
+      const background = currentUserRef.current ? activeViewRef.current : 'login';
+      window.history.replaceState(null, '', `#/${background}`);
+      return;
+    }
+    setUserSettingsTab(null);
     const outcome = resolveHashChange({
       rawHash,
       activeView: activeViewRef.current,
@@ -2173,8 +2180,7 @@ const useAppContentController = () => {
 
     // Clear module-scoped arrays the incoming module isn't going to refresh,
     // so leftover data from a previously-visited module doesn't leak into the
-    // new UI before the module's own datasets load. Runs for settings too —
-    // settings has no datasets but still represents a module-scope transition.
+    // new UI before the module's own datasets load.
     const staleKeys = getStaleModuleScopedKeys(module);
     if (staleKeys.includes('entries')) {
       entriesStreamTokenRef.current++;
@@ -2184,13 +2190,6 @@ const useAppContentController = () => {
     // Drop the previously-visited modules from the loaded set so that revisiting
     // them refetches instead of showing the empty arrays we just cleared.
     invalidateModules(getStaleModulesAfterNavigation(module));
-
-    if (module === 'settings') {
-      // Settings has no datasets to load; mark it loaded so we don't re-clear
-      // and re-invalidate on every render while the user is on this view.
-      if (isCurrentModuleLoad()) markModuleLoaded(module);
-      return cancelModuleLoad;
-    }
 
     const loadGeneralSettings = () => loadGeneralSettingsOnce(isCurrentModuleLoad);
 
@@ -3415,7 +3414,6 @@ const useAppContentController = () => {
   const isActiveModulePending =
     Boolean(
       activeModule &&
-        activeModule !== 'settings' &&
         (!loadedModules.has(activeModule) ||
           isModuleLoading(activeModule) ||
           (activeModule === 'timesheets' && !isTimesheetViewLoadCurrent)),
@@ -3474,7 +3472,6 @@ const useAppContentController = () => {
     setViewingUserId,
     setActiveView,
     setUserSettingsTab,
-    openRilPreferences,
     setProjectsViewTab,
     currentUser,
     isLoading,
@@ -3678,6 +3675,7 @@ const LoginRoute: React.FC<{ controller: AppContentController }> = ({ controller
 };
 
 const AuthenticatedAppShell: React.FC<{ controller: AppContentController }> = ({ controller }) => {
+  const settingsReturnFocus = useRef<HTMLElement | null>(null);
   if (!isAuthenticatedAppContentController(controller)) return null;
 
   const {
@@ -3690,15 +3688,29 @@ const AuthenticatedAppShell: React.FC<{ controller: AppContentController }> = ({
     handleMarkAllNotificationsAsRead,
     handleMarkNotificationAsRead,
     handleSwitchRole,
+    handleCreateMcpToken,
+    handleGetPersonalAccessToken,
+    handleListMcpTokens,
+    handleRenewPersonalAccessToken,
+    handleRevokeMcpToken,
+    handleUpdateUserPassword,
+    handleUpdateUserSettings,
     hasLoadedGeneralSettings,
+    isLoadingUserSettings,
     isRouteAccessible,
     notifications,
-    openRilPreferences,
     roles,
     setActiveView,
+    setUserSettingsTab,
     unreadNotificationCount,
+    userSettingsTab,
     userSettings,
   } = controller;
+  const canViewRil = hasViewAccess(currentUser.permissions, 'timesheets/ril');
+  const openSettings = (tab: UserSettingsTab, returnFocus: HTMLElement | null) => {
+    settingsReturnFocus.current = returnFocus;
+    setUserSettingsTab(tab);
+  };
 
   return (
     <CurrentUserIdProvider
@@ -3725,12 +3737,45 @@ const AuthenticatedAppShell: React.FC<{ controller: AppContentController }> = ({
         onMarkNotificationAsRead={handleMarkNotificationAsRead}
         onMarkAllNotificationsAsRead={handleMarkAllNotificationsAsRead}
         onDeleteNotification={handleDeleteNotification}
+        onOpenUserSettings={(returnFocus) => openSettings('profile', returnFocus)}
         onOpenRilPreferences={
-          hasViewAccess(currentUser.permissions, 'timesheets/ril') ? openRilPreferences : undefined
+          canViewRil ? (returnFocus) => openSettings('ril', returnFocus) : undefined
         }
       >
         <AuthenticatedRouteContent controller={controller} />
       </Layout>
+      <UserSettingsDialog
+        open={userSettingsTab !== null}
+        onOpenChange={(open) => {
+          if (!open) setUserSettingsTab(null);
+        }}
+        onCloseAutoFocus={(event) => {
+          const trigger = settingsReturnFocus.current;
+          settingsReturnFocus.current = null;
+          const target = trigger?.isConnected
+            ? trigger
+            : document.querySelector<HTMLElement>('[data-slot="page-scroll"]');
+          if (target) {
+            event.preventDefault();
+            target.focus({ preventScroll: true });
+          }
+        }}
+        settings={userSettings}
+        loginEmail={currentUser.loginEmail}
+        authMethod={currentUser.authMethod ?? 'local'}
+        authProviderName={currentUser.authProviderName ?? null}
+        isLoading={isLoadingUserSettings}
+        rilTransferOptions={canViewRil ? generalSettings.rilTransferOptions : undefined}
+        selectedTab={userSettingsTab ?? undefined}
+        onSelectedTabChange={setUserSettingsTab}
+        onUpdate={handleUpdateUserSettings}
+        onUpdatePassword={handleUpdateUserPassword}
+        onListMcpTokens={handleListMcpTokens}
+        onCreateMcpToken={handleCreateMcpToken}
+        onRevokeMcpToken={handleRevokeMcpToken}
+        onGetPersonalAccessToken={handleGetPersonalAccessToken}
+        onRenewPersonalAccessToken={handleRenewPersonalAccessToken}
+      />
     </CurrentUserIdProvider>
   );
 };
@@ -3760,7 +3805,7 @@ const AuthenticatedRouteContent: React.FC<{
       <HrRoutes controller={controller} />
       <ProjectRoutes controller={controller} />
       <AdministrationRoutes controller={controller} />
-      <SettingsAndReportsRoutes controller={controller} />
+      <ReportsRoutes controller={controller} />
     </>
   );
 };
@@ -4686,7 +4731,7 @@ const AdministrationRoutes: React.FC<{ controller: AuthenticatedAppContentContro
   );
 };
 
-const SettingsAndReportsRoutes: React.FC<{
+const ReportsRoutes: React.FC<{
   controller: AuthenticatedAppContentController;
 }> = ({ controller }) => {
   const {
@@ -4695,46 +4740,12 @@ const SettingsAndReportsRoutes: React.FC<{
     currentUser,
     generalSettings,
     handleUpdateEntry,
-    handleCreateMcpToken,
-    handleGetPersonalAccessToken,
-    handleListMcpTokens,
-    handleRenewPersonalAccessToken,
-    handleRevokeMcpToken,
-    handleUpdateUserPassword,
-    handleUpdateUserSettings,
-    isLoadingUserSettings,
     reportsSettingsFailed,
-    setUserSettingsTab,
     tApp,
-    userSettingsTab,
-    userSettings,
   } = controller;
 
   return (
     <>
-      {activeView === 'settings' && (
-        <UserSettings
-          settings={userSettings}
-          loginEmail={currentUser.loginEmail}
-          authMethod={currentUser.authMethod ?? 'local'}
-          authProviderName={currentUser.authProviderName ?? null}
-          isLoading={isLoadingUserSettings}
-          rilTransferOptions={
-            hasViewAccess(currentUser.permissions, 'timesheets/ril')
-              ? generalSettings.rilTransferOptions
-              : []
-          }
-          selectedTab={userSettingsTab}
-          onSelectedTabChange={setUserSettingsTab}
-          onUpdate={handleUpdateUserSettings}
-          onUpdatePassword={handleUpdateUserPassword}
-          onListMcpTokens={handleListMcpTokens}
-          onCreateMcpToken={handleCreateMcpToken}
-          onRevokeMcpToken={handleRevokeMcpToken}
-          onGetPersonalAccessToken={handleGetPersonalAccessToken}
-          onRenewPersonalAccessToken={handleRenewPersonalAccessToken}
-        />
-      )}
       {activeView === 'reports/time-report' && (
         <TimeReportView
           permissions={currentUser.permissions || []}

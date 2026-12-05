@@ -1,6 +1,22 @@
 {
   "title": "Settings",
   "subtitle": "Manage your personal preferences",
+  "dialog": {
+    "close": "Close settings",
+    "sections": "Settings sections",
+    "search": "Search settings",
+    "clearSearch": "Clear search",
+    "noResults": "No matching settings.",
+    "searchTerms": {
+      "profile": "name email address account sign in identity",
+      "appearance": "theme color mode light dark zebra auto",
+      "language": "English Italian browser locale",
+      "preferences": "default rows per page table size pagination",
+      "security": "password personal access token PAT API credentials",
+      "mcp": "AI agent token server URL endpoint setup scope read only",
+      "ril": "timesheet travel location trasferta weekday defaults"
+    }
+  },
   "userProfile": {
     "title": "Profile",
     "description": "Update your name and email address.",
@@ -120,7 +136,7 @@
       "copied": "Copied",
       "renew": "Renew token",
       "renewing": "Renewing...",
-      "visibleOnce": "Copy this token now. It will not be shown again after you leave this page.",
+      "visibleOnce": "Copy this token now. It will not be shown again after you close settings.",
       "masked": "The full token is hidden. Renew it to generate and copy a new one.",
       "createdAt": "Created",
       "updatedAt": "Last renewed",

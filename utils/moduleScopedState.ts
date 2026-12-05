@@ -52,7 +52,7 @@ export const ALL_MODULE_SCOPED_KEYS: readonly ModuleScopedStateKey[] = [
 ];
 
 // Per-module: which state keys are loaded/owned by that module.
-// Modules present with an empty array (e.g. reports, settings) own no
+// Modules present with an empty array (e.g. reports) own no
 // module-scoped state — entering them stales every leftover key.
 // A module not listed here returns no stale keys (defensive default).
 const MODULE_OWNED_KEYS: Record<string, readonly ModuleScopedStateKey[]> = {
@@ -92,7 +92,6 @@ const MODULE_OWNED_KEYS: Record<string, readonly ModuleScopedStateKey[]> = {
   ],
   suppliers: ['suppliers', 'supplierQuotes', 'products'],
   reports: [],
-  settings: [],
 };
 
 /**
