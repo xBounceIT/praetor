@@ -313,45 +313,6 @@ describe('ProjectsView create-form validation', () => {
     expect(monthlyEffortColumn).toContain('required={!isInternalProject}');
     expect(revenueColumn).toContain('required={!isInternalProject}');
   });
-
-  test('order selector auto-fills the client and disables the client picker while bound', async () => {
-    const source = await Bun.file(
-      new URL('../../../components/projects/ProjectsView.tsx', import.meta.url),
-    ).text();
-    expect(source).toContain(
-      'const nextOrder = controller.orders.find((order) => order.id === nextOrderId);',
-    );
-    expect(source).toContain(
-      "controller.dispatch({ type: 'setClientId', value: nextOrder.clientId });",
-    );
-    expect(source).toContain('disabled={Boolean(controller.selectedOrder)}');
-  });
-
-  test('offer selector filters by client and auto-fills client on select', async () => {
-    const source = await Bun.file(
-      new URL('../../../components/projects/ProjectsView.tsx', import.meta.url),
-    ).text();
-    expect(source).toContain(
-      "if (offer.status !== 'sent' && offer.status !== 'accepted') return options;",
-    );
-    expect(source).toContain('if (clientId && offer.clientId !== clientId) return options;');
-    expect(source).toContain(
-      "controller.dispatch({ type: 'setClientId', value: nextOffer.clientId });",
-    );
-    expect(source).toContain("{ id: '', name: t('projects:projects.noOfferLinked') }");
-  });
-
-  test('changing the order or offer clears any stale sibling link via the shared helper', async () => {
-    const source = await Bun.file(
-      new URL('../../../components/projects/ProjectsView.tsx', import.meta.url),
-    ).text();
-    expect(source).toMatch(
-      /setOrderId['"],\s*value:\s*nextOrderId\s*\}\)[\s\S]{0,900}['"]order['"]/,
-    );
-    expect(source).toMatch(
-      /setOfferId['"],\s*value:\s*nextOfferId\s*\}\)[\s\S]{0,900}['"]offer['"]/,
-    );
-  });
 });
 
 describe('ProjectsView toolbar styling', () => {

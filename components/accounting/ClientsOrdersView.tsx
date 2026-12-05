@@ -94,6 +94,7 @@ export interface ClientsOrdersViewProps {
   onDeleteClientsOrder: (id: string) => Promise<void>;
   onOrderRestored?: (order: ClientsOrder) => void;
   onViewOffer?: (offerId: string) => void;
+  onCreateProjectFromOrder?: (order: ClientsOrder) => void;
   currency: string;
   canViewInternalListing?: boolean;
   canViewSupplierOrders?: boolean;
@@ -244,6 +245,7 @@ const useClientsOrdersController = ({
   onDeleteClientsOrder,
   onOrderRestored,
   onViewOffer,
+  onCreateProjectFromOrder,
   currency,
   canViewInternalListing = true,
   canViewSupplierOrders = true,
@@ -945,6 +947,11 @@ const useClientsOrdersController = ({
     ],
   );
 
+  const createProjectFromCurrentOrder =
+    editingOrder?.status === 'confirmed' && !previewVersion && onCreateProjectFromOrder
+      ? () => onCreateProjectFromOrder(editingOrder)
+      : undefined;
+
   return {
     activeClients,
     addProductRow,
@@ -976,6 +983,7 @@ const useClientsOrdersController = ({
     isReadOnly,
     isVersionRestoreLocked,
     onViewOffer,
+    createProjectFromCurrentOrder,
     offers,
     openEditModal,
     orderToDelete,
@@ -1098,6 +1106,15 @@ const ClientsOrderModal: React.FC<{ controller: ClientsOrdersController }> = ({ 
           <OrderNotesSummarySection controller={controller} />
         </ModalBody>
         <ModalFooter>
+          {controller.createProjectFromCurrentOrder && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={controller.createProjectFromCurrentOrder}
+            >
+              {controller.t('projects:projects.createFromOrder')}
+            </Button>
+          )}
           <Button type="button" variant="outline" onClick={controller.closeEditModal}>
             {controller.t('common:buttons.cancel')}
           </Button>

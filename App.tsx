@@ -1581,6 +1581,10 @@ const useAppContentController = () => {
     programmaticHashTrackerRef.current = createProgrammaticHashTracker();
   }
   const programmaticHashTracker = programmaticHashTrackerRef.current;
+  const [initialProjectOrder, setInitialProjectOrder] = useState<Pick<
+    ClientsOrder,
+    'id' | 'clientId'
+  > | null>(null);
   const setActiveView = useCallback<React.Dispatch<React.SetStateAction<View | '404'>>>(
     (next) => {
       const resolved =
@@ -1588,6 +1592,7 @@ const useAppContentController = () => {
           ? (next as (prev: View | '404') => View | '404')(activeViewRef.current)
           : next;
       dispatchNavigation({ type: 'set-active-view', activeView: resolved });
+      if (resolved !== 'projects/manage') setInitialProjectOrder(null);
       if (resolved !== 'projects/detail') {
         setSelectedProjectId(null);
       }
@@ -1629,6 +1634,7 @@ const useAppContentController = () => {
     moduleLoadTokenRef.current++;
     entriesStreamTokenRef.current++;
     loadedTrackerUserIdRef.current = null;
+    setInitialProjectOrder(null);
     resetModuleLoader();
     const setModuleState = <Key extends keyof AppModuleState>(
       key: Key,
@@ -3473,6 +3479,8 @@ const useAppContentController = () => {
     setActiveView,
     setUserSettingsTab,
     setProjectsViewTab,
+    initialProjectOrder,
+    setInitialProjectOrder,
     currentUser,
     isLoading,
     logoutReason,
@@ -4230,6 +4238,7 @@ const AccountingRoutes: React.FC<{ controller: AuthenticatedAppContentController
     setClientOfferFilterId,
     setClientQuoteFilterId,
     setClientsOrders,
+    setInitialProjectOrder,
     setSupplierQuoteFilterId,
     supplierInvoices,
     supplierOrderFilterId,
@@ -4269,6 +4278,15 @@ const AccountingRoutes: React.FC<{ controller: AuthenticatedAppContentController
               setActiveView('sales/client-offers');
             }}
             offerFilterId={clientOfferFilterId}
+            onCreateProjectFromOrder={
+              hasViewAccess(currentUser.permissions, 'projects/manage') &&
+              hasScopedActionPermission(currentUser.permissions, 'projects.manage', 'create')
+                ? (order) => {
+                    setInitialProjectOrder({ id: order.id, clientId: order.clientId });
+                    setActiveView('projects/manage');
+                  }
+                : undefined
+            }
             orderFilterId={clientsOrderFilterId}
           />
         )}
@@ -4438,11 +4456,13 @@ const ProjectsListRoute: React.FC<{
     handleDeleteProjectTaskWithToast,
     handleUpdateProject,
     handleUpdateTask,
+    initialProjectOrder,
     projectTasks,
     projects,
     roles,
     setActiveView,
     setClientsOrderFilterId,
+    setInitialProjectOrder,
     setSelectedProjectId,
     setProjectsViewTab,
   } = controller;
@@ -4460,6 +4480,8 @@ const ProjectsListRoute: React.FC<{
       users={availableUsers}
       roles={roles}
       tasks={projectTasks}
+      initialOrder={initialProjectOrder}
+      onClearInitialOrder={() => setInitialProjectOrder(null)}
       onAddProject={addProject}
       onUpdateProject={handleUpdateProject}
       onDeleteProject={handleDeleteProject}
