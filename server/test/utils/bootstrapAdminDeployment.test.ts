@@ -63,7 +63,9 @@ describe('deployment password configuration', () => {
 
     expect(env.APP_BIND_ADDRESS).toBe('127.0.0.1');
     expect(env.BETTER_AUTH_URL).toBe(`http://localhost:${env.APP_PORT}`);
-    expect(allowsLocalBootstrapPassword(env)).toBe(true);
+    expect(
+      allowsLocalBootstrapPassword({ ...env, PRAETOR_COMPOSE_BIND_ADDRESS: env.APP_BIND_ADDRESS }),
+    ).toBe(true);
     expect(isValidLoginEmail(env.BOOTSTRAP_ADMIN_EMAIL ?? '')).toBe(true);
     expect(env.BOOTSTRAP_ADMIN_PASSWORD).toBe(LOCAL_BOOTSTRAP_ADMIN_PASSWORD);
     expect(isValidPassword(env.BOOTSTRAP_ADMIN_PASSWORD)).toBe(false);
@@ -114,9 +116,11 @@ describe('deployment password configuration', () => {
   );
 
   test.each(['docker-compose.yml', 'deploy/docker-compose.customer.yml'])(
-    '%s forwards NODE_ENV with a production default',
+    '%s forwards the runtime mode and the published app bind address',
     (path) => {
-      expect(readRepositoryFile(path)).toContain(`NODE_ENV: \${NODE_ENV:-production}`);
+      const source = readRepositoryFile(path);
+      expect(source).toContain(`NODE_ENV: \${NODE_ENV:-production}`);
+      expect(source).toContain(`PRAETOR_COMPOSE_BIND_ADDRESS: \${APP_BIND_ADDRESS:-127.0.0.1}`);
     },
   );
 

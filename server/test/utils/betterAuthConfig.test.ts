@@ -22,14 +22,34 @@ test('the sample bootstrap password is restricted to explicit development on loo
     'developement',
   ]) {
     expect(
-      allowsLocalBootstrapPassword({ NODE_ENV, BETTER_AUTH_URL: 'http://localhost:3000' }),
+      allowsLocalBootstrapPassword({
+        NODE_ENV,
+        BETTER_AUTH_URL: 'http://localhost:3000',
+        PRAETOR_COMPOSE_BIND_ADDRESS: '127.0.0.1',
+      }),
     ).toBe(false);
   }
-  expect(allowsLocalBootstrapPassword({ NODE_ENV: 'development' })).toBe(true);
+  const development = { NODE_ENV: 'development' };
+  expect(allowsLocalBootstrapPassword(development)).toBe(false);
+  expect(
+    allowsLocalBootstrapPassword({
+      ...development,
+      APP_BIND_ADDRESS: '127.0.0.1',
+      LISTEN_HOST: '0.0.0.0',
+    }),
+  ).toBe(false);
+  expect(allowsLocalBootstrapPassword({ ...development, LISTEN_HOST: '::1' })).toBe(true);
+  expect(
+    allowsLocalBootstrapPassword({ ...development, PRAETOR_COMPOSE_BIND_ADDRESS: '127.0.0.1' }),
+  ).toBe(true);
+  expect(
+    allowsLocalBootstrapPassword({ ...development, PRAETOR_COMPOSE_BIND_ADDRESS: '0.0.0.0' }),
+  ).toBe(false);
   expect(
     allowsLocalBootstrapPassword({
       NODE_ENV: 'development',
       BETTER_AUTH_URL: 'https://example.test',
+      PRAETOR_COMPOSE_BIND_ADDRESS: '127.0.0.1',
     }),
   ).toBe(false);
 });

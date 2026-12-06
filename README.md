@@ -61,10 +61,10 @@ docker compose up -d --build --wait
 ```
 
 Open `http://localhost:3000` and sign in with `admin@praetor.test` and
-`praetor-local-dev-only`. The sample password works only with `NODE_ENV=development` and a
-loopback origin. You can set your own `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`
-before the first startup. Both variables can be cleared after bootstrap. To change an existing
-administrator password, use Praetor's password-change screen.
+`praetor-local-dev-only`. The sample password works only with `NODE_ENV=development`, a
+loopback bind address, and a loopback auth origin. You can set your own `BOOTSTRAP_ADMIN_EMAIL`
+and `BOOTSTRAP_ADMIN_PASSWORD` before the first startup. Both variables can be cleared after
+bootstrap. To change an existing administrator password, use Praetor's password-change screen.
 
 The source template binds the app to `127.0.0.1` and supplies a local `POSTGRES_PASSWORD`.
 If you change the port, update `APP_PORT` and `BETTER_AUTH_URL` together.

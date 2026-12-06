@@ -21,7 +21,9 @@ const readBootstrapConfig = (env: NodeJS.ProcessEnv) => {
   const password = env.BOOTSTRAP_ADMIN_PASSWORD ?? '';
   if (!email && !password) return null;
   if (password === LOCAL_BOOTSTRAP_ADMIN_PASSWORD && !allowsLocalBootstrapPassword(env)) {
-    throw new Error('The sample BOOTSTRAP_ADMIN_PASSWORD requires loopback development');
+    throw new Error(
+      'The sample BOOTSTRAP_ADMIN_PASSWORD requires loopback development for the bind address and auth origin',
+    );
   }
   if (
     !isValidLoginEmail(email) ||

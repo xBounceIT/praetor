@@ -26,7 +26,8 @@ export const normalizeLoginEmail = (value: string) => value.trim().toLowerCase()
 export const isValidLoginEmail = (value: string) =>
   value.length <= 254 && z.email().safeParse(value).success;
 
-const isLoopback = (hostname: string) => ['127.0.0.1', 'localhost', '[::1]'].includes(hostname);
+const isLoopback = (hostname: string) =>
+  ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(hostname);
 
 const parseWebUrl = (value: string, allowLoopback: boolean): URL | undefined => {
   try {
@@ -45,6 +46,9 @@ const parseWebUrl = (value: string, allowLoopback: boolean): URL | undefined => 
 
 export const allowsLocalBootstrapPassword = (env: NodeJS.ProcessEnv = process.env): boolean => {
   if (env.NODE_ENV !== 'development') return false;
+  // Compose supplies its published host address. Standalone Bun uses the listener address.
+  const bindAddress = env.PRAETOR_COMPOSE_BIND_ADDRESS ?? env.LISTEN_HOST;
+  if (!bindAddress || !isLoopback(bindAddress)) return false;
   const url = parseWebUrl(env.BETTER_AUTH_URL?.trim() || DEFAULT_LOCAL_AUTH_ORIGIN, true);
   return !!url && isLoopback(url.hostname);
 };

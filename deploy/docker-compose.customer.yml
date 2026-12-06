@@ -19,6 +19,7 @@ services:
     image: ${PRAETOR_IMAGE_PREFIX:-ghcr.io/xbounceit}/praetor:${PRAETOR_VERSION:?PRAETOR_VERSION is required}
     environment:
       NODE_ENV: ${NODE_ENV:-production}
+      PRAETOR_COMPOSE_BIND_ADDRESS: ${APP_BIND_ADDRESS:-127.0.0.1}
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${POSTGRES_DB:?POSTGRES_DB is required}
