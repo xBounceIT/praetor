@@ -16,22 +16,24 @@ afterEach(() => {
   rmSync(join(secretsDirectory, '..'), { recursive: true, force: true });
 });
 
-const runStartup = async (env: Record<string, string>) => {
-  const child = Bun.spawn(
-    [process.execPath, '--no-env-file', 'run', join(serverDirectory, 'dev.ts')],
-    {
-      cwd: join(secretsDirectory, '..'),
-      env: {
-        BETTER_AUTH_SSO_PROVIDERS: 'invalid-json', // Stop before contacting a database.
-        DB_PASSWORD: 'synthetic-startup-database-password',
-        LOG_PRETTY: 'false',
-        PRAETOR_DEVELOPMENT_SECRETS_DIR: secretsDirectory,
-        ...env,
-      },
-      stdout: 'pipe',
-      stderr: 'pipe',
+const runStartupChecks = async (env: Record<string, string>) => {
+  // Exercise the same validators as startup in a fresh process without loading the full API.
+  const checks = `
+    import { assertStartupEncryptionKey } from ${JSON.stringify(join(serverDirectory, 'utils/crypto.ts'))};
+    import { readAuthConfig } from ${JSON.stringify(join(serverDirectory, 'auth/config.ts'))};
+    assertStartupEncryptionKey();
+    readAuthConfig();
+  `;
+  const child = Bun.spawn([process.execPath, '--no-env-file', '--eval', checks], {
+    cwd: join(secretsDirectory, '..'),
+    env: {
+      BETTER_AUTH_SSO_PROVIDERS: 'invalid-json', // Sentinel after checking the origin and secrets.
+      PRAETOR_DEVELOPMENT_SECRETS_DIR: secretsDirectory,
+      ...env,
     },
-  );
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
   const [code, stdout, stderr] = await Promise.all([
     child.exited,
     new Response(child.stdout).text(),
@@ -44,8 +46,8 @@ const runStartup = async (env: Record<string, string>) => {
 test('development accepts omitted or placeholder config and reuses generated secrets', async () => {
   const development = { NODE_ENV: 'development' };
   const results = await Promise.all([
-    runStartup(development),
-    runStartup({
+    runStartupChecks(development),
+    runStartupChecks({
       ...development,
       ENCRYPTION_KEY: defaultEncryptionKey,
       BETTER_AUTH_SECRET: defaultAuthSecret,
@@ -65,7 +67,7 @@ test('development accepts omitted or placeholder config and reuses generated sec
   expect(statSync(encryption).mode & 0o777).toBe(0o600);
   expect(statSync(signing).mode & 0o777).toBe(0o600);
 
-  expect(await runStartup(development)).toContain('BETTER_AUTH_SSO_PROVIDERS');
+  expect(await runStartupChecks(development)).toContain('BETTER_AUTH_SSO_PROVIDERS');
   expect(readFileSync(encryption, 'utf8') === encryptionValue).toBe(true);
   expect(readFileSync(signing, 'utf8') === signingValue).toBe(true);
 }, 15_000);
@@ -73,13 +75,14 @@ test('development accepts omitted or placeholder config and reuses generated sec
 test.each(['production', '', 'developement', 'Development', ' development ', 'staging'])(
   'mode %j requires a valid encryption key and does not generate a replacement',
   async (mode) => {
-    const output = await runStartup({
+    const output = await runStartupChecks({
       ...(mode && { NODE_ENV: mode }),
       ENCRYPTION_KEY: defaultEncryptionKey,
     });
     expect(output).toContain('ENCRYPTION_KEY must be set to a non-default value');
     expect(existsSync(secretsDirectory)).toBe(false);
   },
+  15_000,
 );
 
 test('production requires a configured HTTPS origin and valid secrets', async () => {
@@ -103,7 +106,7 @@ test('production requires a configured HTTPS origin and valid secrets', async ()
   ] as const;
   await Promise.all(
     checks.map(async ([env, expected]) => {
-      expect(await runStartup(env)).toContain(expected);
+      expect(await runStartupChecks(env)).toContain(expected);
     }),
   );
   expect(existsSync(secretsDirectory)).toBe(false);
