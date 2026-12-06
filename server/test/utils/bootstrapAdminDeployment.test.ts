@@ -2,9 +2,15 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  allowsLocalBootstrapPassword,
+  isValidLoginEmail,
+  isValidPassword,
+} from '../../auth/config.ts';
+import {
   INSECURE_DEFAULT_ADMIN_PASSWORDS,
   INSECURE_DEFAULT_DB_PASSWORDS,
   INSECURE_DEFAULT_DEMO_USER_PASSWORDS,
+  LOCAL_BOOTSTRAP_ADMIN_PASSWORD,
 } from '../../utils/runtimeConfig.ts';
 
 const repositoryRoot = join(import.meta.dir, '..', '..', '..');
@@ -47,8 +53,24 @@ describe('deployment password configuration', () => {
     );
   });
 
-  test.each(['.env.example', 'server/.env.example', 'deploy/.env.customer.example'])(
-    '%s does not publish an accepted bootstrap admin password',
+  test('the source Compose template supplies valid loopback development bootstrap credentials', () => {
+    const env = Object.fromEntries(
+      readRepositoryFile('.env.example')
+        .split('\n')
+        .filter((line) => /^[A-Z_]+=/.test(line))
+        .map((line) => line.split('=', 2)),
+    );
+
+    expect(env.APP_BIND_ADDRESS).toBe('127.0.0.1');
+    expect(env.BETTER_AUTH_URL).toBe(`http://localhost:${env.APP_PORT}`);
+    expect(allowsLocalBootstrapPassword(env)).toBe(true);
+    expect(isValidLoginEmail(env.BOOTSTRAP_ADMIN_EMAIL ?? '')).toBe(true);
+    expect(env.BOOTSTRAP_ADMIN_PASSWORD).toBe(LOCAL_BOOTSTRAP_ADMIN_PASSWORD);
+    expect(isValidPassword(env.BOOTSTRAP_ADMIN_PASSWORD)).toBe(false);
+  });
+
+  test.each(['server/.env.example', 'deploy/.env.customer.example'])(
+    '%s leaves the bootstrap admin password for the operator to supply',
     (path) => {
       const source = readRepositoryFile(path);
       const configuredValue = source.match(/^BOOTSTRAP_ADMIN_PASSWORD=(.*)$/m)?.[1].trim();
@@ -123,7 +145,7 @@ describe('deployment password configuration', () => {
   );
 
   test.each([
-    ['.env.example', 'production'],
+    ['.env.example', 'development'],
     ['deploy/.env.customer.example', 'production'],
     ['server/.env.example', 'development'],
   ])('%s sets NODE_ENV=%s', (path, expected) => {

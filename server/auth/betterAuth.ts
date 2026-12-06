@@ -8,9 +8,11 @@ import * as schema from '../db/schema/betterAuth.ts';
 import * as authRepo from '../repositories/authRepo.ts';
 import * as usersRepo from '../repositories/usersRepo.ts';
 import { logAudit } from '../utils/audit.ts';
+import { LOCAL_BOOTSTRAP_ADMIN_PASSWORD } from '../utils/runtimeConfig.ts';
 import {
   AUTH_BASE_PATH,
   AUTH_COOKIE_PREFIX,
+  allowsLocalBootstrapPassword,
   isValidPassword,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
@@ -214,6 +216,17 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (
+          ctx.path === '/sign-in/email' &&
+          ctx.body?.password === LOCAL_BOOTSTRAP_ADMIN_PASSWORD &&
+          !allowsLocalBootstrapPassword()
+        ) {
+          throw new APIError('UNAUTHORIZED', {
+            code: 'INVALID_EMAIL_OR_PASSWORD',
+            message: 'Invalid email or password',
+          });
+        }
+
         if (ctx.path === '/change-password') {
           if (
             !isValidPassword(ctx.body?.newPassword ?? '') ||

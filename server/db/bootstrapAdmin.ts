@@ -1,8 +1,14 @@
 import { eq, sql } from 'drizzle-orm';
 import { provisionAuthUser } from '../auth/betterAuth.ts';
-import { isValidLoginEmail, isValidPassword, normalizeLoginEmail } from '../auth/config.ts';
+import {
+  allowsLocalBootstrapPassword,
+  isValidLoginEmail,
+  isValidPassword,
+  normalizeLoginEmail,
+} from '../auth/config.ts';
 import * as settingsRepo from '../repositories/settingsRepo.ts';
 import * as usersRepo from '../repositories/usersRepo.ts';
+import { LOCAL_BOOTSTRAP_ADMIN_PASSWORD } from '../utils/runtimeConfig.ts';
 import { withDbTransaction } from './drizzle.ts';
 import { authBootstrap } from './schema/betterAuth.ts';
 import { users } from './schema/users.ts';
@@ -14,7 +20,13 @@ const readBootstrapConfig = (env: NodeJS.ProcessEnv) => {
   const email = normalizeLoginEmail(env.BOOTSTRAP_ADMIN_EMAIL ?? '');
   const password = env.BOOTSTRAP_ADMIN_PASSWORD ?? '';
   if (!email && !password) return null;
-  if (!isValidLoginEmail(email) || !isValidPassword(password)) {
+  if (password === LOCAL_BOOTSTRAP_ADMIN_PASSWORD && !allowsLocalBootstrapPassword(env)) {
+    throw new Error('The sample BOOTSTRAP_ADMIN_PASSWORD requires loopback development');
+  }
+  if (
+    !isValidLoginEmail(email) ||
+    (password !== LOCAL_BOOTSTRAP_ADMIN_PASSWORD && !isValidPassword(password))
+  ) {
     throw new Error('BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD must both be valid');
   }
   return { email, password };

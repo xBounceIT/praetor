@@ -53,16 +53,21 @@ Praetor is a modern, AI-enhanced ERP application inspired by the simplicity of t
 
 ### Developer Compose (builds from source)
 
-Build and run Praetor from source with a fresh PostgreSQL 18 database.
+Build and run Praetor from source on loopback with a fresh PostgreSQL 18 database.
 
 ```bash
 cp .env.example .env
+docker compose up -d --build --wait
 ```
 
-For loopback development, set `NODE_ENV=development` in `.env`. Praetor uses
-`http://localhost:3000` when `BETTER_AUTH_URL` is blank. Set the URL explicitly if you use
-another origin or port. Set a `POSTGRES_PASSWORD` for the bundled database and the one-time
-`BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`.
+Open `http://localhost:3000` and sign in with `admin@praetor.test` and
+`praetor-local-dev-only`. The sample password works only with `NODE_ENV=development` and a
+loopback origin. You can set your own `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`
+before the first startup. Both variables can be cleared after bootstrap. To change an existing
+administrator password, use Praetor's password-change screen.
+
+The source template binds the app to `127.0.0.1` and supplies a local `POSTGRES_PASSWORD`.
+If you change the port, update `APP_PORT` and `BETTER_AUTH_URL` together.
 
 In development, Praetor generates `BETTER_AUTH_SECRET` if the supplied value is blank or
 fails its secret policy. It generates `ENCRYPTION_KEY` if the value is blank or a shipped
@@ -70,14 +75,8 @@ placeholder. The `development_secrets` volume preserves these values when Compos
 the app. Retain the volume with the development database. Losing the secrets invalidates
 existing sessions and tokens and prevents decryption of stored credentials.
 
-```bash
-docker compose up -d --build
-```
-
-Open the configured origin and sign in with the bootstrap administrator's email and password.
-The app publishes HTTP on `127.0.0.1:3000` by default. For production, put your HTTPS ingress
-in front of that listener and set `BETTER_AUTH_URL` to the public origin. See the
-[deployment guide](deploy/README.md#external-tls-ingress) for forwarding and proxy trust.
+For production, use the customer template and configure HTTPS ingress and deployment credentials.
+See the [deployment guide](deploy/README.md) for setup, forwarding, and proxy trust.
 
 Compose initializes a fresh PostgreSQL 18 database using the official container layout.
 

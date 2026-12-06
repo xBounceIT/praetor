@@ -13,6 +13,7 @@ export const MAX_PASSWORD_LENGTH = 128;
 
 // Better Auth's built-in default otherwise meets the length and character checks below.
 const DEFAULT_BETTER_AUTH_SECRET = 'better-auth-secret-12345678901234567890';
+const DEFAULT_LOCAL_AUTH_ORIGIN = 'http://localhost:3000';
 
 export const isValidPassword = (value: unknown): value is string =>
   typeof value === 'string' &&
@@ -40,6 +41,12 @@ const parseWebUrl = (value: string, allowLoopback: boolean): URL | undefined => 
   } catch {
     return;
   }
+};
+
+export const allowsLocalBootstrapPassword = (env: NodeJS.ProcessEnv = process.env): boolean => {
+  if (env.NODE_ENV !== 'development') return false;
+  const url = parseWebUrl(env.BETTER_AUTH_URL?.trim() || DEFAULT_LOCAL_AUTH_ORIGIN, true);
+  return !!url && isLoopback(url.hostname);
 };
 
 const providerFields = {
@@ -84,7 +91,7 @@ export const readAuthConfig = (env: NodeJS.ProcessEnv = process.env) => {
   const configuredOrigin = development
     ? env.BETTER_AUTH_URL?.trim() || undefined
     : env.BETTER_AUTH_URL;
-  const baseURL = parseWebUrl(configuredOrigin ?? (local ? 'http://localhost:3000' : ''), local);
+  const baseURL = parseWebUrl(configuredOrigin ?? (local ? DEFAULT_LOCAL_AUTH_ORIGIN : ''), local);
   if (baseURL?.pathname !== '/' || baseURL.search) {
     throw new Error(
       'BETTER_AUTH_URL must be an HTTPS origin, or an HTTP loopback origin in development or tests',

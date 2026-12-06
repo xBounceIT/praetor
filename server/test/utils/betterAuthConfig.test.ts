@@ -1,11 +1,38 @@
 import { expect, test } from 'bun:test';
-import { isValidPassword, readAuthConfig } from '../../auth/config.ts';
+import {
+  allowsLocalBootstrapPassword,
+  isValidPassword,
+  readAuthConfig,
+} from '../../auth/config.ts';
 
 const production = {
   NODE_ENV: 'production',
   BETTER_AUTH_URL: 'https://praetor.example.test',
   BETTER_AUTH_SECRET: 'synthetic-only-A5a5-session-secret-kJ99812',
 };
+
+test('the sample bootstrap password is restricted to explicit development on loopback', () => {
+  for (const NODE_ENV of [
+    undefined,
+    '',
+    'production',
+    'test',
+    'staging',
+    'Development',
+    'developement',
+  ]) {
+    expect(
+      allowsLocalBootstrapPassword({ NODE_ENV, BETTER_AUTH_URL: 'http://localhost:3000' }),
+    ).toBe(false);
+  }
+  expect(allowsLocalBootstrapPassword({ NODE_ENV: 'development' })).toBe(true);
+  expect(
+    allowsLocalBootstrapPassword({
+      NODE_ENV: 'development',
+      BETTER_AUTH_URL: 'https://example.test',
+    }),
+  ).toBe(false);
+});
 
 test('uses one configured browser origin and requires secure cookies outside loopback', () => {
   expect(readAuthConfig(production)).toMatchObject({
