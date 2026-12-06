@@ -42,8 +42,9 @@ FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47
 WORKDIR /app/server
 ENV NODE_ENV=production UPLOAD_PATH=/app/uploads
 
-# A newly created uploads volume inherits the directory's owner.
-RUN mkdir -p /app/uploads && chown bun:bun /app/uploads
+# New volumes inherit the ownership and permissions of their mount directories.
+RUN mkdir -p /app/uploads && chown bun:bun /app/uploads \
+    && install -d -m 0700 -o bun -g bun /app/server/.development-secrets
 
 COPY --link --from=server-deps /temp/node_modules node_modules
 COPY --link server/ ./

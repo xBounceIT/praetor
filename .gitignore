@@ -36,6 +36,7 @@ docs-site/dist/
 # Environment files
 .env
 server/.env
+server/.development-secrets/
 
 # Todo file
 todo.md

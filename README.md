@@ -59,9 +59,16 @@ Build and run Praetor from source with a fresh PostgreSQL 18 database.
 cp .env.example .env
 ```
 
-For loopback development, set `NODE_ENV=development` and `BETTER_AUTH_URL=http://localhost:3000`
-in `.env`. Set a unique `POSTGRES_PASSWORD`, independent generated values for `BETTER_AUTH_SECRET`
-and `ENCRYPTION_KEY`, and the one-time `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`.
+For loopback development, set `NODE_ENV=development` in `.env`. Praetor uses
+`http://localhost:3000` when `BETTER_AUTH_URL` is blank. Set the URL explicitly if you use
+another origin or port. Set a `POSTGRES_PASSWORD` for the bundled database and the one-time
+`BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`.
+
+In development, Praetor generates `BETTER_AUTH_SECRET` if the supplied value is blank or
+fails its secret policy. It generates `ENCRYPTION_KEY` if the value is blank or a shipped
+placeholder. The `development_secrets` volume preserves these values when Compose recreates
+the app. Retain the volume with the development database. Losing the secrets invalidates
+existing sessions and tokens and prevents decryption of stored credentials.
 
 ```bash
 docker compose up -d --build
@@ -139,7 +146,7 @@ container smoke checks.
 
 Use a new empty PostgreSQL database. Set `BETTER_AUTH_URL` to the origin that serves the application and its API, and generate independent random values for `BETTER_AUTH_SECRET` and `ENCRYPTION_KEY`. Set `BOOTSTRAP_ADMIN_EMAIL` and a unique `BOOTSTRAP_ADMIN_PASSWORD` of 12 to 128 characters before starting the backend. After the first successful startup, both bootstrap values can be unset. Restarting cannot recreate, promote or change the administrator.
 
-For local development, set `NODE_ENV=development` and use the Vite `/api` proxy at the loopback origin configured in `BETTER_AUTH_URL`. See [the deployment guide](deploy/README.md) for deployment configuration.
+For local development, set `NODE_ENV=development` and use the Vite `/api` proxy at the loopback origin configured in `BETTER_AUTH_URL` (defaults to `http://localhost:3000`). Set `DB_PASSWORD` to match your local database. The backend stores any generated development secrets in `server/.development-secrets/`. Preserve that directory with the corresponding database. See [the deployment guide](deploy/README.md) for deployment configuration.
 
 ## Usage Guide
 

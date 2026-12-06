@@ -105,11 +105,20 @@ describe('deployment password configuration', () => {
 
       expect(source).toContain(`LOG_LEVEL: \${LOG_LEVEL:-info}`);
       expect(source).toMatch(/LOG_PRETTY:\s+'\$\{LOG_PRETTY:-\}'/);
-      expect(source).toContain(`BETTER_AUTH_URL: \${BETTER_AUTH_URL:?BETTER_AUTH_URL is required}`);
       expect(source).toContain(`BETTER_AUTH_SSO_PROVIDERS: \${BETTER_AUTH_SSO_PROVIDERS:-}`);
       expect(source).toMatch(/DB_SSL:\s+'\$\{DB_SSL:-\}'/);
       expect(source).toMatch(/DB_SSL_CA:\s+'\$\{DB_SSL_CA:-\}'/);
       expect(source).toMatch(/DB_SSL_CA_FILE:\s+'\$\{DB_SSL_CA_FILE:-\}'/);
+    },
+  );
+
+  test.each(['BETTER_AUTH_URL', 'BETTER_AUTH_SECRET', 'ENCRYPTION_KEY'])(
+    '%s is resolved by the app in source Compose and required by customer Compose',
+    (name) => {
+      expect(readRepositoryFile('docker-compose.yml')).toContain(`${name}: \${${name}:-}`);
+      expect(readRepositoryFile('deploy/docker-compose.customer.yml')).toContain(
+        `${name}: \${${name}:?${name} is required}`,
+      );
     },
   );
 

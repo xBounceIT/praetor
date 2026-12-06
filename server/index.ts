@@ -14,11 +14,8 @@ import {
 import siemService from './services/siem.ts';
 import { migrateLegacyWebhookHeaders } from './services/webhookHeaders.ts';
 import { performShutdown } from './shutdown.ts';
+import { assertStartupEncryptionKey } from './utils/crypto.ts';
 import { createChildLogger, serializeError } from './utils/logger.ts';
-import {
-  INSECURE_DEFAULT_ENCRYPTION_KEYS,
-  validateRequiredNonDefaultEnv,
-} from './utils/runtimeConfig.ts';
 
 const logger = createChildLogger({ module: 'startup' });
 
@@ -27,16 +24,6 @@ const parseBooleanEnv = (value: string | undefined): boolean => {
   if (!value) return false;
   const normalized = value.trim().toLowerCase();
   return normalized === '1' || normalized === 'true' || normalized === 'yes' || normalized === 'on';
-};
-
-const assertSecureRuntimeConfig = () => {
-  const errors = [
-    validateRequiredNonDefaultEnv('ENCRYPTION_KEY', INSECURE_DEFAULT_ENCRYPTION_KEYS),
-  ].filter((error): error is string => error !== null);
-
-  if (errors.length > 0) {
-    throw new Error(errors.join(' '));
-  }
 };
 
 export const startServer = async (fastify: FastifyInstance, port: number) => {
@@ -52,7 +39,7 @@ export const startServer = async (fastify: FastifyInstance, port: number) => {
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
   try {
-    assertSecureRuntimeConfig();
+    assertStartupEncryptionKey();
     authConfiguration();
 
     // One-time probe to confirm DB connectivity without logging on every pooled connection.

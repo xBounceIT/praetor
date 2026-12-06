@@ -11,6 +11,8 @@ Sign in with the email and password issued by your administrator, or choose the 
 
 For first startup on an empty database, the operator sets `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. Both variables can be cleared after the administrator has been created. See **Administration → Authentication** for configured providers and the inactivity timeout.
 
+In local development (`NODE_ENV=development`), Praetor can generate and persist the app's signing secret and encryption key. Keep the generated secrets with the development database to retain working sessions, API tokens, and encrypted settings across restarts.
+
 ## Navigation
 
 The page title sits above the scrollable content area. The date and notifications sit at the top right. Look for the main action at the right edge of the first row in the content area, alongside the tabs on pages with tabs.

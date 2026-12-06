@@ -1,0 +1,110 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const serverDirectory = join(import.meta.dir, '..', '..');
+const defaultEncryptionKey = 'change-me-long-random-encryption-key';
+const defaultAuthSecret = 'better-auth-secret-12345678901234567890';
+let secretsDirectory: string;
+
+beforeEach(() => {
+  secretsDirectory = join(mkdtempSync(join(tmpdir(), 'praetor-startup-')), 'secrets');
+});
+
+afterEach(() => {
+  rmSync(join(secretsDirectory, '..'), { recursive: true, force: true });
+});
+
+const runStartup = async (env: Record<string, string>) => {
+  const child = Bun.spawn(
+    [process.execPath, '--no-env-file', 'run', join(serverDirectory, 'dev.ts')],
+    {
+      cwd: join(secretsDirectory, '..'),
+      env: {
+        BETTER_AUTH_SSO_PROVIDERS: 'invalid-json', // Stop before contacting a database.
+        DB_PASSWORD: 'synthetic-startup-database-password',
+        LOG_PRETTY: 'false',
+        PRAETOR_DEVELOPMENT_SECRETS_DIR: secretsDirectory,
+        ...env,
+      },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
+  );
+  const [code, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  expect(code).toBe(1);
+  return stdout + stderr;
+};
+
+test('development accepts omitted or placeholder config and reuses generated secrets', async () => {
+  const development = { NODE_ENV: 'development' };
+  const results = await Promise.all([
+    runStartup(development),
+    runStartup({
+      ...development,
+      ENCRYPTION_KEY: defaultEncryptionKey,
+      BETTER_AUTH_SECRET: defaultAuthSecret,
+      BETTER_AUTH_URL: '',
+    }),
+  ]);
+  for (const output of results)
+    expect(output).toContain('BETTER_AUTH_SSO_PROVIDERS must be a JSON array');
+
+  const encryption = join(secretsDirectory, 'ENCRYPTION_KEY');
+  const signing = join(secretsDirectory, 'BETTER_AUTH_SECRET');
+  const encryptionValue = readFileSync(encryption, 'utf8');
+  const signingValue = readFileSync(signing, 'utf8');
+  expect(encryptionValue.length).toBe(64);
+  expect(signingValue.length).toBe(64);
+  expect(encryptionValue === signingValue).toBe(false);
+  expect(statSync(encryption).mode & 0o777).toBe(0o600);
+  expect(statSync(signing).mode & 0o777).toBe(0o600);
+
+  expect(await runStartup(development)).toContain('BETTER_AUTH_SSO_PROVIDERS');
+  expect(readFileSync(encryption, 'utf8') === encryptionValue).toBe(true);
+  expect(readFileSync(signing, 'utf8') === signingValue).toBe(true);
+}, 15_000);
+
+test.each(['production', '', 'developement', 'Development', ' development ', 'staging'])(
+  'mode %j requires a valid encryption key and does not generate a replacement',
+  async (mode) => {
+    const output = await runStartup({
+      ...(mode && { NODE_ENV: mode }),
+      ENCRYPTION_KEY: defaultEncryptionKey,
+    });
+    expect(output).toContain('ENCRYPTION_KEY must be set to a non-default value');
+    expect(existsSync(secretsDirectory)).toBe(false);
+  },
+);
+
+test('production requires a configured HTTPS origin and valid secrets', async () => {
+  const production = {
+    NODE_ENV: 'production',
+    ENCRYPTION_KEY: 'synthetic-startup-encryption-key',
+  };
+  const withOrigin = { ...production, BETTER_AUTH_URL: 'https://praetor.example.test' };
+  const checks = [
+    [{ NODE_ENV: 'production' }, 'ENCRYPTION_KEY must be set to a non-default value'],
+    [production, 'BETTER_AUTH_URL must be an HTTPS origin'],
+    [{ ...withOrigin, BETTER_AUTH_SECRET: '' }, 'BETTER_AUTH_SECRET must be a stable'],
+    [
+      { ...withOrigin, BETTER_AUTH_SECRET: defaultAuthSecret },
+      'BETTER_AUTH_SECRET must be a stable',
+    ],
+    [
+      { ...withOrigin, BETTER_AUTH_SECRET: 'synthetic-only-A5a5-session-secret-kJ99812' },
+      'BETTER_AUTH_SSO_PROVIDERS',
+    ],
+  ] as const;
+  await Promise.all(
+    checks.map(async ([env, expected]) => {
+      expect(await runStartup(env)).toContain(expected);
+    }),
+  );
+  expect(existsSync(secretsDirectory)).toBe(false);
+}, 15_000);
