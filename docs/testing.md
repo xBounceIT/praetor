@@ -7,6 +7,10 @@ bun install --frozen-lockfile
 bun install --cwd server --frozen-lockfile
 ```
 
+Run `bun run lint` for the same i18n, TypeScript, Oxlint, and Oxfmt checks as CI.
+`bun run lint:fix` applies safe lint fixes and formatting. Use `bun run format` to apply
+formatting and import ordering, or `bun run format:check` to check them.
+
 | Command | What runs | External services |
 | --- | --- | --- |
 | `bun run test:rules` | Fast iteration on backend and frontend utility contracts: pricing, date/range rules, permissions, recurrence, normalization and similar deterministic logic. This is a subset, not a release gate. | None |

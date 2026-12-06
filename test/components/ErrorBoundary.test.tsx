@@ -7,7 +7,6 @@ installI18nMock();
 
 const ErrorBoundary = (await import('../../components/ErrorBoundary')).default;
 
-// biome-ignore lint/style/useComponentExportOnlyModules: test-only throwing fixture, never exported.
 const Boom = ({ message = 'kaboom' }: { message?: string }): null => {
   throw new Error(message);
 };

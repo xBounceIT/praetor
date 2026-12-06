@@ -34,9 +34,11 @@ export const buildBulkInsertPlaceholders = (
   fieldsPerRow: number,
   startIndex = 1,
 ): string => {
+  // oxlint-disable-next-line unicorn/no-new-array -- Preallocate one slot for each row placeholder.
   const rows = new Array<string>(rowCount);
   for (let i = 0; i < rowCount; i++) {
     const base = startIndex + i * fieldsPerRow;
+    // oxlint-disable-next-line unicorn/no-new-array -- Preallocate one slot for each field placeholder.
     const slots = new Array<string>(fieldsPerRow);
     for (let n = 0; n < fieldsPerRow; n++) slots[n] = `$${base + n}`;
     rows[i] = `(${slots.join(', ')})`;

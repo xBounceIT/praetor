@@ -440,7 +440,7 @@ const Layout: React.FC<LayoutProps> = ({
   const [pageHeaderOutlet, setPageHeaderOutlet] = useState<HTMLDivElement | null>(null);
   const canvasScrollRef = useRef<HTMLDivElement>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Changing routes resets the dedicated page scroller.
+  // Changing routes resets the dedicated page scroller.
   useLayoutEffect(() => {
     canvasScrollRef.current?.scrollTo(0, 0);
   }, [activeView, isNotFound]);

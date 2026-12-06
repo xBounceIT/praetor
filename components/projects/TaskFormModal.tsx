@@ -188,7 +188,7 @@ const taskFormReducer = (state: TaskFormState, action: TaskFormAction): TaskForm
         ...state,
         projectId: action.projectId,
         clientId: action.clientId ?? state.clientId,
-        ...(action.billing ?? {}),
+        ...action.billing,
       };
     case 'setBillingType':
       return { ...state, billingType: action.billingType };

@@ -31,7 +31,7 @@ export function useModuleLoader() {
   const loadDatasets = useCallback(
     async (
       moduleName: string,
-      // biome-ignore lint/suspicious/noExplicitAny: heterogeneous array - each request's T is internally consistent.
+      // oxlint-disable-next-line typescript/no-explicit-any -- heterogeneous array - each request's T is internally consistent.
       requests: DatasetRequest<any>[],
       options: DatasetLoadOptions = {},
     ): Promise<string[]> => {

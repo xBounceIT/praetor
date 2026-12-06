@@ -22,9 +22,10 @@
     "test:frontend:sales": "bun test --timeout=15000 ./test/components/sales/ClientQuotesView.test.tsx",
     "test:frontend:quotes": "bun test --timeout=15000 ./test/components/ClientQuotesView.test.tsx",
     "test:coverage": "bun run test:server -- --coverage && bun run test:frontend:shared -- --coverage && bun run test:frontend:separate -- --coverage && bun run test:frontend:sales -- --coverage && bun run test:frontend:quotes -- --coverage",
-    "lint": "bun run i18n:check && bun run typecheck && biome check .",
-    "lint:fix": "biome check --write .",
-    "format": "biome format --write .",
+    "lint": "bun run i18n:check && bun run typecheck && bun --bun oxlint && bun run format:check",
+    "lint:fix": "bun --bun oxlint --fix && bun run format",
+    "format": "bun --bun oxfmt --write",
+    "format:check": "bun --bun oxfmt --check",
     "docs:api": "cd server && bun ./scripts/generate-openapi.ts",
     "docs:user": "astro build --root docs-site",
     "docs:user:dev": "astro dev --root docs-site",
@@ -32,9 +33,11 @@
     "prepare": "husky"
   },
   "lint-staged": {
-    "*.{js,jsx,ts,tsx,json,css}": [
-      "biome check --write --no-errors-on-unmatched"
-    ]
+    "*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}": [
+      "bun --bun oxlint --fix --no-error-on-unmatched-pattern",
+      "bun --bun oxfmt --write --no-error-on-unmatched-pattern"
+    ],
+    "*.{json,jsonc,css}": "bun --bun oxfmt --write --no-error-on-unmatched-pattern"
   },
   "overrides": {
     "@astrojs/compiler-rs": "0.5.2",
@@ -72,7 +75,6 @@
   },
   "devDependencies": {
     "@astrojs/starlight": "^0.43.2",
-    "@biomejs/biome": "^2.6.10",
     "@happy-dom/global-registrator": "^21.0.4",
     "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/vite": "^4.3.5",
@@ -90,6 +92,8 @@
     "autoprefixer": "^10.7.1",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.3",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0",
     "postcss": "^8.5.34",
     "sirv": "^3.0.2",
     "tailwindcss": "^4.3.5",

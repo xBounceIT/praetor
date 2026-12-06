@@ -63,7 +63,7 @@ describe('ProjectDetailView wiring', () => {
 
   test('loads assigned users via projectsApi.getUsers for the team-size KPI', async () => {
     const source = await readSource();
-    // Biome may reflow the call across lines; match the call shape leniently.
+    // The formatter may reflow the call across lines; match the call shape leniently.
     expect(source).toMatch(/projectsApi[\s\S]{0,20}getUsers\(project\.id,\s*ac\.signal\)/);
   });
 
@@ -558,8 +558,7 @@ describe('ProjectDetailView chart scaling on wide displays', () => {
     // and SR users couldn't access the full notice description that the
     // pre-chip banner exposed inline. Each of the three chip variants
     // (forbidden, failed, partial-scope) is now a <button type="button">
-    // — naturally focusable, Radix Tooltip opens on focus, and Biome's
-    // a11y/noNoninteractiveTabindex rule is satisfied.
+    // — naturally focusable and Radix Tooltip opens on focus.
     const source = await readSource();
     const headerStart = source.indexOf('Analytics section header');
     const kpiStart = source.indexOf('KPI cards + project timeline');
@@ -585,7 +584,7 @@ describe('ProjectDetailView chart scaling on wide displays', () => {
     expect(source).not.toMatch(
       /<span className="truncate">\s*\{entriesTruncated\s*\?\s*t\('projects:detail\.notices\.truncated'/,
     );
-    // The chip text array contains both messages and joins on ' · '. Biome may
+    // The chip text array contains both messages and joins on ' · '. The formatter may
     // reflow .filter(Boolean) and .join('·') onto separate lines, so allow
     // whitespace between the two calls.
     expect(source).toMatch(/\.filter\(Boolean\)\s*\.join\(' · '\)/);
@@ -621,7 +620,7 @@ describe('ProjectDetailView chart scaling on wide displays', () => {
       /const over = expected > 0 \? Math\.max\(0, round\(actual - expected\)\) : 0/,
     );
     // Three Bars share one stackId so the segments form a single column.
-    // (Match dataKey + stackId independently — Biome may reflow a <Bar> across
+    // (Match dataKey + stackId independently — The formatter may reflow a <Bar> across
     // lines, so don't require them on the same physical line.)
     expect((source.match(/stackId="effort"/g) ?? []).length).toBe(3);
     for (const seg of ['logged', 'remaining', 'over']) {

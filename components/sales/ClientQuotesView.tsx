@@ -141,13 +141,13 @@ import UnitTypeSelector from '../shared/UnitTypeSelector';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
 import { useVersionHistoryDialogOpen, VersionHistoryDialog } from '../shared/VersionHistoryDialog';
 import ProductSelectOrFallback from './ProductSelectOrFallback';
-import QuoteCommunicationChannelField from './QuoteCommunicationChannelField';
-import { QuoteRevisionsPanel } from './QuoteRevisionsPanel';
-import QuoteVersionsPanel from './QuoteVersionsPanel';
 import {
   DEFAULT_QUOTE_COMMUNICATION_CHANNELS,
   noopQuoteCommunicationChannelMutation,
 } from './quoteCommunicationChannelDefaults';
+import QuoteCommunicationChannelField from './QuoteCommunicationChannelField';
+import { QuoteRevisionsPanel } from './QuoteRevisionsPanel';
+import QuoteVersionsPanel from './QuoteVersionsPanel';
 
 export interface ClientQuotesViewProps {
   quotes: Quote[];
@@ -624,7 +624,7 @@ const useClientQuotesController = ({
   const isEditingExpired = Boolean(editingQuote && isQuoteExpired(editingQuote));
   const baseReadOnly = Boolean(
     editingQuote &&
-      (editingQuote.linkedOfferId || editingQuote.status !== 'draft' || isEditingExpired),
+    (editingQuote.linkedOfferId || editingQuote.status !== 'draft' || isEditingExpired),
   );
   const isReadOnly = baseReadOnly || previewVersion !== null;
   // Expired quotes only (offer-style): the expiration DateField stays enabled while the rest of
@@ -632,9 +632,9 @@ const useClientQuotesController = ({
   // no-op submits that wrote needless version snapshots and audit rows.
   const expirationEditableWhileReadOnly = Boolean(
     isEditingExpired &&
-      previewVersion === null &&
-      !editingQuote?.linkedOfferId &&
-      !isTerminalQuoteStatus(editingQuote?.status ?? ''),
+    previewVersion === null &&
+    !editingQuote?.linkedOfferId &&
+    !isTerminalQuoteStatus(editingQuote?.status ?? ''),
   );
 
   const readOnlyReason = editingQuote?.linkedOfferId
@@ -2176,7 +2176,7 @@ const useClientQuotesController = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        // biome-ignore lint/style/noNonNullAssertion: narrowed by truthy guard
+                        // oxlint-disable-next-line typescript/no-non-null-assertion -- narrowed by truthy guard
                         onViewOffer(row.linkedOfferId!);
                       }}
                       aria-label={t('sales:clientQuotes.viewOffer', { defaultValue: 'View offer' })}

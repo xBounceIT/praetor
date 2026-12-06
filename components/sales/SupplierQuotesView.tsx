@@ -85,11 +85,11 @@ import StatusBadge, { type StatusType } from '../shared/StatusBadge';
 import UnitTypeSelector from '../shared/UnitTypeSelector';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
 import { useVersionHistoryDialogOpen, VersionHistoryDialog } from '../shared/VersionHistoryDialog';
-import QuoteCommunicationChannelField from './QuoteCommunicationChannelField';
 import {
   DEFAULT_QUOTE_COMMUNICATION_CHANNELS,
   noopQuoteCommunicationChannelMutation,
 } from './quoteCommunicationChannelDefaults';
+import QuoteCommunicationChannelField from './QuoteCommunicationChannelField';
 import SupplierQuoteAttachmentsSection from './SupplierQuoteAttachmentsSection';
 import SupplierQuoteAttachmentsStaging, {
   type StagedSupplierQuoteAttachment,
@@ -1344,10 +1344,11 @@ const SupplierQuoteModal: React.FC<{ controller: SupplierQuotesController }> = (
     bindPreview,
   } = useVersionHistoryDialogOpen(selectedVersionId, controller.handleClearPreview);
   const editingQuoteId = controller.editingQuote?.id;
+  const closeModal = controller.closeModal;
   const dismissModal = useCallback(() => {
     setVersionsDialogOpen(false);
-    controller.closeModal();
-  }, [controller.closeModal, setVersionsDialogOpen]);
+    closeModal();
+  }, [closeModal, setVersionsDialogOpen]);
 
   return (
     <Modal isOpen={controller.isModalOpen} onClose={dismissModal}>

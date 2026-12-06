@@ -1807,7 +1807,11 @@ describe('<StandardTable />', () => {
             <Tooltip>
               <TooltipTrigger asChild>
                 <span className="inline-flex">
-                  <button type="button" data-testid={`send-action-${row.id}`}>
+                  <button
+                    type="button"
+                    aria-label={`Send ${row.name}`}
+                    data-testid={`send-action-${row.id}`}
+                  >
                     <i className="fa-solid fa-paper-plane" aria-hidden="true"></i>
                   </button>
                 </span>

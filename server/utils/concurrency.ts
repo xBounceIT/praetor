@@ -3,6 +3,7 @@ export const mapWithConcurrency = async <T, R>(
   concurrency: number,
   mapper: (item: T, index: number) => Promise<R>,
 ): Promise<R[]> => {
+  // oxlint-disable-next-line unicorn/no-new-array -- Preserve input order as concurrent results arrive.
   const results = new Array<R>(items.length);
   let nextIndex = 0;
 
