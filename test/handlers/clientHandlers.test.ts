@@ -4,24 +4,22 @@ import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 import { toastMock } from '../helpers/toastMock';
 
 const apiMocks = {
-  clientsCreate: mock(
-    (data: unknown): Promise<unknown> => Promise.resolve({ id: 'c-new', ...(data as object) }),
+  clientsCreate: mock((data: unknown): Promise<unknown> =>
+    Promise.resolve({ id: 'c-new', ...(data as object) }),
   ),
-  clientsCreateBulk: mock(
-    (_data: unknown): Promise<unknown> =>
-      Promise.resolve({ summary: { total: 0, succeeded: 0, failed: 0 }, results: [] }),
+  clientsCreateBulk: mock((_data: unknown): Promise<unknown> =>
+    Promise.resolve({ summary: { total: 0, succeeded: 0, failed: 0 }, results: [] }),
   ),
-  clientsUpdate: mock(
-    (id: string, updates: unknown): Promise<unknown> =>
-      Promise.resolve({ id, ...(updates as object) }),
+  clientsUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+    Promise.resolve({ id, ...(updates as object) }),
   ),
   clientsDelete: mock((_id: string): Promise<void> => Promise.resolve()),
   clientsList: mock((): Promise<unknown[]> => Promise.resolve([])),
-  clientsCreateProfileOption: mock(
-    (..._args: unknown[]): Promise<unknown> => Promise.resolve({ id: 'po-new', value: 'x' }),
+  clientsCreateProfileOption: mock((..._args: unknown[]): Promise<unknown> =>
+    Promise.resolve({ id: 'po-new', value: 'x' }),
   ),
-  clientsUpdateProfileOption: mock(
-    (..._args: unknown[]): Promise<unknown> => Promise.resolve({ id: 'po-1', value: 'updated' }),
+  clientsUpdateProfileOption: mock((..._args: unknown[]): Promise<unknown> =>
+    Promise.resolve({ id: 'po-1', value: 'updated' }),
   ),
   clientsDeleteProfileOption: mock((..._args: unknown[]): Promise<void> => Promise.resolve()),
 };

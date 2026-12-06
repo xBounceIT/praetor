@@ -59,7 +59,9 @@ export const siemConfig = pgTable(
     lastError: text('last_error'),
     droppedRetention: integer('dropped_retention').notNull().default(0),
     droppedCapacity: integer('dropped_capacity').notNull().default(0),
-    updatedAt: timestamp('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: timestamp('updated_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
   },
   (table) => [
     check('siem_config_id_check', sql`${table.id} = 1`),
@@ -84,9 +86,13 @@ export const siemOutbox = pgTable(
   {
     id: varchar('id', { length: 50 }).primaryKey(),
     payload: jsonb('payload').$type<SiemCanonicalEvent>().notNull(),
-    createdAt: timestamp('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    createdAt: timestamp('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
     attempts: integer('attempts').notNull().default(0),
-    availableAt: timestamp('available_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    availableAt: timestamp('available_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
     claimToken: varchar('claim_token', { length: 100 }),
     claimedAt: timestamp('claimed_at'),
     lastError: text('last_error'),

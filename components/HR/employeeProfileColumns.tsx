@@ -14,16 +14,14 @@ export function employeeProfileColumns(
   return [
     optionalTextColumn<User>(t('hr:employeeProfile.firstName'), 'firstName'),
     optionalTextColumn<User>(t('hr:employeeProfile.lastName'), 'lastName'),
-    ...(['hireDate', 'terminationDate'] as const).map(
-      (field): Column<User> => ({
-        header: t(`hr:employeeProfile.${field}`),
-        accessorKey: field,
-        defaultHidden: true,
-        className: 'whitespace-nowrap',
-        filterFormat: formatDate,
-        cell: ({ value }) => formatDate(value),
-      }),
-    ),
+    ...(['hireDate', 'terminationDate'] as const).map((field): Column<User> => ({
+      header: t(`hr:employeeProfile.${field}`),
+      accessorKey: field,
+      defaultHidden: true,
+      className: 'whitespace-nowrap',
+      filterFormat: formatDate,
+      cell: ({ value }) => formatDate(value),
+    })),
     {
       header: t('hr:employeeProfile.contractType'),
       id: 'contractType',

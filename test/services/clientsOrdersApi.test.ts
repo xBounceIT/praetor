@@ -14,9 +14,8 @@ const orderPayload = {
 };
 
 const originalFetch = globalThis.fetch;
-const fetchMock = mock(
-  async (_input: unknown, _init?: unknown): Promise<unknown> =>
-    buildResponse({ json: () => orderPayload }),
+const fetchMock = mock(async (_input: unknown, _init?: unknown): Promise<unknown> =>
+  buildResponse({ json: () => orderPayload }),
 );
 globalThis.fetch = fetchMock as unknown as typeof fetch;
 

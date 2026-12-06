@@ -6,8 +6,8 @@ import { buildResponse } from '../helpers/fetchMock';
 const respondWith = (body: unknown, status = 200) => buildResponse({ status, json: () => body });
 
 const originalFetch = globalThis.fetch;
-const fetchMock = mock(
-  async (_input: unknown, _init?: unknown): Promise<unknown> => respondWith({}),
+const fetchMock = mock(async (_input: unknown, _init?: unknown): Promise<unknown> =>
+  respondWith({}),
 );
 globalThis.fetch = fetchMock as unknown as typeof fetch;
 

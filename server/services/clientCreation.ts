@@ -298,7 +298,7 @@ export const validateClientCreateInput = (
   const effectivePhone = phone ?? primaryContact?.phone ?? null;
   const requiresContactName = Boolean(
     contactRole ||
-      (options.requireContactNameForTopLevelContactDetails && (effectiveEmail || effectivePhone)),
+    (options.requireContactNameForTopLevelContactDetails && (effectiveEmail || effectivePhone)),
   );
   if (requiresContactName && !effectiveContactName) {
     push({

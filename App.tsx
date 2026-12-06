@@ -30,9 +30,9 @@ import LogsView from './components/administration/LogsView';
 import RolesView from './components/administration/RolesView';
 import UserManagement from './components/administration/UserManagement';
 import WebhooksView from './components/administration/WebhooksView';
+import InternalListingView from './components/catalog/InternalListingView';
 import ClientsView from './components/CRM/ClientsView';
 import SuppliersView from './components/CRM/SuppliersView';
-import InternalListingView from './components/catalog/InternalListingView';
 import DocsHubView from './components/docs/DocsHubView';
 import ErrorBoundary from './components/ErrorBoundary';
 import ExternalEmployeesView from './components/HR/ExternalEmployeesView';
@@ -50,10 +50,10 @@ import ProjectsView, { type ProjectsViewTab } from './components/projects/Projec
 import ResalesView from './components/projects/ResalesView';
 import AiReportingView from './components/reports/AiReportingView';
 import TimeReportView from './components/reports/TimeReportView';
-import SessionTimeoutHandler from './components/SessionTimeoutHandler';
 import ClientOffersView from './components/sales/ClientOffersView';
 import ClientQuotesView from './components/sales/ClientQuotesView';
 import SupplierQuotesView from './components/sales/SupplierQuotesView';
+import SessionTimeoutHandler from './components/SessionTimeoutHandler';
 import Calendar from './components/shared/Calendar';
 import Modal from './components/shared/Modal';
 import { ModalTitle } from './components/shared/ModalLayout';
@@ -66,9 +66,9 @@ import EntryEditDialog from './components/timesheet/EntryEditDialog';
 import RecurringManager from './components/timesheet/RecurringManager';
 import RilView from './components/timesheet/RilView';
 import WeeklyView from './components/timesheet/WeeklyView';
-import UserSettingsDialog, { type UserSettingsTab } from './components/UserSettings';
 import { Toaster } from './components/ui/sonner';
 import { appToasterProps, resolveOfferCreatedToastAction } from './components/ui/sonner-presets';
+import UserSettingsDialog, { type UserSettingsTab } from './components/UserSettings';
 import WorkUnitsView from './components/WorkUnitsView';
 import { CurrentUserIdProvider } from './contexts/CurrentUserContext';
 import { makeClientHandlers } from './hooks/handlers/clientHandlers';
@@ -1811,7 +1811,7 @@ const useAppContentController = () => {
 
   const canViewClientOffers = Boolean(
     currentUser &&
-      hasPermission(currentUser.permissions, VIEW_PERMISSION_MAP['sales/client-offers']),
+    hasPermission(currentUser.permissions, VIEW_PERMISSION_MAP['sales/client-offers']),
   );
   const notifyClientOfferCreated = useCallback(
     (offer: Pick<ClientOffer, 'id' | 'revisionCode'>) => {
@@ -3428,9 +3428,9 @@ const useAppContentController = () => {
   const isActiveModulePending =
     Boolean(
       activeModule &&
-        (!loadedModules.has(activeModule) ||
-          isModuleLoading(activeModule) ||
-          (activeModule === 'timesheets' && !isTimesheetViewLoadCurrent)),
+      (!loadedModules.has(activeModule) ||
+        isModuleLoading(activeModule) ||
+        (activeModule === 'timesheets' && !isTimesheetViewLoadCurrent)),
     ) ||
     (activeView === 'reports/ai-reporting' && !hasLoadedGeneralSettings && !reportsSettingsFailed);
 

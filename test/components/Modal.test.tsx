@@ -6,9 +6,8 @@ import { settleComponentTasks, reactTest as test } from '../helpers/reactTest';
 const { THEME_CHANGE_EVENT, THEME_STORAGE_KEY } = await import('../../utils/theme');
 const { default: Modal } = await import('../../components/shared/Modal');
 const { ModalContent } = await import('../../components/shared/ModalLayout');
-const { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } = await import(
-  '../../components/ui/select'
-);
+const { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } =
+  await import('../../components/ui/select');
 
 describe('<Modal />', () => {
   afterEach(() => {

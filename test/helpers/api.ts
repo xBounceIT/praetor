@@ -80,8 +80,8 @@ export const installApiMock = () => {
       // Dedicated mock (not the shared `noop`): RilView.handleReset awaits `remove(...).catch(...)`,
       // and tests that `mockReset()` the shared `noop` would otherwise make this return undefined.
       // `Promise<unknown>` lets tests pin any resolved value via `mockResolvedValue`.
-      remove: mock(
-        (_monthKey: string, _userId?: string): Promise<unknown> => Promise.resolve(undefined),
+      remove: mock((_monthKey: string, _userId?: string): Promise<unknown> =>
+        Promise.resolve(undefined),
       ),
     },
     tasks: { list: noopList, create: noop, update: noop, delete: noop },

@@ -58,20 +58,18 @@ const READ_SHARED_VIEW: SavedViewDto = {
 const listMock = mock(
   async (_kind: string, _scopeKey: string, _signal?: AbortSignal): Promise<SavedViewDto[]> => [],
 );
-const createMock = mock(
-  async (body: CreateViewBody): Promise<SavedViewDto> => ({
-    id: `sv-new-${createMock.mock.calls.length}`,
-    ownerId: CURRENT_USER_ID,
-    ownerName: 'Me Owner',
-    kind: body.kind,
-    scopeKey: body.scopeKey,
-    name: body.name,
-    config: body.config,
-    access: 'owner',
-    createdAt: 99,
-    updatedAt: 99,
-  }),
-);
+const createMock = mock(async (body: CreateViewBody): Promise<SavedViewDto> => ({
+  id: `sv-new-${createMock.mock.calls.length}`,
+  ownerId: CURRENT_USER_ID,
+  ownerName: 'Me Owner',
+  kind: body.kind,
+  scopeKey: body.scopeKey,
+  name: body.name,
+  config: body.config,
+  access: 'owner',
+  createdAt: 99,
+  updatedAt: 99,
+}));
 const updateMock = mock(async (id: string): Promise<SavedViewDto> => ({ ...OWNED_VIEW, id }));
 const removeMock = mock(async (_id: string): Promise<void> => {});
 // ShareViewModal is rendered for real (not stubbed) so this file never mock.module-replaces a

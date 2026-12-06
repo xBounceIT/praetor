@@ -30,7 +30,9 @@ export const suppliers = pgTable(
     contactName: varchar('contact_name', { length: 255 }),
     email: varchar('email', { length: 255 }),
     phone: varchar('phone', { length: 50 }),
-    contacts: jsonb('contacts').$type<StoredSupplierContact[]>().default(sql`'[]'::jsonb`),
+    contacts: jsonb('contacts')
+      .$type<StoredSupplierContact[]>()
+      .default(sql`'[]'::jsonb`),
     address: text('address'),
     vatNumber: varchar('vat_number', { length: 50 }),
     taxCode: varchar('tax_code', { length: 50 }),

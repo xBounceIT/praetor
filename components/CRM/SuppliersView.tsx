@@ -934,9 +934,9 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
     const hasDraftValues = normalizedDraft
       ? Boolean(
           normalizedDraft.fullName ||
-            normalizedDraft.role ||
-            normalizedDraft.email ||
-            normalizedDraft.phone,
+          normalizedDraft.role ||
+          normalizedDraft.email ||
+          normalizedDraft.phone,
         )
       : false;
     let contactsForSubmit = normalizeContacts(formData.contacts);

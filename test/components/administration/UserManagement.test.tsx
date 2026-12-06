@@ -19,13 +19,11 @@ import {
 installI18nMock();
 
 const usersApiMock = {
-  getAssignments: mock(
-    async (): Promise<UserAssignments> => ({
-      clientIds: [] as string[],
-      projectIds: [] as string[],
-      taskIds: [] as string[],
-    }),
-  ),
+  getAssignments: mock(async (): Promise<UserAssignments> => ({
+    clientIds: [] as string[],
+    projectIds: [] as string[],
+    taskIds: [] as string[],
+  })),
   getTrackerCatalogs: mock(async () => ({
     clients: [] as Client[],
     projects: [] as Project[],

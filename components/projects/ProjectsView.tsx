@@ -68,13 +68,13 @@ import StatusBadge from '../shared/StatusBadge';
 import { TABLE_CONTROL_BUTTON_CLASSNAME } from '../shared/tableControlStyles';
 import UserAssignmentModal from '../shared/UserAssignmentModal';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
-import { ProjectStatusInfoTooltip } from './ProjectStatusInfoTooltip';
 import {
   formatProjectOrderId,
   projectClientOptions,
   projectOfferOptions,
   projectOrderOptions,
 } from './projectLinkOptions';
+import { ProjectStatusInfoTooltip } from './ProjectStatusInfoTooltip';
 import {
   getProjectStatusBadgeType,
   getProjectStatusIcon,

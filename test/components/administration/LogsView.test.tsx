@@ -98,8 +98,8 @@ const logsApiMock = {
   getSiemConfig: mock(() => Promise.resolve(siemConfig)),
   getSiemStatus: mock(() => Promise.resolve(siemStatus)),
   updateSiemConfig: mock(() => Promise.resolve(siemConfig)),
-  testSiem: mock(
-    (): Promise<{ success: boolean; error?: string }> => Promise.resolve({ success: true }),
+  testSiem: mock((): Promise<{ success: boolean; error?: string }> =>
+    Promise.resolve({ success: true }),
   ),
   enableSiem: mock(() => Promise.resolve({ ...siemConfig, enabled: true })),
   disableSiem: mock(() => Promise.resolve(siemConfig)),

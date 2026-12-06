@@ -247,9 +247,9 @@ const actionRowsForRule = (
 const hasRedactedWebhookAction = (rule: ProjectRule | null | undefined, permissions: string[]) =>
   Boolean(
     rule?.actionType === 'webhook' &&
-      !hasPermission(permissions, 'administration.webhooks.view') &&
-      rule.actionConfig.webhookIds.length === 0 &&
-      rule.actionConfig.actions.every((action) => action.type !== 'webhook'),
+    !hasPermission(permissions, 'administration.webhooks.view') &&
+    rule.actionConfig.webhookIds.length === 0 &&
+    rule.actionConfig.actions.every((action) => action.type !== 'webhook'),
   );
 
 const hasConfiguredActionTarget = (action: ProjectRuleFormActionRow) => {

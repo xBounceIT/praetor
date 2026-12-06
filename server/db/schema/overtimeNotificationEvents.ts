@@ -25,7 +25,10 @@ export const overtimeNotificationEvents = pgTable(
     eventDate: date('event_date', { mode: 'string' }).notNull(),
     source: varchar('source', { length: 20 }).$type<OvertimeNotificationSource>().notNull(),
     hours: numeric('hours', { precision: 10, scale: 2 }).notNull(),
-    reasons: jsonb('reasons').$type<OvertimeReason[]>().notNull().default(sql`'[]'::jsonb`),
+    reasons: jsonb('reasons')
+      .$type<OvertimeReason[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     createdBy: varchar('created_by', { length: 50 }).references(() => users.id, {
       onDelete: 'set null',
     }),

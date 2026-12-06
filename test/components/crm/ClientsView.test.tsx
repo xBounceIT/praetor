@@ -532,12 +532,10 @@ describe('<ClientsView /> bulk creation actions', () => {
     const secondFile = await makeClientWorkbookFile([
       { clientCode: 'CLI-2', name: 'Second', fiscalCode: 'IT2' },
     ]);
-    const createBulk = mock(
-      async (): Promise<BulkClientCreateResponse> => ({
-        summary: { total: 1, succeeded: 1, failed: 0 },
-        results: [{ index: 0, success: true, client: { id: 'c2', name: 'Second' } }],
-      }),
-    );
+    const createBulk = mock(async (): Promise<BulkClientCreateResponse> => ({
+      summary: { total: 1, succeeded: 1, failed: 0 },
+      results: [{ index: 0, success: true, client: { id: 'c2', name: 'Second' } }],
+    }));
     const user = userEvent.setup();
     renderClientsView({ onAddClientsBulk: createBulk });
     await openClientCreationMenu(user);

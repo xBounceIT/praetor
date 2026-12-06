@@ -4,13 +4,12 @@ import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 import { toastMock } from '../helpers/toastMock';
 
 const apiMocks = {
-  supplierInvoicesUpdate: mock(
-    (id: string, updates: unknown): Promise<unknown> =>
-      Promise.resolve({ id, ...(updates as object) }),
+  supplierInvoicesUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+    Promise.resolve({ id, ...(updates as object) }),
   ),
   supplierInvoicesDelete: mock((_id: string): Promise<void> => Promise.resolve()),
-  supplierInvoicesCreate: mock(
-    (data: unknown): Promise<unknown> => Promise.resolve({ id: 'si-new', ...(data as object) }),
+  supplierInvoicesCreate: mock((data: unknown): Promise<unknown> =>
+    Promise.resolve({ id: 'si-new', ...(data as object) }),
   ),
 };
 
@@ -37,9 +36,8 @@ mock.module('../../services/api', () => ({
 
 clearSpyStateAfterAll();
 
-const { makeSupplierInvoiceHandlers } = await import(
-  '../../hooks/handlers/supplierInvoiceHandlers'
-);
+const { makeSupplierInvoiceHandlers } =
+  await import('../../hooks/handlers/supplierInvoiceHandlers');
 
 type SupplierInvoiceLike = {
   id: string;

@@ -18,6 +18,7 @@
     "partitionByNewline": true,
     "sortSideEffects": false
   },
+  "overrides": [{ "files": ["**/*.css"], "options": { "singleQuote": false } }],
   "ignorePatterns": [
     "dist/",
     "node_modules/",

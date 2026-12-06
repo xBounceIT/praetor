@@ -20,12 +20,12 @@ import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
 import { TABLE_ROW_AVATAR_CLASSNAME } from '../shared/tableControlStyles';
 import EmployeeAssignmentsModal from './EmployeeAssignmentsModal';
-import EmployeeEditorModal from './EmployeeEditorModal';
 import {
   getEmployeeContactValue,
   LEGACY_CONTACT_COLUMN_ID,
   mapLegacyContactFilterValue,
 } from './employeeContactViewAliases';
+import EmployeeEditorModal from './EmployeeEditorModal';
 import {
   buildEmployeeCreatePayload,
   buildEmployeeHrPayload,

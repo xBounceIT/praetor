@@ -26,7 +26,10 @@ export const rilDrafts = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     monthKey: varchar('month_key', { length: 7 }).notNull(),
-    rows: jsonb('rows').$type<StoredRilDraftRows>().notNull().default(sql`'{}'::jsonb`),
+    rows: jsonb('rows')
+      .$type<StoredRilDraftRows>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     updatedAt: timestamp('updated_at').default(sql`CURRENT_TIMESTAMP`),
   },
   (table) => [
