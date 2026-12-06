@@ -11,6 +11,10 @@ Accedi con l'email e la password fornite dall'amministratore oppure scegli il pr
 
 Per il primo avvio su un database vuoto, l'operatore imposta `BOOTSTRAP_ADMIN_EMAIL` e `BOOTSTRAP_ADMIN_PASSWORD`. Dopo la creazione dell'amministratore può rimuoverli entrambi. Consulta **Amministrazione → Autenticazione** per i provider configurati e il timeout di inattività.
 
+In sviluppo locale (`NODE_ENV=development`), Praetor può generare e conservare il segreto di firma e la chiave di cifratura dell'applicazione. Conserva i segreti generati insieme al database di sviluppo per mantenere sessioni, token API e impostazioni cifrate tra i riavvii.
+
+Il modello Compose per l'avvio dai sorgenti include un amministratore di esempio per lo sviluppo locale su un database vuoto. Usa l'indirizzo email e la password di `.env.example` per accedere tramite loopback. Per gli altri ambienti, imposta credenziali di avvio dedicate.
+
 ## Navigazione
 
 Il titolo della pagina si trova sopra l'area dei contenuti scorrevole. La data e le notifiche sono in alto a destra. L'azione principale, quando disponibile, si trova a destra nella prima riga dell'area dei contenuti, accanto alle tab nelle pagine che le prevedono.

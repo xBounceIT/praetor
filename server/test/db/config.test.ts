@@ -99,6 +99,17 @@ describe('getDbConnectionConfig', () => {
     expect(getDbConnectionConfig().password).toBe('praetor');
   });
 
+  test.each(['Development', ' development ', 'developement', 'staging'])(
+    'rejects a published local DB password in mode %j',
+    (mode) => {
+      process.env.NODE_ENV = mode;
+      process.env.DB_PASSWORD = 'praetor';
+      expect(() => getDbConnectionConfig()).toThrow(
+        'DB_PASSWORD must be set to a non-default value',
+      );
+    },
+  );
+
   test('reads overrides from env vars', () => {
     process.env.DB_HOST = 'db.example.com';
     process.env.DB_PORT = '6543';

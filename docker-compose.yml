@@ -24,13 +24,14 @@ services:
       DB_USER: ${POSTGRES_USER:-praetor}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       NODE_ENV: ${NODE_ENV:-production}
-      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?BETTER_AUTH_URL is required}
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET is required}
+      PRAETOR_COMPOSE_BIND_ADDRESS: ${APP_BIND_ADDRESS:-127.0.0.1}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
       BETTER_AUTH_SSO_PROVIDERS: ${BETTER_AUTH_SSO_PROVIDERS:-}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       SESSION_MAX_DURATION_MS: ${SESSION_MAX_DURATION_MS:-28800000}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY is required}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
       TRUST_PROXY: '${TRUST_PROXY:-false}'
       DEMO_SEEDING: ${DEMO_SEEDING:-false}
       DEMO_USER_PASSWORD: '${DEMO_USER_PASSWORD:-}'
@@ -42,6 +43,7 @@ services:
     volumes:
       - ssl_certs:/app/certs
       - uploads_data:/app/uploads
+      - development_secrets:/app/server/.development-secrets
     ports:
       - '${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:8080'
     healthcheck:
@@ -59,3 +61,4 @@ volumes:
   postgres_data:
   ssl_certs:
   uploads_data:
+  development_secrets:

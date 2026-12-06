@@ -22,7 +22,7 @@ const envInt = (
 const DEFAULT_DB_PORT = 5432;
 
 const getDbPassword = (): string => {
-  const runtime = process.env.NODE_ENV?.trim().toLowerCase();
+  const runtime = process.env.NODE_ENV;
   if (runtime === 'development' || runtime === 'test') {
     const password = process.env.DB_PASSWORD?.trim();
     if (!password) throw new Error('DB_PASSWORD is required.');

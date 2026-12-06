@@ -7,9 +7,11 @@ export const INSECURE_DEFAULT_DB_PASSWORDS = [
   'tempo',
   'change-me-strong-password',
 ] as const;
+export const LOCAL_BOOTSTRAP_ADMIN_PASSWORD = 'praetor-local-dev-only';
 export const INSECURE_DEFAULT_ADMIN_PASSWORDS = [
   'password',
   'change-me-strong-admin-password',
+  LOCAL_BOOTSTRAP_ADMIN_PASSWORD,
 ] as const;
 export const INSECURE_DEFAULT_DEMO_USER_PASSWORDS = [
   'password',
