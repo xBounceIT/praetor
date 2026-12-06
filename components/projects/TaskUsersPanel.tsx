@@ -119,7 +119,7 @@ export default function TaskUsersPanel({
   const [isAdding, setIsAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Retry reloads the same task.
+  // Retry reloads the same task.
   useEffect(() => {
     const controller = new AbortController();
     tasksApi.getUsers(taskId, controller.signal).then(

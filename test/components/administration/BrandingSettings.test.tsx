@@ -9,18 +9,18 @@ import { toastMock } from '../../helpers/toastMock';
 
 installI18nMock();
 
-const updateNameMock = mock(
-  async (_name: string | null): Promise<AppBranding> => ({ companyName: 'Acme', logoUrl: null }),
-);
-const uploadLogoMock = mock(
-  async (_file: File): Promise<AppBranding> => ({
-    companyName: null,
-    logoUrl: '/api/branding/logo?v=2',
-  }),
-);
-const deleteLogoMock = mock(
-  async (): Promise<AppBranding> => ({ companyName: null, logoUrl: null }),
-);
+const updateNameMock = mock(async (_name: string | null): Promise<AppBranding> => ({
+  companyName: 'Acme',
+  logoUrl: null,
+}));
+const uploadLogoMock = mock(async (_file: File): Promise<AppBranding> => ({
+  companyName: null,
+  logoUrl: '/api/branding/logo?v=2',
+}));
+const deleteLogoMock = mock(async (): Promise<AppBranding> => ({
+  companyName: null,
+  logoUrl: null,
+}));
 
 // `ApiError` must be on the mock even though this component never uses it: Bun's
 // `mock.module` overrides are process-global and leak across files (see helpers/mockCleanup.ts),

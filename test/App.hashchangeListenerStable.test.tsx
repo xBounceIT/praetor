@@ -28,7 +28,7 @@ const useHashSync = (initialView: View | '404', initialUser: Pick<User, 'id'> | 
   const activeViewRef = useLatestRef<View | '404'>(activeView);
   const currentUserRef = useLatestRef(initialUser);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the stable listener intentionally reads changing values through useLatestRef.
+  // The ref objects remain stable while the listener reads their latest values.
   useEffect(() => {
     const handleHashChange = () => {
       if (programmaticHashTracker.consumeIfPending()) return;
@@ -47,7 +47,7 @@ const useHashSync = (initialView: View | '404', initialUser: Pick<User, 'id'> | 
     };
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
-  }, [programmaticHashTracker]);
+  }, [programmaticHashTracker, activeViewRef, currentUserRef]);
 
   return { activeView, setActiveView };
 };

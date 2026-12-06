@@ -25,7 +25,7 @@ const LEVEL_TO_LEEF_SEVERITY: Record<SiemLogLevel, number> = {
 
 const sanitize = (value: unknown): string => {
   const text = String(value ?? '')
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: LEEF must strip the complete ASCII control range.
+    // oxlint-disable-next-line no-control-regex -- LEEF must strip the complete ASCII control range.
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

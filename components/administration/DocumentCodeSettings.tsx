@@ -116,10 +116,8 @@ const normalizeRowsForSave = (rows: EditableTemplate[]) =>
     sequencePadding,
   }));
 
-const parseTemplateFieldValue = (
-  field: 'prefix' | 'template' | 'sequencePadding',
-  value: string,
-) => (field === 'sequencePadding' ? Number.parseInt(value, 10) : value);
+const parseTemplateFieldValue = (field: 'prefix' | 'template' | 'sequencePadding', value: string) =>
+  field === 'sequencePadding' ? Number.parseInt(value, 10) : value;
 
 const updateEditableTemplate = (
   row: EditableTemplate,

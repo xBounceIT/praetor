@@ -48,7 +48,9 @@ export const clients = pgTable(
     vatNumber: varchar('vat_number', { length: 50 }),
     taxCode: varchar('tax_code', { length: 50 }),
     officeCountRange: varchar('office_count_range', { length: 120 }),
-    contacts: jsonb('contacts').$type<StoredContact[]>().default(sql`'[]'::jsonb`),
+    contacts: jsonb('contacts')
+      .$type<StoredContact[]>()
+      .default(sql`'[]'::jsonb`),
     addressCountry: varchar('address_country', { length: 100 }),
     addressState: varchar('address_state', { length: 100 }),
     addressCap: varchar('address_cap', { length: 20 }),

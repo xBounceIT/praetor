@@ -4,16 +4,15 @@ import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 import { toastMock } from '../helpers/toastMock';
 
 const apiMocks = {
-  projectsCreate: mock(
-    (data: unknown): Promise<unknown> => Promise.resolve({ id: 'proj-new', ...(data as object) }),
+  projectsCreate: mock((data: unknown): Promise<unknown> =>
+    Promise.resolve({ id: 'proj-new', ...(data as object) }),
   ),
-  projectsUpdate: mock(
-    (id: string, updates: unknown): Promise<unknown> =>
-      Promise.resolve({ id, ...(updates as object) }),
+  projectsUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+    Promise.resolve({ id, ...(updates as object) }),
   ),
   projectsDelete: mock((_id: string): Promise<void> => Promise.resolve()),
-  tasksCreate: mock(
-    (..._args: unknown[]): Promise<unknown> => Promise.resolve({ id: 'task-new', name: 'task' }),
+  tasksCreate: mock((..._args: unknown[]): Promise<unknown> =>
+    Promise.resolve({ id: 'task-new', name: 'task' }),
   ),
 };
 

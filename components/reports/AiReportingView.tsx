@@ -66,10 +66,6 @@ import type { ReportChatMessage, ReportChatSessionSummary } from '../../types';
 import { formatNumber } from '../../utils/numbers';
 import { buildPermission, hasPermission } from '../../utils/permissions';
 import {
-  AiReportingVisualization,
-  AiReportingVisualizationPending,
-} from './AiReportingVisualization';
-import {
   AI_REPORTING_ATTACHMENT_ACCEPT,
   AI_REPORTING_MAX_ATTACHMENT_BYTES,
   AI_REPORTING_MAX_ATTACHMENT_CONTENT_CHARS,
@@ -87,6 +83,10 @@ import {
   type AiReportingSessionGroupKey,
   filterAndGroupAiReportingSessions,
 } from './aiReportingSessions';
+import {
+  AiReportingVisualization,
+  AiReportingVisualizationPending,
+} from './AiReportingVisualization';
 import {
   type AiReportingVisualizationContentBlock,
   type AiReportingVisualization as AiReportingVisualizationDefinition,
@@ -539,8 +539,8 @@ const useAiReportingController = ({
   }
   const isChangingSession = Boolean(
     activeSessionId &&
-      loadedMessagesSessionIdRef.current !== activeSessionId &&
-      !activeAssistantMessageIdRef.current,
+    loadedMessagesSessionIdRef.current !== activeSessionId &&
+    !activeAssistantMessageIdRef.current,
   );
 
   const canSend =

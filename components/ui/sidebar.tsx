@@ -78,7 +78,7 @@ function SidebarProvider({
 
       if (typeof document !== 'undefined') {
         // This sets the cookie to keep the sidebar state.
-        // biome-ignore lint/suspicious/noDocumentCookie: Matches the shadcn sidebar persistence contract.
+        // oxlint-disable-next-line no-restricted-properties -- Matches the shadcn sidebar persistence contract.
         document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`;
       }
     },
@@ -715,6 +715,6 @@ export {
   SidebarRail,
   SidebarSeparator,
   SidebarTrigger,
-  // biome-ignore lint/style/useComponentExportOnlyModules: shadcn exposes this hook with the sidebar primitives.
+  // oxlint-disable-next-line react/only-export-components -- shadcn exposes this hook with the sidebar primitives.
   useSidebar,
 };

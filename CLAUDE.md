@@ -12,9 +12,10 @@ Praetor is an AI-enhanced ERP application for time tracking, project management,
 ```bash
 bun run dev          # Start dev server (port 3000)
 bun run build        # Production build
-bun run lint         # Biome check
+bun run lint         # i18n key check + typecheck + Oxlint + Oxfmt check
 bun run lint:fix     # Auto-fix lint issues
-bun run format       # Biome formatting
+bun run format       # Apply Oxfmt formatting and organize imports
+bun run format:check # Check Oxfmt formatting
 ```
 
 ### Backend (server directory)

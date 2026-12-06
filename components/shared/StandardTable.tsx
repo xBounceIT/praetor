@@ -88,7 +88,6 @@ import { Input } from '../ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
 import { Textarea } from '../ui/textarea';
-import CustomViewModal from './CustomViewModal';
 import {
   type CustomView,
   computeViewApplication,
@@ -111,6 +110,7 @@ import {
   reorderRelative,
   type SortState,
 } from './customViewHelpers';
+import CustomViewModal from './CustomViewModal';
 import Modal from './Modal';
 import {
   ModalBody,
@@ -184,9 +184,9 @@ const getNodeText = (node: ReactNode): string => {
 const isQuickViewActionElement = (element: ReturnType<typeof getElementLike>): boolean =>
   Boolean(
     element &&
-      Object.hasOwn(element.props, 'href') &&
-      typeof element.props.label === 'string' &&
-      typeof element.props.disabledLabel === 'string',
+    Object.hasOwn(element.props, 'href') &&
+    typeof element.props.label === 'string' &&
+    typeof element.props.disabledLabel === 'string',
   );
 
 const findActionNode = (node: ReactNode): ReactNode | null => {

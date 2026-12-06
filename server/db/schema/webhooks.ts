@@ -55,10 +55,16 @@ export const webhooks = pgTable(
     // Encrypted ciphertext when stored (bearer token / basic password / api-key value); callers
     // must `decrypt()` before dispatching. Masked with MASKED_SECRET in API responses.
     authSecret: text('auth_secret').default(''),
-    customHeaders: jsonb('custom_headers').$type<StoredWebhookHeader[]>().default(sql`'[]'::jsonb`),
+    customHeaders: jsonb('custom_headers')
+      .$type<StoredWebhookHeader[]>()
+      .default(sql`'[]'::jsonb`),
     enabled: boolean('enabled').notNull().default(true),
-    createdAt: timestamp('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
-    updatedAt: timestamp('updated_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
+    createdAt: timestamp('created_at')
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
+    updatedAt: timestamp('updated_at')
+      .default(sql`CURRENT_TIMESTAMP`)
+      .notNull(),
   },
   (table) => [
     check(

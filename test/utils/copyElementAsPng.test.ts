@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 
 const pngBlob = new Blob(['png'], { type: 'image/png' });
-const toBlobMock = mock(
-  (_node: HTMLElement, _options?: unknown): Promise<Blob | null> => Promise.resolve(pngBlob),
+const toBlobMock = mock((_node: HTMLElement, _options?: unknown): Promise<Blob | null> =>
+  Promise.resolve(pngBlob),
 );
 
 mock.module('html-to-image', () => ({ toBlob: toBlobMock }));

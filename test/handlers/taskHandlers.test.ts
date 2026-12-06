@@ -3,9 +3,8 @@ import { ApiErrorStub } from '../helpers/apiErrorStub';
 import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 
 const apiMocks = {
-  tasksUpdate: mock(
-    (id: string, updates: unknown): Promise<unknown> =>
-      Promise.resolve({ id, name: 'task', projectId: 'p1', ...(updates as object) }),
+  tasksUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+    Promise.resolve({ id, name: 'task', projectId: 'p1', ...(updates as object) }),
   ),
   entriesBulkDelete: mock((..._args: unknown[]): Promise<void> => Promise.resolve()),
 };
@@ -26,9 +25,8 @@ mock.module('../../services/api', () => ({
 
 clearSpyStateAfterAll();
 
-const { createTaskUpdateQueueState, makeTaskHandlers } = await import(
-  '../../hooks/handlers/taskHandlers'
-);
+const { createTaskUpdateQueueState, makeTaskHandlers } =
+  await import('../../hooks/handlers/taskHandlers');
 
 type TaskLike = {
   id: string;

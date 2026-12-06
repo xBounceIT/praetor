@@ -5,40 +5,36 @@ import { toastMock } from '../helpers/toastMock';
 
 const apiMocks = {
   quotesList: mock((): Promise<unknown[]> => Promise.resolve([])),
-  quotesCreate: mock(
-    (data: unknown): Promise<unknown> => Promise.resolve({ id: 'q-new', ...(data as object) }),
+  quotesCreate: mock((data: unknown): Promise<unknown> =>
+    Promise.resolve({ id: 'q-new', ...(data as object) }),
   ),
-  quotesUpdate: mock(
-    (id: string, updates: unknown): Promise<unknown> =>
-      Promise.resolve({ id, ...(updates as object) }),
+  quotesUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+    Promise.resolve({ id, ...(updates as object) }),
   ),
   quotesDelete: mock((_id: string): Promise<void> => Promise.resolve()),
-  quotesPromote: mock(
-    (_id: string, _candidateId: string): Promise<unknown> =>
-      Promise.resolve({ quote: { id: 'q-1' }, offer: { id: 'of-1' } }),
+  quotesPromote: mock((_id: string, _candidateId: string): Promise<unknown> =>
+    Promise.resolve({ quote: { id: 'q-1' }, offer: { id: 'of-1' } }),
   ),
-  quotesRollbackPromotion: mock(
-    (_id: string): Promise<unknown> => Promise.resolve({ id: 'q-1', status: 'draft' }),
+  quotesRollbackPromotion: mock((_id: string): Promise<unknown> =>
+    Promise.resolve({ id: 'q-1', status: 'draft' }),
   ),
   clientOffersList: mock((): Promise<unknown[]> => Promise.resolve([])),
-  clientOffersCreate: mock(
-    (data: unknown): Promise<unknown> => Promise.resolve({ id: 'of-new', ...(data as object) }),
+  clientOffersCreate: mock((data: unknown): Promise<unknown> =>
+    Promise.resolve({ id: 'of-new', ...(data as object) }),
   ),
-  clientOffersUpdate: mock(
-    (id: string, updates: unknown): Promise<unknown> =>
-      Promise.resolve({ id, ...(updates as object) }),
+  clientOffersUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+    Promise.resolve({ id, ...(updates as object) }),
   ),
-  clientOffersRevertToDraft: mock(
-    (id: string, _reason?: string): Promise<unknown> => Promise.resolve({ id, status: 'draft' }),
+  clientOffersRevertToDraft: mock((id: string, _reason?: string): Promise<unknown> =>
+    Promise.resolve({ id, status: 'draft' }),
   ),
   clientOffersDelete: mock((_id: string): Promise<void> => Promise.resolve()),
   clientsOrdersList: mock((): Promise<unknown[]> => Promise.resolve([])),
-  clientsOrdersCreate: mock(
-    (data: unknown): Promise<unknown> => Promise.resolve({ id: 'order-new', ...(data as object) }),
+  clientsOrdersCreate: mock((data: unknown): Promise<unknown> =>
+    Promise.resolve({ id: 'order-new', ...(data as object) }),
   ),
-  clientsOrdersUpdate: mock(
-    (id: string, updates: unknown): Promise<unknown> =>
-      Promise.resolve({ id, ...(updates as object) }),
+  clientsOrdersUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+    Promise.resolve({ id, ...(updates as object) }),
   ),
   clientsOrdersDelete: mock((_id: string): Promise<void> => Promise.resolve()),
   invoicesList: mock((): Promise<unknown[]> => Promise.resolve([])),

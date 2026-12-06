@@ -42,10 +42,7 @@ export const sanitizeTimeReportFavorite = (
 
   return {
     ...saved,
-    userIds:
-      selectedUsers.length > 0 && selectedUsers.some(Boolean)
-        ? selectedUsers
-        : [visibility.currentUserId],
+    userIds: selectedUsers.some(Boolean) ? selectedUsers : [visibility.currentUserId],
     clientId,
     projectIds,
     task: saved.task && visibleTasks.has(taskIdentity(saved.task)) ? saved.task : null,

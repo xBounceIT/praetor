@@ -1,8 +1,8 @@
 import { and, asc, count, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { type DbExecutor, db, executeRows, runAtomically } from '../db/drizzle.ts';
 import { productCategories } from '../db/schema/productCategories.ts';
-import { productSubcategories } from '../db/schema/productSubcategories.ts';
 import { products } from '../db/schema/products.ts';
+import { productSubcategories } from '../db/schema/productSubcategories.ts';
 import { productTypes } from '../db/schema/productTypes.ts';
 import { suppliers } from '../db/schema/suppliers.ts';
 import type { CostUnit } from '../utils/cost-unit.ts';

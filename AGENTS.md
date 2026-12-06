@@ -17,9 +17,10 @@ bun run typecheck    # Type-check backend and frontend
 bun run test         # Run the full offline suite
 bun run test:rules   # Run the fast backend and frontend utility subset
 bun run test:postgres # Run real DB and HTTP contracts on a migrated disposable local DB
-bun run lint         # i18n key check + typecheck + Biome check
+bun run lint         # i18n key check + typecheck + Oxlint + Oxfmt check
 bun run lint:fix     # Auto-fix lint issues
-bun run format       # Biome formatting
+bun run format       # Apply Oxfmt formatting and organize imports
+bun run format:check # Check Oxfmt formatting
 bun run docs         # Generate OpenAPI and user docs
 ```
 

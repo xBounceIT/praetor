@@ -217,9 +217,9 @@ const enumValuesMatch = (
 ) =>
   Boolean(
     leftValues &&
-      rightValues &&
-      leftValues.length === rightValues.length &&
-      leftValues.every((value, index) => value === rightValues[index]),
+    rightValues &&
+    leftValues.length === rightValues.length &&
+    leftValues.every((value, index) => value === rightValues[index]),
   );
 
 const areFieldsComparable = (leftField: string, rightField: string) => {

@@ -18,7 +18,6 @@ beforeAll(async () => {
   ({ useDocumentCodePreview } = await import('../../hooks/useDocumentCodePreview'));
 });
 
-// biome-ignore lint/style/useComponentExportOnlyModules: Test-only hook probe.
 const PreviewProbe = ({
   moduleId,
   date,

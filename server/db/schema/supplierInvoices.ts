@@ -14,8 +14,8 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { PricingSemanticsVersion } from '../../utils/pricing-semantics.ts';
 import { products } from './products.ts';
-import { supplierSales } from './supplierSales.ts';
 import { suppliers } from './suppliers.ts';
+import { supplierSales } from './supplierSales.ts';
 
 export const supplierInvoices = pgTable(
   'supplier_invoices',

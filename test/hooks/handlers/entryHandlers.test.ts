@@ -4,13 +4,11 @@ import { useMemo } from 'react';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
 
 const apiMocks = {
-  entriesCreate: mock(
-    (data: unknown): Promise<unknown> =>
-      Promise.resolve({ id: 'e-new', createdAt: 1, ...(data as object) }),
+  entriesCreate: mock((data: unknown): Promise<unknown> =>
+    Promise.resolve({ id: 'e-new', createdAt: 1, ...(data as object) }),
   ),
-  entriesUpdate: mock(
-    (id: string, updates: unknown): Promise<unknown> =>
-      Promise.resolve({ id, ...(updates as object) }),
+  entriesUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+    Promise.resolve({ id, ...(updates as object) }),
   ),
   entriesDelete: mock((_id: string): Promise<void> => Promise.resolve()),
 };

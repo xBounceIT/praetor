@@ -10,7 +10,6 @@ import { render } from '../helpers/render';
 installI18nMock();
 
 const UserSettingsDialog = (await import('../../components/UserSettings')).default;
-// biome-ignore lint/style/useComponentExportOnlyModules: Test harness for the controlled dialog.
 const UserSettings = (props: UserSettingsProps) => (
   <UserSettingsDialog {...props} open onOpenChange={() => {}} />
 );

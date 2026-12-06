@@ -7,36 +7,30 @@ type OrderLike = { id: string };
 type InvoiceLike = { id: string };
 
 const apiMocks = {
-  quotesUpdate: mock(
-    (id: string, updates: unknown): Promise<QuoteLike> =>
-      Promise.resolve({ id, status: 'draft', ...(updates as object) }),
+  quotesUpdate: mock((id: string, updates: unknown): Promise<QuoteLike> =>
+    Promise.resolve({ id, status: 'draft', ...(updates as object) }),
   ),
-  quotesCreate: mock(
-    (data: unknown): Promise<QuoteLike> =>
-      Promise.resolve({ id: 'quote-new', status: 'draft', ...(data as object) }),
+  quotesCreate: mock((data: unknown): Promise<QuoteLike> =>
+    Promise.resolve({ id: 'quote-new', status: 'draft', ...(data as object) }),
   ),
   quotesDelete: mock((_id: string): Promise<void> => Promise.resolve()),
   quotesList: mock((): Promise<QuoteLike[]> => Promise.resolve([])),
-  clientOffersUpdate: mock(
-    (id: string, updates: unknown): Promise<OfferLike> =>
-      Promise.resolve({ id, ...(updates as object) }),
+  clientOffersUpdate: mock((id: string, updates: unknown): Promise<OfferLike> =>
+    Promise.resolve({ id, ...(updates as object) }),
   ),
-  clientOffersRevertToDraft: mock(
-    (id: string, _reason?: string): Promise<OfferLike> => Promise.resolve({ id }),
+  clientOffersRevertToDraft: mock((id: string, _reason?: string): Promise<OfferLike> =>
+    Promise.resolve({ id }),
   ),
-  clientOffersCreate: mock(
-    (data: unknown): Promise<OfferLike> =>
-      Promise.resolve({ id: 'offer-new', ...(data as object) }),
+  clientOffersCreate: mock((data: unknown): Promise<OfferLike> =>
+    Promise.resolve({ id: 'offer-new', ...(data as object) }),
   ),
   clientOffersDelete: mock((_id: string): Promise<void> => Promise.resolve()),
   clientOffersList: mock((): Promise<OfferLike[]> => Promise.resolve([])),
-  clientsOrdersUpdate: mock(
-    (id: string, updates: unknown): Promise<OrderLike> =>
-      Promise.resolve({ id, ...(updates as object) }),
+  clientsOrdersUpdate: mock((id: string, updates: unknown): Promise<OrderLike> =>
+    Promise.resolve({ id, ...(updates as object) }),
   ),
-  clientsOrdersCreate: mock(
-    (data: unknown): Promise<OrderLike> =>
-      Promise.resolve({ id: 'order-new', ...(data as object) }),
+  clientsOrdersCreate: mock((data: unknown): Promise<OrderLike> =>
+    Promise.resolve({ id: 'order-new', ...(data as object) }),
   ),
   clientsOrdersDelete: mock((_id: string): Promise<void> => Promise.resolve()),
   clientsOrdersList: mock((): Promise<OrderLike[]> => Promise.resolve([])),

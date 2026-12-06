@@ -2,9 +2,8 @@ import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { buildResponse } from '../helpers/fetchMock';
 
 const originalFetch = globalThis.fetch;
-const fetchMock = mock(
-  async (_input?: unknown, _init?: unknown): Promise<unknown> =>
-    buildResponse({ status: 200, json: () => [] }),
+const fetchMock = mock(async (_input?: unknown, _init?: unknown): Promise<unknown> =>
+  buildResponse({ status: 200, json: () => [] }),
 );
 globalThis.fetch = fetchMock as unknown as typeof fetch;
 

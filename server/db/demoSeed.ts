@@ -1,5 +1,5 @@
-import { drizzle } from 'drizzle-orm/node-postgres';
 import { readFileSync } from 'fs';
+import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PoolClient } from 'pg';
 import { provisionAuthUser, updateDemoAuthPassword } from '../auth/betterAuth.ts';
 import { isValidPassword } from '../auth/config.ts';

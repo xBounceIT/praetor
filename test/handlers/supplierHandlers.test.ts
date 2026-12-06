@@ -3,16 +3,14 @@ import { ApiErrorStub } from '../helpers/apiErrorStub';
 import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 
 const apiMocks = {
-  suppliersCreate: mock(
-    (data: unknown): Promise<unknown> => Promise.resolve({ id: 's-new', ...(data as object) }),
+  suppliersCreate: mock((data: unknown): Promise<unknown> =>
+    Promise.resolve({ id: 's-new', ...(data as object) }),
   ),
-  suppliersCreateBulk: mock(
-    (_data: unknown): Promise<unknown> =>
-      Promise.resolve({ summary: { total: 0, succeeded: 0, failed: 0 }, results: [] }),
+  suppliersCreateBulk: mock((_data: unknown): Promise<unknown> =>
+    Promise.resolve({ summary: { total: 0, succeeded: 0, failed: 0 }, results: [] }),
   ),
-  suppliersUpdate: mock(
-    (id: string, updates: unknown): Promise<unknown> =>
-      Promise.resolve({ id, ...(updates as object) }),
+  suppliersUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+    Promise.resolve({ id, ...(updates as object) }),
   ),
   suppliersDelete: mock((_id: string): Promise<void> => Promise.resolve()),
 };

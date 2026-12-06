@@ -12,7 +12,7 @@ type AssertEqual<T, U> =
       : false
     : false;
 
-const trueValue: true = true;
+const trueValue = true;
 
 // Each test in this file is a pure type-level check: the typed variable assignments
 // below either compile or trigger a `@ts-expect-error`, and `tsc --noEmit` is what

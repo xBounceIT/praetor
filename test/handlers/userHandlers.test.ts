@@ -13,38 +13,34 @@ const apiMocks = {
       email?: string,
     ): Promise<unknown> => Promise.resolve({ id: 'u-new', name, role, email }),
   ),
-  usersUpdate: mock(
-    (id: string, updates: unknown): Promise<unknown> =>
-      Promise.resolve({ id, ...(updates as object) }),
+  usersUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+    Promise.resolve({ id, ...(updates as object) }),
   ),
   usersUpdateRoles: mock(
     (_id: string, _roleIds: string[], primaryRoleId: string): Promise<unknown> =>
       Promise.resolve({ primaryRoleId }),
   ),
   usersDelete: mock((_id: string): Promise<void> => Promise.resolve()),
-  employeesCreate: mock(
-    (data: unknown): Promise<unknown> => Promise.resolve({ id: 'e-new', ...(data as object) }),
+  employeesCreate: mock((data: unknown): Promise<unknown> =>
+    Promise.resolve({ id: 'e-new', ...(data as object) }),
   ),
-  employeesUpdate: mock(
-    (id: string, updates: unknown): Promise<unknown> =>
-      Promise.resolve({ id, ...(updates as object) }),
+  employeesUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+    Promise.resolve({ id, ...(updates as object) }),
   ),
   employeesDelete: mock((_id: string): Promise<void> => Promise.resolve()),
-  rolesCreate: mock(
-    (name: string, permissions: string[]): Promise<unknown> =>
-      Promise.resolve({ id: 'r-new', name, permissions }),
+  rolesCreate: mock((name: string, permissions: string[]): Promise<unknown> =>
+    Promise.resolve({ id: 'r-new', name, permissions }),
   ),
   rolesRename: mock((id: string, name: string): Promise<unknown> => Promise.resolve({ id, name })),
-  rolesUpdatePermissions: mock(
-    (id: string, permissions: string[]): Promise<unknown> => Promise.resolve({ id, permissions }),
+  rolesUpdatePermissions: mock((id: string, permissions: string[]): Promise<unknown> =>
+    Promise.resolve({ id, permissions }),
   ),
   rolesDelete: mock((_id: string): Promise<void> => Promise.resolve()),
-  workUnitsCreate: mock(
-    (data: unknown): Promise<unknown> => Promise.resolve({ id: 'wu-new', ...(data as object) }),
+  workUnitsCreate: mock((data: unknown): Promise<unknown> =>
+    Promise.resolve({ id: 'wu-new', ...(data as object) }),
   ),
-  workUnitsUpdate: mock(
-    (id: string, updates: unknown): Promise<unknown> =>
-      Promise.resolve({ id, ...(updates as object) }),
+  workUnitsUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+    Promise.resolve({ id, ...(updates as object) }),
   ),
   workUnitsDelete: mock((_id: string): Promise<void> => Promise.resolve()),
   workUnitsList: mock((): Promise<unknown[]> => Promise.resolve([])),

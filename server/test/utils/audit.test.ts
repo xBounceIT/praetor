@@ -24,9 +24,8 @@ beforeEach(() => {
 });
 
 // Import after the module mock has been registered so the audit module sees the mocked repo.
-const { getAuditChangedFields, deriveToggleAction, getAuditCounts, logAudit } = await import(
-  '../../utils/audit.ts'
-);
+const { getAuditChangedFields, deriveToggleAction, getAuditCounts, logAudit } =
+  await import('../../utils/audit.ts');
 
 const buildRequest = (overrides: Partial<FastifyRequest> = {}): FastifyRequest =>
   ({

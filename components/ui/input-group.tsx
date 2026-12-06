@@ -7,7 +7,6 @@ import { cn } from '@/lib/utils';
 
 function InputGroup({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    // biome-ignore lint/a11y/useSemanticElements: shadcn uses a div to avoid native fieldset layout offsets.
     <div
       data-slot="input-group"
       role="group"
@@ -59,7 +58,7 @@ function InputGroupAddon({
   ...props
 }: React.ComponentProps<'div'> & VariantProps<typeof inputGroupAddonVariants>) {
   return (
-    // biome-ignore lint/a11y/useSemanticElements: this matches the native shadcn input-group markup.
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The shadcn addon forwards pointer focus to the native input.
     <div
       role="group"
       data-slot="input-group-addon"

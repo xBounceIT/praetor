@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
+import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import type {
   QuoteCommunicationChannel,
   QuoteCommunicationChannelIcon,
@@ -84,12 +85,12 @@ import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge, { type StatusType } from '../shared/StatusBadge';
 import UnitTypeSelector from '../shared/UnitTypeSelector';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
-import { useVersionHistoryDialogOpen, VersionHistoryDialog } from '../shared/VersionHistoryDialog';
-import QuoteCommunicationChannelField from './QuoteCommunicationChannelField';
+import { VersionHistoryDialog } from '../shared/VersionHistoryDialog';
 import {
   DEFAULT_QUOTE_COMMUNICATION_CHANNELS,
   noopQuoteCommunicationChannelMutation,
 } from './quoteCommunicationChannelDefaults';
+import QuoteCommunicationChannelField from './QuoteCommunicationChannelField';
 import SupplierQuoteAttachmentsSection from './SupplierQuoteAttachmentsSection';
 import SupplierQuoteAttachmentsStaging, {
   type StagedSupplierQuoteAttachment,
@@ -1344,10 +1345,11 @@ const SupplierQuoteModal: React.FC<{ controller: SupplierQuotesController }> = (
     bindPreview,
   } = useVersionHistoryDialogOpen(selectedVersionId, controller.handleClearPreview);
   const editingQuoteId = controller.editingQuote?.id;
+  const closeModal = controller.closeModal;
   const dismissModal = useCallback(() => {
     setVersionsDialogOpen(false);
-    controller.closeModal();
-  }, [controller.closeModal, setVersionsDialogOpen]);
+    closeModal();
+  }, [closeModal, setVersionsDialogOpen]);
 
   return (
     <Modal isOpen={controller.isModalOpen} onClose={dismissModal}>

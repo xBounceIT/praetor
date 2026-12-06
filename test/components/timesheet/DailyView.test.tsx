@@ -262,7 +262,9 @@ describe('<DailyView /> RBAC catalog sync', () => {
     fireEvent.change(notesInput, { target: { value: '   ' } });
     expect(submitButton).toBeDisabled();
 
-    fireEvent.submit(document.querySelector('form')!);
+    const form = submitButton.closest('form');
+    if (!form) throw new Error('Expected the log time button to belong to a form.');
+    fireEvent.submit(form);
     expect(onAdd).not.toHaveBeenCalled();
     expect(document.body).not.toHaveTextContent('entry.notesRequired');
 

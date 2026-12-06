@@ -5,21 +5,19 @@ import { toastMock } from '../helpers/toastMock';
 
 const apiMocks = {
   supplierQuotesList: mock((): Promise<unknown[]> => Promise.resolve([])),
-  supplierQuotesCreate: mock(
-    (data: unknown): Promise<unknown> => Promise.resolve({ id: 'sq-new', ...(data as object) }),
+  supplierQuotesCreate: mock((data: unknown): Promise<unknown> =>
+    Promise.resolve({ id: 'sq-new', ...(data as object) }),
   ),
-  supplierQuotesUpdate: mock(
-    (id: string, updates: unknown): Promise<unknown> =>
-      Promise.resolve({ id, ...(updates as object) }),
+  supplierQuotesUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+    Promise.resolve({ id, ...(updates as object) }),
   ),
   supplierQuotesDelete: mock((_id: string): Promise<void> => Promise.resolve()),
   supplierOrdersList: mock((): Promise<unknown[]> => Promise.resolve([])),
-  supplierOrdersCreate: mock(
-    (data: unknown): Promise<unknown> => Promise.resolve({ id: 'so-new', ...(data as object) }),
+  supplierOrdersCreate: mock((data: unknown): Promise<unknown> =>
+    Promise.resolve({ id: 'so-new', ...(data as object) }),
   ),
-  supplierOrdersUpdate: mock(
-    (id: string, updates: unknown): Promise<unknown> =>
-      Promise.resolve({ id, ...(updates as object) }),
+  supplierOrdersUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+    Promise.resolve({ id, ...(updates as object) }),
   ),
   supplierOrdersDelete: mock((_id: string): Promise<void> => Promise.resolve()),
   supplierInvoicesList: mock((): Promise<unknown[]> => Promise.resolve([])),

@@ -781,7 +781,7 @@ export const generateRecurringEntries = async (
     if (iterStart > iterEnd) continue;
 
     for (
-      let cursor = new Date(iterStart);
+      const cursor = new Date(iterStart);
       cursor <= iterEnd;
       cursor.setDate(cursor.getDate() + 1)
     ) {

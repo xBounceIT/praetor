@@ -10,8 +10,12 @@ export const personalAccessTokens = pgTable('personal_access_tokens', {
     .references(() => users.id, { onDelete: 'cascade' }),
   tokenHash: varchar('token_hash', { length: 64 }).notNull().unique(),
   tokenPrefix: varchar('token_prefix', { length: 32 }).notNull(),
-  createdAt: timestamp('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
-  updatedAt: timestamp('updated_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
+  createdAt: timestamp('created_at')
+    .default(sql`CURRENT_TIMESTAMP`)
+    .notNull(),
+  updatedAt: timestamp('updated_at')
+    .default(sql`CURRENT_TIMESTAMP`)
+    .notNull(),
   lastUsedAt: timestamp('last_used_at'),
   // Snapshot of users.token_version at issue time. Auth rejects this PAT if
   // users.token_version has since moved forward (bulk revocation on password

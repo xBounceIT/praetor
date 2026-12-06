@@ -62,6 +62,7 @@ const AttachmentDropzone: React.FC<AttachmentDropzoneProps> = ({
   );
 
   return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The label adds drag-and-drop to the native file input.
     <label
       onDragOver={(event) => {
         event.preventDefault();

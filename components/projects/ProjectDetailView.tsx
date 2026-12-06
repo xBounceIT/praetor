@@ -86,20 +86,20 @@ import ValidatedNumberInput from '../shared/ValidatedNumberInput';
 import DashboardControls from './DashboardControls';
 import DashboardGrid, { DashboardItem } from './DashboardGrid';
 import type { DashboardWidgetDef } from './dashboardLayout';
-import ProjectRules from './ProjectRules';
-import { ProjectStatusInfoTooltip } from './ProjectStatusInfoTooltip';
-import ProjectTasksTable from './ProjectTasksTable';
 import {
   formatProjectOrderId,
   projectClientOptions,
   projectOfferOptions,
   projectOrderOptions,
 } from './projectLinkOptions';
+import ProjectRules from './ProjectRules';
+import { ProjectStatusInfoTooltip } from './ProjectStatusInfoTooltip';
 import {
   getProjectStatusBadgeType,
   getProjectStatusIcon,
   translateProjectStatusOptions,
 } from './projectStatusUi';
+import ProjectTasksTable from './ProjectTasksTable';
 import type { RecurringConfig } from './TaskFormModal';
 import { useDashboardLayout } from './useDashboardLayout';
 
@@ -2566,8 +2566,7 @@ const ProjectCostVsRevenueDashboardItem: React.FC<{ controller: ProjectDetailCon
     budgetChartConfig,
     currency,
   } = controller;
-  const hasEntryTimeline =
-    costOverTime.length > 0 && costOverTime.some((r) => r.cumulativeCost > 0);
+  const hasEntryTimeline = costOverTime.some((r) => r.cumulativeCost > 0);
   const canShowCostArea = canViewCost && hasEntryTimeline;
   const canShowRevenueLine = displayedRevenue > 0;
   const fallbackTimeline =

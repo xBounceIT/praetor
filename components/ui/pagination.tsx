@@ -37,6 +37,7 @@ type PaginationLinkProps = {
 function PaginationLink({ className, isActive, size = 'icon', ...props }: PaginationLinkProps) {
   return (
     <Button asChild variant={isActive ? 'outline' : 'ghost'} size={size} className={className}>
+      {/* oxlint-disable-next-line jsx-a11y/anchor-has-content -- Callers provide children or an accessible label through props. */}
       <a
         aria-current={isActive ? 'page' : undefined}
         data-slot="pagination-link"

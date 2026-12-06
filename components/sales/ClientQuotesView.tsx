@@ -25,6 +25,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
+import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import { ApiError } from '../../services/api/client';
 import { normalizeQuote, normalizeQuoteItem } from '../../services/api/normalizers';
 import type {
@@ -139,15 +140,15 @@ import StatusBadge, { type StatusType } from '../shared/StatusBadge';
 import SupplierQuoteCostHint from '../shared/SupplierQuoteCostHint';
 import UnitTypeSelector from '../shared/UnitTypeSelector';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
-import { useVersionHistoryDialogOpen, VersionHistoryDialog } from '../shared/VersionHistoryDialog';
+import { VersionHistoryDialog } from '../shared/VersionHistoryDialog';
 import ProductSelectOrFallback from './ProductSelectOrFallback';
-import QuoteCommunicationChannelField from './QuoteCommunicationChannelField';
-import { QuoteRevisionsPanel } from './QuoteRevisionsPanel';
-import QuoteVersionsPanel from './QuoteVersionsPanel';
 import {
   DEFAULT_QUOTE_COMMUNICATION_CHANNELS,
   noopQuoteCommunicationChannelMutation,
 } from './quoteCommunicationChannelDefaults';
+import QuoteCommunicationChannelField from './QuoteCommunicationChannelField';
+import { QuoteRevisionsPanel } from './QuoteRevisionsPanel';
+import QuoteVersionsPanel from './QuoteVersionsPanel';
 
 export interface ClientQuotesViewProps {
   quotes: Quote[];
@@ -299,7 +300,7 @@ const getPrimaryCandidateIndex = (quote: Quote, candidates: QuoteCandidate[]) =>
   if (selectedStateIndex >= 0) return selectedStateIndex;
 
   const activeStateIndex = candidates.findIndex((candidate) => candidate.state === 'active');
-  return activeStateIndex >= 0 ? activeStateIndex : 0;
+  return Math.max(activeStateIndex, 0);
 };
 
 const buildDuplicatedClientQuoteDraft = (quote: Quote) => {
@@ -624,7 +625,7 @@ const useClientQuotesController = ({
   const isEditingExpired = Boolean(editingQuote && isQuoteExpired(editingQuote));
   const baseReadOnly = Boolean(
     editingQuote &&
-      (editingQuote.linkedOfferId || editingQuote.status !== 'draft' || isEditingExpired),
+    (editingQuote.linkedOfferId || editingQuote.status !== 'draft' || isEditingExpired),
   );
   const isReadOnly = baseReadOnly || previewVersion !== null;
   // Expired quotes only (offer-style): the expiration DateField stays enabled while the rest of
@@ -632,9 +633,9 @@ const useClientQuotesController = ({
   // no-op submits that wrote needless version snapshots and audit rows.
   const expirationEditableWhileReadOnly = Boolean(
     isEditingExpired &&
-      previewVersion === null &&
-      !editingQuote?.linkedOfferId &&
-      !isTerminalQuoteStatus(editingQuote?.status ?? ''),
+    previewVersion === null &&
+    !editingQuote?.linkedOfferId &&
+    !isTerminalQuoteStatus(editingQuote?.status ?? ''),
   );
 
   const readOnlyReason = editingQuote?.linkedOfferId
@@ -2176,7 +2177,7 @@ const useClientQuotesController = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        // biome-ignore lint/style/noNonNullAssertion: narrowed by truthy guard
+                        // oxlint-disable-next-line typescript/no-non-null-assertion -- narrowed by truthy guard
                         onViewOffer(row.linkedOfferId!);
                       }}
                       aria-label={t('sales:clientQuotes.viewOffer', { defaultValue: 'View offer' })}
