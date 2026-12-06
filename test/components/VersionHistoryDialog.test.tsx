@@ -1,11 +1,9 @@
 import { describe, expect, mock, test } from 'bun:test';
-import { cleanup, render, screen } from '@testing-library/react';
-import { act, useEffect } from 'react';
-import {
-  useVersionHistoryDialogOpen,
-  VersionHistoryDialog,
-} from '../../components/shared/VersionHistoryDialog';
+import { cleanup, render, renderHook, screen } from '@testing-library/react';
+import { act } from 'react';
+import { VersionHistoryDialog } from '../../components/shared/VersionHistoryDialog';
 import { VersionHistoryPanel } from '../../components/shared/VersionHistoryPanel';
+import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 
 const labels = {
   title: 'Revision history',
@@ -91,28 +89,21 @@ describe('<VersionHistoryDialog />', () => {
   test('useVersionHistoryDialogOpen clears version previews and ignores late results after close', () => {
     const onClearVersionPreview = mock(() => {});
     const onPreview = mock(() => {});
-    type DialogOpenApi = ReturnType<typeof useVersionHistoryDialogOpen>;
-    const apiRef: { current: DialogOpenApi | null } = { current: null };
-
-    function Probe({ selectedVersionId }: { selectedVersionId: string | null }) {
-      const value = useVersionHistoryDialogOpen(selectedVersionId, onClearVersionPreview);
-      useEffect(() => {
-        apiRef.current = value;
-      }, [value]);
-      return null;
-    }
-
-    const { rerender } = render(<Probe selectedVersionId="qv-1" />);
-    expect(apiRef.current).not.toBeNull();
+    const initialProps: { selectedVersionId: string | null } = { selectedVersionId: 'qv-1' };
+    const { result, rerender } = renderHook(
+      ({ selectedVersionId }) =>
+        useVersionHistoryDialogOpen(selectedVersionId, onClearVersionPreview),
+      { initialProps },
+    );
 
     act(() => {
-      apiRef.current?.onOpenChange(true);
+      result.current.onOpenChange(true);
     });
-    const guardedPreview = apiRef.current!.bindPreview(onPreview);
+    const guardedPreview = result.current.bindPreview(onPreview);
     expect(onClearVersionPreview).not.toHaveBeenCalled();
 
     act(() => {
-      apiRef.current?.onOpenChange(false);
+      result.current.onOpenChange(false);
     });
     expect(onClearVersionPreview).toHaveBeenCalledTimes(1);
 
@@ -120,18 +111,18 @@ describe('<VersionHistoryDialog />', () => {
     expect(onPreview).not.toHaveBeenCalled();
 
     onClearVersionPreview.mockClear();
-    rerender(<Probe selectedVersionId={null} />);
+    rerender({ selectedVersionId: null });
     act(() => {
-      apiRef.current?.onOpenChange(true);
-      apiRef.current?.onOpenChange(false);
+      result.current.onOpenChange(true);
+      result.current.onOpenChange(false);
     });
     // Revision-only previews leave selectedVersionId null — closing must not clear them.
     expect(onClearVersionPreview).not.toHaveBeenCalled();
 
     act(() => {
-      apiRef.current?.onOpenChange(true);
+      result.current.onOpenChange(true);
     });
-    const openPreview = apiRef.current!.bindPreview(onPreview);
+    const openPreview = result.current.bindPreview(onPreview);
     openPreview({ id: 'live-version' });
     expect(onPreview).toHaveBeenCalledWith({ id: 'live-version' });
     cleanup();

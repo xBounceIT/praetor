@@ -25,6 +25,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
+import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import { ApiError } from '../../services/api/client';
 import { normalizeQuote, normalizeQuoteItem } from '../../services/api/normalizers';
 import type {
@@ -139,7 +140,7 @@ import StatusBadge, { type StatusType } from '../shared/StatusBadge';
 import SupplierQuoteCostHint from '../shared/SupplierQuoteCostHint';
 import UnitTypeSelector from '../shared/UnitTypeSelector';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
-import { useVersionHistoryDialogOpen, VersionHistoryDialog } from '../shared/VersionHistoryDialog';
+import { VersionHistoryDialog } from '../shared/VersionHistoryDialog';
 import ProductSelectOrFallback from './ProductSelectOrFallback';
 import {
   DEFAULT_QUOTE_COMMUNICATION_CHANNELS,
@@ -299,7 +300,7 @@ const getPrimaryCandidateIndex = (quote: Quote, candidates: QuoteCandidate[]) =>
   if (selectedStateIndex >= 0) return selectedStateIndex;
 
   const activeStateIndex = candidates.findIndex((candidate) => candidate.state === 'active');
-  return activeStateIndex >= 0 ? activeStateIndex : 0;
+  return Math.max(activeStateIndex, 0);
 };
 
 const buildDuplicatedClientQuoteDraft = (quote: Quote) => {

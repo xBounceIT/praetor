@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
+import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import type {
   QuoteCommunicationChannel,
   QuoteCommunicationChannelIcon,
@@ -84,7 +85,7 @@ import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge, { type StatusType } from '../shared/StatusBadge';
 import UnitTypeSelector from '../shared/UnitTypeSelector';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
-import { useVersionHistoryDialogOpen, VersionHistoryDialog } from '../shared/VersionHistoryDialog';
+import { VersionHistoryDialog } from '../shared/VersionHistoryDialog';
 import {
   DEFAULT_QUOTE_COMMUNICATION_CHANNELS,
   noopQuoteCommunicationChannelMutation,
