@@ -4,6 +4,7 @@ import {
   INSECURE_DEFAULT_DB_PASSWORDS,
   INSECURE_DEFAULT_DEMO_USER_PASSWORDS,
   INSECURE_DEFAULT_ENCRYPTION_KEYS,
+  LOCAL_BOOTSTRAP_ADMIN_PASSWORD,
   readRequiredNonDefaultEnv,
   validateRequiredNonDefaultEnv,
 } from '../../utils/runtimeConfig.ts';
@@ -35,10 +36,11 @@ describe('runtimeConfig', () => {
     );
   });
 
-  test('maintains the bootstrap admin password denylist with every published legacy default', () => {
+  test('maintains the admin password denylist with every published default', () => {
     expect(INSECURE_DEFAULT_ADMIN_PASSWORDS).toEqual([
       'password',
       'change-me-strong-admin-password',
+      LOCAL_BOOTSTRAP_ADMIN_PASSWORD,
     ]);
   });
 

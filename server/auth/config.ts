@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { readDevelopmentSecret } from '../utils/developmentSecrets.ts';
 import {
   INSECURE_DEFAULT_ADMIN_PASSWORDS,
   isInsecureEnvValue,
@@ -9,6 +10,10 @@ export const AUTH_BASE_PATH = '/api/auth';
 export const AUTH_COOKIE_PREFIX = 'praetor';
 export const MIN_PASSWORD_LENGTH = 12;
 export const MAX_PASSWORD_LENGTH = 128;
+
+// Better Auth's built-in default otherwise meets the length and character checks below.
+const DEFAULT_BETTER_AUTH_SECRET = 'better-auth-secret-12345678901234567890';
+const DEFAULT_LOCAL_AUTH_ORIGIN = 'http://localhost:3000';
 
 export const isValidPassword = (value: unknown): value is string =>
   typeof value === 'string' &&
@@ -21,7 +26,8 @@ export const normalizeLoginEmail = (value: string) => value.trim().toLowerCase()
 export const isValidLoginEmail = (value: string) =>
   value.length <= 254 && z.email().safeParse(value).success;
 
-const isLoopback = (hostname: string) => ['127.0.0.1', 'localhost', '[::1]'].includes(hostname);
+const isLoopback = (hostname: string) =>
+  ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(hostname);
 
 const parseWebUrl = (value: string, allowLoopback: boolean): URL | undefined => {
   try {
@@ -36,6 +42,15 @@ const parseWebUrl = (value: string, allowLoopback: boolean): URL | undefined => 
   } catch {
     return;
   }
+};
+
+export const allowsLocalBootstrapPassword = (env: NodeJS.ProcessEnv = process.env): boolean => {
+  if (env.NODE_ENV !== 'development') return false;
+  // Compose supplies its published host address. Standalone Bun uses the listener address.
+  const bindAddress = env.PRAETOR_COMPOSE_BIND_ADDRESS ?? env.LISTEN_HOST;
+  if (!bindAddress || !isLoopback(bindAddress)) return false;
+  const url = parseWebUrl(env.BETTER_AUTH_URL?.trim() || DEFAULT_LOCAL_AUTH_ORIGIN, true);
+  return !!url && isLoopback(url.hostname);
 };
 
 const providerFields = {
@@ -75,25 +90,33 @@ const providerList = z
   .max(20);
 
 export const readAuthConfig = (env: NodeJS.ProcessEnv = process.env) => {
-  const local = env.NODE_ENV === 'development' || env.NODE_ENV === 'test';
-  const baseURL = parseWebUrl(env.BETTER_AUTH_URL ?? (local ? 'http://localhost:3000' : ''), local);
-  if (!baseURL || baseURL.pathname !== '/' || baseURL.search) {
+  const development = env.NODE_ENV === 'development';
+  const local = development || env.NODE_ENV === 'test';
+  const configuredOrigin = development
+    ? env.BETTER_AUTH_URL?.trim() || undefined
+    : env.BETTER_AUTH_URL;
+  const baseURL = parseWebUrl(configuredOrigin ?? (local ? DEFAULT_LOCAL_AUTH_ORIGIN : ''), local);
+  if (baseURL?.pathname !== '/' || baseURL.search) {
     throw new Error(
       'BETTER_AUTH_URL must be an HTTPS origin, or an HTTP loopback origin in development or tests',
     );
   }
-  const secret =
+  let secret =
     env.BETTER_AUTH_SECRET ??
     (env.NODE_ENV === 'test' ? 'isolated-test-only-better-auth-secret-834163' : '');
   if (
     secret.length < 32 ||
     new Set(secret).size < 12 ||
     secret !== secret.trim() ||
+    secret === DEFAULT_BETTER_AUTH_SECRET ||
     /^(change.me|example|replace.me)/i.test(secret)
   ) {
-    throw new Error(
-      'BETTER_AUTH_SECRET must be a stable, high-entropy secret of at least 32 characters',
-    );
+    if (!development) {
+      throw new Error(
+        'BETTER_AUTH_SECRET must be a stable, high-entropy secret of at least 32 characters',
+      );
+    }
+    secret = readDevelopmentSecret('BETTER_AUTH_SECRET', env);
   }
 
   let source: unknown;

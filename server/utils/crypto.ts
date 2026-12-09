@@ -1,4 +1,9 @@
 import crypto from 'crypto';
+import { readDevelopmentSecret } from './developmentSecrets.ts';
+import {
+  INSECURE_DEFAULT_ENCRYPTION_KEYS,
+  validateRequiredNonDefaultEnv,
+} from './runtimeConfig.ts';
 
 const ALGORITHM = 'aes-256-gcm';
 const ENCRYPTION_FORMAT_VERSION = 'v2';
@@ -27,10 +32,25 @@ let cachedLegacyEncryptionKey: Buffer | null = null;
 
 const getRequiredEncryptionKey = (): string => {
   const key = process.env.ENCRYPTION_KEY;
+  if (
+    process.env.NODE_ENV === 'development' &&
+    validateRequiredNonDefaultEnv('ENCRYPTION_KEY', INSECURE_DEFAULT_ENCRYPTION_KEYS)
+  ) {
+    return readDevelopmentSecret('ENCRYPTION_KEY', process.env);
+  }
   if (!key) {
     throw new Error('ENCRYPTION_KEY environment variable is required');
   }
   return key;
+};
+
+export const assertStartupEncryptionKey = () => {
+  if (process.env.NODE_ENV === 'development') {
+    getRequiredEncryptionKey();
+    return;
+  }
+  const error = validateRequiredNonDefaultEnv('ENCRYPTION_KEY', INSECURE_DEFAULT_ENCRYPTION_KEYS);
+  if (error) throw new Error(error);
 };
 
 const deriveEncryptionKey = (salt: Buffer): Buffer =>
@@ -74,13 +94,9 @@ const HMAC_HKDF_INFO = 'praetor:hmac-token-hashing:v1';
 let cachedHmacKey: Buffer | null = null;
 export function getHmacKey(): Buffer {
   if (cachedHmacKey !== null) return cachedHmacKey;
-  const key = process.env.ENCRYPTION_KEY;
-  if (!key) {
-    throw new Error('ENCRYPTION_KEY environment variable is required');
-  }
   const derived = crypto.hkdfSync(
     'sha256',
-    Buffer.from(key, 'utf8'),
+    Buffer.from(getRequiredEncryptionKey(), 'utf8'),
     Buffer.alloc(0),
     HMAC_HKDF_INFO,
     32,
