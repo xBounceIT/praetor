@@ -12,7 +12,7 @@ import {
 import { assertAuthenticated } from '../utils/auth-assert.ts';
 import { requestHasPermission } from '../utils/permissions.ts';
 
-const PERIOD_PRESETS = [
+export const PERIOD_PRESETS = [
   'today',
   'yesterday',
   'this_week',
@@ -23,8 +23,16 @@ const PERIOD_PRESETS = [
   'last_year',
   'custom',
 ] as const;
-const REPORT_FIELDS = ['user', 'client', 'project', 'task', 'duration', 'note', 'cost'] as const;
-const REPORT_GROUPS = ['date', 'user', 'client', 'project', 'task'] as const;
+export const REPORT_FIELDS = [
+  'user',
+  'client',
+  'project',
+  'task',
+  'duration',
+  'note',
+  'cost',
+] as const;
+export const REPORT_GROUPS = ['date', 'user', 'client', 'project', 'task'] as const;
 
 type PeriodPreset = (typeof PERIOD_PRESETS)[number];
 type ReportField = (typeof REPORT_FIELDS)[number];
@@ -321,9 +329,12 @@ export default async function timeReportRoutes(fastify: FastifyInstance) {
   fastify.post(
     '/generate',
     {
+      config: { readOnlyMcpPost: true },
       schema: {
         tags: ['reports'],
         summary: 'Generate a grouped time entry report',
+        description:
+          'Read-only query. Also accepts read-only MCP tokens with time report view permission.',
         body: definitionBodySchema,
         response: { 200: responseObjectSchema },
       },
@@ -339,9 +350,12 @@ export default async function timeReportRoutes(fastify: FastifyInstance) {
   fastify.post(
     '/export.csv',
     {
+      config: { readOnlyMcpPost: true },
       schema: {
         tags: ['reports'],
         summary: 'Export a complete grouped time entry report as CSV',
+        description:
+          'Read-only CSV export. Also accepts read-only MCP tokens with time report view permission.',
         body: responseObjectSchema,
       },
     },

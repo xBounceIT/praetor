@@ -681,32 +681,22 @@ export const replaceNonTopManagerAssignments = async (
   await executeRows(
     exec,
     sql`WITH incoming_users AS (
-          SELECT unnest(${sql.param(userIds)}::text[]) AS user_id
-        ),
-        previous_users AS (
-          SELECT user_id
-          FROM user_projects
-          WHERE project_id = ${projectId}
-            AND assignment_source != ${TOP_MANAGER_AUTO_ASSIGNMENT_SOURCE}
+          SELECT DISTINCT unnest(${sql.param(userIds)}::text[]) AS user_id
         ),
         removed_users AS (
-          SELECT user_id
-          FROM previous_users
-          EXCEPT
-          SELECT user_id
-          FROM incoming_users
-        ),
-        cleared AS (
           DELETE FROM user_projects
           WHERE project_id = ${projectId}
             AND assignment_source != ${TOP_MANAGER_AUTO_ASSIGNMENT_SOURCE}
-          RETURNING 1
+            AND user_id NOT IN (SELECT user_id FROM incoming_users)
+          RETURNING user_id
         ),
         inserted_project AS (
           INSERT INTO user_projects (user_id, project_id, assignment_source)
           SELECT user_id, ${projectId}, ${MANUAL_ASSIGNMENT_SOURCE}
           FROM incoming_users
-          ON CONFLICT DO NOTHING
+          ON CONFLICT (user_id, project_id) DO UPDATE
+          SET assignment_source = EXCLUDED.assignment_source
+          WHERE user_projects.assignment_source = ${PROJECT_CASCADE_ASSIGNMENT_SOURCE}
           RETURNING 1
         ),
         ensured_client AS (

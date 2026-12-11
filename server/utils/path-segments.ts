@@ -3,6 +3,13 @@ import { requireNonEmptyString } from './validation.ts';
 const PERSISTED_PATH_SEGMENT_MAX_LENGTH = 100;
 const DOT_PATH_SEGMENT_ESCAPE_PREFIX = '~'.repeat(PERSISTED_PATH_SEGMENT_MAX_LENGTH + 1);
 
+/** Match the SPA's opaque document-ID encoding (the SPA and server are bundled separately). */
+export const encodePathSegment = (value: string): string => {
+  const escapedValue =
+    value === '.' || value === '..' ? `${DOT_PATH_SEGMENT_ESCAPE_PREFIX}${value}` : value;
+  return encodeURIComponent(escapedValue);
+};
+
 /**
  * Bound route parameters while allowing a 100-character persisted Unicode identifier to be
  * percent-encoded at its longest practical representation.
