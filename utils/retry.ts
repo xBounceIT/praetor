@@ -2,9 +2,19 @@ import { ApiError } from '../services/api';
 
 export const RETRY_DELAYS_MS: readonly number[] = [500, 1000, 2000];
 
-export const sleep = (ms: number) =>
+export const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener('abort', finish, { once: true });
   });
 
 // Retry on flaky infrastructure (network, 0, 5xx). 4xx/auth are definite
@@ -20,6 +30,7 @@ export const isTransientError = (err: unknown): boolean => {
 export type RetryOptions = {
   delaysMs?: readonly number[];
   isCancelled?: () => boolean;
+  signal?: AbortSignal;
 };
 
 // Returns the function's result, or `null` if the caller cancelled mid-flight.
@@ -30,16 +41,17 @@ export const retryTransient = async <T>(
   options: RetryOptions = {},
 ): Promise<T | null> => {
   const delays = options.delaysMs ?? RETRY_DELAYS_MS;
-  const isCancelled = options.isCancelled ?? (() => false);
+  const isCancelled = () => options.signal?.aborted || options.isCancelled?.();
   let attempt = 0;
   while (true) {
     if (isCancelled()) return null;
     try {
-      return await fn();
+      const result = await fn();
+      return isCancelled() ? null : result;
     } catch (err) {
       if (isCancelled()) return null;
       if (!isTransientError(err) || attempt >= delays.length) throw err;
-      await sleep(delays[attempt]);
+      await sleep(delays[attempt], options.signal);
       attempt += 1;
     }
   }

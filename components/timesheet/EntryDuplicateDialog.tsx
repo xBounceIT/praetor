@@ -30,11 +30,13 @@ export interface EntryDuplicateDialogProps {
   treatSaturdayAsHoliday?: boolean;
 }
 
+const EMPTY_CONFLICT_DATES: string[] = [];
+
 const EntryDuplicateDialog: React.FC<EntryDuplicateDialogProps> = ({
   entry,
   onClose,
   onDuplicate,
-  existingConflictDates = [],
+  existingConflictDates = EMPTY_CONFLICT_DATES,
   startOfWeek = 'Monday',
   treatSaturdayAsHoliday = false,
 }) => (
@@ -79,11 +81,7 @@ const EntryDuplicateDialogContent: React.FC<ContentProps> = ({
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const summary = useMemo(
-    () =>
-      `${entry.clientName} · ${entry.projectName} · ${entry.task} · ${formatDecimal(entry.duration)} h`,
-    [entry.clientName, entry.projectName, entry.task, entry.duration],
-  );
+  const summary = `${entry.clientName} · ${entry.projectName} · ${entry.task} · ${formatDecimal(entry.duration)} h`;
 
   const sameTaskDayCount = useMemo(
     () => countSelectedConflictDates(selectedDates, existingConflictDates),

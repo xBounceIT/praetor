@@ -10,10 +10,10 @@ export const ProjectStatusInfoTooltip: React.FC<{ t: (key: string) => string }> 
     <TooltipTrigger asChild>
       <button
         type="button"
-        className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        className="inline-flex size-4 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         aria-label={t('projects:projects.statusHelpLabel')}
       >
-        <Info className="h-3 w-3" aria-hidden="true" />
+        <Info className="size-3" aria-hidden="true" />
       </button>
     </TooltipTrigger>
     <TooltipContent className="max-w-xs text-xs">

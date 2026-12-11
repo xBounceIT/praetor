@@ -401,7 +401,11 @@ describe('<Modal />', () => {
     const HookingChild = () => {
       const [count, setCount] = useState(0);
       return (
-        <button type="button" data-testid="hookful" onClick={() => setCount(count + 1)}>
+        <button
+          type="button"
+          data-testid="hookful"
+          onClick={() => setCount((previous) => previous + 1)}
+        >
           count: {count}
         </button>
       );

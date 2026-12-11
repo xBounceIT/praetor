@@ -1,4 +1,5 @@
 import {
+  type Table as TanStackTable,
   type ColumnDef,
   type ColumnFiltersState,
   type ColumnOrderState,
@@ -543,6 +544,11 @@ const sanitizeColumnWidths = (
 
 const FONT_SIZES = ['xs', 'sm', 'base'] as const;
 type FontSize = (typeof FONT_SIZES)[number];
+const FONT_SIZE_CLASSES: Record<FontSize, string> = {
+  xs: 'text-xs',
+  sm: 'text-sm',
+  base: 'text-base',
+};
 const DEFAULT_FONT_SIZE: FontSize = 'sm';
 const FONT_SIZE_STORAGE_KEY = 'praetor_table_fontsize';
 const FONT_SIZE_CHANGE_EVENT = 'praetor:table-font-size-change';
@@ -1024,16 +1030,27 @@ const createInitialTableViewState = <T,>({
   columns,
   initialFilterState,
   suppressSavedView,
-  skipSavedView,
+  showConfigurationControls,
   isServerBacked,
 }: {
   title: string;
   columns: Column<T>[] | undefined;
   initialFilterState: Record<string, string[]> | undefined;
   suppressSavedView: boolean;
-  skipSavedView: boolean;
+  showConfigurationControls: boolean;
   isServerBacked: boolean;
 }): TableViewState => {
+  // A programmatic filter (a quick-view deep link or a cross-view "view X"
+  // navigation) must win over a persisted saved view, which would otherwise
+  // overwrite the filter — and its hidden columns / sort would persist — once
+  // views hydrate after mount. Since the prop identity never changes, the sync
+  // effect wouldn't re-apply it. So skip hydrating the saved active view when a
+  // non-empty `initialFilterState` is present OR the caller forces deep-link mode
+  // (`suppressSavedView`) because its filter value resolves asynchronously.
+  const skipSavedView =
+    suppressSavedView ||
+    !showConfigurationControls ||
+    (initialFilterState != null && Object.keys(initialFilterState).length > 0);
   const activeViewId = readStoredActiveViewId(title, skipSavedView);
   const baseState: TableViewState = {
     sortState: null,
@@ -1186,24 +1203,13 @@ const useStandardTableController = <T extends object>({
   const manualColumnOrderBaselineRef = useRef<ColumnOrderState | null>(null);
   const manualHiddenColIdsBaselineRef = useRef<Set<string> | null>(null);
 
-  // A programmatic filter (a quick-view deep link or a cross-view "view X"
-  // navigation) must win over a persisted saved view, which would otherwise
-  // overwrite the filter — and its hidden columns / sort would persist — once
-  // views hydrate after mount. Since the prop identity never changes, the sync
-  // effect wouldn't re-apply it. So skip hydrating the saved active view when a
-  // non-empty `initialFilterState` is present OR the caller forces deep-link mode
-  // (`suppressSavedView`) because its filter value resolves asynchronously.
-  const skipSavedView =
-    suppressSavedView ||
-    !showConfigurationControls ||
-    (initialFilterState != null && Object.keys(initialFilterState).length > 0);
   const [tableViewState, dispatchTableView] = useReducer(tableViewReducer, null, () =>
     createInitialTableViewState({
       title: storageIdentity,
       columns,
       initialFilterState,
       suppressSavedView,
-      skipSavedView,
+      showConfigurationControls,
       isServerBacked,
     }),
   );
@@ -1251,10 +1257,13 @@ const useStandardTableController = <T extends object>({
     pasteError,
     filterSearchByColumnId,
   } = tableUiState;
-  const rowsPerPage =
-    (rowsPerPageOverride?.key === rowsKey ? rowsPerPageOverride.value : savedRowsPerPage) ??
-    preferredRowsPerPage ??
-    defaultRowsPerPage;
+  const rowsPerPage = resolveRowsPerPage({
+    rowsPerPageOverride,
+    rowsKey,
+    savedRowsPerPage,
+    preferredRowsPerPage,
+    defaultRowsPerPage,
+  });
   const setCurrentPage = useCallback(
     (update: StateUpdate<number>) => setTableUiField('currentPage', update),
     [setTableUiField],
@@ -1469,13 +1478,12 @@ const useStandardTableController = <T extends object>({
   const loadAbortRef = useRef<AbortController | null>(null);
   // Bumped each time the user retries; re-runs the load effect.
   const [viewsReloadToken, reloadViews] = useReducer((token: number) => token + 1, 0);
-  const viewsLoadKey =
-    isServerBacked && viewKey ? `${viewKey}|${viewsReloadToken}` : 'local-storage';
+  const viewsLoadKey = viewKey ? `${viewKey}|${viewsReloadToken}` : 'local-storage';
   const [loadedViewsKey, setLoadedViewsKey] = useState(viewsLoadKey);
 
   if (loadedViewsKey !== viewsLoadKey) {
     setLoadedViewsKey(viewsLoadKey);
-    setViewsLoading(Boolean(isServerBacked && viewKey));
+    setViewsLoading(Boolean(viewKey));
     setViewsLoadFailed(false);
   }
 
@@ -1814,14 +1822,14 @@ const useStandardTableController = <T extends object>({
     () => normalizeColumnOrder(columnOrder, reorderableColumnIdSet),
     [columnOrder, reorderableColumnIdSet],
   );
-  const normalizedManualColumnOrderBaseline = manualColumnOrderBaselineRef.current
-    ? normalizeColumnOrder(manualColumnOrderBaselineRef.current, reorderableColumnIdSet)
-    : null;
-  const showSaveColumnLayoutTip =
-    (normalizedManualColumnOrderBaseline !== null &&
-      !columnOrdersEqual(normalizedColumnOrder, normalizedManualColumnOrderBaseline)) ||
-    (manualHiddenColIdsBaselineRef.current !== null &&
-      !setMembershipEqual(hiddenColIds, manualHiddenColIdsBaselineRef.current, gearColumnIdSet));
+  const showSaveColumnLayoutTip = hasUnsavedColumnLayout({
+    orderBaseline: manualColumnOrderBaselineRef.current,
+    reorderableColumnIdSet,
+    normalizedColumnOrder,
+    hiddenBaseline: manualHiddenColIdsBaselineRef.current,
+    hiddenColIds,
+    gearColumnIdSet,
+  });
 
   const modalColumns = useMemo(
     () =>
@@ -1901,7 +1909,7 @@ const useStandardTableController = <T extends object>({
         }).hiddenColIds
       : [];
 
-  const fontSizeClass = fontSize === 'xs' ? 'text-xs' : fontSize === 'sm' ? 'text-sm' : 'text-base';
+  const fontSizeClass = FONT_SIZE_CLASSES[fontSize];
 
   // Persist the clamped column widths whenever they change. The table renders from
   // `clampedColumnSizing` (a memo derived from the raw sizing state), and `onColumnSizingChange`
@@ -1939,6 +1947,10 @@ const useStandardTableController = <T extends object>({
     return m;
   }, [columns, getColId]);
 
+  const legacyFilterIds = useMemo(
+    () => new Map((columns ?? []).map((column) => [column, new Set(column.legacyFilterColumnIds)])),
+    [columns],
+  );
   const matchesFilter = useCallback(
     (row: T, col: Column<T>, values: string[]) => {
       if (values.length === 0) return true;
@@ -1948,7 +1960,7 @@ const useStandardTableController = <T extends object>({
         if (!legacy) return formatted === value.toLowerCase();
         return (
           col.legacyFilterAccessorFn &&
-          col.legacyFilterColumnIds?.includes(legacy.legacyColumnId) &&
+          legacyFilterIds.get(col)?.has(legacy.legacyColumnId) &&
           formatForFilter(
             col.legacyFilterAccessorFn(row, legacy.legacyColumnId),
             col,
@@ -1956,7 +1968,7 @@ const useStandardTableController = <T extends object>({
         );
       });
     },
-    [formatForFilter, getValue],
+    [formatForFilter, getValue, legacyFilterIds],
   );
 
   const rowsMatchingParents = useCallback(
@@ -2248,9 +2260,13 @@ const useStandardTableController = <T extends object>({
     [clampColumnSizing, setColumnSizing, tanStackColumns],
   );
 
+  const tableRows = useMemo(
+    () => (shouldRenderTable ? (data ?? []) : []),
+    [data, shouldRenderTable],
+  );
   const table = useTable({
     features: standardTableFeatures,
-    data: shouldRenderTable ? (data ?? []) : [],
+    data: tableRows,
     columns: tanStackColumns,
     getRowId,
     onSortingChange,
@@ -2274,13 +2290,13 @@ const useStandardTableController = <T extends object>({
 
   const visibleColumns = table
     .getVisibleLeafColumns()
-    .map((column) => colsById.get(column.id))
-    .filter((column): column is Column<T> => column !== undefined);
-  const processedRows = shouldRenderTable ? table.getPrePaginatedRowModel().rows : [];
-  const totalItems = externalTotalCount ?? (shouldRenderTable ? processedRows.length : 0);
-  const totalPages = shouldRenderTable ? table.getPageCount() : Math.ceil(totalItems / rowsPerPage);
-  const paginatedRows = shouldRenderTable ? table.getRowModel().rows : [];
-
+    .flatMap((column) => colsById.get(column.id) ?? []);
+  const { processedRows, paginatedRows, totalItems, totalPages } = getTablePagination(
+    table,
+    shouldRenderTable,
+    externalTotalCount,
+    rowsPerPage,
+  );
   useEffect(() => {
     const nextDataLength = data?.length ?? 0;
     const previousDataLength = previousDataLengthRef.current;
@@ -2296,36 +2312,19 @@ const useStandardTableController = <T extends object>({
     }
   }, [autoRevealNewRows, data, rowsPerPage, setCurrentPage, table]);
 
-  const hasTrailingActionColumn =
-    visibleColumns.length > 0 && isRowActionColumn(visibleColumns[visibleColumns.length - 1]);
-  const visibleDataColumnCount = visibleColumns.filter((col) => !isRowActionColumn(col)).length;
-  const shouldAnchorTrailingActionColumn = hasTrailingActionColumn && visibleDataColumnCount > 1;
+  const { shouldAnchorTrailingActionColumn, hasTrailingSpacer, tableStretches, bodyColSpan } =
+    getTrailingColumnLayout(visibleColumns, shouldRenderTable);
   const fixedTableWidth = useMemo(() => {
     if (!usesFixedTableLayout) return undefined;
     return table.getTotalSize();
   }, [table, usesFixedTableLayout]);
 
-  // When there's no anchored trailing action column, append an auto-width spacer cell after the
-  // last data column so the table stretches to fill its container instead of leaving dead space,
-  // while every real column keeps its concrete width (and its resize handle keeps working).
-  const hasTrailingSpacer =
-    shouldRenderTable && !shouldAnchorTrailingActionColumn && visibleColumns.length > 0;
-  const tableStretches = shouldAnchorTrailingActionColumn || hasTrailingSpacer;
-  const bodyColSpan = Math.max(
-    visibleColumns.length +
-      (shouldAnchorTrailingActionColumn ? 1 : 0) +
-      (hasTrailingSpacer ? 1 : 0),
-    1,
-  );
   const normalizedMinBodyRows = Math.max(0, minBodyRows);
   const paddingRowCount = Math.max(0, normalizedMinBodyRows - paginatedRows.length);
   const emptyStateMinHeightPx = normalizedMinBodyRows * BODY_ROW_HEIGHT_PX;
 
-  if (totalPages === 0) {
-    if (currentPage !== 1) setCurrentPage(1);
-  } else if (currentPage > totalPages) {
-    setCurrentPage(totalPages);
-  }
+  const availablePage = totalPages === 0 ? 1 : Math.min(currentPage, totalPages);
+  if (availablePage !== currentPage) setCurrentPage(availablePage);
 
   // Pre-computed once per data/columns change so each filter popup open is O(1)
   // instead of re-scanning the full dataset on every header re-render.
@@ -3796,6 +3795,25 @@ const StandardTableHeaderRows = <T extends object>({
   </TableHeader>
 );
 
+function getCellLayout<T>(col: Column<T>, index: number, count: number) {
+  const isActionColumn = isTableActionColumn(col);
+  const isStickyRightColumn = col.sticky === 'right' || isActionColumn;
+  const isLastColumn = index === count - 1;
+  const align = col.align ?? (index === 0 ? 'left' : isLastColumn ? 'right' : undefined);
+  const alignClass = align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : '';
+  const paddingClass = isActionColumn ? 'px-2' : isLastColumn ? 'pl-3 pr-2' : 'px-3';
+  const stickyBorderClass = isActionColumn
+    ? STICKY_ACTION_COLUMN_SEPARATOR_CLASS
+    : 'border-l border-border';
+  return { isActionColumn, isStickyRightColumn, paddingClass, alignClass, stickyBorderClass };
+}
+
+const columnDropClasses = {
+  before:
+    'before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-30 before:w-0.5 before:bg-primary',
+  after:
+    'after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:z-30 after:w-0.5 after:bg-primary',
+};
 const StandardTableHeaderCell = <T extends object>({
   controller,
   header,
@@ -3810,7 +3828,6 @@ const StandardTableHeaderCell = <T extends object>({
   const {
     colsById,
     getColId,
-    isRowActionColumn,
     shouldAnchorTrailingActionColumn,
     hasTrailingSpacer,
     getColumnMinWidth,
@@ -3829,28 +3846,12 @@ const StandardTableHeaderCell = <T extends object>({
   const col = colsById.get(header.column.id);
   if (!col) return null;
   const colId = getColId(col);
-  const isActionColumn = isRowActionColumn(col);
+  const { isActionColumn, isStickyRightColumn, paddingClass, alignClass, stickyBorderClass } =
+    getCellLayout(col, colIdx, headerCount);
   const isReorderableColumn = isTableReorderableColumn(col);
-  const isStickyRightColumn = col.sticky === 'right' || isActionColumn;
-  const isFirstColumn = colIdx === 0;
-  const isLastColumn = colIdx === headerCount - 1;
-  const isBeforeActionSpacer =
-    shouldAnchorTrailingActionColumn && !isActionColumn && colIdx === headerCount - 2;
-  const isBeforeTrailingSpacer = hasTrailingSpacer && colIdx === headerCount - 1;
-  const effectiveAlign =
-    isActionColumn && !col.inlineActions
-      ? 'center'
-      : (col.align ?? (isFirstColumn ? 'left' : isLastColumn ? 'right' : undefined));
   const minColumnWidth = getColumnMinWidth(col);
   const colWidth = Math.max(header.getSize(), minColumnWidth);
   const sorted = header.column.getIsSorted();
-  const isResizing = header.column.getIsResizing();
-  const stickyBorderClass = isStickyRightColumn
-    ? isActionColumn
-      ? STICKY_ACTION_COLUMN_SEPARATOR_CLASS
-      : 'border-l border-border'
-    : '';
-  const resizeHandler = header.getResizeHandler();
   const dropPosition =
     columnDropTarget?.columnId === colId && draggingColumnId !== colId
       ? columnDropTarget.position
@@ -3903,18 +3904,8 @@ const StandardTableHeaderCell = <T extends object>({
           clearColumnDragState();
         }}
         className={`relative group h-10 border-border ${
-          isActionColumn ? 'px-2' : isLastColumn ? 'pl-3 pr-2' : 'px-3'
-        } whitespace-nowrap ${dropPosition === 'before' ? 'before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-30 before:w-0.5 before:bg-primary' : ''} ${
-          dropPosition === 'after'
-            ? 'after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:z-30 after:w-0.5 after:bg-primary'
-            : ''
-        } ${
-          effectiveAlign === 'right'
-            ? 'text-right'
-            : effectiveAlign === 'center'
-              ? 'text-center'
-              : ''
-        } ${
+          paddingClass
+        } whitespace-nowrap ${dropPosition ? columnDropClasses[dropPosition] : ''} ${isActionColumn && !col.inlineActions ? 'text-center' : alignClass} ${
           isStickyRightColumn ? `sticky right-0 z-20 bg-background ${stickyBorderClass}` : ''
         } ${col.headerClassName || ''}`}
       >
@@ -3934,35 +3925,15 @@ const StandardTableHeaderCell = <T extends object>({
             onResetPage={resetFilterPage}
           />
         )}
-        {header.column.getCanResize() && (
-          <button
-            type="button"
-            aria-label="Resize column"
-            className="absolute top-0 right-0 z-10 flex h-full w-2 cursor-col-resize touch-none select-none items-center justify-end border-0 bg-transparent p-0"
-            data-column-resize-handle={colId}
-            onMouseDown={(event) => {
-              event.stopPropagation();
-              resizeHandler(event);
-            }}
-            onTouchStart={(event) => {
-              event.stopPropagation();
-              resizeHandler(event);
-            }}
-            onClick={(event) => event.stopPropagation()}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            <span
-              data-column-resize-line={colId}
-              className={`h-5 w-px rounded-full transition-colors ${
-                isBeforeActionSpacer || isBeforeTrailingSpacer
-                  ? 'bg-transparent'
-                  : isResizing
-                    ? 'bg-primary'
-                    : 'bg-border group-hover:bg-primary/40'
-              }`}
-            />
-          </button>
-        )}
+        <ColumnResizeHandle
+          header={header}
+          colId={colId}
+          colIdx={colIdx}
+          headerCount={headerCount}
+          shouldAnchorTrailingActionColumn={shouldAnchorTrailingActionColumn}
+          isActionColumn={isActionColumn}
+          hasTrailingSpacer={hasTrailingSpacer}
+        />
       </TableHead>
     </Fragment>
   );
@@ -4330,7 +4301,6 @@ const StandardTableDataCell = <T extends object>({
   const {
     t,
     colsById,
-    isRowActionColumn,
     shouldAnchorTrailingActionColumn,
     getColumnMinWidth,
     renderActionMenuItems,
@@ -4339,19 +4309,11 @@ const StandardTableDataCell = <T extends object>({
   const colId = cell.column.id;
   const col = colsById.get(colId);
   if (!col) return null;
-  const isActionColumn = isRowActionColumn(col);
+  const { isActionColumn, isStickyRightColumn, paddingClass, alignClass, stickyBorderClass } =
+    getCellLayout(col, colIdx, visibleCellCount);
   const usesActionMenu = isActionColumn && !col.inlineActions;
-  const isStickyRightColumn = col.sticky === 'right' || isActionColumn;
-  const isFirstColumn = colIdx === 0;
-  const isLastColumn = colIdx === visibleCellCount - 1;
-  const effectiveAlign = col.align ?? (isFirstColumn ? 'left' : isLastColumn ? 'right' : undefined);
   const minColumnWidth = getColumnMinWidth(col);
   const colWidth = Math.max(cell.column.getSize(), minColumnWidth);
-  const stickyBorderClass = isStickyRightColumn
-    ? isActionColumn
-      ? STICKY_ACTION_COLUMN_SEPARATOR_CLASS
-      : 'border-l border-border'
-    : '';
   const rawValue = cell.getValue() as T[keyof T] | string | number | boolean | null | undefined;
   const cellContent =
     isActionColumn && cell.id === rowActionCellId
@@ -4376,7 +4338,7 @@ const StandardTableDataCell = <T extends object>({
           col.onCellDoubleClick?.(row);
         }}
         style={{ width: colWidth, minWidth: minColumnWidth }}
-        className={`${isActionColumn ? 'px-2' : isLastColumn ? 'pl-3 pr-2' : 'px-3'} py-2 whitespace-nowrap ${
+        className={`${paddingClass} py-2 whitespace-nowrap ${
           !isActionColumn
             ? 'standard-table-value-cell max-w-0 overflow-hidden text-ellipsis font-normal'
             : ''
@@ -4385,13 +4347,7 @@ const StandardTableDataCell = <T extends object>({
             ? 'w-auto text-center'
             : isStickyRightColumn
               ? 'w-auto text-right'
-              : `align-middle ${
-                  effectiveAlign === 'right'
-                    ? 'text-right'
-                    : effectiveAlign === 'center'
-                      ? 'text-center'
-                      : ''
-                }`
+              : `align-middle ${alignClass}`
         } ${
           isStickyRightColumn
             ? `sticky right-0 z-20 bg-background transition-colors ${stickyBorderClass}`
@@ -4399,40 +4355,14 @@ const StandardTableDataCell = <T extends object>({
         } ${col.className || ''}`}
       >
         {usesActionMenu ? (
-          hasRowActions ? (
-            <DropdownMenu
-              open={isActionMenuOpen}
-              onOpenChange={(open) => setOpenActionMenuRowId(open ? tableRowId : null)}
-            >
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={t('table.rowActions')}
-                  onClick={(event) => event.stopPropagation()}
-                  className="rounded-lg"
-                >
-                  <Ellipsis aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              {isActionMenuOpen && (
-                <StandardTableDropdownMenuContent
-                  align="end"
-                  data-standard-table-action-menu="true"
-                  className={ACTION_MENU_CONTENT_CLASSNAME}
-                  onClick={(event) => event.stopPropagation()}
-                  onDoubleClick={(event) => event.stopPropagation()}
-                >
-                  <div className={ACTION_MENU_ITEMS_CLASSNAME}>
-                    {renderActionMenuItems(cellContent, DropdownMenuItem)}
-                  </div>
-                </StandardTableDropdownMenuContent>
-              )}
-            </DropdownMenu>
-          ) : typeof cellContent === 'string' ? (
-            <span className="text-muted-foreground">{cellContent}</span>
-          ) : null
+          <TableRowActions
+            hasRowActions={hasRowActions}
+            content={cellContent}
+            label={t('table.rowActions')}
+            isActionMenuOpen={isActionMenuOpen}
+            onOpenChange={(open) => setOpenActionMenuRowId(open ? tableRowId : null)}
+            renderItems={() => renderActionMenuItems(cellContent, DropdownMenuItem)}
+          />
         ) : (
           cellContent
         )}
@@ -4606,3 +4536,183 @@ const StandardTablePasteViewModal = <T extends object>({
 };
 
 export default StandardTable;
+
+function resolveRowsPerPage({
+  rowsPerPageOverride,
+  rowsKey,
+  savedRowsPerPage,
+  preferredRowsPerPage,
+  defaultRowsPerPage,
+}: {
+  rowsPerPageOverride: { key: string; value: TablePageSize } | null;
+  rowsKey: string;
+  savedRowsPerPage: number | null;
+  preferredRowsPerPage: number | null;
+  defaultRowsPerPage: number;
+}) {
+  return (
+    (rowsPerPageOverride?.key === rowsKey ? rowsPerPageOverride.value : savedRowsPerPage) ??
+    preferredRowsPerPage ??
+    defaultRowsPerPage
+  );
+}
+
+function hasUnsavedColumnLayout({
+  orderBaseline,
+  reorderableColumnIdSet,
+  normalizedColumnOrder,
+  hiddenBaseline,
+  hiddenColIds,
+  gearColumnIdSet,
+}: {
+  orderBaseline: ColumnOrderState | null;
+  reorderableColumnIdSet: Set<string>;
+  normalizedColumnOrder: string[];
+  hiddenBaseline: Set<string> | null;
+  hiddenColIds: Set<string>;
+  gearColumnIdSet: Set<string>;
+}) {
+  const normalizedManualColumnOrderBaseline = orderBaseline
+    ? normalizeColumnOrder(orderBaseline, reorderableColumnIdSet)
+    : null;
+  const showSaveColumnLayoutTip =
+    (normalizedManualColumnOrderBaseline !== null &&
+      !columnOrdersEqual(normalizedColumnOrder, normalizedManualColumnOrderBaseline)) ||
+    (hiddenBaseline !== null && !setMembershipEqual(hiddenColIds, hiddenBaseline, gearColumnIdSet));
+  return showSaveColumnLayoutTip;
+}
+
+function getTablePagination<T extends object>(
+  table: TanStackTable<StandardTableFeatures, T>,
+  shouldRenderTable: boolean,
+  externalTotalCount: number | undefined,
+  rowsPerPage: number,
+) {
+  const processedRows = shouldRenderTable ? table.getPrePaginatedRowModel().rows : [];
+  const totalItems = externalTotalCount ?? processedRows.length;
+  const totalPages = shouldRenderTable ? table.getPageCount() : Math.ceil(totalItems / rowsPerPage);
+  const paginatedRows = shouldRenderTable ? table.getRowModel().rows : [];
+  return { processedRows, totalItems, totalPages, paginatedRows };
+}
+
+function getTrailingColumnLayout<T>(visibleColumns: Column<T>[], shouldRenderTable: boolean) {
+  const hasTrailingActionColumn =
+    visibleColumns.length > 0 && isTableActionColumn(visibleColumns[visibleColumns.length - 1]);
+  const visibleDataColumnCount = visibleColumns.filter((col) => !isTableActionColumn(col)).length;
+  const shouldAnchorTrailingActionColumn = hasTrailingActionColumn && visibleDataColumnCount > 1;
+  // When there's no anchored trailing action column, append an auto-width spacer cell after the
+  // last data column so the table stretches to fill its container instead of leaving dead space,
+  // while every real column keeps its concrete width (and its resize handle keeps working).
+  const hasTrailingSpacer =
+    shouldRenderTable && !shouldAnchorTrailingActionColumn && visibleColumns.length > 0;
+  const tableStretches = shouldAnchorTrailingActionColumn || hasTrailingSpacer;
+  const bodyColSpan = Math.max(
+    visibleColumns.length +
+      (shouldAnchorTrailingActionColumn ? 1 : 0) +
+      (hasTrailingSpacer ? 1 : 0),
+    1,
+  );
+  return { shouldAnchorTrailingActionColumn, hasTrailingSpacer, tableStretches, bodyColSpan };
+}
+
+function TableRowActions({
+  hasRowActions,
+  content,
+  label,
+  isActionMenuOpen,
+  onOpenChange,
+  renderItems,
+}: {
+  hasRowActions: boolean;
+  content: ReactNode;
+  label: string;
+  isActionMenuOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  renderItems: () => ReactNode;
+}) {
+  if (!hasRowActions)
+    return typeof content === 'string' ? (
+      <span className="text-muted-foreground">{content}</span>
+    ) : null;
+  return (
+    <DropdownMenu open={isActionMenuOpen} onOpenChange={(open) => onOpenChange(open)}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label={label}
+          onClick={(event) => event.stopPropagation()}
+          className="rounded-lg"
+        >
+          <Ellipsis aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      {isActionMenuOpen && (
+        <StandardTableDropdownMenuContent
+          align="end"
+          data-standard-table-action-menu="true"
+          className={ACTION_MENU_CONTENT_CLASSNAME}
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          <div className={ACTION_MENU_ITEMS_CLASSNAME}>{renderItems()}</div>
+        </StandardTableDropdownMenuContent>
+      )}
+    </DropdownMenu>
+  );
+}
+
+function ColumnResizeHandle<T extends object>({
+  header,
+  colId,
+  colIdx,
+  headerCount,
+  shouldAnchorTrailingActionColumn,
+  isActionColumn,
+  hasTrailingSpacer,
+}: {
+  header: StandardTableHeaderInstance<T>;
+  colId: string;
+  colIdx: number;
+  headerCount: number;
+  shouldAnchorTrailingActionColumn: boolean;
+  isActionColumn: boolean;
+  hasTrailingSpacer: boolean;
+}) {
+  if (!header.column.getCanResize()) return null;
+  const isResizing = header.column.getIsResizing();
+  const resizeHandler = header.getResizeHandler();
+  const isBeforeActionSpacer =
+    shouldAnchorTrailingActionColumn && !isActionColumn && colIdx === headerCount - 2;
+  const isBeforeTrailingSpacer = hasTrailingSpacer && colIdx === headerCount - 1;
+  return (
+    <button
+      type="button"
+      aria-label="Resize column"
+      className="absolute top-0 right-0 z-10 flex h-full w-2 cursor-col-resize touch-none select-none items-center justify-end border-0 bg-transparent p-0"
+      data-column-resize-handle={colId}
+      onMouseDown={(event) => {
+        event.stopPropagation();
+        resizeHandler(event);
+      }}
+      onTouchStart={(event) => {
+        event.stopPropagation();
+        resizeHandler(event);
+      }}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <span
+        data-column-resize-line={colId}
+        className={`h-5 w-px rounded-full transition-colors ${
+          isBeforeActionSpacer || isBeforeTrailingSpacer
+            ? 'bg-transparent'
+            : isResizing
+              ? 'bg-primary'
+              : 'bg-border group-hover:bg-primary/40'
+        }`}
+      />
+    </button>
+  );
+}

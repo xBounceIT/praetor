@@ -3,7 +3,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PoolClient } from 'pg';
 import { provisionAuthUser, updateDemoAuthPassword } from '../auth/betterAuth.ts';
 import { isValidPassword } from '../auth/config.ts';
-import { getLoginEmail, updateLoginEmail } from '../repositories/authRepo.ts';
+import { updateLoginEmail } from '../repositories/authRepo.ts';
 import { OWN_COMPANY_CLIENT_ID } from '../repositories/clientsRepo.ts';
 import * as userAssignmentsRepo from '../repositories/userAssignmentsRepo.ts';
 import { createChildLogger, serializeError } from '../utils/logger.ts';
@@ -483,6 +483,20 @@ export const insertCompatibilityDefaults = async (
   incrementCount(counts, 'tasks', tasksResult.rowCount ?? 0);
 };
 
+const refreshDemoLogin = async (
+  { id, name, email }: (typeof DEMO_LOGIN_USERS)[number],
+  existingLoginIds: ReadonlySet<string>,
+  password: string,
+  exec: DbExecutor,
+) => {
+  if (existingLoginIds.has(id)) {
+    await updateLoginEmail(id, email, exec);
+    await updateDemoAuthPassword(id, password, exec);
+  } else {
+    await provisionAuthUser({ id, email, name, password }, exec);
+  }
+};
+
 const insertDemoUsersAndSettings = async (
   client: PoolClient,
   counts: Record<string, number>,
@@ -566,14 +580,16 @@ const insertDemoUsersAndSettings = async (
   );
   incrementCount(counts, 'users', usersResult.rowCount ?? 0);
 
-  for (const { id, email, name } of DEMO_LOGIN_USERS) {
-    if (await getLoginEmail(id, exec)) {
-      await updateLoginEmail(id, email, exec);
-      await updateDemoAuthPassword(id, password, exec);
-    } else {
-      await provisionAuthUser({ id, email, name, password }, exec);
-    }
-  }
+  const existingLogins = await client.query<{ id: string }>(
+    'SELECT id FROM auth_user WHERE id = ANY($1::text[])',
+    [DEMO_LOGIN_USERS.map(({ id }) => id)],
+  );
+  const existingLoginIds = new Set(existingLogins.rows.map(({ id }) => id));
+  // Better Auth writes use the same transaction connection. Start each refresh only
+  // after the previous one completes, so a failure stops the batch before rollback.
+  await Array.fromAsync(DEMO_LOGIN_USERS, (user) =>
+    refreshDemoLogin(user, existingLoginIds, password, exec),
+  );
   incrementCount(counts, 'auth_user', DEMO_LOGIN_USERS.length);
 
   await executeStatement(

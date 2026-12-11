@@ -1,6 +1,6 @@
 import { CalendarClockIcon, PlusIcon, RadarIcon, Trash2Icon } from 'lucide-react';
 import type React from 'react';
-import { useMemo, useReducer, useState } from 'react';
+import { useId, useMemo, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
@@ -556,6 +556,8 @@ const ProjectRuleEvaluationEditor: React.FC<{
     unavailableLabel,
   );
 
+  const modeId = useId();
+
   const handleFrequencyChange = (value: string) => {
     if (value === 'custom') {
       setIsCustomRepeatOpen(true);
@@ -587,13 +589,14 @@ const ProjectRuleEvaluationEditor: React.FC<{
             return (
               <label
                 key={mode}
+                htmlFor={`${modeId}-${mode}`}
                 className={`flex cursor-pointer gap-3 rounded-lg border p-4 transition-colors ${
                   selected
                     ? 'border-primary/50 bg-primary/[0.06]'
                     : 'border-border bg-background hover:bg-muted/40'
                 }`}
               >
-                <RadioGroupItem value={mode} className="mt-0.5" />
+                <RadioGroupItem id={`${modeId}-${mode}`} value={mode} className="mt-0.5" />
                 <Icon className={`mt-0.5 size-4 shrink-0 ${selected ? 'text-primary' : ''}`} />
                 <span className="space-y-1">
                   <span className="block text-sm font-medium">

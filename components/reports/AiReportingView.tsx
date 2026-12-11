@@ -1675,16 +1675,20 @@ const useAiReportingController = ({
   const activeTitle = isNewChat
     ? t('aiReporting.newChat', { defaultValue: 'New Chat' })
     : activeSession?.title || t('aiReporting.newChat', { defaultValue: 'New Chat' });
-  const isEmptySession = Boolean(activeSessionId) && !isLoadingMessages && messages.length === 0;
-  const isNewChatDisabled =
-    !canSend || isCreatingSession || isEmptySession || isLoadingMessages || isChangingSession;
-  const showLoadOlderButton =
-    enableAiReporting &&
-    !isChangingSession &&
-    Boolean(activeSessionId) &&
-    messages.length > 0 &&
-    (hasOlderMessages || isLoadingOlderMessages);
-  const showGoToBottom = !isChangingSession && messages.length > 0 && (!isAtBottom || hasNewText);
+  const { isEmptySession, isNewChatDisabled, showLoadOlderButton, showGoToBottom } =
+    getConversationControls({
+      activeSessionId,
+      isLoadingMessages,
+      messages,
+      canSend,
+      isCreatingSession,
+      isChangingSession,
+      enableAiReporting,
+      hasOlderMessages,
+      isLoadingOlderMessages,
+      isAtBottom,
+      hasNewText,
+    });
   const footerHint = t('aiReporting.footerHint', {
     defaultValue: 'Enter to send, Shift+Enter for a new line.',
   });
@@ -3521,11 +3525,9 @@ const AiReportingComposer: React.FC<AiReportingComposerProps> = ({
   const attachmentOnlyPrompt = t('aiReporting.attachmentOnlyPrompt', {
     defaultValue: 'Analyze the attached files.',
   });
-  const canSubmit =
-    canSend &&
-    !isSending &&
-    !isReadingAttachments &&
-    (Boolean(draft.trim()) || attachments.length > 0);
+  const composerDisabled = !canSend || isSending;
+  const attachmentsDisabled = composerDisabled || isReadingAttachments;
+  const canSubmit = !attachmentsDisabled && (Boolean(draft.trim()) || attachments.length > 0);
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -3577,7 +3579,7 @@ const AiReportingComposer: React.FC<AiReportingComposerProps> = ({
       )}
 
       <InputGroup
-        data-disabled={!canSend || isSending ? true : undefined}
+        data-disabled={composerDisabled ? true : undefined}
         className="pointer-events-auto min-h-14 items-center overflow-hidden rounded-[1.75rem] border-border/80 bg-background/80 shadow-lg shadow-background/20 backdrop-blur-xl transition-[box-shadow,background-color] supports-[backdrop-filter]:bg-background/70 dark:bg-background/75"
       >
         <InputGroupAddon align="inline-start" className="self-center py-0 pr-1 pl-3">
@@ -3589,7 +3591,7 @@ const AiReportingComposer: React.FC<AiReportingComposerProps> = ({
             className="sr-only"
             tabIndex={-1}
             aria-hidden="true"
-            disabled={!canSend || isSending || isReadingAttachments}
+            disabled={attachmentsDisabled}
             onChange={(event) => void handleAttachmentChange(event)}
           />
           <Tooltip>
@@ -3598,7 +3600,7 @@ const AiReportingComposer: React.FC<AiReportingComposerProps> = ({
                 <InputGroupButton
                   size="icon-sm"
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={!canSend || isSending || isReadingAttachments}
+                  disabled={attachmentsDisabled}
                   aria-label={t('aiReporting.attachFiles', {
                     defaultValue: 'Attach text files',
                   })}
@@ -3623,7 +3625,7 @@ const AiReportingComposer: React.FC<AiReportingComposerProps> = ({
           placeholder={t('aiReporting.placeholder')}
           aria-label={t('aiReporting.placeholder')}
           aria-invalid={Boolean(composerError)}
-          disabled={!canSend || isSending}
+          disabled={composerDisabled}
           rows={1}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || event.shiftKey) return;
@@ -3678,3 +3680,41 @@ const AiReportingComposer: React.FC<AiReportingComposerProps> = ({
 };
 
 export default AiReportingView;
+
+function getConversationControls({
+  activeSessionId,
+  isLoadingMessages,
+  messages,
+  canSend,
+  isCreatingSession,
+  isChangingSession,
+  enableAiReporting,
+  hasOlderMessages,
+  isLoadingOlderMessages,
+  isAtBottom,
+  hasNewText,
+}: {
+  activeSessionId: string;
+  isLoadingMessages: boolean;
+  messages: ReportChatMessage[];
+  canSend: boolean;
+  isCreatingSession: boolean;
+  isChangingSession: boolean;
+  enableAiReporting: boolean;
+  hasOlderMessages: boolean;
+  isLoadingOlderMessages: boolean;
+  isAtBottom: boolean;
+  hasNewText: boolean;
+}) {
+  const isEmptySession = Boolean(activeSessionId) && !isLoadingMessages && messages.length === 0;
+  const isNewChatDisabled =
+    !canSend || isCreatingSession || isEmptySession || isLoadingMessages || isChangingSession;
+  const showLoadOlderButton =
+    enableAiReporting &&
+    !isChangingSession &&
+    Boolean(activeSessionId) &&
+    messages.length > 0 &&
+    (hasOlderMessages || isLoadingOlderMessages);
+  const showGoToBottom = !isChangingSession && messages.length > 0 && (!isAtBottom || hasNewText);
+  return { isEmptySession, isNewChatDisabled, showLoadOlderButton, showGoToBottom };
+}

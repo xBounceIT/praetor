@@ -4,14 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import type { Translate } from '../../i18n';
 import type {
   BulkClientCreateInput,
@@ -33,17 +25,16 @@ import {
 } from '../../utils/entityImportWorkbook';
 import { toastError, toastSuccess } from '../../utils/toast';
 import Modal from '../shared/Modal';
-import {
-  ModalBody,
-  ModalCloseButton,
-  ModalContent,
-  ModalDescription,
-  ModalFooter,
-  ModalHeader,
-  ModalTitle,
-} from '../shared/ModalLayout';
+import { ModalBody, ModalContent, ModalFooter } from '../shared/ModalLayout';
 import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
+import {
+  BulkDialogHeader,
+  WorkbookImportStatus,
+  WorkbookStructureTable,
+  type WorkbookImportReport,
+  type WorkbookReportIssue,
+} from './WorkbookImportLayout';
 
 export type CreateBulkClients = (
   clients: BulkClientCreateInput[],
@@ -418,16 +409,13 @@ export function ClientBulkCreateDialog({
       ariaLabel={t('crm:clients.bulk.title')}
     >
       <ModalContent size="full">
-        <ModalHeader>
-          <div>
-            <ModalTitle>
-              <Rows3 className="size-5" />
-              {t('crm:clients.bulk.title')}
-            </ModalTitle>
-            <ModalDescription>{t('crm:clients.bulk.description')}</ModalDescription>
-          </div>
-          <ModalCloseButton onClick={onClose} disabled={isSubmitting} />
-        </ModalHeader>
+        <BulkDialogHeader
+          icon={Rows3}
+          title={t('crm:clients.bulk.title')}
+          description={t('crm:clients.bulk.description')}
+          onClose={onClose}
+          disabled={isSubmitting}
+        />
         <BulkClientDraftTable
           rows={rows}
           columns={columns}
@@ -453,14 +441,6 @@ export function ClientBulkCreateDialog({
   );
 }
 
-type WorkbookReportIssue = { line?: number; messages: string[] };
-
-type WorkbookImportReport = {
-  succeeded: number;
-  failed: number;
-  issues: WorkbookReportIssue[];
-};
-
 const WORKBOOK_ISSUE_TRANSLATION_KEYS: Record<ImportWorkbookIssue['code'], string> = {
   invalid_workbook: 'crm:clients.bulk.excel.errors.invalidWorkbook',
   wrong_template: 'crm:clients.bulk.excel.errors.wrongTemplate',
@@ -483,20 +463,6 @@ const groupWorkbookIssues = (
     grouped.set(issue.line, [...(grouped.get(issue.line) ?? []), workbookIssueMessage(issue, t)]);
   }
   return [...grouped].map(([line, messages]) => ({ line, messages }));
-};
-
-const WorkbookIssueList = ({ issues, t }: { issues: WorkbookReportIssue[]; t: Translate }) => {
-  if (issues.length === 0) return null;
-  return (
-    <ul className="mt-2 list-disc space-y-1 pl-5">
-      {issues.map((issue) => (
-        <li key={`${issue.line ?? 'file'}-${issue.messages.join('|')}`}>
-          {issue.line ? `${t('crm:clients.bulk.excel.rowLabel', { row: issue.line })}: ` : ''}
-          {issue.messages.join('; ')}
-        </li>
-      ))}
-    </ul>
-  );
 };
 
 type WorkbookImportState = {
@@ -561,56 +527,6 @@ const workbookImportReducer = (
     default:
       return state;
   }
-};
-
-const WorkbookStructureTable = ({
-  profileOptions,
-  t,
-}: {
-  profileOptions: ClientProfileOptionsByCategory;
-  t: Translate;
-}) => {
-  const fields = buildClientImportDefinition(profileOptions, t).fields;
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold">{t('crm:clients.bulk.excel.structureTitle')}</h3>
-        <span className="text-xs text-muted-foreground">
-          {t('crm:clients.bulk.excel.requiredFields', {
-            fields: REQUIRED_CLIENT_IMPORT_FIELDS.join(', '),
-          })}
-        </span>
-      </div>
-      <div className="max-h-[42vh] overflow-auto rounded-lg border border-border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t('crm:clients.bulk.excel.keyColumn')}</TableHead>
-              <TableHead>{t('crm:clients.bulk.excel.fieldColumn')}</TableHead>
-              <TableHead>{t('crm:clients.bulk.excel.requiredColumn')}</TableHead>
-              <TableHead>{t('crm:clients.bulk.excel.acceptedColumn')}</TableHead>
-              <TableHead>{t('crm:clients.bulk.excel.exampleColumn')}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {fields.map((field) => (
-              <TableRow key={field.key}>
-                <TableCell className="font-mono text-xs">{field.key}</TableCell>
-                <TableCell>{field.label}</TableCell>
-                <TableCell>
-                  {field.required ? t('common:boolean.yes') : t('common:boolean.no')}
-                </TableCell>
-                <TableCell className="max-w-80 whitespace-normal text-xs text-muted-foreground">
-                  {field.accepted}
-                </TableCell>
-                <TableCell className="whitespace-nowrap text-xs">{field.example || '—'}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    </div>
-  );
 };
 
 export function ClientWorkbookImportDialog({
@@ -725,16 +641,13 @@ export function ClientWorkbookImportDialog({
       ariaLabel={t('crm:clients.bulk.excel.title')}
     >
       <ModalContent size="6xl">
-        <ModalHeader>
-          <div>
-            <ModalTitle>
-              <FileSpreadsheet className="size-5" />
-              {t('crm:clients.bulk.excel.title')}
-            </ModalTitle>
-            <ModalDescription>{t('crm:clients.bulk.excel.description')}</ModalDescription>
-          </div>
-          <ModalCloseButton onClick={onClose} disabled={isSubmitting} />
-        </ModalHeader>
+        <BulkDialogHeader
+          icon={FileSpreadsheet}
+          title={t('crm:clients.bulk.excel.title')}
+          description={t('crm:clients.bulk.excel.description')}
+          onClose={onClose}
+          disabled={isSubmitting}
+        />
         <ModalBody className="space-y-5">
           <Alert>
             <Info className="size-4" />
@@ -797,52 +710,22 @@ export function ClientWorkbookImportDialog({
             </Button>
           </div>
 
-          {(fileError || fatalIssues.length > 0) && (
-            <Alert variant="destructive">
-              <Info className="size-4" />
-              <AlertTitle>{t('crm:clients.bulk.excel.invalidFile')}</AlertTitle>
-              <AlertDescription>
-                {fileError && <p>{fileError}</p>}
-                {fatalIssues.map((issue) => (
-                  <p key={`${issue.code}-${issue.line ?? 'file'}-${issue.field ?? ''}`}>
-                    {workbookIssueMessage(issue, t)}
-                  </p>
-                ))}
-              </AlertDescription>
-            </Alert>
-          )}
-
-          {parsed && fatalIssues.length === 0 && !report && (
-            <Alert>
-              <Info className="size-4" />
-              <AlertTitle>{t('crm:clients.bulk.excel.readyTitle')}</AlertTitle>
-              <AlertDescription>
-                {t('crm:clients.bulk.excel.readyDescription', {
-                  valid: parsed.rows.length,
-                  invalid: structuralIssues.length,
-                })}
-                <WorkbookIssueList issues={structuralIssues} t={t} />
-              </AlertDescription>
-            </Alert>
-          )}
-
-          {report && (
-            <Alert variant={report.failed > 0 ? 'destructive' : 'default'}>
-              <Info className="size-4" />
-              <AlertTitle>{t('crm:clients.bulk.excel.resultTitle')}</AlertTitle>
-              <AlertDescription>
-                <p>
-                  {t('crm:clients.bulk.excel.resultDescription', {
-                    succeeded: report.succeeded,
-                    failed: report.failed,
-                  })}
-                </p>
-                <WorkbookIssueList issues={report.issues} t={t} />
-              </AlertDescription>
-            </Alert>
-          )}
-
-          <WorkbookStructureTable profileOptions={profileOptions} t={t} />
+          <WorkbookImportStatus
+            entity="clients"
+            t={t}
+            fileError={fileError}
+            fatalIssues={fatalIssues}
+            issueMessage={workbookIssueMessage}
+            rowCount={parsed?.rows.length}
+            structuralIssues={structuralIssues}
+            report={report}
+          />
+          <WorkbookStructureTable
+            entity="clients"
+            t={t}
+            fields={buildClientImportDefinition(profileOptions, t).fields}
+            requiredFields={REQUIRED_CLIENT_IMPORT_FIELDS}
+          />
         </ModalBody>
         <ModalFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>

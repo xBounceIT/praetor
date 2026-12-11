@@ -43,6 +43,7 @@ import {
 import { optionalTextColumn } from '../shared/optionalTextColumn';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
+import { TableActionTooltip } from '../shared/TableActionTooltip';
 import {
   SupplierBulkCreateDialog,
   SupplierWorkbookImportDialog,
@@ -834,24 +835,21 @@ const SuppliersTable: React.FC<SuppliersTableProps> = ({
               </TooltipContent>
             </Tooltip>
             {canDeleteSuppliers && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="inline-flex">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onConfirmDelete(row);
-                      }}
-                      aria-label={t('common:buttons.delete')}
-                      className="p-2 text-red-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                    >
-                      <i className="fa-solid fa-trash-can"></i>
-                    </button>
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent>{t('common:buttons.delete')}</TooltipContent>
-              </Tooltip>
+              <TableActionTooltip label={t('common:buttons.delete')}>
+                {() => (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onConfirmDelete(row);
+                    }}
+                    aria-label={t('common:buttons.delete')}
+                    className="p-2 text-red-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                  >
+                    <i className="fa-solid fa-trash-can"></i>
+                  </button>
+                )}
+              </TableActionTooltip>
             )}
           </div>
         ),

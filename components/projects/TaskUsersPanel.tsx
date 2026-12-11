@@ -207,7 +207,9 @@ export default function TaskUsersPanel({
           onRestoreFocus={() => addButton.current?.focus()}
           onAdd={async (userId) => {
             await tasksApi.addUser(taskId, userId);
-            setAssignedIds([...assignedIds, userId]);
+            setAssignedIds((current) =>
+              current && !current.includes(userId) ? [...current, userId] : current,
+            );
           }}
         />
       )}

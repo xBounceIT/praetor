@@ -93,6 +93,46 @@ const renderView = (permissions: string[]) =>
   );
 
 describe('TimeReportView', () => {
+  test('keeps the current report options when a superseded request finishes last', async () => {
+    const user = userEvent.setup();
+    const options = (name: string): Awaited<ReturnType<ReportApi['options']>> => ({
+      editableUserIds: ['u1'],
+      users: [],
+      projects: [],
+      tasks: [],
+      clients: [{ id: 'c1', name }],
+    });
+    let finishFirst!: (result: ReturnType<typeof options>) => void;
+    const firstResult = new Promise<ReturnType<typeof options>>((resolve) => {
+      finishFirst = resolve;
+    });
+    const view = (api: ReportApi) => (
+      <TimeReportView
+        currentUserId="u1"
+        permissions={['reports.time_report.view']}
+        currency="€"
+        startOfWeek="Monday"
+        onUpdateEntry={mock()}
+        onAddCustomTask={mock()}
+        savedViewsApi={savedViewsApi}
+        userCatalogsApi={userCatalogsApi}
+        reportApi={api}
+      />
+    );
+    const { rerender } = render(view({ ...reportApi, options: () => firstResult }));
+    rerender(view({ ...reportApi, options: async () => options('Current client') }));
+    const chooseClient = await screen.findByRole('button', {
+      name: 'timeReport.filters.allClients',
+    });
+    await act(async () => {
+      finishFirst(options('Previous client'));
+    });
+    await user.click(chooseClient);
+    const choices = within(screen.getByRole('dialog'));
+    expect(Boolean(choices.queryByText('Previous client'))).toBe(false);
+    expect(choices.getByText('Current client')).toBeTruthy();
+  });
+
   test('renders the table without a redundant results card and scrolls to it', async () => {
     renderView(['reports.time_report.view']);
 
@@ -342,7 +382,7 @@ describe('TimeReportView', () => {
     expect(screen.queryByLabelText('timeReport.actions.edit')).toBeNull();
   });
 
-  test('shows the standard row actions menu for a managed user entry', async () => {
+  const openManagedEntry = async () => {
     const user = userEvent.setup();
     optionsMock.mockResolvedValue({
       editableUserIds: ['u1', 'u2'],
@@ -410,7 +450,30 @@ describe('TimeReportView', () => {
 
     await user.click(await screen.findByLabelText('table.rowActions'));
     await user.click(await screen.findByLabelText('timeReport.actions.edit'));
-    await waitFor(() => expect(getTrackerCatalogsMock).toHaveBeenCalledWith('u2'));
+    await waitFor(() => expect(getTrackerCatalogsMock).toHaveBeenCalled());
+    return user;
+  };
+
+  test('shows the standard row actions menu for a managed user entry', async () => {
+    await openManagedEntry();
+    expect(getTrackerCatalogsMock.mock.calls[0]?.[0]).toBe('u2');
     expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  test('a late catalog response cannot reopen a dismissed entry editor', async () => {
+    const first =
+      Promise.withResolvers<Awaited<ReturnType<UserCatalogsApi['getTrackerCatalogs']>>>();
+    getTrackerCatalogsMock.mockReturnValueOnce(first.promise);
+    const user = await openManagedEntry();
+    await user.click(await screen.findByLabelText('table.rowActions'));
+    await user.click(await screen.findByLabelText('timeReport.actions.edit'));
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryAllByRole('dialog').length).toBe(0));
+    await act(async () => {
+      first.resolve({ clients: [], projects: [], projectTasks: [] });
+      await first.promise;
+    });
+    expect(screen.queryAllByRole('dialog').length).toBe(0);
   });
 });

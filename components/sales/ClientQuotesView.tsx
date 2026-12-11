@@ -132,7 +132,6 @@ import {
 import { ModalReadOnlyStatusBanner } from '../shared/ModalReadOnlyStatusBanner';
 import { ModalRestoreToDraftButton } from '../shared/ModalRestoreToDraftButton';
 import { optionalTextColumn } from '../shared/optionalTextColumn';
-import QuickViewLinkButton from '../shared/QuickViewLinkButton';
 import SelectControl, { type Option } from '../shared/SelectControl';
 import StaleSupplierDataButton from '../shared/StaleSupplierDataButton';
 import StandardTable, { type Column } from '../shared/StandardTable';
@@ -149,6 +148,7 @@ import {
 import QuoteCommunicationChannelField from './QuoteCommunicationChannelField';
 import { QuoteRevisionsPanel } from './QuoteRevisionsPanel';
 import QuoteVersionsPanel from './QuoteVersionsPanel';
+import { renderProductLineActions } from './renderProductLineActions';
 
 export interface ClientQuotesViewProps {
   quotes: Quote[];
@@ -2960,16 +2960,11 @@ const ClientQuotePromotionModal: React.FC<{ controller: ClientQuotesController }
   );
 };
 
-const ClientQuoteModalHeader: React.FC<{ controller: ClientQuotesController }> = ({
-  controller,
-}) => {
+function getQuoteRestoreAction(controller: ClientQuotesController) {
   const {
     t,
-    closeModal,
     editingQuote,
-    isReadOnly,
     baseReadOnly,
-    readOnlyReason,
     isQuoteExpired,
     isHistoryRow,
     isPromoting,
@@ -2978,9 +2973,7 @@ const ClientQuoteModalHeader: React.FC<{ controller: ClientQuotesController }> =
     handleStatusUpdate,
     rollbackCandidatePromotion,
     previewVersion,
-    onViewOffers,
   } = controller;
-
   const showRestoreToDraft = Boolean(
     editingQuote && baseReadOnly && editingQuote.status !== 'draft' && previewVersion === null,
   );
@@ -3040,7 +3033,16 @@ const ClientQuoteModalHeader: React.FC<{ controller: ClientQuotesController }> =
       };
     }
   }
+  return { showRestoreToDraft, restoreLabel, restoreDisabled, restoreTooltip, onRestoreClick };
+}
 
+const ClientQuoteModalHeader: React.FC<{ controller: ClientQuotesController }> = ({
+  controller,
+}) => {
+  const { t, closeModal, editingQuote, isReadOnly, baseReadOnly, readOnlyReason, onViewOffers } =
+    controller;
+  const { showRestoreToDraft, restoreLabel, restoreDisabled, restoreTooltip, onRestoreClick } =
+    getQuoteRestoreAction(controller);
   return (
     <ModalHeader>
       <div className="flex w-full items-start justify-between gap-4">
@@ -3594,34 +3596,8 @@ const ClientQuoteItemsSection: React.FC<{ controller: ClientQuotesController }> 
       align: 'right',
       cell: ({ row }) => {
         const line = getLine(row);
-        return (
-          <>
-            {controller.canViewSupplierQuotes && (
-              <QuickViewLinkButton
-                href={line.supplierQuoteHref}
-                label={t('sales:clientQuotes.openSupplierQuoteInNewTab')}
-                disabledLabel={t('sales:clientQuotes.supplierQuoteShortcutUnavailable')}
-              />
-            )}
-            {controller.canViewInternalListing && (
-              <QuickViewLinkButton
-                href={line.productHref}
-                label={t('sales:clientQuotes.openProductInNewTab')}
-                disabledLabel={t('sales:clientQuotes.productShortcutUnavailable')}
-              />
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => controller.setProductRowToDelete(getIndex(row))}
-              disabled={controller.isReadOnly}
-              className="text-muted-foreground hover:text-destructive"
-            >
-              <i className="fa-solid fa-trash-can" aria-hidden="true"></i>
-              <span className="sr-only">{t('common:buttons.delete')}</span>
-            </Button>
-          </>
+        return renderProductLineActions(controller, line, () =>
+          controller.setProductRowToDelete(getIndex(row)),
         );
       },
     },

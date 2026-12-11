@@ -260,19 +260,17 @@ export const computeViewApplication = (
     }
     for (const alias of columnAliases?.filterColumnAliases?.get(k) ?? []) {
       if (!allColIds.has(alias.columnId)) continue;
-      const mappedValues = v
-        .map((value) => (alias.mapValue ? alias.mapValue(value, k) : value))
-        .filter((value): value is string => typeof value === 'string');
-      if (mappedValues.length === 0) continue;
       const existingValues = filterState[alias.columnId] ?? [];
       const existingValueSet = new Set(existingValues);
-      for (const mappedValue of mappedValues) {
+      for (const value of v) {
+        const mappedValue = alias.mapValue ? alias.mapValue(value, k) : value;
+        if (typeof mappedValue !== 'string') continue;
         const legacyValue = encodeLegacyFilterValue(k, mappedValue);
         if (existingValueSet.has(legacyValue)) continue;
         existingValueSet.add(legacyValue);
         existingValues.push(legacyValue);
       }
-      filterState[alias.columnId] = existingValues;
+      if (existingValues.length) filterState[alias.columnId] = existingValues;
     }
   });
   return {

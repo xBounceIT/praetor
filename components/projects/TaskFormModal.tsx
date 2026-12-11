@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useBillingFrequencyOptions, useBillingTypeOptions } from '@/hooks/useBillingOptions';
+import type { Translate } from '@/i18n';
 import {
   DEFAULT_BILLING_FREQUENCY,
   DEFAULT_BILLING_TYPE,
@@ -471,12 +472,13 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
     isSubmitting,
   } = formState;
 
-  const project = projects.find((item) => item.id === projectId);
-  const client = clients.find((item) => item.id === project?.clientId);
-  // A scoped job can be visible even when its customer record is unavailable.
-  const clientId = formState.clientId ?? project?.clientId ?? '';
-  const clientOptions = clients.map((item) => ({ id: item.id, name: item.name }));
-  if (clientId) clientOptions.unshift({ id: '', name: t('projects:projects.clearClient') });
+  const { clientId, project, client, clientOptions } = getTaskProjectSelection({
+    projects,
+    projectId,
+    clients,
+    formState,
+    t,
+  });
   const projectSelectOptions = useMemo(
     () =>
       projects.flatMap((item) =>
@@ -487,9 +489,7 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
 
   const canSubmit = mode === 'edit' ? canUpdate : canCreate;
   const isEditing = mode === 'edit' && Boolean(editingTask);
-  const hasUsersTab = isEditing && Boolean(usersPanel);
-  const [tab, setTab] = useState(canUpdate ? 'details' : 'users');
-  const showDetails = !hasUsersTab || (canUpdate && tab === 'details');
+  const { hasUsersTab, showDetails, setTab } = useTaskFormTabs(isEditing, usersPanel, canUpdate);
   // Task updates do not persist projectId server-side; keep the selector locked in edit mode
   // so the UI cannot offer a silent no-op move.
   const isProjectLocked = projectLocked || isEditing;
@@ -532,8 +532,8 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
   };
 
   const orderId = project?.orderId;
-  const isProjectDisabled = project?.isDisabled || false;
-  const isClientDisabled = client?.isDisabled || false;
+  const isProjectDisabled = Boolean(project?.isDisabled);
+  const isClientDisabled = Boolean(client?.isDisabled);
   const isInheritedDisabled = isProjectDisabled || isClientDisabled;
   const isCurrentlyDisabled = tempIsDisabled || isInheritedDisabled;
 
@@ -681,35 +681,14 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
         taskName={showDetails ? undefined : editingTask?.name}
       />
       {hasUsersTab ? (
-        <Tabs
-          value={showDetails ? 'details' : 'users'}
-          onValueChange={setTab}
-          className="min-h-0 gap-0"
-        >
-          <div className="shrink-0 border-b border-border px-6">
-            <TabsList variant="line" aria-label={t('common:labels.task')}>
-              {canUpdate && (
-                <TabsTrigger value="details" disabled={isSubmitting}>
-                  {t('tasks.users.detailsTab')}
-                </TabsTrigger>
-              )}
-              <TabsTrigger value="users" disabled={isSubmitting}>
-                {t('tasks.users.tab')}
-              </TabsTrigger>
-            </TabsList>
-          </div>
-          {canUpdate && (
-            <TabsContent
-              value="details"
-              className="flex min-h-0 flex-col data-[state=inactive]:hidden"
-            >
-              {details}
-            </TabsContent>
-          )}
-          <TabsContent value="users" className="min-h-0 overflow-y-auto">
-            <ModalBody>{usersPanel}</ModalBody>
-          </TabsContent>
-        </Tabs>
+        <TaskFormTabs
+          showDetails={showDetails}
+          setTab={setTab}
+          canUpdate={canUpdate}
+          isSubmitting={isSubmitting}
+          details={details}
+          usersPanel={usersPanel}
+        />
       ) : (
         details
       )}
@@ -735,3 +714,78 @@ const TaskFormModal: React.FC<TaskFormModalProps> = ({ editingTask = null, ...pr
 };
 
 export default TaskFormModal;
+
+function getTaskProjectSelection({
+  projects,
+  projectId,
+  clients,
+  formState,
+  t,
+}: {
+  projects: Project[];
+  projectId: string;
+  clients: Client[];
+  formState: TaskFormState;
+  t: Translate;
+}) {
+  const project = projects.find((item) => item.id === projectId);
+  const client = clients.find((item) => item.id === project?.clientId);
+  // A scoped job can be visible even when its customer record is unavailable.
+  const clientId = formState.clientId ?? project?.clientId ?? '';
+  const clientOptions = clients.map((item) => ({ id: item.id, name: item.name }));
+  if (clientId) clientOptions.unshift({ id: '', name: t('projects:projects.clearClient') });
+  return { clientId, project, client, clientOptions };
+}
+
+function TaskFormTabs({
+  showDetails,
+  setTab,
+  canUpdate,
+  isSubmitting,
+  details,
+  usersPanel,
+}: {
+  showDetails: boolean;
+  setTab: (value: string) => void;
+  canUpdate: boolean;
+  isSubmitting: boolean;
+  details: React.ReactNode;
+  usersPanel: React.ReactNode;
+}) {
+  const { t } = useTranslation(['projects', 'common']);
+  return (
+    <Tabs
+      value={showDetails ? 'details' : 'users'}
+      onValueChange={setTab}
+      className="min-h-0 gap-0"
+    >
+      <div className="shrink-0 border-b border-border px-6">
+        <TabsList variant="line" aria-label={t('common:labels.task')}>
+          {canUpdate && (
+            <TabsTrigger value="details" disabled={isSubmitting}>
+              {t('tasks.users.detailsTab')}
+            </TabsTrigger>
+          )}
+          <TabsTrigger value="users" disabled={isSubmitting}>
+            {t('tasks.users.tab')}
+          </TabsTrigger>
+        </TabsList>
+      </div>
+      {canUpdate && (
+        <TabsContent value="details" className="flex min-h-0 flex-col data-[state=inactive]:hidden">
+          {details}
+        </TabsContent>
+      )}
+      <TabsContent value="users" className="min-h-0 overflow-y-auto">
+        <ModalBody>{usersPanel}</ModalBody>
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+function useTaskFormTabs(isEditing: boolean, usersPanel: React.ReactNode, canUpdate: boolean) {
+  const hasUsersTab = isEditing && Boolean(usersPanel);
+  const [tab, setTab] = useState(canUpdate ? 'details' : 'users');
+  const showDetails = !hasUsersTab || (canUpdate && tab === 'details');
+  return { hasUsersTab, showDetails, setTab };
+}

@@ -209,9 +209,11 @@ describe('ProjectDetailView wiring', () => {
 
   test('project revenue no longer falls back to the linked order total', async () => {
     const source = await readSource();
-    expect(source).toContain('const resolveRevenueSource = (');
-    expect(source).toContain("if (activitiesSum > 0) return 'activities';");
-    expect(source).not.toContain("return 'order';");
+    expect(source).toContain('const activitiesRevenueSum = sumActivityRevenue(projectTasks)');
+    expect(source).toMatch(/getProjectRevenue\(\s*activitiesRevenueSum,\s*revenue,?\s*\)/);
+    expect(source).toMatch(
+      /if \(revenueSource === 'manual'\) \{\s*updates.revenue = persistedRevenue \?\? null;/,
+    );
     expect(source).not.toContain('calculatePricingTotals');
     const removedOrderHint = "order: t('projects:projects.revenueFrom" + "Order')";
     expect(source).not.toContain(removedOrderHint);

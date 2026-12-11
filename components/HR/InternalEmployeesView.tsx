@@ -18,6 +18,7 @@ import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import HeaderAddButton from '../shared/HeaderAddButton';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
+import { TableActionTooltip } from '../shared/TableActionTooltip';
 import { TABLE_ROW_AVATAR_CLASSNAME } from '../shared/tableControlStyles';
 import EmployeeAssignmentsModal from './EmployeeAssignmentsModal';
 import {
@@ -284,62 +285,55 @@ const InternalEmployeesTable: React.FC<InternalEmployeesTableProps> = ({
             {canManageEmployeeAssignments &&
               !row.hasTopManagerRole &&
               row.role !== TOP_MANAGER_ROLE_ID && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="inline-flex">
-                      <button
-                        type="button"
-                        onClick={() => onManageEmployee(row)}
-                        aria-label={t('workforce.manageAssignments')}
-                        className="p-2 text-muted-foreground hover:text-primary hover:bg-primary/5 rounded-lg transition-colors"
-                      >
-                        <i className="fa-solid fa-link"></i>
-                      </button>
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent>{t('workforce.manageAssignments')}</TooltipContent>
-                </Tooltip>
-              )}
-            {canOpenEmployee && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="inline-flex">
+                <TableActionTooltip label={t('workforce.manageAssignments')}>
+                  {() => (
                     <button
                       type="button"
-                      onClick={() => onEditEmployee(row)}
-                      aria-label={t(
-                        canEditEmployee ? 'internalEmployees.editEmployee' : 'common:buttons.view',
-                      )}
+                      onClick={() => onManageEmployee(row)}
+                      aria-label={t('workforce.manageAssignments')}
                       className="p-2 text-muted-foreground hover:text-primary hover:bg-primary/5 rounded-lg transition-colors"
                     >
-                      <i
-                        className={`fa-solid ${canEditEmployee ? 'fa-pen-to-square' : 'fa-eye'}`}
-                      ></i>
+                      <i className="fa-solid fa-link"></i>
                     </button>
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent>
-                  {t(canEditEmployee ? 'internalEmployees.editEmployee' : 'common:buttons.view')}
-                </TooltipContent>
-              </Tooltip>
+                  )}
+                </TableActionTooltip>
+              )}
+            {canOpenEmployee && (
+              <TableActionTooltip
+                label={t(
+                  canEditEmployee ? 'internalEmployees.editEmployee' : 'common:buttons.view',
+                )}
+              >
+                {() => (
+                  <button
+                    type="button"
+                    onClick={() => onEditEmployee(row)}
+                    aria-label={t(
+                      canEditEmployee ? 'internalEmployees.editEmployee' : 'common:buttons.view',
+                    )}
+                    className="p-2 text-muted-foreground hover:text-primary hover:bg-primary/5 rounded-lg transition-colors"
+                  >
+                    <i
+                      className={`fa-solid ${canEditEmployee ? 'fa-pen-to-square' : 'fa-eye'}`}
+                    ></i>
+                  </button>
+                )}
+              </TableActionTooltip>
             )}
             {row.employeeType === 'internal'
               ? canDeleteEmployees && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="inline-flex">
-                        <button
-                          type="button"
-                          onClick={() => onDeleteEmployee(row)}
-                          aria-label={t('common:buttons.delete')}
-                          className="p-2 text-red-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                        >
-                          <i className="fa-solid fa-trash"></i>
-                        </button>
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent>{t('common:buttons.delete')}</TooltipContent>
-                  </Tooltip>
+                  <TableActionTooltip label={t('common:buttons.delete')}>
+                    {() => (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteEmployee(row)}
+                        aria-label={t('common:buttons.delete')}
+                        className="p-2 text-red-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                      >
+                        <i className="fa-solid fa-trash"></i>
+                      </button>
+                    )}
+                  </TableActionTooltip>
                 )
               : canDeleteEmployees && (
                   <Tooltip>

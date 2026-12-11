@@ -374,10 +374,6 @@ const SiemLogsTab: React.FC<Props> = ({ canUpdate }) => {
     }
   };
 
-  const statusLabel = useMemo(() => {
-    if (!status) return t('logs.siem.status.unknown');
-    return status.enabled ? t('logs.siem.status.enabled') : t('logs.siem.status.disabled');
-  }, [status, t]);
   const dateFormatter = useMemo(
     () =>
       new Intl.DateTimeFormat(i18n.language, {
@@ -391,19 +387,7 @@ const SiemLogsTab: React.FC<Props> = ({ canUpdate }) => {
     () => Boolean(config && form && JSON.stringify(form) !== JSON.stringify(configToForm(config))),
     [config, form],
   );
-  const configTestTime =
-    config && config.testedRevision === config.revision
-      ? Date.parse(config.lastTestAt ?? '') || 0
-      : -1;
-  const statusTestTime =
-    config && status?.revision === config.revision && status.testedRevision === config.revision
-      ? Date.parse(status.lastTestAt ?? '') || 0
-      : -1;
-  const hasSuccessfulTest =
-    statusTestTime >= configTestTime && statusTestTime >= 0
-      ? status?.lastTestSuccess === true
-      : configTestTime >= 0 && config?.lastTestSuccess === true;
-  const activationBlocked = Boolean(config && !config.enabled && (isDirty || !hasSuccessfulTest));
+  const { activationBlocked, hasSuccessfulTest } = getSiemActivationState(config, status, isDirty);
 
   if (loading) {
     return (
@@ -429,8 +413,8 @@ const SiemLogsTab: React.FC<Props> = ({ canUpdate }) => {
     );
   }
 
+  const actions = getSiemActionAvailability(canUpdate, busy, isDirty, activationBlocked);
   const fieldInvalid = (key: keyof FormErrors) => Boolean(errors[key]) || undefined;
-  const never = t('logs.siem.status.never');
 
   return (
     <div className="space-y-8">
@@ -460,7 +444,7 @@ const SiemLogsTab: React.FC<Props> = ({ canUpdate }) => {
                     id="siem-enabled"
                     checked={config.enabled}
                     onCheckedChange={(enabled) => void handleToggle(enabled)}
-                    disabled={!canUpdate || busy !== null || activationBlocked}
+                    disabled={!actions.toggle}
                   />
                   <FieldLabel htmlFor="siem-enabled">
                     {t(config.enabled ? 'logs.siem.status.enabled' : 'logs.siem.status.disabled')}
@@ -796,128 +780,205 @@ const SiemLogsTab: React.FC<Props> = ({ canUpdate }) => {
             </fieldset>
           </Card>
 
-          <div className="flex justify-end">
-            <Button type="submit" size="lg" disabled={!canUpdate || busy !== null || !isDirty}>
-              {busy === 'save' ? <Loader2 className="animate-spin" /> : <Save />}
-              {t('logs.siem.actions.save')}
-            </Button>
-          </div>
+          <SiemSaveButton disabled={!actions.save} saving={busy === 'save'} />
         </fieldset>
       </form>
 
-      <Card className="gap-0 overflow-hidden rounded-lg border-border bg-background py-0">
-        <CardHeader className="border-b border-border bg-muted/40 px-6 py-4 [.border-b]:pb-4">
-          <CardTitle className="flex items-center gap-3 text-base">
-            <Send aria-hidden="true" className="size-4 text-praetor" />
-            {t('logs.siem.status.title')}
-          </CardTitle>
-          <CardDescription>{t('logs.siem.status.description')}</CardDescription>
-        </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-8 p-6 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
-          <div className="space-y-4">
-            <div className="rounded-md border border-border bg-muted/30 p-4">
-              <div className="text-sm font-medium text-foreground">
-                {t('logs.siem.workflow.title')}
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t('logs.siem.workflow.description')}
-              </p>
-              <ol className="mt-4 space-y-3 text-sm">
-                {(['save', 'test', 'enable'] as const).map((step, index) => (
-                  <li key={step} className="flex items-center gap-3">
-                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-background text-xs font-semibold">
-                      {index + 1}
-                    </span>
-                    <span>{t(`logs.siem.workflow.${step}`)}</span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-
-            {isDirty && (
-              <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
-                {t('logs.siem.workflow.unsaved')}
-              </p>
-            )}
-            {!isDirty && !config.enabled && !hasSuccessfulTest && (
-              <p className="text-xs font-medium text-muted-foreground">
-                {t('logs.siem.workflow.testRequired')}
-              </p>
-            )}
-
-            <Button
-              type="button"
-              size="lg"
-              className="w-full"
-              onClick={handleTest}
-              disabled={!canUpdate || busy !== null || isDirty}
-            >
-              {busy === 'test' ? <Loader2 className="animate-spin" /> : <Send />}
-              {t('logs.siem.actions.test')}
-            </Button>
-          </div>
-
-          <div className="min-h-64 rounded-md border border-border bg-muted/40 p-4 text-sm">
-            <div className="mb-5 flex items-center justify-between gap-4 border-b border-border pb-4">
-              <span className="font-medium text-foreground">{t('logs.siem.status.title')}</span>
-              <Badge variant={status?.enabled ? 'default' : 'secondary'}>{statusLabel}</Badge>
-            </div>
-            <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
-              <div>
-                <div className="text-xs text-muted-foreground">
-                  {t('logs.siem.status.lastTest')}
-                </div>
-                <div className="mt-1 flex flex-wrap items-center gap-2 font-medium">
-                  <span>{formatDate(status?.lastTestAt ?? null, dateFormatter, never)}</span>
-                  {typeof status?.lastTestSuccess === 'boolean' && (
-                    <Badge variant={status.lastTestSuccess ? 'secondary' : 'destructive'}>
-                      {t(
-                        status.lastTestSuccess
-                          ? 'logs.siem.status.testSucceeded'
-                          : 'logs.siem.status.testFailed',
-                      )}
-                    </Badge>
-                  )}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">
-                  {t('logs.siem.status.lastDelivery')}
-                </div>
-                <div className="mt-1 font-medium">
-                  {formatDate(status?.lastDeliveryAt ?? null, dateFormatter, never)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{t('logs.siem.status.pending')}</div>
-                <div className="mt-1 font-medium">{formatNumber(status?.pendingCount ?? 0)}</div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">
-                  {t('logs.siem.status.oldestPending')}
-                </div>
-                <div className="mt-1 font-medium">
-                  {formatDate(status?.oldestPendingAt ?? null, dateFormatter, never)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">{t('logs.siem.status.dropped')}</div>
-                <div className="mt-1 font-medium">
-                  {formatNumber((status?.droppedCapacity ?? 0) + (status?.droppedRetention ?? 0))}
-                </div>
-              </div>
-            </div>
-            {status?.lastError && (
-              <div className="mt-5 flex gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-destructive">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                <span>{status.lastError}</span>
-              </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+      <SiemStatusCard
+        enabled={config.enabled}
+        isDirty={isDirty}
+        hasSuccessfulTest={hasSuccessfulTest}
+        canTest={actions.test}
+        testing={busy === 'test'}
+        onTest={handleTest}
+        status={status}
+        dateFormatter={dateFormatter}
+      />
     </div>
   );
 };
 
 export default SiemLogsTab;
+
+function getSiemActivationState(
+  config: SiemConfig | null,
+  status: SiemStatus | null,
+  isDirty: boolean,
+) {
+  const configTestTime =
+    config && config.testedRevision === config.revision
+      ? Date.parse(config.lastTestAt ?? '') || 0
+      : -1;
+  const statusTestTime =
+    config && status?.revision === config.revision && status.testedRevision === config.revision
+      ? Date.parse(status.lastTestAt ?? '') || 0
+      : -1;
+  const hasSuccessfulTest =
+    statusTestTime >= configTestTime && statusTestTime >= 0
+      ? status?.lastTestSuccess === true
+      : configTestTime >= 0 && config?.lastTestSuccess === true;
+  const activationBlocked = Boolean(config && !config.enabled && (isDirty || !hasSuccessfulTest));
+  return { activationBlocked, hasSuccessfulTest };
+}
+
+function SiemStatusCard({
+  enabled,
+  isDirty,
+  hasSuccessfulTest,
+  canTest,
+  testing,
+  onTest,
+  status,
+  dateFormatter,
+}: {
+  enabled: boolean;
+  isDirty: boolean;
+  hasSuccessfulTest: boolean;
+  canTest: boolean;
+  testing: boolean;
+  onTest: () => void;
+  status: SiemStatus | null;
+  dateFormatter: Intl.DateTimeFormat;
+}) {
+  const { t } = useTranslation('administration');
+  return (
+    <Card className="gap-0 overflow-hidden rounded-lg border-border bg-background py-0">
+      <CardHeader className="border-b border-border bg-muted/40 px-6 py-4 [.border-b]:pb-4">
+        <CardTitle className="flex items-center gap-3 text-base">
+          <Send aria-hidden="true" className="size-4 text-praetor" />
+          {t('logs.siem.status.title')}
+        </CardTitle>
+        <CardDescription>{t('logs.siem.status.description')}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid grid-cols-1 gap-8 p-6 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
+        <div className="space-y-4">
+          <div className="rounded-md border border-border bg-muted/30 p-4">
+            <div className="text-sm font-medium text-foreground">
+              {t('logs.siem.workflow.title')}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t('logs.siem.workflow.description')}
+            </p>
+            <ol className="mt-4 space-y-3 text-sm">
+              {(['save', 'test', 'enable'] as const).map((step, index) => (
+                <li key={step} className="flex items-center gap-3">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-background text-xs font-semibold">
+                    {index + 1}
+                  </span>
+                  <span>{t(`logs.siem.workflow.${step}`)}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          {isDirty && (
+            <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
+              {t('logs.siem.workflow.unsaved')}
+            </p>
+          )}
+          {!isDirty && !enabled && !hasSuccessfulTest && (
+            <p className="text-xs font-medium text-muted-foreground">
+              {t('logs.siem.workflow.testRequired')}
+            </p>
+          )}
+
+          <Button type="button" size="lg" className="w-full" onClick={onTest} disabled={!canTest}>
+            {testing ? <Loader2 className="animate-spin" /> : <Send />}
+            {t('logs.siem.actions.test')}
+          </Button>
+        </div>
+
+        <SiemDeliveryStatus status={status} dateFormatter={dateFormatter} />
+      </CardContent>
+    </Card>
+  );
+}
+function SiemDeliveryStatus({
+  status,
+  dateFormatter,
+}: {
+  status: SiemStatus | null;
+  dateFormatter: Intl.DateTimeFormat;
+}) {
+  const { t } = useTranslation('administration');
+  const never = t('logs.siem.status.never');
+  const statusLabel = useMemo(() => {
+    if (!status) return t('logs.siem.status.unknown');
+    return status.enabled ? t('logs.siem.status.enabled') : t('logs.siem.status.disabled');
+  }, [status, t]);
+  return (
+    <div className="min-h-64 rounded-md border border-border bg-muted/40 p-4 text-sm">
+      <div className="mb-5 flex items-center justify-between gap-4 border-b border-border pb-4">
+        <span className="font-medium text-foreground">{t('logs.siem.status.title')}</span>
+        <Badge variant={status?.enabled ? 'default' : 'secondary'}>{statusLabel}</Badge>
+      </div>
+      <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
+        <div>
+          <div className="text-xs text-muted-foreground">{t('logs.siem.status.lastTest')}</div>
+          <div className="mt-1 flex flex-wrap items-center gap-2 font-medium">
+            <span>{formatDate(status?.lastTestAt ?? null, dateFormatter, never)}</span>
+            {typeof status?.lastTestSuccess === 'boolean' && (
+              <Badge variant={status.lastTestSuccess ? 'secondary' : 'destructive'}>
+                {t(
+                  status.lastTestSuccess
+                    ? 'logs.siem.status.testSucceeded'
+                    : 'logs.siem.status.testFailed',
+                )}
+              </Badge>
+            )}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs text-muted-foreground">{t('logs.siem.status.lastDelivery')}</div>
+          <div className="mt-1 font-medium">
+            {formatDate(status?.lastDeliveryAt ?? null, dateFormatter, never)}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs text-muted-foreground">{t('logs.siem.status.pending')}</div>
+          <div className="mt-1 font-medium">{formatNumber(status?.pendingCount ?? 0)}</div>
+        </div>
+        <div>
+          <div className="text-xs text-muted-foreground">{t('logs.siem.status.oldestPending')}</div>
+          <div className="mt-1 font-medium">
+            {formatDate(status?.oldestPendingAt ?? null, dateFormatter, never)}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs text-muted-foreground">{t('logs.siem.status.dropped')}</div>
+          <div className="mt-1 font-medium">
+            {formatNumber((status?.droppedCapacity ?? 0) + (status?.droppedRetention ?? 0))}
+          </div>
+        </div>
+      </div>
+      {status?.lastError && (
+        <div className="mt-5 flex gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-destructive">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <span>{status.lastError}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SiemSaveButton({ disabled, saving }: { disabled: boolean; saving: boolean }) {
+  const { t } = useTranslation('administration');
+  return (
+    <div className="flex justify-end">
+      <Button type="submit" size="lg" disabled={disabled}>
+        {saving ? <Loader2 className="animate-spin" /> : <Save />}
+        {t('logs.siem.actions.save')}
+      </Button>
+    </div>
+  );
+}
+
+function getSiemActionAvailability(
+  canUpdate: boolean,
+  busy: 'save' | 'test' | 'toggle' | null,
+  isDirty: boolean,
+  activationBlocked: boolean,
+) {
+  const ready = canUpdate && busy === null;
+  return { save: ready && isDirty, test: ready && !isDirty, toggle: ready && !activationBlocked };
+}

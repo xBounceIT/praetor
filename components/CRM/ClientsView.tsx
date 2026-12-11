@@ -48,6 +48,7 @@ import { optionalTextColumn } from '../shared/optionalTextColumn';
 import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
+import { TableActionTooltip } from '../shared/TableActionTooltip';
 import { ClientBulkCreateDialog, ClientWorkbookImportDialog } from './ClientBulkCreateDialogs';
 
 export interface ClientsViewProps {
@@ -1152,24 +1153,21 @@ const useClientsController = ({
               </TooltipContent>
             </Tooltip>
             {canDeleteClients && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="inline-flex">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        confirmDelete(row);
-                      }}
-                      aria-label={t('common:buttons.delete')}
-                      className="p-2 text-red-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                    >
-                      <i className="fa-solid fa-trash-can"></i>
-                    </button>
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent>{t('common:buttons.delete')}</TooltipContent>
-              </Tooltip>
+              <TableActionTooltip label={t('common:buttons.delete')}>
+                {() => (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      confirmDelete(row);
+                    }}
+                    aria-label={t('common:buttons.delete')}
+                    className="p-2 text-red-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                  >
+                    <i className="fa-solid fa-trash-can"></i>
+                  </button>
+                )}
+              </TableActionTooltip>
             )}
           </div>
         ),

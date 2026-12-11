@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { getProjectRevenue } from '../../../components/projects/projectRevenue';
 
 describe('ProjectsView (create-only dialog after detail-page revamp)', () => {
   test('renders commesse and task tabs while reusing the task view internally', async () => {
@@ -262,13 +263,24 @@ describe('ProjectsView create-form validation', () => {
     const source = await Bun.file(
       new URL('../../../components/projects/ProjectsView.tsx', import.meta.url),
     ).text();
-    expect(source).toContain('const resolveRevenueSource = (');
-    expect(source).toContain("if (activitiesSum > 0) return 'activities';");
-    expect(source).not.toContain("return 'order';");
+    expect(getProjectRevenue(250, '100')).toEqual({
+      revenueSource: 'activities',
+      displayedRevenue: 250,
+      persistedRevenue: undefined,
+    });
+    expect(getProjectRevenue(0, '100.25')).toEqual({
+      revenueSource: 'manual',
+      displayedRevenue: 100.25,
+      persistedRevenue: 100.25,
+    });
+    expect(getProjectRevenue(0, '')).toEqual({
+      revenueSource: 'manual',
+      displayedRevenue: 0,
+      persistedRevenue: undefined,
+    });
+    expect(source).toMatch(/getProjectRevenue\(\s*activitiesRevenueSum,\s*revenue,?\s*\)/);
     expect(source).toContain("readOnly={controller.revenueSource !== 'manual'}");
-    expect(source).toContain(
-      "const persistedRevenue = revenueSource === 'manual' && revenue ? parseFloat(revenue) : undefined;",
-    );
+    expect(source).toContain('revenue: persistedRevenue');
   });
 
   test('manual revenue source shows no helper hint, but activities still do', async () => {

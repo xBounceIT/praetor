@@ -65,6 +65,7 @@ import {
 import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
+import { TableActionTooltip } from '../shared/TableActionTooltip';
 import { TABLE_CONTROL_BUTTON_CLASSNAME } from '../shared/tableControlStyles';
 import UserAssignmentModal from '../shared/UserAssignmentModal';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
@@ -108,7 +109,7 @@ const tipoOptions = PROJECT_TIPOS.map((id) => ({
   id,
   name: `projects:projects.tipoValues.${id}`,
 }));
-type RevenueSource = 'activities' | 'manual';
+import { getProjectRevenue, type RevenueSource } from './projectRevenue';
 type RevenueLike = {
   revenue?: number | string | null;
   duration?: number | string | null;
@@ -123,11 +124,6 @@ const sumActivityRevenue = (tasks: RevenueLike[]): number =>
         : (Number(t.revenue) || 0) * (t.duration === '' ? 1 : Number(t.duration ?? 1) || 0);
     return sum + (Number.isFinite(totalRevenue) ? totalRevenue : 0);
   }, 0);
-
-const resolveRevenueSource = (activitiesSum: number): RevenueSource => {
-  if (activitiesSum > 0) return 'activities';
-  return 'manual';
-};
 
 const parseDraftNumber = (value: string, fallback = 0) => {
   if (value.trim() === '') return fallback;
@@ -686,18 +682,15 @@ const useProjectsController = ({
   );
 
   const activitiesRevenueSum = sumActivityRevenue(draftTasks);
-  const revenueSource = resolveRevenueSource(activitiesRevenueSum);
-  const revenueBySource: Record<RevenueSource, number> = {
-    activities: activitiesRevenueSum,
-    manual: revenue ? parseFloat(revenue) : 0,
-  };
+  const { revenueSource, displayedRevenue, persistedRevenue } = getProjectRevenue(
+    activitiesRevenueSum,
+    revenue,
+  );
   // The activity hint explains why the field is read-only; the manual source is
   // omitted because the field label already says what to enter.
   const revenueHintBySource: Partial<Record<RevenueSource, string>> = {
     activities: t('projects:projects.revenueFromActivities'),
   };
-  const displayedRevenue = revenueBySource[revenueSource];
-  const persistedRevenue = revenueSource === 'manual' && revenue ? parseFloat(revenue) : undefined;
 
   const managingProject = projects.find((p) => p.id === managingProjectId);
   const assignableUsers = users.filter(
@@ -1097,24 +1090,21 @@ const useProjectsController = ({
         return (
           <div className="flex items-center justify-end gap-2">
             {canManageAssignments && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="inline-flex">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openAssignments(row.id);
-                      }}
-                      aria-label={t('projects:projects.manageMembers')}
-                      className="p-2 text-zinc-400 hover:text-praetor hover:bg-zinc-100 rounded-lg transition-colors"
-                    >
-                      <i className="fa-solid fa-users"></i>
-                    </button>
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent>{t('projects:projects.manageMembers')}</TooltipContent>
-              </Tooltip>
+              <TableActionTooltip label={t('projects:projects.manageMembers')}>
+                {() => (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openAssignments(row.id);
+                    }}
+                    aria-label={t('projects:projects.manageMembers')}
+                    className="p-2 text-zinc-400 hover:text-praetor hover:bg-zinc-100 rounded-lg transition-colors"
+                  >
+                    <i className="fa-solid fa-users"></i>
+                  </button>
+                )}
+              </TableActionTooltip>
             )}
             {canUpdateProjects &&
               (row.isDisabled ? (
@@ -1157,24 +1147,21 @@ const useProjectsController = ({
                 </Tooltip>
               ))}
             {canDeleteProjects && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="inline-flex">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        promptDelete(row);
-                      }}
-                      aria-label={t('common:buttons.delete')}
-                      className="p-2 text-red-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                    >
-                      <i className="fa-solid fa-trash-can"></i>
-                    </button>
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent>{t('common:buttons.delete')}</TooltipContent>
-              </Tooltip>
+              <TableActionTooltip label={t('common:buttons.delete')}>
+                {() => (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      promptDelete(row);
+                    }}
+                    aria-label={t('common:buttons.delete')}
+                    className="p-2 text-red-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                  >
+                    <i className="fa-solid fa-trash-can"></i>
+                  </button>
+                )}
+              </TableActionTooltip>
             )}
           </div>
         );

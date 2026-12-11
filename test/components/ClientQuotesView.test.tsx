@@ -352,6 +352,8 @@ describe('<ClientQuotesView /> per-line quick-view links', () => {
     fireEvent.click(screen.getByText('Q-LINKED'));
     await openItemActions();
 
+    expect(screen.getByRole('menuitem', { name: 'common:buttons.delete' })).toBeInTheDocument();
+
     // StandardTable exposes the shortcuts from the row action menu.
     const supplierLinks = screen.getAllByRole('menuitem', { name: SUPPLIER_QUOTE_LINK });
     expect(supplierLinks.length).toBeGreaterThan(0);

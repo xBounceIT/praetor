@@ -79,6 +79,7 @@ import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge, { type StatusType } from '../shared/StatusBadge';
 import SupplierQuoteCostHint from '../shared/SupplierQuoteCostHint';
+import { TableActionTooltip } from '../shared/TableActionTooltip';
 import { TABLE_ROW_ACTION_BUTTON_CLASSNAME } from '../shared/tableControlStyles';
 import UnitTypeSelector from '../shared/UnitTypeSelector';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
@@ -920,24 +921,21 @@ const useClientsOrdersController = ({
                   </TooltipTrigger>
                   <TooltipContent>{t('accounting:clientsOrders.markAsDenied')}</TooltipContent>
                 </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="inline-flex">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          confirmDelete(row);
-                        }}
-                        aria-label={t('accounting:clientsOrders.deleteOrder')}
-                        className="p-2 text-red-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                      >
-                        <i className="fa-solid fa-trash-can"></i>
-                      </button>
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent>{t('accounting:clientsOrders.deleteOrder')}</TooltipContent>
-                </Tooltip>
+                <TableActionTooltip label={t('accounting:clientsOrders.deleteOrder')}>
+                  {() => (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        confirmDelete(row);
+                      }}
+                      aria-label={t('accounting:clientsOrders.deleteOrder')}
+                      className="p-2 text-red-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                    >
+                      <i className="fa-solid fa-trash-can"></i>
+                    </button>
+                  )}
+                </TableActionTooltip>
               </>
             )}
           </div>

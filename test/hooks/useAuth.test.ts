@@ -43,6 +43,24 @@ beforeEach(() => {
   updateSettings.mockReset();
 });
 
+test('a settings response after unmount cannot overwrite the active language', async () => {
+  const pending = Promise.withResolvers<Settings>();
+  getSettings.mockReturnValueOnce(pending.promise);
+  const { unmount } = renderHook(() => useAuth());
+  await waitFor(() => expect(getSettings).toHaveBeenCalled());
+  unmount();
+  localStorage.setItem('i18nextLng', 'en');
+  try {
+    await act(async () => {
+      pending.resolve({ ...settings, language: 'it' });
+      await pending.promise;
+    });
+    expect(localStorage.getItem('i18nextLng')).toBe('en');
+  } finally {
+    localStorage.removeItem('i18nextLng');
+  }
+});
+
 test('restores a browser session by asking for the current Praetor user', async () => {
   const { result } = renderHook(() => useAuth());
   await waitFor(() => expect(result.current.isLoading).toBe(false));
