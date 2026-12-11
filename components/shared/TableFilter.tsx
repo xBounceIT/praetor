@@ -1,8 +1,8 @@
 import type React from 'react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import Checkbox from './Checkbox';
 
 export interface TableFilterProps {
   title: string;
@@ -24,6 +24,7 @@ const TableFilter: React.FC<TableFilterProps> = ({
   onClose,
 }) => {
   const { t } = useTranslation('common');
+  const filterId = useId();
   const [searchTerm, setSearchTerm] = useState('');
   const selectedValueSet = new Set(selectedValues);
 
@@ -42,8 +43,8 @@ const TableFilter: React.FC<TableFilterProps> = ({
     onFilterChange(newSelected);
   };
 
-  const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.checked) {
+  const handleSelectAll = (checked: boolean | 'indeterminate') => {
+    if (checked === true) {
       // Select all visible options
       const newSelected = Array.from(new Set([...selectedValues, ...filteredOptions]));
       onFilterChange(newSelected);
@@ -118,12 +119,15 @@ const TableFilter: React.FC<TableFilterProps> = ({
 
       {/* Options List */}
       <div className="max-h-40 overflow-y-auto p-1.5 space-y-0.5">
-        <label className="flex items-center gap-1.5 px-1.5 py-1 hover:bg-zinc-50 rounded cursor-pointer">
+        <label
+          htmlFor={`${filterId}-all`}
+          className="flex items-center gap-1.5 px-1.5 py-1 hover:bg-zinc-50 rounded cursor-pointer"
+        >
           <Checkbox
-            size="sm"
-            checked={isAllSelected}
-            indeterminate={isIndeterminate}
-            onChange={handleSelectAll}
+            id={`${filterId}-all`}
+            className="size-3.5"
+            checked={isIndeterminate ? 'indeterminate' : isAllSelected}
+            onCheckedChange={handleSelectAll}
           />
           <span className="text-[11px] text-zinc-600 select-none font-semibold">
             ({t('table.selectAll')})
@@ -133,12 +137,14 @@ const TableFilter: React.FC<TableFilterProps> = ({
           filteredOptions.map((opt) => (
             <label
               key={opt}
+              htmlFor={`${filterId}-opt-${encodeURIComponent(opt)}`}
               className="flex items-center gap-1.5 px-1.5 py-1 hover:bg-zinc-50 rounded cursor-pointer"
             >
               <Checkbox
-                size="sm"
+                id={`${filterId}-opt-${encodeURIComponent(opt)}`}
+                className="size-3.5"
                 checked={selectedValueSet.has(opt)}
-                onChange={() => handleCheckboxChange(opt)}
+                onCheckedChange={() => handleCheckboxChange(opt)}
               />
               <Tooltip>
                 <TooltipTrigger asChild>

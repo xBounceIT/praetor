@@ -3,7 +3,7 @@ import api, { ApiError, type Settings } from '../services/api';
 import { clearSessionExpiry } from '../services/api/client';
 import type { LogoutNotice, User } from '../types';
 import { applyLanguagePreference } from '../utils/language';
-import { isTransientError, RETRY_DELAYS_MS } from '../utils/retry';
+import { RETRY_DELAYS_MS, retryTransient } from '../utils/retry';
 
 const DEFAULT_SETTINGS: Settings = {
   fullName: '',
@@ -83,53 +83,34 @@ export function useAuth(opts: UseAuthOptions = {}) {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    let cancelPendingRetry: (() => void) | null = null;
-    const delays = retryDelaysRef.current;
-    const sleep = (ms: number) =>
-      new Promise<void>((resolve) => {
-        const finish = () => {
-          cancelPendingRetry = null;
-          resolve();
-        };
-        const timer = setTimeout(finish, ms);
-        cancelPendingRetry = () => {
-          clearTimeout(timer);
-          finish();
-        };
-      });
+    const controller = new AbortController();
+    const { signal } = controller;
     const checkAuth = async () => {
-      let attempt = 0;
-      while (!cancelled) {
-        try {
-          const user = await api.auth.me();
-          if (cancelled) return;
-          setCurrentUser(user);
+      try {
+        const user = await retryTransient(() => api.auth.me(), {
+          delaysMs: retryDelaysRef.current,
+          signal,
+        });
+        if (!user || signal.aborted) return;
+        setCurrentUser(user);
+        setServerUnreachable(false);
+        await loadUserSettings();
+      } catch (err) {
+        if (signal.aborted) return;
+        if (isAuthRejection(err)) {
           setServerUnreachable(false);
-          await loadUserSettings();
-          break;
-        } catch (err) {
-          if (cancelled) return;
-          if (isAuthRejection(err)) {
-            setServerUnreachable(false);
-            break;
-          }
-          if (!isTransientError(err) || attempt >= delays.length) {
-            console.error('Initial auth check failed:', err);
-            setServerUnreachable(true);
-            break;
-          }
-          await sleep(delays[attempt]);
-          attempt += 1;
+        } else {
+          console.error('Initial auth check failed:', err);
+          setServerUnreachable(true);
         }
+      } finally {
+        if (!signal.aborted) setIsLoading(false);
       }
-
-      if (!cancelled) setIsLoading(false);
     };
-    checkAuth();
+    void checkAuth();
     return () => {
-      cancelled = true;
-      cancelPendingRetry?.();
+      controller.abort();
+      settingsSessionRef.current += 1;
     };
   }, [loadUserSettings]);
 

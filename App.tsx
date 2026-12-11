@@ -2032,9 +2032,11 @@ const useAppContentController = () => {
   }, [clientOffers]);
 
   const offerIdsWithOrders = useMemo(() => {
-    return new Set(
-      clientsOrders.map((order) => order.linkedOfferId).filter((id): id is string => Boolean(id)),
-    );
+    const ids = new Set<string>();
+    for (const order of clientsOrders) {
+      if (order.linkedOfferId) ids.add(order.linkedOfferId);
+    }
+    return ids;
   }, [clientsOrders]);
 
   const orderIdsWithInvoices = useMemo(() => {

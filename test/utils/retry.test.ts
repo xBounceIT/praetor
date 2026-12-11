@@ -81,6 +81,27 @@ describe('utils/retry', () => {
     });
   });
 
+  test('discards a successful in-flight response after abort', async () => {
+    const control = new AbortController();
+    const { promise, resolve } = Promise.withResolvers<string>();
+    const pending = retryTransient(() => promise, { signal: control.signal });
+    control.abort();
+    resolve('obsolete');
+    expect(await pending).toBeNull();
+  });
+
+  test('aborting a scheduled retry releases the wait and skips the next attempt', async () => {
+    const control = new AbortController();
+    const attempt = mock(async () => {
+      throw new Error('Transient failure');
+    });
+    const pending = retryTransient(attempt, { delaysMs: [10000], signal: control.signal });
+    await Promise.resolve();
+    control.abort();
+    expect(await pending).toBeNull();
+    expect(attempt).toHaveBeenCalledTimes(1);
+  }, 1000);
+
   describe('sleep', () => {
     test('resolves after the given delay', async () => {
       const start = performance.now();

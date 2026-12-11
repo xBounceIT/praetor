@@ -81,6 +81,21 @@ describe('writeTextToClipboard', () => {
     }
   });
 
+  test('removes the temporary textarea even when the copy command throws', async () => {
+    setClipboard(undefined);
+    const original = document.execCommand;
+    document.execCommand = () => {
+      throw new Error('Copy denied');
+    };
+    const textareasBefore = document.querySelectorAll('textarea').length;
+    try {
+      expect(await writeTextToClipboard('sensitive temporary text')).toBe(false);
+      expect(document.querySelectorAll('textarea')).toHaveLength(textareasBefore);
+    } finally {
+      document.execCommand = original;
+    }
+  });
+
   test('falls back when navigator.clipboard exists but lacks writeText', async () => {
     setClipboard({}); // present, but no writeText
     const original = document.execCommand;

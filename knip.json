@@ -1,0 +1,22 @@
+{
+  "workspaces": {
+    ".": {
+      "entry": [
+        "docs-site/astro.config.mjs",
+        "docs-site/src/content.config.ts",
+        "test/happydom.ts",
+        "test/setup.ts"
+      ]
+    },
+    "server": {
+      "entry": [
+        "index.ts",
+        "dev.ts",
+        "drizzle.config.ts",
+        "scripts/{check-db-ready,generate-openapi,run-migrations,seed-demo}.ts",
+        "test/setup.ts",
+        "test/**/*.test.ts"
+      ]
+    }
+  }
+}

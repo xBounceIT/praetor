@@ -59,7 +59,7 @@ export function VersionHistoryDialog({
               <ModalCloseButton onClick={close} />
             </div>
           </ModalHeader>
-          <ModalBody className="min-h-0 flex-1 px-0 py-0">{children}</ModalBody>
+          <ModalBody className="min-h-0 flex-1 p-0">{children}</ModalBody>
         </ModalContent>
       </Modal>
     </VersionHistoryDialogChromeContext.Provider>

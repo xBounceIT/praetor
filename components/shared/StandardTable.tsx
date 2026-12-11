@@ -2290,8 +2290,7 @@ const useStandardTableController = <T extends object>({
 
   const visibleColumns = table
     .getVisibleLeafColumns()
-    .map((column) => colsById.get(column.id))
-    .filter((column): column is Column<T> => column !== undefined);
+    .flatMap((column) => colsById.get(column.id) ?? []);
   const { processedRows, paginatedRows, totalItems, totalPages } = getTablePagination(
     table,
     shouldRenderTable,

@@ -123,10 +123,10 @@ export default function UserTaskAssignmentsDialog({
     getTaskContext,
   });
 
-  const changeTasks = (taskIds: string[]) => {
+  const changeTasks = (update: (current: string[]) => string[]) => {
     if (!draft || isSaving) return;
     if (saveError === 'failed') setSaveError(undefined);
-    setDraft({ ...draft, taskIds });
+    setDraft((current) => current && { ...current, taskIds: update(current.taskIds) });
   };
 
   const save = async () => {
@@ -148,13 +148,16 @@ export default function UserTaskAssignmentsDialog({
       });
       const saved = await usersApi.getAssignments(user.id, true).catch(() => undefined);
       const taskIds = saved?.taskIds ?? draft.taskIds;
-      setDraft({
-        ...draft,
-        projectIds: saved?.projectIds ?? [...projectIds],
-        savedIds: taskIds,
-        taskIds,
-        taskDetails: saved?.taskDetails,
-      });
+      setDraft(
+        (current) =>
+          current && {
+            ...current,
+            projectIds: saved?.projectIds ?? [...projectIds],
+            savedIds: taskIds,
+            taskIds,
+            taskDetails: saved?.taskDetails,
+          },
+      );
       toastSuccess(t('hr:workforce.assignmentsSaved'));
       requestAnimationFrame(() => addButton.current?.focus());
     } catch (error) {
@@ -182,7 +185,7 @@ export default function UserTaskAssignmentsDialog({
             disabled={isSaving}
             aria-label={t('hr:workforce.removeTaskAssociation')}
             onClick={() => {
-              changeTasks([...assignedIds].filter((id) => id !== row.id));
+              changeTasks((current) => current.filter((id) => id !== row.id));
               requestAnimationFrame(() => addButton.current?.focus());
             }}
           >
@@ -279,7 +282,7 @@ export default function UserTaskAssignmentsDialog({
             canChange={canChange}
             onSave={save}
             onCancel={() => {
-              if (draft) changeTasks(draft.savedIds);
+              if (draft) changeTasks(() => draft.savedIds);
               addButton.current?.focus();
             }}
             onReload={() => {
@@ -300,7 +303,7 @@ export default function UserTaskAssignmentsDialog({
             }}
             onConfirm={(id) => {
               if (!options.some((option) => option.id === id)) return;
-              changeTasks([...assignedIds, id]);
+              changeTasks((current) => (current.includes(id) ? current : [...current, id]));
               setIsAdding(false);
             }}
           />
@@ -339,17 +342,16 @@ function getAvailableTaskOptions({
     canManageAllUsers ||
     hasPermission(permissions, 'projects.manage_all.view') ||
     [...assignedProjectIds].every((id) => availableProjectById.has(id));
-  const options = tasks
-    .filter((task) => {
-      if (assignedIds.has(task.id)) return false;
-      if (assignedProjectIds.has(task.projectId)) return true;
+  const options = [];
+  for (const task of tasks) {
+    if (assignedIds.has(task.id)) continue;
+    if (!assignedProjectIds.has(task.projectId)) {
       const project = availableProjectById.get(task.projectId);
-      return canAddProject && project && availableClientIds.has(project.clientId);
-    })
-    .map((task) => {
-      const { project, client } = getTaskContext(task);
-      return { id: task.id, name: [task.name, project, client].filter(Boolean).join(' · ') };
-    });
+      if (!canAddProject || !project || !availableClientIds.has(project.clientId)) continue;
+    }
+    const { project, client } = getTaskContext(task);
+    options.push({ id: task.id, name: [task.name, project, client].filter(Boolean).join(' · ') });
+  }
   return { assignedProjectIds, options };
 }
 
