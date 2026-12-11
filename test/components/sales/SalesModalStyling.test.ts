@@ -156,10 +156,8 @@ describe('sales modal styling', () => {
         'minBodyRows={0}',
         'tableContainerClassName="overflow-x-auto"',
         "id: 'actions'",
-        'controller.canViewSupplierQuotes',
-        'href={line.supplierQuoteHref}',
-        'controller.canViewInternalListing',
-        'href={line.productHref}',
+        'renderProductLineActions(controller, line,',
+        'controller.setProductRowToDelete(getIndex(row))',
       ]);
       expectSourceOmitsAll(source, [
         'className="hidden lg:flex gap-2 items-center pt-5"',
@@ -180,6 +178,16 @@ describe('sales modal styling', () => {
       expectSourceOmitsAll(source, ['grid grid-cols-17 gap-2 items-center pt-5']);
     },
   );
+
+  test('product line shortcuts require their respective view permissions', async () => {
+    const actions = await readComponentSource('sales/renderProductLineActions.tsx');
+    expect(actions).toMatch(
+      /canViewSupplierQuotes && \(\s*<QuickViewLinkButton\s+href=\{line\.supplierQuoteHref\}/,
+    );
+    expect(actions).toMatch(
+      /canViewInternalListing && \(\s*<QuickViewLinkButton\s+href=\{line\.productHref\}/,
+    );
+  });
 
   test('supplier quote items restore the section heading and lock column visibility', async () => {
     const source = await readComponentSource('sales/SupplierQuotesView.tsx');

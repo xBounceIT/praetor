@@ -93,6 +93,46 @@ const renderView = (permissions: string[]) =>
   );
 
 describe('TimeReportView', () => {
+  test('keeps the current report options when a superseded request finishes last', async () => {
+    const user = userEvent.setup();
+    const options = (name: string): Awaited<ReturnType<ReportApi['options']>> => ({
+      editableUserIds: ['u1'],
+      users: [],
+      projects: [],
+      tasks: [],
+      clients: [{ id: 'c1', name }],
+    });
+    let finishFirst!: (result: ReturnType<typeof options>) => void;
+    const firstResult = new Promise<ReturnType<typeof options>>((resolve) => {
+      finishFirst = resolve;
+    });
+    const view = (api: ReportApi) => (
+      <TimeReportView
+        currentUserId="u1"
+        permissions={['reports.time_report.view']}
+        currency="€"
+        startOfWeek="Monday"
+        onUpdateEntry={mock()}
+        onAddCustomTask={mock()}
+        savedViewsApi={savedViewsApi}
+        userCatalogsApi={userCatalogsApi}
+        reportApi={api}
+      />
+    );
+    const { rerender } = render(view({ ...reportApi, options: () => firstResult }));
+    rerender(view({ ...reportApi, options: async () => options('Current client') }));
+    const chooseClient = await screen.findByRole('button', {
+      name: 'timeReport.filters.allClients',
+    });
+    await act(async () => {
+      finishFirst(options('Previous client'));
+    });
+    await user.click(chooseClient);
+    const choices = within(screen.getByRole('dialog'));
+    expect(Boolean(choices.queryByText('Previous client'))).toBe(false);
+    expect(choices.getByText('Current client')).toBeTruthy();
+  });
+
   test('renders the table without a redundant results card and scrolls to it', async () => {
     renderView(['reports.time_report.view']);
 

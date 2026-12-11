@@ -173,6 +173,18 @@ const VersionHistoryInlineHeader: React.FC<VersionHistoryInlineHeaderProps> = ({
   </div>
 );
 
+function getHistoryListState(
+  isLoading: boolean,
+  error: string | null,
+  total: number,
+  visible: number,
+) {
+  if (isLoading) return 'loading';
+  if (error) return 'error';
+  if (!total) return 'empty';
+  return visible ? 'ready' : 'no-results';
+}
+
 export function VersionHistoryPanel<Row extends VersionHistoryPanelRow>({
   rows,
   selectedVersionId,
@@ -233,8 +245,8 @@ export function VersionHistoryPanel<Row extends VersionHistoryPanelRow>({
     closeSearch();
   };
 
-  const currentRowId = rows[0]?.id ?? null;
-  const radioValue = selectedVersionId ?? currentRowId ?? '';
+  const currentRowId = rows[0]?.id ?? '';
+  const radioValue = selectedVersionId ?? currentRowId;
 
   const handleRadioChange = (value: string) => {
     if (currentRowId && value === currentRowId) {
@@ -246,23 +258,8 @@ export function VersionHistoryPanel<Row extends VersionHistoryPanelRow>({
   };
 
   const listHeightClass = isDialog ? 'max-h-[min(24rem,50vh)]' : INLINE_LIST_HEIGHT_CLASS;
-  const emptySlotCount =
-    !isDialog && !isLoading && !error && filteredRows.length > 0
-      ? Math.max(0, INLINE_VISIBLE_ROWS - filteredRows.length)
-      : 0;
-  const selectedRowVisible = Boolean(
-    selectedVersionId && filteredRows.some((row) => row.id === selectedVersionId),
-  );
-
-  const emptySlots = Array.from({ length: emptySlotCount }, (_, index) => (
-    <div
-      key={`history-empty-slot-${index}`}
-      data-testid="version-history-empty-slot"
-      aria-hidden="true"
-      className="border-b border-border/50 last:border-b-0"
-      style={{ minHeight: INLINE_ROW_MIN_HEIGHT }}
-    />
-  ));
+  const listState = getHistoryListState(isLoading, error, rows.length, filteredRows.length);
+  const selectedRowVisible = filteredRows.some((row) => row.id === selectedVersionId);
 
   const inlineHeaderRow = (
     <VersionHistoryInlineHeader
@@ -279,27 +276,27 @@ export function VersionHistoryPanel<Row extends VersionHistoryPanelRow>({
       <div
         className={cn('min-h-0 overflow-y-auto', isDialog ? 'px-5 py-1' : 'px-0', listHeightClass)}
       >
-        {isLoading && (
+        {listState === 'loading' && (
           <div className="flex h-full items-center justify-center p-6 text-xs text-muted-foreground">
             <i className="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
           </div>
         )}
-        {error && !isLoading && (
+        {listState === 'error' && (
           <div className="m-3 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
             {error}
           </div>
         )}
-        {!isLoading && !error && rows.length === 0 && (
+        {listState === 'empty' && (
           <div className="flex h-full items-center justify-center px-4 py-2 text-center text-xs leading-relaxed text-muted-foreground">
             {labels.empty}
           </div>
         )}
-        {!isLoading && !error && rows.length > 0 && filteredRows.length === 0 && (
+        {listState === 'no-results' && (
           <div className="flex h-full items-center justify-center p-4 text-center text-xs leading-relaxed text-muted-foreground">
             {labels.noResults}
           </div>
         )}
-        {!isLoading && !error && filteredRows.length > 0 && (
+        {listState === 'ready' && (
           <RadioGroup
             value={radioValue}
             onValueChange={handleRadioChange}
@@ -385,59 +382,22 @@ export function VersionHistoryPanel<Row extends VersionHistoryPanelRow>({
                 </div>
               );
             })}
-            {emptySlots}
+            {!isDialog && <HistoryRowPadding visibleRows={filteredRows.length} />}
           </RadioGroup>
         )}
       </div>
 
-      {selectedVersionId ? (
-        <div
-          className={cn(
-            'flex flex-col gap-2 border-t border-border bg-muted/30 sm:flex-row',
-            isDialog ? 'px-6 py-4' : 'px-4 py-3',
-          )}
-        >
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onClearPreview}
-            className="flex-1"
-          >
-            <i className="fa-solid fa-arrow-left" aria-hidden="true"></i>
-            {labels.backToCurrent}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={Boolean(disabled) || Boolean(restoreInFlight) || !selectedRowVisible}
-            onClick={onRestore}
-            className="flex-1"
-          >
-            <i className="fa-solid fa-rotate-left" aria-hidden="true"></i>
-            {labels.restoreButton}
-          </Button>
-        </div>
-      ) : null}
-
-      {secondaryAction ? (
-        <div className={cn('border-t border-border', isDialog ? 'px-6 py-3' : 'px-3 py-2.5')}>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={secondaryAction.onClick}
-            className="h-9 w-full justify-start gap-2 text-xs font-medium"
-          >
-            <i className="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
-            {secondaryAction.label}
-            <i
-              className="fa-solid fa-arrow-up-right-from-square ml-auto text-[10px] text-muted-foreground"
-              aria-hidden="true"
-            ></i>
-          </Button>
-        </div>
-      ) : null}
+      <VersionHistoryActions
+        showPreviewActions={Boolean(selectedVersionId)}
+        isDialog={isDialog}
+        labels={labels}
+        onClearPreview={onClearPreview}
+        onRestore={onRestore}
+        disabled={disabled}
+        restoreInFlight={restoreInFlight}
+        selectedRowVisible={selectedRowVisible}
+        secondaryAction={secondaryAction}
+      />
     </>
   );
 
@@ -466,4 +426,91 @@ export function VersionHistoryPanel<Row extends VersionHistoryPanelRow>({
       </section>
     </div>
   );
+}
+
+function VersionHistoryActions({
+  showPreviewActions,
+  isDialog,
+  labels,
+  onClearPreview,
+  onRestore,
+  disabled,
+  restoreInFlight,
+  selectedRowVisible,
+  secondaryAction,
+}: Pick<
+  VersionHistoryPanelProps<VersionHistoryPanelRow>,
+  'labels' | 'onClearPreview' | 'onRestore' | 'secondaryAction'
+> & {
+  showPreviewActions: boolean;
+  isDialog: boolean;
+  disabled?: boolean;
+  restoreInFlight?: boolean;
+  selectedRowVisible: boolean;
+}) {
+  return (
+    <>
+      {' '}
+      {showPreviewActions ? (
+        <div
+          className={cn(
+            'flex flex-col gap-2 border-t border-border bg-muted/30 sm:flex-row',
+            isDialog ? 'px-6 py-4' : 'px-4 py-3',
+          )}
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onClearPreview}
+            className="flex-1"
+          >
+            <i className="fa-solid fa-arrow-left" aria-hidden="true"></i>
+            {labels.backToCurrent}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={disabled || restoreInFlight || !selectedRowVisible}
+            onClick={onRestore}
+            className="flex-1"
+          >
+            <i className="fa-solid fa-rotate-left" aria-hidden="true"></i>
+            {labels.restoreButton}
+          </Button>
+        </div>
+      ) : null}
+      {secondaryAction ? (
+        <div className={cn('border-t border-border', isDialog ? 'px-6 py-3' : 'px-3 py-2.5')}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={secondaryAction.onClick}
+            className="h-9 w-full justify-start gap-2 text-xs font-medium"
+          >
+            <i className="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+            {secondaryAction.label}
+            <i
+              className="fa-solid fa-arrow-up-right-from-square ml-auto text-[10px] text-muted-foreground"
+              aria-hidden="true"
+            ></i>
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function HistoryRowPadding({ visibleRows }: { visibleRows: number }) {
+  const emptySlotCount = Math.max(0, INLINE_VISIBLE_ROWS - visibleRows);
+  return Array.from({ length: emptySlotCount }, (_, index) => (
+    <div
+      key={`history-empty-slot-${index}`}
+      data-testid="version-history-empty-slot"
+      aria-hidden="true"
+      className="border-b border-border/50 last:border-b-0"
+      style={{ minHeight: INLINE_ROW_MIN_HEIGHT }}
+    />
+  ));
 }

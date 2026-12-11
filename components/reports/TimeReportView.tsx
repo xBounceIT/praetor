@@ -48,6 +48,9 @@ import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import EntryEditDialog from '../timesheet/EntryEditDialog';
 
+const EMPTY_REPORT_OPTIONS = { users: [], clients: [] };
+const EMPTY_TRACKER_CATALOGS: TrackerCatalogs = { clients: [], projects: [], projectTasks: [] };
+
 const REPORT_SCOPE_KEY = 'reports.time_report';
 const DEFAULT_FIELDS: TimeReportField[] = ['client', 'project', 'task', 'duration', 'note'];
 const FIELD_ORDER: TimeReportField[] = [
@@ -176,18 +179,17 @@ const TimeReportView = ({
   const canSelectUsers = hasPermission(permissions, 'reports.time_report_all.view');
   const canViewCost = hasPermission(permissions, 'reports.cost.view');
 
-  const [definition, setDefinition] = useState<TimeReportDefinition>(() =>
-    createDefaultDefinition(currentUserId, startOfWeek),
-  );
+  const [definition, setDefinition] = useReportDefinition(currentUserId, startOfWeek);
   const [generatedDefinition, setGeneratedDefinition] = useState<TimeReportDefinition | null>(null);
   const [options, setOptions] = useState<TimeReportOptions | null>(null);
+  const { users: reportUsers, clients: reportClients } = options ?? EMPTY_REPORT_OPTIONS;
   const [result, setResult] = useState<TimeReportResult | null>(null);
   const [favorites, setFavorites] = useState<SavedViewDto[]>([]);
   const [selectedFavoriteId, setSelectedFavoriteId] = useState('');
   const [favoriteName, setFavoriteName] = useState('');
   const [favoriteToDelete, setFavoriteToDelete] = useState<SavedViewDto | null>(null);
   const [editingEntry, setEditingEntry] = useState<TimeEntry | null>(null);
-  const [editingCatalogs, setEditingCatalogs] = useState<TrackerCatalogs | null>(null);
+  const [editingCatalogs, setEditingCatalogs] = useState(EMPTY_TRACKER_CATALOGS);
   const [isLoadingOptions, setIsLoadingOptions] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -203,35 +205,31 @@ const TimeReportView = ({
 
   useEffect(() => {
     const controller = new AbortController();
+    let active = true;
     setIsLoadingOptions(true);
-    Promise.all([
-      reportApi.options(controller.signal),
-      savedViewsApi.list('report', REPORT_SCOPE_KEY),
-    ])
-      .then(([loadedOptions, loadedFavorites]) => {
+    const loadOptions = async () => {
+      try {
+        const [loadedOptions, loadedFavorites] = await Promise.all([
+          reportApi.options(controller.signal),
+          savedViewsApi.list('report', REPORT_SCOPE_KEY),
+        ]);
+        if (!active) return;
         setOptions(loadedOptions);
         setFavorites(loadedFavorites);
-      })
-      .catch((loadError) => {
-        if (!controller.signal.aborted) {
+      } catch (loadError) {
+        if (active) {
           setError(loadError instanceof Error ? loadError.message : t('timeReport.errors.load'));
         }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setIsLoadingOptions(false);
-      });
-    return () => controller.abort();
+      } finally {
+        if (active) setIsLoadingOptions(false);
+      }
+    };
+    void loadOptions();
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [reportApi, savedViewsApi, t]);
-
-  const [defaultedCurrentUserId, setDefaultedCurrentUserId] = useState(currentUserId);
-  if (defaultedCurrentUserId !== currentUserId) {
-    setDefaultedCurrentUserId(currentUserId);
-    if (currentUserId) {
-      setDefinition((current) =>
-        current.userIds.some(Boolean) ? current : { ...current, userIds: [currentUserId] },
-      );
-    }
-  }
 
   useEffect(() => {
     if (!result || !generatedDefinition) return;
@@ -435,12 +433,12 @@ const TimeReportView = ({
 
   const closeEntryEditor = useCallback(() => {
     setEditingEntry(null);
-    setEditingCatalogs(null);
+    setEditingCatalogs(EMPTY_TRACKER_CATALOGS);
   }, []);
 
   const openEntryEditor = useCallback(
     async (entry: TimeEntry) => {
-      setEditingCatalogs(null);
+      setEditingCatalogs(EMPTY_TRACKER_CATALOGS);
       try {
         const catalogs = await userCatalogsApi.getTrackerCatalogs(entry.userId);
         setEditingCatalogs(catalogs);
@@ -704,7 +702,7 @@ const TimeReportView = ({
             </Field>
             {canSelectUsers && (
               <SelectControl
-                options={options?.users ?? []}
+                options={reportUsers}
                 value={definition.userIds}
                 onChange={(value) => Array.isArray(value) && updateDefinition({ userIds: value })}
                 label={t('timeReport.filters.users')}
@@ -717,10 +715,7 @@ const TimeReportView = ({
 
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <SelectControl
-              options={[
-                { id: '', name: t('timeReport.filters.allClients') },
-                ...(options?.clients ?? []),
-              ]}
+              options={[{ id: '', name: t('timeReport.filters.allClients') }, ...reportClients]}
               value={definition.clientId ?? ''}
               onChange={handleClientChange}
               label={t('timeReport.filters.client')}
@@ -846,59 +841,23 @@ const TimeReportView = ({
       </div>
 
       {result && generatedDefinition && (
-        <div ref={resultsRef} className="scroll-mt-6" data-testid="time-report-results">
-          {result.truncated && (
-            <Alert className="mb-4">
-              <AlertTitle>{t('timeReport.results.truncatedTitle')}</AlertTitle>
-              <AlertDescription>
-                {t('timeReport.results.truncated', { count: result.matchedEntryCount })}
-              </AlertDescription>
-            </Alert>
-          )}
-          <StandardTable
-            title={t('timeReport.results.title')}
-            persistenceKey="reports.timeReport.results"
-            data={result.rows}
-            columns={tableColumns}
-            totalCount={result.matchedEntryCount}
-            totalLabel={t('timeReport.results.entries')}
-            showConfigurationControls={false}
-            suppressSavedView
-            allowColumnHiding={false}
-            onExportCsv={exportCsv}
-            isExporting={isExporting}
-            shouldBypassFilters={(row) => row.kind === 'subtotal'}
-            rowClassName={(row) =>
-              row.kind === 'subtotal' ? 'bg-muted/60 font-medium border-t border-border' : ''
-            }
-            emptyState={
-              <div className="py-10 text-center text-sm text-muted-foreground">
-                {t('timeReport.results.empty')}
-              </div>
-            }
-            footer={
-              <div className="flex flex-wrap justify-end gap-6 text-sm font-semibold">
-                <span>
-                  {t('timeReport.results.totalDuration')}: {formatDuration(result.totals.duration)}
-                </span>
-                {result.totals.cost !== null && (
-                  <span>
-                    {t('timeReport.results.totalCost')}: {formatCost(result.totals.cost, currency)}
-                  </span>
-                )}
-              </div>
-            }
-          />
-        </div>
+        <TimeReportResults
+          result={result}
+          resultsRef={resultsRef}
+          tableColumns={tableColumns}
+          exportCsv={exportCsv}
+          isExporting={isExporting}
+          currency={currency}
+        />
       )}
 
       <EntryEditDialog
         entry={editingEntry}
         onClose={closeEntryEditor}
         onSave={saveEditedEntry}
-        clients={editingCatalogs?.clients ?? []}
-        projects={editingCatalogs?.projects ?? []}
-        projectTasks={editingCatalogs?.projectTasks ?? []}
+        clients={editingCatalogs.clients}
+        projects={editingCatalogs.projects}
+        projectTasks={editingCatalogs.projectTasks}
         permissions={permissions}
         currency={currency}
         onAddCustomTask={onAddCustomTask}
@@ -919,3 +878,87 @@ const TimeReportView = ({
 };
 
 export default TimeReportView;
+
+function TimeReportResults({
+  result,
+  resultsRef,
+  tableColumns,
+  exportCsv,
+  isExporting,
+  currency,
+}: {
+  result: TimeReportResult;
+  resultsRef: React.Ref<HTMLDivElement>;
+  tableColumns: Column<TimeReportRow>[];
+  exportCsv: () => Promise<void>;
+  isExporting: boolean;
+  currency: string;
+}) {
+  const { t } = useTranslation(['reports', 'common']);
+  return (
+    <div ref={resultsRef} className="scroll-mt-6" data-testid="time-report-results">
+      {result.truncated && (
+        <Alert className="mb-4">
+          <AlertTitle>{t('timeReport.results.truncatedTitle')}</AlertTitle>
+          <AlertDescription>
+            {t('timeReport.results.truncated', { count: result.matchedEntryCount })}
+          </AlertDescription>
+        </Alert>
+      )}
+      <StandardTable
+        title={t('timeReport.results.title')}
+        persistenceKey="reports.timeReport.results"
+        data={result.rows}
+        columns={tableColumns}
+        totalCount={result.matchedEntryCount}
+        totalLabel={t('timeReport.results.entries')}
+        showConfigurationControls={false}
+        suppressSavedView
+        allowColumnHiding={false}
+        onExportCsv={exportCsv}
+        isExporting={isExporting}
+        shouldBypassFilters={(row) => row.kind === 'subtotal'}
+        rowClassName={(row) =>
+          row.kind === 'subtotal' ? 'bg-muted/60 font-medium border-t border-border' : ''
+        }
+        emptyState={
+          <div className="py-10 text-center text-sm text-muted-foreground">
+            {t('timeReport.results.empty')}
+          </div>
+        }
+        footer={
+          <div className="flex flex-wrap justify-end gap-6 text-sm font-semibold">
+            <span>
+              {t('timeReport.results.totalDuration')}: {formatDuration(result.totals.duration)}
+            </span>
+            {result.totals.cost !== null && (
+              <span>
+                {t('timeReport.results.totalCost')}: {formatCost(result.totals.cost, currency)}
+              </span>
+            )}
+          </div>
+        }
+      />
+    </div>
+  );
+}
+
+function useReportDefinition(
+  currentUserId: string,
+  startOfWeek: TimeReportViewProps['startOfWeek'],
+) {
+  const [definition, setDefinition] = useState<TimeReportDefinition>(() =>
+    createDefaultDefinition(currentUserId, startOfWeek),
+  );
+  const [defaultedCurrentUserId, setDefaultedCurrentUserId] = useState(currentUserId);
+  if (defaultedCurrentUserId !== currentUserId) {
+    setDefaultedCurrentUserId(currentUserId);
+    if (currentUserId) {
+      setDefinition((current) =>
+        current.userIds.some(Boolean) ? current : { ...current, userIds: [currentUserId] },
+      );
+    }
+  }
+
+  return [definition, setDefinition] as const;
+}

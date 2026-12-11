@@ -740,7 +740,7 @@ const TrackingSettingsPanel: React.FC<{
   );
 };
 
-const AiSettingsPanel: React.FC<{
+interface AiSettingsPanelProps {
   animationClass: string;
   aiProviderOptions: Option[];
   currentApiKey: string;
@@ -761,7 +761,8 @@ const AiSettingsPanel: React.FC<{
   onBaseUrlChange: (value: string) => void;
   onModelIdChange: (value: string) => void;
   onCheckModel: () => void;
-}> = ({
+}
+const AiSettingsPanel: React.FC<AiSettingsPanelProps> = ({
   animationClass,
   aiProviderOptions,
   currentApiKey,
@@ -915,92 +916,16 @@ const AiSettingsPanel: React.FC<{
               </FieldDescription>
             </div>
 
-            <Field
-              data-invalid={
-                validation.isModelMissing || validation.isModelNotFound ? 'true' : undefined
-              }
-            >
-              <FieldLabel htmlFor="general-ai-model" required>
-                {t('general.modelIdLabel')}
-              </FieldLabel>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Input
-                  id="general-ai-model"
-                  type="text"
-                  value={currentModelId}
-                  onChange={(e) => onModelIdChange(e.target.value)}
-                  placeholder={t('general.modelIdPlaceholder')}
-                  aria-invalid={
-                    validation.isModelMissing || validation.isModelNotFound || undefined
-                  }
-                  className={cn(
-                    (validation.isModelMissing || state.modelCheck.state === 'not_found') &&
-                      'border-destructive focus-visible:ring-destructive/30',
-                    state.modelCheck.state === 'ok' &&
-                      'border-emerald-500 focus-visible:ring-emerald-500/30',
-                    state.modelCheck.state === 'error' &&
-                      'border-amber-500 focus-visible:ring-amber-500/30',
-                  )}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={onCheckModel}
-                  disabled={
-                    state.modelCheck.state === 'checking' ||
-                    (state.aiProvider !== 'local' && !currentApiKey.trim()) ||
-                    (state.aiProvider === 'local' && !currentBaseUrl.trim()) ||
-                    !currentModelId.trim()
-                  }
-                >
-                  {state.modelCheck.state === 'checking' ? (
-                    <Loader2 aria-hidden="true" className="animate-spin" />
-                  ) : (
-                    <Sparkles aria-hidden="true" />
-                  )}
-                  {state.modelCheck.state === 'checking'
-                    ? t('general.checkingModel')
-                    : t('general.checkModel')}
-                </Button>
-              </div>
-              {validation.isModelMissing && (
-                <p className="text-xs font-medium text-destructive">
-                  {t('general.modelIdRequired')}
-                </p>
-              )}
-              {state.modelCheck.state === 'ok' && (
-                <p className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
-                  <Check aria-hidden="true" className="size-3.5" />
-                  {t('general.modelVerified')}
-                </p>
-              )}
-              {state.modelCheck.state === 'not_found' && (
-                <p className="text-xs font-medium text-destructive">{t('general.modelNotFound')}</p>
-              )}
-              {state.modelCheck.state === 'error' && (
-                <p className="inline-flex items-center gap-1 text-xs font-medium text-amber-600">
-                  <TriangleAlert aria-hidden="true" className="size-3.5" />
-                  {t('general.modelCheckError')}
-                </p>
-              )}
-              <FieldDescription>
-                {t('general.modelIdDescription')}
-                {providerUi.modelsUrl && (
-                  <>
-                    {' '}
-                    <a
-                      href={providerUi.modelsUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-praetor hover:underline"
-                    >
-                      {t('general.modelIdHelpLink')}
-                    </a>
-                    .
-                  </>
-                )}
-              </FieldDescription>
-            </Field>
+            <AiModelField
+              state={state}
+              validation={validation}
+              currentModelId={currentModelId}
+              currentBaseUrl={currentBaseUrl}
+              currentApiKey={currentApiKey}
+              modelsUrl={providerUi.modelsUrl}
+              onModelIdChange={onModelIdChange}
+              onCheckModel={onCheckModel}
+            />
           </div>
         )}
       </CardContent>
@@ -1197,11 +1122,21 @@ const GeneralSettings: React.FC<GeneralSettingsProps> = ({
     });
   };
 
-  const isAnyAiEnabled = enableAiReporting;
-  const isApiKeyMissing = () => isAnyAiEnabled && aiProvider !== 'local' && !currentApiKey.trim();
-  const isBaseUrlMissing = () => isAnyAiEnabled && aiProvider === 'local' && !currentBaseUrl.trim();
-  const isModelMissing = () => isAnyAiEnabled && !currentModelId.trim();
-  const isModelNotFound = isAnyAiEnabled && modelCheck.state === 'not_found';
+  const {
+    isApiKeyMissing,
+    isBaseUrlMissing,
+    isModelMissing,
+    isModelNotFound,
+    isAnyAiEnabled,
+    invalid,
+  } = getAiValidation({
+    enableAiReporting,
+    aiProvider,
+    currentApiKey,
+    currentBaseUrl,
+    currentModelId,
+    modelCheck,
+  });
 
   const handleCheckModel = async () => {
     if (
@@ -1256,7 +1191,7 @@ const GeneralSettings: React.FC<GeneralSettingsProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isApiKeyMissing() || isBaseUrlMissing() || isModelMissing() || isModelNotFound) return;
+    if (invalid) return;
     dispatch({ type: 'merge', patch: { isSaving: true } });
     try {
       await onUpdate(createGeneralSettingsUpdate(state));
@@ -1271,13 +1206,7 @@ const GeneralSettings: React.FC<GeneralSettingsProps> = ({
 
   const hasChanges = hasGeneralSettingsChanges(state, settings);
 
-  const submitDisabled =
-    isSaving ||
-    isApiKeyMissing() ||
-    isBaseUrlMissing() ||
-    isModelMissing() ||
-    isModelNotFound ||
-    (!hasChanges && !isSaved);
+  const submitDisabled = isSaving || invalid || (!hasChanges && !isSaved);
   const rilOptionActions = createRilOptionActions(dispatch);
 
   return (
@@ -1327,9 +1256,9 @@ const GeneralSettings: React.FC<GeneralSettingsProps> = ({
             isApiKeyStored={isApiKeyStored}
             validation={{
               isAnyAiEnabled,
-              isApiKeyMissing: isApiKeyMissing(),
-              isBaseUrlMissing: isBaseUrlMissing(),
-              isModelMissing: isModelMissing(),
+              isApiKeyMissing: isApiKeyMissing,
+              isBaseUrlMissing: isBaseUrlMissing,
+              isModelMissing: isModelMissing,
               isModelNotFound,
             }}
             state={{ aiProvider, modelCheck, enableAiReporting }}
@@ -1357,3 +1286,141 @@ const GeneralSettings: React.FC<GeneralSettingsProps> = ({
 };
 
 export default GeneralSettings;
+
+function getAiValidation({
+  enableAiReporting,
+  aiProvider,
+  currentApiKey,
+  currentBaseUrl,
+  currentModelId,
+  modelCheck,
+}: {
+  enableAiReporting: boolean;
+  aiProvider: string;
+  currentApiKey: string;
+  currentBaseUrl: string;
+  currentModelId: string;
+  modelCheck: { state: ModelCheckState; message?: string };
+}) {
+  const isAnyAiEnabled = enableAiReporting;
+  const isApiKeyMissing = isAnyAiEnabled && aiProvider !== 'local' && !currentApiKey.trim();
+  const isBaseUrlMissing = isAnyAiEnabled && aiProvider === 'local' && !currentBaseUrl.trim();
+  const isModelMissing = isAnyAiEnabled && !currentModelId.trim();
+  const isModelNotFound = isAnyAiEnabled && modelCheck.state === 'not_found';
+  return {
+    isApiKeyMissing,
+    isBaseUrlMissing,
+    isModelMissing,
+    isModelNotFound,
+    isAnyAiEnabled,
+    invalid: isApiKeyMissing || isBaseUrlMissing || isModelMissing || isModelNotFound,
+  };
+}
+
+function AiModelField({
+  state,
+  validation,
+  currentModelId,
+  currentBaseUrl,
+  currentApiKey,
+  modelsUrl,
+  onModelIdChange,
+  onCheckModel,
+}: Pick<
+  AiSettingsPanelProps,
+  | 'state'
+  | 'validation'
+  | 'currentModelId'
+  | 'currentBaseUrl'
+  | 'currentApiKey'
+  | 'onModelIdChange'
+  | 'onCheckModel'
+> & { modelsUrl?: string | null }) {
+  const { t } = useTranslation('settings');
+  const invalidModel = validation.isModelMissing || validation.isModelNotFound;
+  const checking = state.modelCheck.state === 'checking';
+  const providerTarget = state.aiProvider === 'local' ? currentBaseUrl : currentApiKey;
+  return (
+    <Field data-invalid={invalidModel ? 'true' : undefined}>
+      <FieldLabel htmlFor="general-ai-model" required>
+        {t('general.modelIdLabel')}
+      </FieldLabel>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Input
+          id="general-ai-model"
+          type="text"
+          value={currentModelId}
+          onChange={(e) => onModelIdChange(e.target.value)}
+          placeholder={t('general.modelIdPlaceholder')}
+          aria-invalid={invalidModel || undefined}
+          className={cn(
+            (validation.isModelMissing || state.modelCheck.state === 'not_found') &&
+              'border-destructive focus-visible:ring-destructive/30',
+            state.modelCheck.state === 'ok' &&
+              'border-emerald-500 focus-visible:ring-emerald-500/30',
+            state.modelCheck.state === 'error' &&
+              'border-amber-500 focus-visible:ring-amber-500/30',
+          )}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onCheckModel}
+          disabled={checking || !providerTarget.trim() || !currentModelId.trim()}
+        >
+          {checking ? (
+            <Loader2 aria-hidden="true" className="animate-spin" />
+          ) : (
+            <Sparkles aria-hidden="true" />
+          )}
+          {checking ? t('general.checkingModel') : t('general.checkModel')}
+        </Button>
+      </div>
+      <ModelCheckFeedback missing={validation.isModelMissing} status={state.modelCheck.state} />
+      <FieldDescription>
+        {t('general.modelIdDescription')}
+        {modelsUrl && (
+          <>
+            {' '}
+            <a
+              href={modelsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-praetor hover:underline"
+            >
+              {t('general.modelIdHelpLink')}
+            </a>
+            .
+          </>
+        )}
+      </FieldDescription>
+    </Field>
+  );
+}
+
+function ModelCheckFeedback({ missing, status }: { missing: boolean; status: ModelCheckState }) {
+  const { t } = useTranslation('settings');
+  return (
+    <>
+      {' '}
+      {missing && (
+        <p className="text-xs font-medium text-destructive">{t('general.modelIdRequired')}</p>
+      )}
+      {status === 'ok' && (
+        <p className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
+          <Check aria-hidden="true" className="size-3.5" />
+          {t('general.modelVerified')}
+        </p>
+      )}
+      {status === 'not_found' && (
+        <p className="text-xs font-medium text-destructive">{t('general.modelNotFound')}</p>
+      )}
+      {status === 'error' && (
+        <p className="inline-flex items-center gap-1 text-xs font-medium text-amber-600">
+          <TriangleAlert aria-hidden="true" className="size-3.5" />
+          {t('general.modelCheckError')}
+        </p>
+      )}
+    </>
+  );
+}

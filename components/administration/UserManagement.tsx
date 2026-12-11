@@ -740,22 +740,11 @@ const useUserManagementController = ({
   const canEditRole = canUpdateUsers && !isEditingSelf;
   const canEditAssignedRoles = canUpdateUsers && !isEditingSelf && roles.length > 0;
   const editIdentityReadOnly = isProviderManagedIdentity(editingUser);
-  const hasIdentityChanges =
-    !!editingUser &&
-    !editIdentityReadOnly &&
-    (buildFullName(editFirstName, editSurname) !== editingUser.name ||
-      editEmail.trim() !== (editingUser.email || ''));
-  const hasAssignedRoleChanges =
-    !!editingUser &&
-    canEditAssignedRoles &&
-    (!sameStringSet(editAssignedRoleIds, initialEditAssignedRoleIds) ||
-      editPrimaryRoleId !== initialEditPrimaryRoleId);
-  const hasEditChanges =
-    !!editingUser &&
-    (hasIdentityChanges ||
-      editIsDisabled !== !!editingUser.isDisabled ||
-      (canEditRole && editRole !== editingUser.role) ||
-      hasAssignedRoleChanges);
+  const hasEditChanges = hasUserEdits(state, {
+    editIdentityReadOnly,
+    canEditAssignedRoles,
+    canEditRole,
+  });
 
   const filteredProjectsForFilter =
     filterClientId === 'all'
@@ -1959,3 +1948,39 @@ const UserAssignmentColumn: React.FC<{
 );
 
 export default UserManagement;
+
+function hasUserEdits(
+  {
+    editingUser,
+    editFirstName,
+    editSurname,
+    editEmail,
+    editAssignedRoleIds,
+    initialEditAssignedRoleIds,
+    editPrimaryRoleId,
+    initialEditPrimaryRoleId,
+    editIsDisabled,
+    editRole,
+  }: UserManagementState,
+  {
+    editIdentityReadOnly,
+    canEditAssignedRoles,
+    canEditRole,
+  }: { editIdentityReadOnly: boolean; canEditAssignedRoles: boolean; canEditRole: boolean },
+) {
+  if (!editingUser) return false;
+  const hasIdentityChanges =
+    !editIdentityReadOnly &&
+    (buildFullName(editFirstName, editSurname) !== editingUser.name ||
+      editEmail.trim() !== (editingUser.email || ''));
+  const hasAssignedRoleChanges =
+    canEditAssignedRoles &&
+    (!sameStringSet(editAssignedRoleIds, initialEditAssignedRoleIds) ||
+      editPrimaryRoleId !== initialEditPrimaryRoleId);
+  return (
+    hasIdentityChanges ||
+    editIsDisabled !== !!editingUser.isDisabled ||
+    (canEditRole && editRole !== editingUser.role) ||
+    hasAssignedRoleChanges
+  );
+}

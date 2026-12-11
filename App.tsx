@@ -790,6 +790,7 @@ const TrackerActivityTable: React.FC<{
                     type="button"
                     variant="ghost"
                     size="icon-xs"
+                    aria-label={t('common:buttons.edit')}
                     onClick={(e) => {
                       e.stopPropagation();
                       onEditEntry(row);
@@ -831,6 +832,7 @@ const TrackerActivityTable: React.FC<{
                     type="button"
                     variant="ghost"
                     size="icon-xs"
+                    aria-label={t('common:buttons.delete')}
                     onClick={(e) => {
                       e.stopPropagation();
                       onDeleteEntryClick(row);
@@ -1504,16 +1506,11 @@ const useAppContentController = () => {
   // deep link (`#/<view>?filterId=<id>`). The view + filter id are seeded into
   // state below so the target page renders pre-filtered with no 404 flash. The
   // hash-sync effect later normalizes the query out of the address bar.
-  const initialViewHashRef = useRef<ParsedViewHash | null>(null);
-  if (initialViewHashRef.current === null) {
-    initialViewHashRef.current = parseViewHash(window.location.hash);
-  }
-  const initialViewHash = initialViewHashRef.current;
 
   const [navigationState, dispatchNavigation] = useReducer(
     appNavigationReducer,
-    initialViewHash,
-    createInitialNavigationState,
+    window.location.hash,
+    (hash) => createInitialNavigationState(parseViewHash(hash)),
   );
   const {
     activeView,
@@ -3416,23 +3413,15 @@ const useAppContentController = () => {
   const handleUpdateRolePermissions = userHandlers.updateRolePermissions;
   const handleDeleteRole = userHandlers.deleteRole;
 
-  const activeModule = activeView === '404' ? null : getModuleFromView(activeView);
-  const activeModuleLoadFailures = activeModule ? (moduleLoadErrors[activeModule] ?? []) : [];
-  const reportsSettingsFailed =
-    activeView === 'reports/ai-reporting' &&
-    !hasLoadedGeneralSettings &&
-    activeModuleLoadFailures.includes('general settings');
-  // Until generalSettings is loaded we don't yet know whether enableAiReporting
-  // is true; keep the route in the generic pending state so ai-reporting chrome
-  // doesn't flash before the 404 redirect fires.
-  const isActiveModulePending =
-    Boolean(
-      activeModule &&
-      (!loadedModules.has(activeModule) ||
-        isModuleLoading(activeModule) ||
-        (activeModule === 'timesheets' && !isTimesheetViewLoadCurrent)),
-    ) ||
-    (activeView === 'reports/ai-reporting' && !hasLoadedGeneralSettings && !reportsSettingsFailed);
+  const { activeModuleLoadFailures, reportsSettingsFailed, isActiveModulePending } =
+    getActiveModuleStatus({
+      activeView,
+      moduleLoadErrors,
+      hasLoadedGeneralSettings,
+      loadedModules,
+      isModuleLoading,
+      isTimesheetViewLoadCurrent,
+    });
 
   return {
     tApp,
@@ -4706,6 +4695,9 @@ const AdministrationRoutes: React.FC<{ controller: AuthenticatedAppContentContro
     users,
   } = controller;
 
+  const isActiveAdminView = (view: keyof typeof VIEW_PERMISSION_MAP) =>
+    activeView === view && hasPermission(currentUser.permissions, VIEW_PERMISSION_MAP[view]);
+
   return (
     <>
       {hasViewAccess(currentUser.permissions, 'administration/user-management') &&
@@ -4725,63 +4717,51 @@ const AdministrationRoutes: React.FC<{ controller: AuthenticatedAppContentContro
             ssoProviders={ssoProviders}
           />
         )}
-      {hasPermission(currentUser.permissions, VIEW_PERMISSION_MAP['administration/general']) &&
-        activeView === 'administration/general' && (
-          <GeneralSettings
-            settings={generalSettings}
-            onUpdate={handleUpdateGeneralSettings}
-            branding={branding}
-            onBrandingChange={handleBrandingChange}
-          />
-        )}
-      {hasPermission(
-        currentUser.permissions,
-        VIEW_PERMISSION_MAP['administration/authentication'],
-      ) &&
-        activeView === 'administration/authentication' && (
-          <AuthSettings
-            providers={ssoProviders}
-            sessionIdleTimeoutMinutes={generalSettings.sessionIdleTimeoutMinutes}
-            onSetSessionIdleTimeoutMinutes={(value) =>
-              handleUpdateGeneralSettingsStrict({ sessionIdleTimeoutMinutes: value })
-            }
-            canManageSession={hasPermission(
-              currentUser.permissions,
-              'administration.general.update',
-            )}
-          />
-        )}
-      {hasPermission(currentUser.permissions, VIEW_PERMISSION_MAP['administration/roles']) &&
-        activeView === 'administration/roles' && (
-          <RolesView
-            roles={roles}
-            permissions={currentUser.permissions || []}
-            onCreateRole={handleCreateRole}
-            onRenameRole={handleRenameRole}
-            onUpdateRolePermissions={handleUpdateRolePermissions}
-            onDeleteRole={handleDeleteRole}
-          />
-        )}
-      {hasPermission(currentUser.permissions, VIEW_PERMISSION_MAP['administration/webhooks']) &&
-        activeView === 'administration/webhooks' && (
-          <WebhooksView permissions={currentUser.permissions || []} />
-        )}
-      {hasPermission(currentUser.permissions, VIEW_PERMISSION_MAP['administration/logs']) &&
-        activeView === 'administration/logs' && (
-          <LogsView
-            startOfWeek={generalSettings.startOfWeek}
-            treatSaturdayAsHoliday={generalSettings.treatSaturdayAsHoliday}
-            canUpdateSiem={hasPermission(currentUser.permissions, 'administration.logs.update')}
-          />
-        )}
-      {hasPermission(currentUser.permissions, VIEW_PERMISSION_MAP['administration/email']) &&
-        activeView === 'administration/email' && (
-          <EmailSettings
-            config={emailConfig}
-            onSave={handleSaveEmailConfig}
-            onTestEmail={handleTestEmail}
-          />
-        )}
+      {isActiveAdminView('administration/general') && (
+        <GeneralSettings
+          settings={generalSettings}
+          onUpdate={handleUpdateGeneralSettings}
+          branding={branding}
+          onBrandingChange={handleBrandingChange}
+        />
+      )}
+      {isActiveAdminView('administration/authentication') && (
+        <AuthSettings
+          providers={ssoProviders}
+          sessionIdleTimeoutMinutes={generalSettings.sessionIdleTimeoutMinutes}
+          onSetSessionIdleTimeoutMinutes={(value) =>
+            handleUpdateGeneralSettingsStrict({ sessionIdleTimeoutMinutes: value })
+          }
+          canManageSession={hasPermission(currentUser.permissions, 'administration.general.update')}
+        />
+      )}
+      {isActiveAdminView('administration/roles') && (
+        <RolesView
+          roles={roles}
+          permissions={currentUser.permissions || []}
+          onCreateRole={handleCreateRole}
+          onRenameRole={handleRenameRole}
+          onUpdateRolePermissions={handleUpdateRolePermissions}
+          onDeleteRole={handleDeleteRole}
+        />
+      )}
+      {isActiveAdminView('administration/webhooks') && (
+        <WebhooksView permissions={currentUser.permissions || []} />
+      )}
+      {isActiveAdminView('administration/logs') && (
+        <LogsView
+          startOfWeek={generalSettings.startOfWeek}
+          treatSaturdayAsHoliday={generalSettings.treatSaturdayAsHoliday}
+          canUpdateSiem={hasPermission(currentUser.permissions, 'administration.logs.update')}
+        />
+      )}
+      {isActiveAdminView('administration/email') && (
+        <EmailSettings
+          config={emailConfig}
+          onSave={handleSaveEmailConfig}
+          onTestEmail={handleTestEmail}
+        />
+      )}
     </>
   );
 };
@@ -4846,3 +4826,38 @@ const App: React.FC = () => (
 );
 
 export default App;
+
+function getActiveModuleStatus({
+  activeView,
+  moduleLoadErrors,
+  hasLoadedGeneralSettings,
+  loadedModules,
+  isModuleLoading,
+  isTimesheetViewLoadCurrent,
+}: {
+  activeView: View | '404';
+  moduleLoadErrors: Partial<Record<string, string[]>>;
+  hasLoadedGeneralSettings: boolean;
+  loadedModules: Set<string>;
+  isModuleLoading: (moduleName: string) => boolean;
+  isTimesheetViewLoadCurrent: boolean;
+}) {
+  const activeModule = activeView === '404' ? null : getModuleFromView(activeView);
+  const activeModuleLoadFailures = activeModule ? (moduleLoadErrors[activeModule] ?? []) : [];
+  const reportsSettingsFailed =
+    activeView === 'reports/ai-reporting' &&
+    !hasLoadedGeneralSettings &&
+    activeModuleLoadFailures.includes('general settings');
+  // Until generalSettings is loaded we don't yet know whether enableAiReporting
+  // is true; keep the route in the generic pending state so ai-reporting chrome
+  // doesn't flash before the 404 redirect fires.
+  const isActiveModulePending =
+    Boolean(
+      activeModule &&
+      (!loadedModules.has(activeModule) ||
+        isModuleLoading(activeModule) ||
+        (activeModule === 'timesheets' && !isTimesheetViewLoadCurrent)),
+    ) ||
+    (activeView === 'reports/ai-reporting' && !hasLoadedGeneralSettings && !reportsSettingsFailed);
+  return { activeModuleLoadFailures, reportsSettingsFailed, isActiveModulePending };
+}

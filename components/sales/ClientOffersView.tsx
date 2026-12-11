@@ -105,7 +105,6 @@ import {
 import { ModalReadOnlyStatusBanner } from '../shared/ModalReadOnlyStatusBanner';
 import { ModalRestoreToDraftButton } from '../shared/ModalRestoreToDraftButton';
 import { optionalTextColumn } from '../shared/optionalTextColumn';
-import QuickViewLinkButton from '../shared/QuickViewLinkButton';
 import SelectControl from '../shared/SelectControl';
 import StaleSupplierDataButton from '../shared/StaleSupplierDataButton';
 import StandardTable, { type Column } from '../shared/StandardTable';
@@ -117,6 +116,7 @@ import { VersionHistoryDialog } from '../shared/VersionHistoryDialog';
 import { OfferRevisionsPanel } from './OfferRevisionsPanel';
 import OfferVersionsPanel from './OfferVersionsPanel';
 import ProductSelectOrFallback from './ProductSelectOrFallback';
+import { renderProductLineActions } from './renderProductLineActions';
 
 export interface ClientOffersViewProps {
   offers: ClientOffer[];
@@ -1610,16 +1610,11 @@ const ClientOfferFormModal: React.FC<{ controller: ClientOffersController }> = (
   );
 };
 
-const ClientOfferModalHeader: React.FC<{ controller: ClientOffersController }> = ({
-  controller,
-}) => {
+function getOfferRestoreAction(controller: ClientOffersController) {
   const {
     t,
-    closeModal,
     editingOffer,
-    isReadOnly,
     baseReadOnly,
-    readOnlyReason,
     isOfferExpired,
     offerIdsWithOrders,
     canRevertTerminalStatus,
@@ -1627,9 +1622,7 @@ const ClientOfferModalHeader: React.FC<{ controller: ClientOffersController }> =
     handleStatusUpdate,
     openRevertConfirm,
     previewVersion,
-    onViewQuote,
   } = controller;
-
   const showRestoreToDraft = Boolean(
     editingOffer && baseReadOnly && editingOffer.status !== 'draft' && previewVersion === null,
   );
@@ -1679,7 +1672,16 @@ const ClientOfferModalHeader: React.FC<{ controller: ClientOffersController }> =
       });
     }
   }
+  return { showRestoreToDraft, revertLabel, restoreDisabled, restoreTooltip, onRestoreClick };
+}
 
+const ClientOfferModalHeader: React.FC<{ controller: ClientOffersController }> = ({
+  controller,
+}) => {
+  const { t, closeModal, editingOffer, isReadOnly, baseReadOnly, readOnlyReason, onViewQuote } =
+    controller;
+  const { showRestoreToDraft, revertLabel, restoreDisabled, restoreTooltip, onRestoreClick } =
+    getOfferRestoreAction(controller);
   return (
     <ModalHeader>
       <div className="flex w-full items-start justify-between gap-4">
@@ -2123,34 +2125,8 @@ const ClientOfferItemsSection: React.FC<{ controller: ClientOffersController }> 
       align: 'right',
       cell: ({ row }) => {
         const line = getLine(row);
-        return (
-          <>
-            {controller.canViewSupplierQuotes && (
-              <QuickViewLinkButton
-                href={line.supplierQuoteHref}
-                label={t('sales:clientQuotes.openSupplierQuoteInNewTab')}
-                disabledLabel={t('sales:clientQuotes.supplierQuoteShortcutUnavailable')}
-              />
-            )}
-            {controller.canViewInternalListing && (
-              <QuickViewLinkButton
-                href={line.productHref}
-                label={t('sales:clientQuotes.openProductInNewTab')}
-                disabledLabel={t('sales:clientQuotes.productShortcutUnavailable')}
-              />
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => controller.setProductRowToDelete(getIndex(row))}
-              disabled={controller.isReadOnly}
-              className="text-muted-foreground hover:text-destructive"
-            >
-              <i className="fa-solid fa-trash-can" aria-hidden="true"></i>
-              <span className="sr-only">{t('common:buttons.delete')}</span>
-            </Button>
-          </>
+        return renderProductLineActions(controller, line, () =>
+          controller.setProductRowToDelete(getIndex(row)),
         );
       },
     },

@@ -75,20 +75,10 @@ const SessionPolicyPanel: React.FC<{ controller: AuthSettingsController }> = ({ 
     if (pendingSavedMinutes !== null) setPendingSavedMinutes(null);
   }
 
-  const parsedMinutes = Number(draftMinutes);
-  const isValid =
-    draftMinutes.trim() !== '' &&
-    Number.isInteger(parsedMinutes) &&
-    parsedMinutes >= MIN_SESSION_IDLE_TIMEOUT_MINUTES &&
-    parsedMinutes <= MAX_SESSION_IDLE_TIMEOUT_MINUTES;
-  const validationMessage =
-    draftMinutes.trim() !== '' && !isValid
-      ? controller.t('sessionPolicy.validation', {
-          min: MIN_SESSION_IDLE_TIMEOUT_MINUTES,
-          max: MAX_SESSION_IDLE_TIMEOUT_MINUTES,
-        })
-      : '';
-  const hasChanges = isValid && parsedMinutes !== controller.sessionIdleTimeoutMinutes;
+  const { isValid, parsedMinutes, validationMessage, hasChanges } = validateSessionTimeout(
+    draftMinutes,
+    controller,
+  );
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -180,3 +170,21 @@ const SessionPolicyPanel: React.FC<{ controller: AuthSettingsController }> = ({ 
 };
 
 export default AuthSettings;
+
+function validateSessionTimeout(draftMinutes: string, controller: AuthSettingsController) {
+  const parsedMinutes = Number(draftMinutes);
+  const isValid =
+    draftMinutes.trim() !== '' &&
+    Number.isInteger(parsedMinutes) &&
+    parsedMinutes >= MIN_SESSION_IDLE_TIMEOUT_MINUTES &&
+    parsedMinutes <= MAX_SESSION_IDLE_TIMEOUT_MINUTES;
+  const validationMessage =
+    draftMinutes.trim() !== '' && !isValid
+      ? controller.t('sessionPolicy.validation', {
+          min: MIN_SESSION_IDLE_TIMEOUT_MINUTES,
+          max: MAX_SESSION_IDLE_TIMEOUT_MINUTES,
+        })
+      : '';
+  const hasChanges = isValid && parsedMinutes !== controller.sessionIdleTimeoutMinutes;
+  return { isValid, parsedMinutes, validationMessage, hasChanges };
+}

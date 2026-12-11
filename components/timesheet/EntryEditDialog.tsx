@@ -182,12 +182,7 @@ const EntryEditDialogContent: React.FC<ContentProps> = ({
     return created;
   };
 
-  const parsedDuration = parseFloat(duration);
-  // Backend accepts duration >= 0 (placeholders carry 0); blank means "untouched".
-  const isDurationBlank = duration.trim() === '';
-  const hasValidDuration = Number.isFinite(parsedDuration) && parsedDuration >= 0;
-  const durationChanged = !isDurationBlank && hasValidDuration && parsedDuration !== entry.duration;
-  const durationInvalid = !isDurationBlank && !hasValidDuration;
+  const { durationChanged, durationInvalid, parsedDuration } = getDurationChange(duration, entry);
 
   const catalogChanged =
     selection.clientId !== entry.clientId ||
@@ -354,3 +349,13 @@ const EntryEditDialogContent: React.FC<ContentProps> = ({
 };
 
 export default EntryEditDialog;
+
+function getDurationChange(duration: string, entry: TimeEntry) {
+  const parsedDuration = parseFloat(duration);
+  // Backend accepts duration >= 0 (placeholders carry 0); blank means "untouched".
+  const isDurationBlank = duration.trim() === '';
+  const hasValidDuration = Number.isFinite(parsedDuration) && parsedDuration >= 0;
+  const durationChanged = !isDurationBlank && hasValidDuration && parsedDuration !== entry.duration;
+  const durationInvalid = !isDurationBlank && !hasValidDuration;
+  return { durationChanged, durationInvalid, parsedDuration };
+}

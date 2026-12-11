@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type {
   DurationUnit,
   Product,
@@ -51,8 +50,8 @@ import { optionalTextColumn } from '../shared/optionalTextColumn';
 import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge, { type StatusType } from '../shared/StatusBadge';
-import { TABLE_ROW_ACTION_BUTTON_CLASSNAME } from '../shared/tableControlStyles';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
+import { renderInvoiceActions } from './renderInvoiceActions';
 
 const statusLabelMap: Record<string, string> = {
   draft: 'accounting:supplierInvoices.statusDraft',
@@ -431,46 +430,12 @@ const useSupplierInvoicesController = ({
         disableSorting: true,
         disableFiltering: true,
         align: 'right' as const,
-        cell: ({ row }: { row: SupplierInvoice }) => (
-          <div className="flex justify-end gap-2">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="inline-flex">
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      openEditModal(row);
-                    }}
-                    aria-label={t('common:buttons.edit')}
-                    className={TABLE_ROW_ACTION_BUTTON_CLASSNAME}
-                  >
-                    <i className="fa-solid fa-pen-to-square"></i>
-                  </button>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>{t('common:buttons.edit')}</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="inline-flex">
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      confirmDelete(row);
-                    }}
-                    aria-label={t('common:buttons.delete')}
-                    className="rounded-lg p-2 text-red-600 transition-colors hover:bg-red-50 hover:text-red-600"
-                  >
-                    <i className="fa-solid fa-trash-can"></i>
-                  </button>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>{t('common:buttons.delete')}</TooltipContent>
-            </Tooltip>
-          </div>
-        ),
+        cell: ({ row }: { row: SupplierInvoice }) =>
+          renderInvoiceActions(
+            t,
+            () => openEditModal(row),
+            () => confirmDelete(row),
+          ),
       },
     ],
     [confirmDelete, currency, openEditModal, t],

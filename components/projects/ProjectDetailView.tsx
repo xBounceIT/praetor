@@ -163,7 +163,7 @@ const formatMonthBucket = (date: string, locale: string): string => {
   return d.toLocaleString(locale, { month: 'short', year: '2-digit' });
 };
 
-type RevenueSource = 'activities' | 'manual';
+import { getProjectRevenue, type RevenueSource } from './projectRevenue';
 type RevenueLike = {
   revenue?: number | string | null;
   duration?: number | string | null;
@@ -178,11 +178,6 @@ const sumActivityRevenue = (tasks: ReadonlyArray<RevenueLike>): number =>
         : (Number(t.revenue) || 0) * (Number(t.duration ?? 1) || 0);
     return sum + (Number.isFinite(totalRevenue) ? totalRevenue : 0);
   }, 0);
-
-const resolveRevenueSource = (activitiesSum: number): RevenueSource => {
-  if (activitiesSum > 0) return 'activities';
-  return 'manual';
-};
 
 export interface ProjectDetailViewProps {
   project: Project;
@@ -508,15 +503,13 @@ const useProjectDetailController = ({
   // EMPTY selector so the user must make a deliberate first choice before saving — we don't
   // pre-fill the silent 'attivo' default. A confirmed project shows its stored value.
   const tipoNeedsConfirmation = !project.tipoConfirmed;
-  const baselineTipo = getProjectDetailBaselineTipo(project);
-  const baselineStatus = project.status ?? LEGACY_PROJECT_STATUS;
 
   // No prop-sync useEffect: the parent passes `key={project.id}` so this component
   // remounts on project switch. Same-id parent updates (background poll / optimistic update)
   // intentionally do NOT clobber the reducer draft so unsaved edits survive.
 
-  const entriesLoadKey = `${project.id}|${canViewEntries ? '1' : '0'}`;
-  const assignedLoadKey = `${project.id}|${canManageAssignments ? '1' : '0'}`;
+  const entriesLoadKey = `${project.id}|${canViewEntries}`;
+  const assignedLoadKey = `${project.id}|${canManageAssignments}`;
   const [loadedEntriesKey, setLoadedEntriesKey] = useState<string | null>(null);
   const [loadedAssignedKey, setLoadedAssignedKey] = useState<string | null>(null);
 
@@ -881,22 +874,20 @@ const useProjectDetailController = ({
     return taskTypes.has(stored) ? stored : 'mixed';
   }, [project.billingType, projectTasks]);
 
-  const projectBillingTypeOptions =
-    derivedBillingType === 'mixed'
-      ? [
-          ...translatedBillingTypeOptions,
-          { id: 'mixed', name: t('projects:projects.billingTypes.mixed') },
-        ]
-      : translatedBillingTypeOptions;
-  const storedBillingType = toStoredBillingType(project.billingType);
-  const billingType = billingTypeDraft ?? storedBillingType;
-  const billingFrequency =
-    billingFrequencyDraft ?? project.billingFrequency ?? DEFAULT_BILLING_FREQUENCY;
-  const displayedBillingType = derivedBillingType === 'mixed' ? derivedBillingType : billingType;
-  const projectBillingChanged =
-    billingTypeDraft !== null ||
-    (billingFrequencyDraft !== null &&
-      billingFrequencyDraft !== (project.billingFrequency ?? DEFAULT_BILLING_FREQUENCY));
+  const {
+    projectBillingChanged,
+    billingType,
+    billingFrequency,
+    projectBillingTypeOptions,
+    displayedBillingType,
+  } = getProjectBillingFields({
+    derivedBillingType,
+    translatedBillingTypeOptions,
+    t,
+    project,
+    billingTypeDraft,
+    billingFrequencyDraft,
+  });
   const companyDisplayName = companyName?.trim() || 'PRAETOR';
 
   const isInternalProject = tipo === 'interno';
@@ -911,13 +902,10 @@ const useProjectDetailController = ({
   // Persisting the manual `revenue` field only matters in the 'manual' branch — otherwise
   // it's recomputed on read, and writing it would shadow/override the derived value.
   const activitiesRevenueSum = sumActivityRevenue(projectTasks);
-  const revenueSource = resolveRevenueSource(activitiesRevenueSum);
-  const revenueBySource: Record<RevenueSource, number> = {
-    activities: activitiesRevenueSum,
-    manual: revenue ? parseFloat(revenue) : 0,
-  };
-  const displayedRevenue = revenueBySource[revenueSource];
-  const persistedRevenue = revenueSource === 'manual' && revenue ? parseFloat(revenue) : undefined;
+  const { revenueSource, displayedRevenue, persistedRevenue } = getProjectRevenue(
+    activitiesRevenueSum,
+    revenue,
+  );
   const revenueHintBySource: Partial<Record<RevenueSource, string>> = {
     activities: t('projects:projects.revenueFromActivities'),
   };
@@ -941,28 +929,7 @@ const useProjectDetailController = ({
 
   // Compare revenue numerically so trailing zeros ('100.50' vs server-normalized '100.5')
   // don't keep the sticky save bar visible after a successful save.
-  const revenueNumber = revenue.trim() === '' ? null : parseFloat(revenue);
-  const projectRevenueNumber =
-    project.revenue !== null && project.revenue !== undefined ? Number(project.revenue) : null;
-  const revenueChanged =
-    Number.isFinite(revenueNumber as number) || revenueNumber === null
-      ? revenueNumber !== projectRevenueNumber
-      : true; // non-numeric input is a "change" that will surface its own validation later
-  const hasChanges =
-    name !== project.name ||
-    (!isInternalProject && clientId !== project.clientId) ||
-    description !== (project.description ?? '') ||
-    startDate !== (project.startDate ?? '') ||
-    endDate !== (project.endDate ?? '') ||
-    orderId !== (project.orderId ?? '') ||
-    offerId !== (project.offerId ?? '') ||
-    revenueChanged ||
-    tempIsDisabled !== (project.isDisabled ?? false) ||
-    status !== baselineStatus ||
-    projectBillingChanged ||
-    // For an unconfirmed project baselineTipo is '', so picking a value (or any other edit)
-    // raises the save bar; for a confirmed project this fires only on an actual tipo change.
-    tipo !== baselineTipo;
+  const hasChanges = hasProjectEdits(project, formState, orderId, projectBillingChanged);
 
   const applyClientChange = (nextClientId: string) => {
     if (nextClientId === clientId) return;
@@ -2551,44 +2518,48 @@ const ProjectHoursByTaskDashboardItem: React.FC<{ controller: ProjectDetailContr
   );
 };
 
+const getRevenueTimeline = (project: Project, showRevenue: boolean, language: string) => {
+  if (!showRevenue || !project.startDate || !project.endDate) return [];
+  return [project.startDate, project.endDate].map((date) => ({
+    month: date.slice(0, 7),
+    label: formatMonthBucket(date, language),
+    monthlyCost: 0,
+    cumulativeCost: 0,
+  }));
+};
+
+function getCostRevenueSeries({
+  costOverTime,
+  canViewCost,
+  displayedRevenue,
+  project,
+  i18n,
+}: ProjectDetailController) {
+  const hasEntryTimeline = costOverTime.some((r) => r.cumulativeCost > 0);
+  const canShowCostArea = canViewCost && hasEntryTimeline;
+  const canShowRevenueLine = displayedRevenue > 0;
+  const chartData = hasEntryTimeline
+    ? costOverTime
+    : getRevenueTimeline(project, canShowRevenueLine, i18n.language);
+  const hasChartContent = canShowCostArea || (canShowRevenueLine && chartData.length > 0);
+
+  return { canShowCostArea, canShowRevenueLine, chartData, hasChartContent };
+}
+
 const ProjectCostVsRevenueDashboardItem: React.FC<{ controller: ProjectDetailController }> = ({
   controller,
 }) => {
   const {
     t,
-    i18n,
-    project,
     entriesLoading,
     entriesError,
     canViewCost,
-    costOverTime,
     displayedRevenue,
     budgetChartConfig,
     currency,
   } = controller;
-  const hasEntryTimeline = costOverTime.some((r) => r.cumulativeCost > 0);
-  const canShowCostArea = canViewCost && hasEntryTimeline;
-  const canShowRevenueLine = displayedRevenue > 0;
-  const fallbackTimeline =
-    canShowRevenueLine && project.startDate && project.endDate
-      ? [
-          {
-            month: project.startDate.slice(0, 7),
-            label: formatMonthBucket(project.startDate, i18n.language),
-            monthlyCost: 0,
-            cumulativeCost: 0,
-          },
-          {
-            month: project.endDate.slice(0, 7),
-            label: formatMonthBucket(project.endDate, i18n.language),
-            monthlyCost: 0,
-            cumulativeCost: 0,
-          },
-        ]
-      : [];
-  const chartData = hasEntryTimeline ? costOverTime : fallbackTimeline;
-  const hasChartContent = canShowCostArea || (canShowRevenueLine && chartData.length > 0);
-
+  const { canShowCostArea, canShowRevenueLine, chartData, hasChartContent } =
+    getCostRevenueSeries(controller);
   return (
     <DashboardItem id="costVsRevenue" title={t('projects:detail.charts.costVsRevenue')}>
       <Card className="h-full">
@@ -3148,3 +3119,89 @@ const ChartEmpty: React.FC<{ variant?: 'no-data' | 'forbidden' | 'failed' }> = (
 };
 
 export default ProjectDetailView;
+
+function getProjectBillingFields({
+  derivedBillingType,
+  translatedBillingTypeOptions,
+  t,
+  project,
+  billingTypeDraft,
+  billingFrequencyDraft,
+}: {
+  derivedBillingType: BillingType;
+  translatedBillingTypeOptions: { id: StoredBillingType; name: string }[];
+  t: Translate;
+  project: Project;
+  billingTypeDraft: StoredBillingType | null;
+  billingFrequencyDraft: BillingFrequency | null;
+}) {
+  const projectBillingTypeOptions =
+    derivedBillingType === 'mixed'
+      ? [
+          ...translatedBillingTypeOptions,
+          { id: 'mixed', name: t('projects:projects.billingTypes.mixed') },
+        ]
+      : translatedBillingTypeOptions;
+  const storedBillingType = toStoredBillingType(project.billingType);
+  const billingType = billingTypeDraft ?? storedBillingType;
+  const billingFrequency =
+    billingFrequencyDraft ?? project.billingFrequency ?? DEFAULT_BILLING_FREQUENCY;
+  const displayedBillingType = derivedBillingType === 'mixed' ? derivedBillingType : billingType;
+  const projectBillingChanged =
+    billingTypeDraft !== null ||
+    (billingFrequencyDraft !== null &&
+      billingFrequencyDraft !== (project.billingFrequency ?? DEFAULT_BILLING_FREQUENCY));
+  return {
+    projectBillingChanged,
+    billingType,
+    billingFrequency,
+    projectBillingTypeOptions,
+    displayedBillingType,
+  };
+}
+
+function hasProjectEdits(
+  project: Project,
+  draft: ProjectDetailFormState,
+  orderId: string,
+  projectBillingChanged: boolean,
+) {
+  const {
+    revenue,
+    name,
+    clientId,
+    description,
+    startDate,
+    endDate,
+    offerId,
+    tempIsDisabled,
+    status,
+    tipo,
+  } = draft;
+  const isInternalProject = tipo === 'interno';
+  const baselineStatus = project.status ?? LEGACY_PROJECT_STATUS;
+  const baselineTipo = getProjectDetailBaselineTipo(project);
+  const revenueNumber = revenue.trim() === '' ? null : parseFloat(revenue);
+  const projectRevenueNumber =
+    project.revenue !== null && project.revenue !== undefined ? Number(project.revenue) : null;
+  const revenueChanged =
+    Number.isFinite(revenueNumber as number) || revenueNumber === null
+      ? revenueNumber !== projectRevenueNumber
+      : true; // non-numeric input is a "change" that will surface its own validation later
+  const hasChanges =
+    name !== project.name ||
+    (!isInternalProject && clientId !== project.clientId) ||
+    description !== (project.description ?? '') ||
+    startDate !== (project.startDate ?? '') ||
+    endDate !== (project.endDate ?? '') ||
+    orderId !== (project.orderId ?? '') ||
+    offerId !== (project.offerId ?? '') ||
+    revenueChanged ||
+    tempIsDisabled !== (project.isDisabled ?? false) ||
+    status !== baselineStatus ||
+    projectBillingChanged ||
+    // For an unconfirmed project baselineTipo is '', so picking a value (or any other edit)
+    // raises the save bar; for a confirmed project this fires only on an actual tipo change.
+    tipo !== baselineTipo;
+  return hasChanges;
+}

@@ -27,7 +27,7 @@ export function useAuth(opts: UseAuthOptions = {}) {
   const [isLoading, setIsLoading] = useState(true);
   const [logoutReason, setLogoutReason] = useState<LogoutNotice | null>(null);
   const [userSettings, setUserSettings] = useState<Settings>(DEFAULT_SETTINGS);
-  const [isLoadingUserSettings, setIsLoadingUserSettings] = useState(false);
+  const [loadingSettingsSession, setLoadingSettingsSession] = useState<number | null>(null);
   const [serverUnreachable, setServerUnreachable] = useState(false);
 
   const onLoginRef = useRef(opts.onLogin);
@@ -46,7 +46,7 @@ export function useAuth(opts: UseAuthOptions = {}) {
 
   const loadUserSettings = useCallback(async () => {
     const session = settingsSessionRef.current;
-    setIsLoadingUserSettings(true);
+    setLoadingSettingsSession(session);
     try {
       const settings = await api.settings.get();
       if (session !== settingsSessionRef.current) return;
@@ -55,14 +55,14 @@ export function useAuth(opts: UseAuthOptions = {}) {
     } catch {
       // Settings may not exist yet for a fresh user - non-fatal.
     } finally {
-      if (session === settingsSessionRef.current) setIsLoadingUserSettings(false);
+      setLoadingSettingsSession((pending) => (pending === session ? null : pending));
     }
   }, []);
 
   const resetUserSettings = useCallback(() => {
     settingsSessionRef.current += 1;
     setUserSettings(DEFAULT_SETTINGS);
-    setIsLoadingUserSettings(false);
+    setLoadingSettingsSession(null);
   }, []);
 
   const updateUserSettings = useCallback(async (updates: Partial<Settings>) => {
@@ -215,7 +215,7 @@ export function useAuth(opts: UseAuthOptions = {}) {
     logoutReason,
     clearLogoutReason,
     userSettings,
-    isLoadingUserSettings,
+    isLoadingUserSettings: loadingSettingsSession !== null,
     updateUserSettings,
     login,
     logout,

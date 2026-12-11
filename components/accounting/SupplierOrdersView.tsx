@@ -59,6 +59,7 @@ import { optionalTextColumn } from '../shared/optionalTextColumn';
 import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge, { type StatusType } from '../shared/StatusBadge';
+import { TableActionTooltip } from '../shared/TableActionTooltip';
 import { TABLE_ROW_ACTION_BUTTON_CLASSNAME } from '../shared/tableControlStyles';
 import UnitTypeSelector from '../shared/UnitTypeSelector';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
@@ -716,24 +717,21 @@ const useSupplierOrdersController = ({
               )}
 
               {row.status === 'draft' && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="inline-flex">
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          confirmDelete(row);
-                        }}
-                        aria-label={t('common:buttons.delete')}
-                        className="rounded-lg p-2 text-red-600 transition-colors hover:bg-red-50 hover:text-red-600"
-                      >
-                        <i className="fa-solid fa-trash-can"></i>
-                      </button>
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent>{t('common:buttons.delete')}</TooltipContent>
-                </Tooltip>
+                <TableActionTooltip label={t('common:buttons.delete')}>
+                  {() => (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        confirmDelete(row);
+                      }}
+                      aria-label={t('common:buttons.delete')}
+                      className="rounded-lg p-2 text-red-600 transition-colors hover:bg-red-50 hover:text-red-600"
+                    >
+                      <i className="fa-solid fa-trash-can"></i>
+                    </button>
+                  )}
+                </TableActionTooltip>
               )}
             </div>
           );

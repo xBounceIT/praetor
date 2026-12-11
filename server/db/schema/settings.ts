@@ -56,7 +56,12 @@ export const settings = pgTable(
     ),
     check(
       'settings_default_table_rows_per_page_check',
-      sql`${table.defaultTableRowsPerPage} IN (${sql.raw(TABLE_PAGE_SIZES.join(', '))})`,
+      sql`${table.defaultTableRowsPerPage} IN (${sql
+        .join(
+          TABLE_PAGE_SIZES.map((size) => sql`${size}`),
+          sql`, `,
+        )
+        .inlineParams()})`,
     ),
   ],
 );

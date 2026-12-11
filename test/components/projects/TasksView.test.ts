@@ -72,7 +72,7 @@ describe('TasksView', () => {
         /const openAssignments = useCallback\(\s*\(taskId: string\) => \{\s*if \(!canManageAssignments\) return;/,
       );
       expect(source).toMatch(
-        /\{canManageAssignments && \(\s*<Tooltip>[\s\S]*?onOpenAssignments\(row\.id\)/,
+        /\{canManageAssignments && \(\s*<TableActionTooltip\s[\s\S]*?onOpenAssignments\(row\.id\)/,
       );
       expect(source).toContain('disabled={!canManageAssignments}');
     });

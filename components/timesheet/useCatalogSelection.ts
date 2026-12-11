@@ -135,19 +135,7 @@ export function useCatalogSelection({
     () => projectTasks.filter((task) => task.projectId === projectId),
     [projectTasks, projectId],
   );
-  const firstFilteredTaskId = filteredTasks[0]?.id ?? '';
-  const firstFilteredTaskName = filteredTasks[0]?.name ?? '';
-  const selectedTask = filteredTasks.find((task) => task.id === selection.taskId);
-  const taskId = selectedTask
-    ? selectedTask.id
-    : selection.preserveMissingTask
-      ? selection.taskId
-      : firstFilteredTaskId;
-  const taskName = selectedTask
-    ? selectedTask.name
-    : selection.preserveMissingTask
-      ? selection.taskName
-      : firstFilteredTaskName;
+  const { taskId, taskName } = resolveSelectedTask(filteredTasks, selection);
 
   const setClient = (id: string) => {
     dispatch({ type: 'setClient', clientId: id });
@@ -189,4 +177,21 @@ export function useCatalogSelection({
     setLocation: (location) => dispatch({ type: 'setLocation', location }),
     resetLocation,
   };
+}
+
+function resolveSelectedTask(filteredTasks: ProjectTask[], selection: CatalogSelectionState) {
+  const firstFilteredTaskId = filteredTasks[0]?.id ?? '';
+  const firstFilteredTaskName = filteredTasks[0]?.name ?? '';
+  const selectedTask = filteredTasks.find((task) => task.id === selection.taskId);
+  const taskId = selectedTask
+    ? selectedTask.id
+    : selection.preserveMissingTask
+      ? selection.taskId
+      : firstFilteredTaskId;
+  const taskName = selectedTask
+    ? selectedTask.name
+    : selection.preserveMissingTask
+      ? selection.taskName
+      : firstFilteredTaskName;
+  return { taskId, taskName };
 }

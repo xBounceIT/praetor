@@ -183,13 +183,18 @@ export default async function (fastify: FastifyInstance) {
         let actorId: string | undefined;
         if (requiresSession || path === '/get-session') {
           const access = await checkBrowserAccess(request, reply, { optional: !requiresSession });
-          if (reply.sent) return;
-          if (requiresSession && access?.user.authMethod !== 'local') {
-            return reply
-              .code(403)
-              .send({ error: 'Credentials are managed by the identity provider' });
+          if (access) {
+            if (requiresSession && access.user.authMethod !== 'local') {
+              return reply
+                .code(403)
+                .send({ error: 'Credentials are managed by the identity provider' });
+            }
+            actorId = access.user.id;
+          } else if (requiresSession || reply.sent) {
+            // Optional session reads can continue anonymously. Rejected sessions
+            // already have a response from checkBrowserAccess.
+            return;
           }
-          actorId = access?.user.id;
         }
 
         let browserBody = request.body;

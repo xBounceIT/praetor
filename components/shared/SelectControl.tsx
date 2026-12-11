@@ -2,6 +2,7 @@ import { CheckIcon, ChevronsUpDownIcon, XIcon } from 'lucide-react';
 import type React from 'react';
 import { cloneElement, isValidElement, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { Translate } from '@/i18n';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -352,12 +353,15 @@ const SearchableSelectControl = ({
       return option ? [option] : [];
     });
   }, [optionById, value]);
-  const buttonLabel = isMulti
-    ? getMultiButtonLabel({ displayValue, placeholder, selectedOptions, t })
-    : displayValue || selectedOption?.name || placeholder || t('select.placeholder');
-  const isPlaceholder =
-    Boolean(displayValueIsPlaceholder) ||
-    (isMulti ? selectedOptions.length === 0 && !displayValue : !selectedOption && !displayValue);
+  const { isPlaceholder, buttonLabel } = getSelectionDisplay({
+    isMulti,
+    displayValue,
+    placeholder,
+    selectedOptions,
+    t,
+    selectedOption,
+    displayValueIsPlaceholder,
+  });
 
   if (disabled && open) {
     dispatch({ type: 'close' });
@@ -580,3 +584,29 @@ const SelectControl: React.FC<SelectControlProps> = (props) => {
 };
 
 export default SelectControl;
+
+function getSelectionDisplay({
+  isMulti,
+  displayValue,
+  placeholder,
+  selectedOptions,
+  t,
+  selectedOption,
+  displayValueIsPlaceholder,
+}: {
+  isMulti: boolean;
+  displayValue: string | undefined;
+  placeholder: string | undefined;
+  selectedOptions: Option[];
+  t: Translate;
+  selectedOption: Option | undefined;
+  displayValueIsPlaceholder: boolean | undefined;
+}) {
+  const buttonLabel = isMulti
+    ? getMultiButtonLabel({ displayValue, placeholder, selectedOptions, t })
+    : displayValue || selectedOption?.name || placeholder || t('select.placeholder');
+  const isPlaceholder =
+    Boolean(displayValueIsPlaceholder) ||
+    (isMulti ? selectedOptions.length === 0 && !displayValue : !selectedOption && !displayValue);
+  return { isPlaceholder, buttonLabel };
+}
