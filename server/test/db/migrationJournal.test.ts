@@ -10,7 +10,8 @@ test('the historical journal lists every numbered SQL migration once, in order',
     .filter((file) => file.endsWith('.sql'))
     .sort();
 
-  expect(files.length).toBeGreaterThan(0);
+  // The archived sequence ends at 0135. A truncated journal and directory could still agree.
+  expect(files).toHaveLength(136);
   expect(entries.map(({ idx, tag }) => ({ idx, tag }))).toEqual(
     files.map((file, idx) => {
       expect(file.startsWith(`${String(idx).padStart(4, '0')}_`), file).toBe(true);

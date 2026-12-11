@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { stdTimeFunctions } from 'pino';
 import {
   createChildLogger,
   logger,
@@ -31,10 +30,6 @@ describe('loggerOptions (snapshot of module-load env)', () => {
 
   test('base.env reflects NODE_ENV (with the documented "development" fallback)', () => {
     expect((loggerOptions.base as { env: string }).env).toBe(process.env.NODE_ENV ?? 'development');
-  });
-
-  test('uses isoTime timestamp', () => {
-    expect(loggerOptions.timestamp).toBe(stdTimeFunctions.isoTime);
   });
 
   test('redact configuration covers sensitive fields and removes them', () => {
@@ -84,7 +79,23 @@ describe('loggerOptions (snapshot of module-load env)', () => {
   });
 });
 
+const captureLogs = (write: () => void) => {
+  const records: Record<string, unknown>[] = [];
+  registerSiemLogSink((record) => records.push(record));
+  try {
+    write();
+    return records;
+  } finally {
+    registerSiemLogSink(null);
+  }
+};
+
 describe('logger instance', () => {
+  test('emits an ISO timestamp in UTC', () => {
+    const [record] = captureLogs(() => logger.info('timestamp'));
+    expect(record.time).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  });
+
   test('root accepts trace so the SIEM threshold remains independent from stdout', () => {
     expect(logger.level).toBe('trace');
   });
@@ -92,21 +103,19 @@ describe('logger instance', () => {
 
 describe('createChildLogger', () => {
   test('root and child loggers write to the registered SIEM capture sink', () => {
-    const records: Record<string, unknown>[] = [];
-    registerSiemLogSink((record) => records.push(record));
-    logger.info({ eventId: 'root.event' }, 'root');
-    createChildLogger({ module: 'child-test' }).warn('child');
-    registerSiemLogSink(null);
+    const records = captureLogs(() => {
+      logger.info({ eventId: 'root.event' }, 'root');
+      createChildLogger({ module: 'child-test' }).warn('child');
+    });
 
     expect(records.some((record) => record.eventId === 'root.event')).toBe(true);
     expect(records.some((record) => record.module === 'child-test')).toBe(true);
   });
 
   test('worker-internal records never reach the SIEM capture sink', () => {
-    const records: Record<string, unknown>[] = [];
-    registerSiemLogSink((record) => records.push(record));
-    createChildLogger({ module: 'siem-worker', siemInternal: true }).error('internal');
-    registerSiemLogSink(null);
+    const records = captureLogs(() => {
+      createChildLogger({ module: 'siem-worker', siemInternal: true }).error('internal');
+    });
     expect(records).toHaveLength(0);
   });
 });

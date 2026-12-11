@@ -86,6 +86,12 @@ describe.skipIf(SHOULD_SKIP)(
           FROM "products"
           ORDER BY "id"
         `);
+        expect(products.rows).toHaveLength(3);
+        expect(products.rows).toContainEqual({
+          id: 'product-survivor',
+          category: 'Hardware',
+          supplier_id: null,
+        });
         expect(products.rows).toContainEqual({
           id: 'product-renamed',
           category: 'hardware (duplicate 3)',

@@ -17,6 +17,9 @@ const entry = (id: string, userId: string, createdAt: number): TimeEntry => ({
   version: 1,
 });
 
+const cursorFor = (createdAt: string, id: string) =>
+  Buffer.from(JSON.stringify({ createdAt, id })).toString('base64url');
+
 describe('mergeTrackerEntryPage', () => {
   test('an empty complete response clears only the selected user snapshot', () => {
     const selectedCached = entry('selected-cached', 'selected-user', 100);
@@ -59,9 +62,7 @@ describe('mergeTrackerEntryPage', () => {
     const newerThanCursor = entry('newer', 'selected-user', 300);
     const olderThanCursor = entry('older', 'selected-user', 100);
     const equalMillisecondBoundary = entry('equal-boundary', 'selected-user', 200);
-    const cursor = Buffer.from(
-      JSON.stringify({ createdAt: '1970-01-01T00:00:00.200Z', id: 'cursor-id' }),
-    ).toString('base64url');
+    const cursor = cursorFor('1970-01-01T00:00:00.200Z', 'cursor-id');
 
     expect(
       mergeTrackerEntryPage([newerThanCursor, equalMillisecondBoundary, olderThanCursor], [], {
@@ -86,9 +87,7 @@ describe('mergeTrackerEntryPage', () => {
     const oldest = entry('oldest', 'u1', 100);
     const pending = entry('pending', 'u1', 100);
     const rows = [newer, boundary, deleted, previous, pending];
-    const cursor = Buffer.from(
-      JSON.stringify({ createdAt: '1970-01-01 00:00:00.200123', id: 'cursor' }),
-    ).toString('base64url');
+    const cursor = cursorFor('1970-01-01 00:00:00.200123', 'cursor');
 
     const merged = mergeTrackerEntryPage(rows, [updated, oldest], {
       userId: 'u1',
@@ -124,9 +123,7 @@ describe('mergeTrackerEntryPage', () => {
 
   test('an empty final page reuses the array when no rows are missing (#591)', () => {
     const rows = [entry('a', 'u1', 300), entry('b', 'u1', 200)];
-    const cursor = Buffer.from(
-      JSON.stringify({ createdAt: '1970-01-01 00:00:00.200', id: 'b' }),
-    ).toString('base64url');
+    const cursor = cursorFor('1970-01-01 00:00:00.200', 'b');
     expect(
       mergeTrackerEntryPage(rows, [], {
         userId: 'u1',

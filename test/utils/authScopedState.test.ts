@@ -85,10 +85,7 @@ describe('authScopedState', () => {
       const calls: AuthScopedStateKey[] = [];
       clearAuthScopedState(buildResetters((key) => calls.push(key)));
 
-      expect(calls.length).toBe(ALL_AUTH_SCOPED_KEYS.length);
-      for (const key of ALL_AUTH_SCOPED_KEYS) {
-        expect(calls.filter((k) => k === key).length).toBe(1);
-      }
+      expect(calls).toEqual([...ALL_AUTH_SCOPED_KEYS]);
     });
   });
 });
