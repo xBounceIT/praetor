@@ -207,13 +207,12 @@ const apiPathSchema = z
 // passes the gateway's ordinary validation, including its ban on encoded separators.
 const documentRoute =
   /^\/api\/(?:sales\/(?:client-quotes|supplier-quotes|client-offers)|clients-orders|invoices|accounting\/(?:supplier-orders|supplier-invoices))\/\{id\}(?:\/|$)/;
+// Zod 4.6 counts Unicode code points for maxLength, matching PostgreSQL varchar(100).
+const documentIdSchema = z.string().min(1).max(100);
 const requestFields = {
   requestId: z.string().min(1).max(128).optional(),
   path: apiPathSchema,
-  documentId: z
-    .string()
-    .min(1)
-    .max(100)
+  documentId: documentIdSchema
     .optional()
     .describe(
       'Raw commercial document ID for the {id} slot in a quote, offer, order or invoice path.',
@@ -781,7 +780,7 @@ const buildServer = (fastify: FastifyInstance) => {
     {
       title: 'Attach File to Supplier Quote',
       description: 'Upload a PDF, XLSX or DOCX to an editable supplier quote (up to 10 MiB).',
-      inputSchema: fileInput(ATTACHMENT_MAX_BYTES).extend({ quoteId: z.string().min(1).max(100) }),
+      inputSchema: fileInput(ATTACHMENT_MAX_BYTES).extend({ quoteId: documentIdSchema }),
       annotations: { destructiveHint: false, idempotentHint: false },
     },
     async ({ quoteId, ...file }, ctx) =>
@@ -801,7 +800,7 @@ const buildServer = (fastify: FastifyInstance) => {
       description:
         'Return the complete attachment as an embedded MCP resource, including files above the generic GET response limit.',
       inputSchema: z.object({
-        quoteId: z.string().min(1).max(100),
+        quoteId: documentIdSchema,
         attachmentId: z.string().min(1).max(100),
       }),
       annotations: { readOnlyHint: true },

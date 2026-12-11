@@ -482,6 +482,13 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       };
       const smallFile = { ...args, data: 'YWJj' };
       try {
+        const tooLong = await callTool(writer, 'praetor_upload_supplier_quote_attachment', {
+          ...smallFile,
+          quoteId: quoteId + '𠮷',
+        });
+        expect(tooLong.body.result.isError).toBe(true);
+        expect(tooLong.body.result.content[0].text).toContain('100');
+        expect(tooLong.body.result.structuredContent).toBeUndefined();
         expect(
           (await callTool(reader, 'praetor_upload_supplier_quote_attachment', smallFile)).body
             .result.isError,
