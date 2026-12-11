@@ -20,21 +20,13 @@ mock.module('react-i18next', () => ({
   initReactI18next: { type: '3rdParty', init: () => {} },
 }));
 
-const listAttachmentsMock = mock<(id: string) => Promise<SupplierQuoteAttachment[]>>(() =>
-  Promise.resolve([]),
-);
-const uploadAttachmentMock = mock<(id: string, file: File) => Promise<SupplierQuoteAttachment>>();
-const downloadAttachmentMock = mock<(id: string, attachmentId: string) => Promise<Blob>>();
-const deleteAttachmentMock = mock<(id: string, attachmentId: string) => Promise<void>>();
-
-mock.module('../../services/api/supplierQuotes', () => ({
-  supplierQuotesApi: {
-    listAttachments: (id: string) => listAttachmentsMock(id),
-    uploadAttachment: (id: string, file: File) => uploadAttachmentMock(id, file),
-    downloadAttachment: (id: string, aid: string) => downloadAttachmentMock(id, aid),
-    deleteAttachment: (id: string, aid: string) => deleteAttachmentMock(id, aid),
-  },
-}));
+// Scope the spies to attachments. Replacing the API object also hides version methods
+// from panels loaded later in Bun's shared frontend process.
+const { supplierQuotesApi } = await import('../../services/api/supplierQuotes');
+const listAttachmentsMock = spyOn(supplierQuotesApi, 'listAttachments');
+const uploadAttachmentMock = spyOn(supplierQuotesApi, 'uploadAttachment');
+const downloadAttachmentMock = spyOn(supplierQuotesApi, 'downloadAttachment');
+const deleteAttachmentMock = spyOn(supplierQuotesApi, 'deleteAttachment');
 
 const realDate = await import('../../utils/date');
 mock.module('../../utils/date', () => ({
