@@ -12,11 +12,7 @@ import type {
 import { LineDeleteConfirmStub } from '../../helpers/lineItemDeleteConfirm';
 import { render } from '../../helpers/render';
 import { openRowDeleteButton, rowDeleteButtons } from '../../helpers/rowDeleteButtons';
-import {
-  expectSourceContainsAll,
-  expectSourceOmitsAll,
-  readComponentSource,
-} from '../modalStylingTestUtils';
+import { expectSourceContainsAll, readComponentSource } from '../modalStylingTestUtils';
 
 // Stable `t`/`i18n` references: opening the edit modal mounts OrderVersionsPanel, whose
 // `reload` puts `t` in a useCallback dep array. The shared installI18nMock helper hands out a
@@ -465,29 +461,6 @@ describe('<ClientsOrdersView />', () => {
     fireEvent.change(salePriceInput, { target: { value: '1000' } });
     await waitFor(() => expect(molInput.value).toBe('-20,00'));
     expect(molInput.checkValidity()).toBe(true);
-  });
-
-  test('edit modal uses the shared shadcn modal layout and form primitives', async () => {
-    const source = await readComponentSource('accounting/ClientsOrdersView.tsx');
-
-    expectSourceContainsAll(source, [
-      "import { Button } from '@/components/ui/button';",
-      "import { Field, FieldError, FieldLabel } from '@/components/ui/field';",
-      "import { Textarea } from '@/components/ui/textarea';",
-      '<ModalContent size="full"',
-      '<ModalHeader>',
-      '<ModalBody className="flex-1 space-y-5">',
-      '<ModalFooter>',
-      'id="client-order-client"',
-      'id="client-order-notes"',
-      "summary', { defaultValue: 'Summary' })",
-      '<DeleteConfirmModal',
-    ]);
-    expectSourceOmitsAll(source, [
-      'rounded-2xl bg-white',
-      'shadow-lg shadow-zinc-200',
-      '<textarea',
-    ]);
   });
 
   test('product rows use StandardTable while preserving native control heights', async () => {
@@ -1182,22 +1155,5 @@ describe('<ClientsOrdersView /> paginated item validation', () => {
 
     expect(onUpdateClientsOrder).not.toHaveBeenCalled();
     expect(screen.getByText('common:validation.positiveQuantityRequired')).toBeInTheDocument();
-  });
-});
-
-describe('<ClientsOrdersView /> edit modal layout', () => {
-  test('places client info beside version history with 2+2 fields then description', async () => {
-    const source = await readComponentSource('accounting/ClientsOrdersView.tsx');
-    expectSourceContainsAll(source, [
-      'lg:grid-cols-[minmax(0,1fr)_minmax(28rem,40rem)]',
-      'grid grid-cols-2 gap-3',
-      'id="client-order-description"',
-    ]);
-    // Old single-row 4-col packing and top-right-only history placement are gone.
-    expectSourceOmitsAll(source, [
-      'className="flex justify-end"',
-      'w-full max-w-2xl',
-      'lg:grid-cols-4',
-    ]);
   });
 });

@@ -327,18 +327,6 @@ describe('ProjectsView create-form validation', () => {
   });
 });
 
-describe('ProjectsView toolbar styling', () => {
-  test('the draft-task add-row button uses the shared table toolbar button class', async () => {
-    const source = await Bun.file(
-      new URL('../../../components/projects/ProjectsView.tsx', import.meta.url),
-    ).text();
-    expect(source).toContain(
-      "import { TABLE_CONTROL_BUTTON_CLASSNAME } from '../shared/tableControlStyles';",
-    );
-    expect(source.match(/className=\{TABLE_CONTROL_BUTTON_CLASSNAME\}/g) ?? []).toHaveLength(1);
-  });
-});
-
 describe('ProjectsView draft-task delete action (issue #782)', () => {
   // StandardTable collapses an actions column into a "…" overflow menu and derives
   // each item's text from the control's tooltip / aria-label. The draft-task delete

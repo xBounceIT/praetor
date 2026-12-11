@@ -36,6 +36,9 @@ describe.skipIf(SHOULD_SKIP)(
 
           INSERT INTO "internal_product_categories" ("id", "name", "type", "created_at")
           VALUES
+            ('ipc-z-tie', 'OTHER', 'goods', '2026-01-01'),
+            ('ipc-a-tie', 'Other', 'goods', '2026-01-01'),
+            ('ipc-no-date', 'other', 'goods', NULL),
             ('ipc-oldest', 'Hardware', 'goods', '2026-01-01'),
             ('ipc-case-duplicate', 'hardware', 'goods', '2026-01-02'),
             ('ipc-suffix-collision', 'hardware (duplicate 2)', 'goods', '2026-01-03'),
@@ -55,7 +58,10 @@ describe.skipIf(SHOULD_SKIP)(
           FROM "internal_product_categories"
           ORDER BY "id"
         `);
-        expect(categories.rows).toHaveLength(4);
+        expect(categories.rows).toHaveLength(7);
+        expect(categories.rows).toContainEqual({ id: 'ipc-a-tie', name: 'Other' });
+        expect(categories.rows).toContainEqual({ id: 'ipc-z-tie', name: 'OTHER (duplicate 2)' });
+        expect(categories.rows).toContainEqual({ id: 'ipc-no-date', name: 'other (duplicate 3)' });
         expect(categories.rows).toContainEqual({
           id: 'ipc-oldest',
           name: 'Hardware',
@@ -63,6 +69,12 @@ describe.skipIf(SHOULD_SKIP)(
         expect(categories.rows).toContainEqual({
           id: 'ipc-case-duplicate',
           name: 'hardware (duplicate 3)',
+        });
+
+        expect(categories.rows).toContainEqual({ id: 'ipc-other-type', name: 'HARDWARE' });
+        expect(categories.rows).toContainEqual({
+          id: 'ipc-suffix-collision',
+          name: 'hardware (duplicate 2)',
         });
 
         const products = await client.query<{
@@ -74,6 +86,12 @@ describe.skipIf(SHOULD_SKIP)(
           FROM "products"
           ORDER BY "id"
         `);
+        expect(products.rows).toHaveLength(3);
+        expect(products.rows).toContainEqual({
+          id: 'product-survivor',
+          category: 'Hardware',
+          supplier_id: null,
+        });
         expect(products.rows).toContainEqual({
           id: 'product-renamed',
           category: 'hardware (duplicate 3)',

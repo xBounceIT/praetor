@@ -30,6 +30,9 @@ describe.skipIf(SHOULD_SKIP)(
 
           INSERT INTO "quote_communication_channels" ("id", "name", "created_at")
           VALUES
+            ('qcc-z-tie', 'OTHER', '2026-01-01'),
+            ('qcc-a-tie', 'Other', '2026-01-01'),
+            ('qcc-no-date', 'other', NULL),
             ('qcc-oldest', 'Slack', '2026-01-01'),
             ('qcc-case-duplicate', 'slack', '2026-01-02'),
             ('qcc-suffix-collision', 'slack (duplicate 2)', '2026-01-03');
@@ -42,7 +45,10 @@ describe.skipIf(SHOULD_SKIP)(
           FROM "quote_communication_channels"
           ORDER BY "id"
         `);
-        expect(channels.rows).toHaveLength(3);
+        expect(channels.rows).toHaveLength(6);
+        expect(channels.rows).toContainEqual({ id: 'qcc-a-tie', name: 'Other' });
+        expect(channels.rows).toContainEqual({ id: 'qcc-z-tie', name: 'OTHER (duplicate 2)' });
+        expect(channels.rows).toContainEqual({ id: 'qcc-no-date', name: 'other (duplicate 3)' });
         expect(channels.rows).toContainEqual({
           id: 'qcc-oldest',
           name: 'Slack',

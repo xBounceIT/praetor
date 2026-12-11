@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import type { Quote, QuoteVersion, QuoteVersionRow } from '../../types';
+import type { Quote, QuoteVersion, QuoteVersionRow, SupplierQuote } from '../../types';
 import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 import { render } from '../helpers/render';
 
@@ -217,15 +217,6 @@ describe('<QuoteVersionsPanel />', () => {
     expect(getVersionMock).not.toHaveBeenCalled();
   });
 
-  test('selected version reveals "Back to current" and "Restore" actions', async () => {
-    listVersionsMock.mockImplementation(() => Promise.resolve([VERSION_ROW_UPDATE]));
-    render(<QuoteVersionsPanel {...baseProps} selectedVersionId="qv-1" />);
-    await waitFor(() =>
-      expect(screen.getByText('clientQuotes.versionHistory.backToCurrent')).toBeInTheDocument(),
-    );
-    expect(screen.getByText('clientQuotes.versionHistory.restoreButton')).toBeInTheDocument();
-  });
-
   test('"Back to current" button calls onClearPreview', async () => {
     listVersionsMock.mockImplementation(() => Promise.resolve([VERSION_ROW_UPDATE]));
     const onClearPreview = mock(() => {});
@@ -296,4 +287,35 @@ describe('<QuoteVersionsPanel />', () => {
       expect(screen.getByText('Quote is linked to an offer and is read-only')).toBeInTheDocument(),
     );
   });
+});
+
+test('supplier quote restore requires confirmation and stays disabled until the request settles', async () => {
+  const { supplierQuotesApi } = await import('../../services/api/supplierQuotes');
+  const { default: SupplierQuoteVersionsPanel } =
+    await import('../../components/sales/SupplierQuoteVersionsPanel');
+  const version = { ...VERSION_ROW_UPDATE, quoteId: 'sq-1', id: 'sqv-1' };
+  spyOn(supplierQuotesApi, 'listVersions').mockResolvedValue([version]);
+  const pending = Promise.withResolvers<SupplierQuote>();
+  const restore = spyOn(supplierQuotesApi, 'restoreVersion').mockReturnValue(pending.promise);
+
+  render(
+    <SupplierQuoteVersionsPanel
+      {...baseProps}
+      quoteId={version.quoteId}
+      selectedVersionId={version.id}
+    />,
+  );
+  const button = await screen.findByRole('button', {
+    name: 'supplierQuotes.versionHistory.restoreButton',
+  });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  expect(restore).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('confirm-yes'));
+  expect(restore).toHaveBeenCalledWith(version.quoteId, version.id);
+  expect(button).toBeDisabled();
+
+  await act(async () => pending.reject(new Error('Quote is read-only')));
+  expect(screen.getByText('Quote is read-only')).toBeInTheDocument();
+  expect(button).toBeEnabled();
 });

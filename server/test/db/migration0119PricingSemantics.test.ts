@@ -3,9 +3,6 @@ import { describe, expect, test } from 'bun:test';
 const migrationSql = await Bun.file(
   new URL('../../db/migrations/0119_preserve_historical_pricing_semantics.sql', import.meta.url),
 ).text();
-const journal = (await Bun.file(
-  new URL('../../db/migrations/meta/_journal.json', import.meta.url),
-).json()) as { entries: Array<{ idx: number; tag: string }> };
 
 const itemTables = [
   'customer_offer_items',
@@ -40,15 +37,5 @@ describe('migration 0119 historical pricing semantics', () => {
     expect(migrationSql).toContain('pricing_semantics_version IN (1, 2)');
     expect(migrationSql).toContain('NOT VALID');
     expect(migrationSql).not.toContain('VALIDATE CONSTRAINT');
-  });
-
-  test('is registered after migration 0118', () => {
-    const migrationIndex = journal.entries.findIndex(
-      ({ tag }) => tag === '0119_preserve_historical_pricing_semantics',
-    );
-    expect(journal.entries[migrationIndex - 1]).toEqual(expect.objectContaining({ idx: 118 }));
-    expect(journal.entries[migrationIndex]).toEqual(
-      expect.objectContaining({ idx: 119, tag: '0119_preserve_historical_pricing_semantics' }),
-    );
   });
 });

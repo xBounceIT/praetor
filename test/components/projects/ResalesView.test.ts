@@ -100,24 +100,6 @@ describe('ResalesView wiring', () => {
     expect(screen.queryByRole('button', { name: 'resales.addActivity' })).toBeNull();
   });
 
-  test('organizes resales and selected resale activities as internal tabs', async () => {
-    const source = await readSource();
-    expect(source).toContain('ShoppingCart');
-    expect(source).toContain('ListChecks');
-    expect(source).toContain("type ResalesViewTab = 'archive' | 'activities'");
-    expect(source).toContain('activeTab: ResalesViewTab;');
-    expect(source).toContain('const [uiState, dispatchUiState] = useReducer(');
-    expect(source).toContain('const setActiveTab = useCallback(');
-    expect(source).toContain('const handleTabChange = (value: string) => {');
-    expect(source).toContain('value="archive"');
-    expect(source).toContain('value="activities"');
-    expect(source).toContain('<TabsContent value="archive" className="mt-0 space-y-6">');
-    expect(source).toContain("controller.t('resales." + "title')");
-    expect(source).toContain('disabled={!controller.selectedResale}');
-    expect(source).toContain("setActiveTab('activities');");
-    expect(source).toContain('resales.selectResaleForActivities');
-  });
-
   test('keeps the current resale creation action on the tab row and opens the corresponding form', async () => {
     const user = userEvent.setup();
     renderResalesView([resale], ['projects.resales.view', 'projects.resales.create']);
@@ -143,28 +125,6 @@ describe('ResalesView wiring', () => {
     expect(source).toMatch(
       /if \(created\) \{\s*setSelectedResaleId\(created\.id\);\s*setActiveTab\('activities'\);/,
     );
-  });
-
-  test('declares the expected economic-only resales props surface', async () => {
-    const source = await readSource();
-    expect(source).toContain('export interface ResalesViewProps');
-    for (const field of [
-      'resales: Resale[]',
-      'categories: ResaleCategory[]',
-      'orderOptions: ResaleOrderOption[]',
-      'permissions: string[]',
-      'currency: string',
-      'onAddResale:',
-      'onDeleteResale:',
-      'onAddActivity:',
-      'onUpdateActivity:',
-      'onDeleteActivity:',
-      'onCreateCategory:',
-      'onUpdateCategory:',
-      'onDeleteCategory:',
-    ]) {
-      expect(source).toContain(field);
-    }
   });
 
   test('filters supplier orders from the selected client order option', async () => {

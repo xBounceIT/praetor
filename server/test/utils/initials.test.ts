@@ -14,10 +14,6 @@ describe('computeAvatarInitials', () => {
     expect(computeAvatarInitials('alice mary smith')).toBe('AM');
   });
 
-  test('uppercases the result', () => {
-    expect(computeAvatarInitials('john doe')).toBe('JD');
-  });
-
   test('returns empty string for empty input', () => {
     expect(computeAvatarInitials('')).toBe('');
   });

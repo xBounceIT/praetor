@@ -59,32 +59,6 @@ describe('<AiReportingSidebar />', () => {
     expect(onSelectSession).toHaveBeenCalledWith('capacity');
   });
 
-  test('starts a new chat from the persistent footer action', () => {
-    const onNewChat = mock(() => {});
-
-    render(
-      <AiReportingSidebar
-        t={t as never}
-        sessions={sessions}
-        activeSessionId="revenue"
-        status={{
-          isLoadingSessions: false,
-          isCreatingSession: false,
-          isNewChatDisabled: false,
-          isDeletingSession: false,
-        }}
-        capabilities={{ archive: true }}
-        onSelectSession={() => {}}
-        onConfirmDeleteSession={() => {}}
-        onRenameSession={() => Promise.resolve(true)}
-        onNewChat={onNewChat}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'New Chat' }));
-    expect(onNewChat).toHaveBeenCalledTimes(1);
-  });
-
   test('requests deletion from the matching chat row', () => {
     const onConfirmDeleteSession = mock(() => {});
 

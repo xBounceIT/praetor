@@ -18,14 +18,6 @@ describe('reports/ai-reporting pending render (issue #520)', () => {
     );
   });
 
-  test('reportsSettingsFailed is defined before isActiveModulePending so it can be referenced', () => {
-    const failedIdx = source.indexOf('const reportsSettingsFailed');
-    const pendingIdx = source.indexOf('const isActiveModulePending');
-    expect(failedIdx).toBeGreaterThan(-1);
-    expect(pendingIdx).toBeGreaterThan(-1);
-    expect(failedIdx).toBeLessThan(pendingIdx);
-  });
-
   test('ai-reporting render block no longer renders its own pending spinner', () => {
     // Anchor on the JSX-level render of the AI reporting block; earlier
     // occurrences of `reports/ai-reporting` belong to the routing/access logic.

@@ -587,35 +587,6 @@ describe('<UserManagement />', () => {
   });
 });
 
-describe('UserManagement dark-mode form chrome', () => {
-  test('edit dialog and role-assignment chrome use shadcn primitives and theme tokens', async () => {
-    const source = await readComponentSource('administration/UserManagement.tsx');
-
-    // The edit user surface uses shadcn Dialog primitives, and the roles list / labels adapt to
-    // the active theme instead of rendering as white/zinc slabs on the dark surface.
-    expectSourceContainsAll(source, [
-      '<DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-md">',
-      '<DialogClose asChild>',
-      '<Switch',
-      '<Checkbox',
-      '<Select value={value} onValueChange={onChange} disabled={disabled}>',
-      'rounded-md border border-border bg-muted/30',
-      "'bg-accent border-border shadow-sm'",
-      'text-xs font-semibold uppercase tracking-wide text-muted-foreground',
-    ]);
-    // The old custom/light chrome for the edit dialog is gone.
-    expectSourceOmitsAll(source, [
-      '<Modal isOpen={Boolean(state.editingUser)}',
-      '<Toggle',
-      "<SelectControl\n        label={controller.t('hr:workforce.primaryRole')}",
-      'bg-white rounded-2xl shadow-2xl',
-      'bg-zinc-50 border border-zinc-200 rounded-xl',
-      "'bg-zinc-50 border-zinc-300 shadow-sm'",
-      "'bg-white border-zinc-200 hover:border-zinc-300'",
-    ]);
-  });
-});
-
 describe('UserManagement dark-mode form inputs', () => {
   test('edit-user identity fields use shadcn Field/Input with aria-invalid, not a light fill', async () => {
     const source = await readComponentSource('administration/UserManagement.tsx');

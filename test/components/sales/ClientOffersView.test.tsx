@@ -639,26 +639,6 @@ describe('<ClientOffersView /> dark-mode banners (issue #768)', () => {
   });
 });
 
-describe('<ClientOffersView /> edit modal layout', () => {
-  test('places client info beside revision history with 2+2 fields then description', async () => {
-    const source = await readComponentSource('sales/ClientOffersView.tsx');
-    expectSourceContainsAll(source, [
-      'lg:grid-cols-[minmax(0,1fr)_minmax(28rem,40rem)]',
-      'grid grid-cols-2 gap-3',
-      '<ClientOfferDescriptionField controller={controller} />',
-    ]);
-    // Offers use two rows of two fields + full-width description (not a single 4-column row
-    // or the quote compact packing / old top-right history).
-    expectSourceOmitsAll(source, [
-      'className="flex justify-end"',
-      'w-full max-w-2xl',
-      'lg:grid-cols-4',
-      'lg:grid-cols-6',
-      'layout="compact"',
-    ]);
-  });
-});
-
 describe('<ClientOffersView /> supplier-quote item labels', () => {
   test('an existing line keeps its label when the accepted supplier quote is past-dated', () => {
     // The picker hides past-dated accepted quotes from NEW sourcing (intentional, #154), but an

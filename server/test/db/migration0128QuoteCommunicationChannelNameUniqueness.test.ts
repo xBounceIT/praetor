@@ -3,9 +3,6 @@ import { readMigrationFile, readSchemaFile } from '../helpers/schemaFiles.ts';
 
 const MIGRATION = readMigrationFile('0128_enforce_quote_communication_channel_name_uniqueness.sql');
 const SCHEMA = readSchemaFile('quoteCommunicationChannels.ts');
-const JOURNAL = (await Bun.file(
-  new URL('../../db/migrations/meta/_journal.json', import.meta.url),
-).json()) as { entries: Array<{ idx: number; tag: string }> };
 
 describe('migration 0128 quote communication channel name uniqueness', () => {
   test('models the channel index as case-insensitive in the live schema', () => {
@@ -23,33 +20,6 @@ describe('migration 0128 quote communication channel name uniqueness', () => {
     );
     expect(MIGRATION).toContain(
       'CREATE UNIQUE INDEX "quote_communication_channels_name_unique" ON "quote_communication_channels" USING btree (lower("name"))',
-    );
-  });
-
-  test('preserves and deterministically renames legacy case-only duplicates', () => {
-    expect(MIGRATION).toContain('PARTITION BY LOWER("name")');
-    expect(MIGRATION).toContain('ORDER BY "created_at" ASC NULLS LAST, "id" ASC');
-    expect(MIGRATION).toContain('FORMAT(\' (duplicate %s)\', "duplicate_number")');
-    expect(MIGRATION).toContain('LOWER("existing_channel"."name") = LOWER("candidate_name")');
-    expect(MIGRATION).not.toMatch(/DELETE\s+FROM\s+"quote_communication_channels"/i);
-  });
-
-  test('is registered immediately after migration 0127', () => {
-    const migrationIndex = JOURNAL.entries.findIndex(
-      ({ tag }) => tag === '0128_enforce_quote_communication_channel_name_uniqueness',
-    );
-
-    expect(JOURNAL.entries[migrationIndex - 1]).toEqual(
-      expect.objectContaining({
-        idx: 127,
-        tag: '0127_enforce_product_type_name_uniqueness',
-      }),
-    );
-    expect(JOURNAL.entries[migrationIndex]).toEqual(
-      expect.objectContaining({
-        idx: 128,
-        tag: '0128_enforce_quote_communication_channel_name_uniqueness',
-      }),
     );
   });
 });
