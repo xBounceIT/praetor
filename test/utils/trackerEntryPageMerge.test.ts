@@ -76,4 +76,64 @@ describe('mergeTrackerEntryPage', () => {
       }),
     ).toEqual([newerThanCursor, equalMillisecondBoundary]);
   });
+
+  test('a continuation replaces matching rows in place and drops stale rows across pages (#519)', () => {
+    const newer = entry('newer', 'u1', 300);
+    const boundary = entry('same-ms', 'u1', 200);
+    const deleted = entry('deleted', 'u1', 190);
+    const previous = entry('updated', 'u1', 150);
+    const updated = { ...previous, version: 2 };
+    const oldest = entry('oldest', 'u1', 100);
+    const pending = entry('pending', 'u1', 100);
+    const rows = [newer, boundary, deleted, previous, pending];
+    const cursor = Buffer.from(
+      JSON.stringify({ createdAt: '1970-01-01 00:00:00.200123', id: 'cursor' }),
+    ).toString('base64url');
+
+    const merged = mergeTrackerEntryPage(rows, [updated, oldest], {
+      userId: 'u1',
+      baselineEntryIds: new Set(rows.map(({ id }) => id)),
+      inputCursor: cursor,
+      nextCursor: 'next-page',
+    });
+
+    expect(merged).toEqual([newer, boundary, updated, pending, oldest]);
+    expect(merged).not.toBe(rows);
+  });
+
+  test('only a no-op reuses the previous array, even for field-equal server rows (#591)', () => {
+    const a = entry('a', 'u1', 300);
+    const b = entry('b', 'u1', 200);
+    const rows = [a, b];
+    const options = {
+      userId: 'u1',
+      baselineEntryIds: new Set(['a', 'b']),
+      inputCursor: null,
+      nextCursor: null,
+    };
+
+    expect(mergeTrackerEntryPage(rows, [a, b], options)).toBe(rows);
+    const refreshed = { ...a };
+    const replaced = mergeTrackerEntryPage(rows, [refreshed, b], options);
+    expect(replaced).not.toBe(rows);
+    expect(replaced[0]).toBe(refreshed);
+    const pruned = mergeTrackerEntryPage(rows, [a], options);
+    expect(pruned).not.toBe(rows);
+    expect(pruned).toEqual([a]);
+  });
+
+  test('an empty final page reuses the array when no rows are missing (#591)', () => {
+    const rows = [entry('a', 'u1', 300), entry('b', 'u1', 200)];
+    const cursor = Buffer.from(
+      JSON.stringify({ createdAt: '1970-01-01 00:00:00.200', id: 'b' }),
+    ).toString('base64url');
+    expect(
+      mergeTrackerEntryPage(rows, [], {
+        userId: 'u1',
+        baselineEntryIds: new Set(['a', 'b']),
+        inputCursor: cursor,
+        nextCursor: null,
+      }),
+    ).toBe(rows);
+  });
 });

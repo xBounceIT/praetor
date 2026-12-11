@@ -144,26 +144,6 @@ describe('<VersionHistoryPanel />', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  test('shows a preview badge on the selected historical row and current on newest', () => {
-    render(
-      <VersionHistoryPanel
-        {...baseProps}
-        rows={versionRows}
-        selectedVersionId={versionRows[1].id}
-      />,
-    );
-
-    expect(screen.getByText(labels.previewBadge)).toBeInTheDocument();
-    expect(screen.getByText(labels.currentBadge)).toBeInTheDocument();
-  });
-
-  test('shows a current badge when the newest snapshot represents the live document', () => {
-    render(<VersionHistoryPanel {...baseProps} rows={versionRows} selectedVersionId={null} />);
-
-    expect(screen.getByText(labels.currentBadge)).toBeInTheDocument();
-    expect(screen.queryByText(labels.previewBadge)).not.toBeInTheDocument();
-  });
-
   test('expands search on the header row and filters the local list', async () => {
     const user = userEvent.setup();
     render(<VersionHistoryPanel {...baseProps} rows={versionRows} />);

@@ -28,7 +28,10 @@ describe.skipIf(SHOULD_SKIP)('migration 0125: enforce case-insensitive supplier 
             ('s-oldest', 'Oldest', 'ACM', '2026-01-01'),
             ('s-case-duplicate', 'Case Dup', 'acm', '2026-01-02'),
             ('s-exact-duplicate', 'Exact Dup', 'ACM', '2026-01-03'),
+            ('s-z-tie', 'Last by ID', 'zzz', '2026-01-04'),
             ('s-other', 'Other', 'ZZZ', '2026-01-04'),
+            ('s-no-date', 'Undated', 'Zzz', NULL),
+            ('s-suffix', 'Existing suffix', 'ZZZ (duplicate 2)', '2026-01-05'),
             ('s-null', 'No Code', NULL, '2026-01-05');
         `);
 
@@ -45,6 +48,10 @@ describe.skipIf(SHOULD_SKIP)('migration 0125: enforce case-insensitive supplier 
       expect(byId['s-oldest']).toBe('ACM');
       expect(byId['s-case-duplicate']).toBe('acm (duplicate 2)');
       expect(byId['s-exact-duplicate']).toBe('ACM (duplicate 3)');
+      expect(rows).toHaveLength(8);
+      expect(byId['s-z-tie']).toBe('zzz (duplicate 3)');
+      expect(byId['s-no-date']).toBe('Zzz (duplicate 4)');
+      expect(byId['s-suffix']).toBe('ZZZ (duplicate 2)');
       expect(byId['s-other']).toBe('ZZZ');
       expect(byId['s-null']).toBeNull();
 

@@ -25,7 +25,7 @@ describe('DURATION_UNITS', () => {
 
 describe('normalizeDurationUnit', () => {
   test('returns "years" for the literal "years"', () => {
-    expect(normalizeDurationUnit('years')).toBe('years');
+    expect(normalizeDurationUnit('years') satisfies DurationUnit).toBe('years');
   });
 
   test('returns "months" for the literal "months"', () => {
@@ -46,11 +46,6 @@ describe('normalizeDurationUnit', () => {
     expect(normalizeDurationUnit('YEARS')).toBe('months'); // case sensitive
     expect(normalizeDurationUnit(0)).toBe('months');
     expect(normalizeDurationUnit({})).toBe('months');
-  });
-
-  test('return type is assignable to DurationUnit', () => {
-    const value: DurationUnit = normalizeDurationUnit('years');
-    expect(value).toBe('years');
   });
 });
 

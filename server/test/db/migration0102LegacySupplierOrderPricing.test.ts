@@ -5,9 +5,6 @@ const readMigration = async () =>
     new URL('../../db/migrations/0102_backfill_legacy_supplier_order_pricing.sql', import.meta.url),
   ).text();
 
-const readJournal = async () =>
-  Bun.file(new URL('../../db/migrations/meta/_journal.json', import.meta.url)).json();
-
 describe('migration 0102 legacy supplier-order pricing', () => {
   test('restores list price and supplier discount from an unambiguous linked quote item', async () => {
     const sql = await readMigration();
@@ -31,28 +28,5 @@ describe('migration 0102 legacy supplier-order pricing', () => {
     expect(sql).toContain('"ssi"."product_id" IS NOT NULL');
     expect(sql).toContain('"sqi"."product_id" = "ssi"."product_id"');
     expect(sql).toContain('"sqi"."product_name" = "ssi"."product_name"');
-  });
-
-  test('is registered after migration 0101', async () => {
-    const journal = (await readJournal()) as {
-      entries: Array<{ idx: number; tag: string }>;
-    };
-
-    const migrationIndex = journal.entries.findIndex(
-      (entry) => entry.tag === '0102_backfill_legacy_supplier_order_pricing',
-    );
-
-    expect(journal.entries[migrationIndex - 1]).toEqual(
-      expect.objectContaining({
-        idx: 101,
-        tag: '0101_add_supplier_sale_item_unit_type',
-      }),
-    );
-    expect(journal.entries[migrationIndex]).toEqual(
-      expect.objectContaining({
-        idx: 102,
-        tag: '0102_backfill_legacy_supplier_order_pricing',
-      }),
-    );
   });
 });

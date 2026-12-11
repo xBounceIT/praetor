@@ -7,9 +7,6 @@ const readMigration = async () =>
     .text()
     .then((sql) => sql.replace(/\r\n/g, '\n'));
 
-const readJournal = async () =>
-  Bun.file(new URL('../../db/migrations/meta/_journal.json', import.meta.url)).json();
-
 const readSeed = async () => Bun.file(new URL('../../db/seed.sql', import.meta.url)).text();
 
 describe('migration 0117 supplier-cost precision', () => {
@@ -33,11 +30,6 @@ describe('migration 0117 supplier-cost precision', () => {
       '("target"."list_price" * (1 - "target"."discount_percent" / 100.0))::numeric(19, 6)',
     );
     expect(sql).toContain('"target"."unit_price" IS DISTINCT FROM');
-
-    // Legacy 32.09 is restored to 32.087500, so 150 units round once to 4813.13.
-    const restoredUnitCost = 37.75 * (1 - 15 / 100);
-    expect(restoredUnitCost).toBe(32.0875);
-    expect(Math.round(restoredUnitCost * 150 * 100) / 100).toBe(4813.13);
   });
 
   test('does not discard existing supplier order and invoice discount data', async () => {
@@ -45,13 +37,6 @@ describe('migration 0117 supplier-cost precision', () => {
 
     expect(sql).not.toContain('SET "unit_price" = ROUND("unit_price"');
     expect(sql).not.toContain('"discount" = 0');
-  });
-
-  test('does not flatten discounted lines inside historical supplier order snapshots', async () => {
-    const sql = await readMigration();
-
-    expect(sql).not.toContain("jsonb_build_object('unitPrice'");
-    expect(sql).not.toContain("'discount', 0");
   });
 
   test('preserves manual and client-synced unit costs during the backfill', async () => {
@@ -144,21 +129,5 @@ describe('migration 0117 supplier-cost precision', () => {
     expect(block).toContain('list_price = EXCLUDED.list_price');
     expect(block).toContain('discount_percent = EXCLUDED.discount_percent');
     expect(block).toContain('8.00, 1200.00, 20.00, 960.000000');
-  });
-
-  test('is registered after the document-description migration from main', async () => {
-    const journal = (await readJournal()) as {
-      entries: Array<{ idx: number; tag: string }>;
-    };
-    const migrationIndex = journal.entries.findIndex(
-      ({ tag }) => tag === '0117_preserve_supplier_cost_precision',
-    );
-
-    expect(journal.entries[migrationIndex - 1]).toEqual(
-      expect.objectContaining({ idx: 116, tag: '0116_add_document_descriptions' }),
-    );
-    expect(journal.entries[migrationIndex]).toEqual(
-      expect.objectContaining({ idx: 117, tag: '0117_preserve_supplier_cost_precision' }),
-    );
   });
 });

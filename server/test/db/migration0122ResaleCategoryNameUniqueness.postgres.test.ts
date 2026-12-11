@@ -29,6 +29,9 @@ describe.skipIf(SHOULD_SKIP)(
 
           INSERT INTO "resale_categories" ("id", "name", "created_at")
           VALUES
+            ('rvc-z-tie', 'OTHER', '2026-01-01'),
+            ('rvc-a-tie', 'Other', '2026-01-01'),
+            ('rvc-no-date', 'other', NULL),
             ('rvc-oldest', 'Hardware', '2026-01-01'),
             ('rvc-case-duplicate', 'hardware', '2026-01-02'),
             ('rvc-suffix-collision', 'hardware (duplicate 2)', '2026-01-03');
@@ -41,7 +44,10 @@ describe.skipIf(SHOULD_SKIP)(
           FROM "resale_categories"
           ORDER BY "id"
         `);
-        expect(categories.rows).toHaveLength(3);
+        expect(categories.rows).toHaveLength(6);
+        expect(categories.rows).toContainEqual({ id: 'rvc-a-tie', name: 'Other' });
+        expect(categories.rows).toContainEqual({ id: 'rvc-z-tie', name: 'OTHER (duplicate 2)' });
+        expect(categories.rows).toContainEqual({ id: 'rvc-no-date', name: 'other (duplicate 3)' });
         expect(categories.rows).toContainEqual({
           id: 'rvc-oldest',
           name: 'Hardware',

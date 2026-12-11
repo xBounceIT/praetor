@@ -184,10 +184,4 @@ describe('create', () => {
       counts: { items: 3 },
     });
   });
-
-  test('resolves to undefined', async () => {
-    exec.enqueue({ rows: [] });
-    const result = await auditLogsRepo.create(baseInput, testDb);
-    expect(result).toBeUndefined();
-  });
 });

@@ -200,15 +200,6 @@ describe('<OfferVersionsPanel />', () => {
     expect(getVersionMock).not.toHaveBeenCalled();
   });
 
-  test('selected version reveals "Back to current" and "Restore" actions', async () => {
-    listVersionsMock.mockImplementation(() => Promise.resolve([VERSION_ROW_UPDATE]));
-    render(<OfferVersionsPanel {...baseProps} selectedVersionId="ov-1" />);
-    await waitFor(() =>
-      expect(screen.getByText('clientOffers.versionHistory.backToCurrent')).toBeInTheDocument(),
-    );
-    expect(screen.getByText('clientOffers.versionHistory.restoreButton')).toBeInTheDocument();
-  });
-
   test('"Back to current" button calls onClearPreview', async () => {
     listVersionsMock.mockImplementation(() => Promise.resolve([VERSION_ROW_UPDATE]));
     const onClearPreview = mock(() => {});

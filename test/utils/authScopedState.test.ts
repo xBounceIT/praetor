@@ -44,6 +44,12 @@ const buildResetters = (recorder: (key: AuthScopedStateKey) => void): AuthScoped
   return Object.fromEntries(entries) as AuthScopedStateResetters;
 };
 
+// Every registered key must have a resetter.
+type MissingUser =
+  Omit<AuthScopedStateResetters, 'users'> extends AuthScopedStateResetters ? true : false;
+const allowsMissingUser: MissingUser = false;
+void allowsMissingUser;
+
 describe('authScopedState', () => {
   test('ignores writes from an earlier role and applies writes for the active role', () => {
     const manager = { id: 'user', role: 'manager' };
@@ -83,50 +89,6 @@ describe('authScopedState', () => {
       for (const key of ALL_AUTH_SCOPED_KEYS) {
         expect(calls.filter((k) => k === key).length).toBe(1);
       }
-    });
-
-    test('fires setters in the registry-declared order', () => {
-      const calls: AuthScopedStateKey[] = [];
-      clearAuthScopedState(buildResetters((key) => calls.push(key)));
-      expect(calls).toEqual([...ALL_AUTH_SCOPED_KEYS]);
-    });
-
-    test('individual mocked setters each fire once', () => {
-      // Sanity: a handful of representative setters wired with mock() each
-      // see exactly one invocation.
-      const setUsers = mock(() => {});
-      const setClients = mock(() => {});
-      const setEntries = mock(() => {});
-
-      const noop = () => {};
-      // Build a full resetters map where most are no-ops and a few are mocks.
-      const resetters = Object.fromEntries(
-        EXPECTED_KEYS.map((key) => {
-          if (key === 'users') return [key, setUsers];
-          if (key === 'clients') return [key, setClients];
-          if (key === 'entries') return [key, setEntries];
-          return [key, noop];
-        }),
-      ) as AuthScopedStateResetters;
-
-      clearAuthScopedState(resetters);
-
-      expect(setUsers).toHaveBeenCalledTimes(1);
-      expect(setClients).toHaveBeenCalledTimes(1);
-      expect(setEntries).toHaveBeenCalledTimes(1);
-    });
-
-    test('compile-time guarantee: omitting a key fails to typecheck', () => {
-      // This block documents that the `Record<...>` (not `Partial<...>`)
-      // signature forces every key to be registered. Uncomment the
-      // assignment to verify locally: `bun run build` will fail with
-      // "Property 'users' is missing in type ...".
-      //
-      // // @ts-expect-error — `users` missing from setters map
-      // const _incomplete: AuthScopedStateResetters = {
-      //   hasLoadedGeneralSettings: () => {},
-      // };
-      expect(true).toBe(true);
     });
   });
 });

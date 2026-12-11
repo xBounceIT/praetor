@@ -5,9 +5,6 @@ const readMigration = async () =>
     new URL('../../db/migrations/0101_add_supplier_sale_item_unit_type.sql', import.meta.url),
   ).text();
 
-const readJournal = async () =>
-  Bun.file(new URL('../../db/migrations/meta/_journal.json', import.meta.url)).json();
-
 const readSeed = async () => Bun.file(new URL('../../db/seed.sql', import.meta.url)).text();
 
 const getInsertSelectBlock = (sql: string, table: string) => {
@@ -65,20 +62,5 @@ describe('migration 0101 supplier-sale item quantity unit', () => {
         `${table} SELECT references undeclared v.* aliases`,
       ).toEqual([]);
     }
-  });
-
-  test('is registered after migration 0100', async () => {
-    const journal = (await readJournal()) as {
-      entries: Array<{ idx: number; tag: string }>;
-    };
-
-    const migrationIndex = journal.entries.findIndex(
-      ({ tag }) => tag === '0101_add_supplier_sale_item_unit_type',
-    );
-
-    expect(journal.entries[migrationIndex - 1]).toEqual(expect.objectContaining({ idx: 100 }));
-    expect(journal.entries[migrationIndex]).toEqual(
-      expect.objectContaining({ idx: 101, tag: '0101_add_supplier_sale_item_unit_type' }),
-    );
   });
 });

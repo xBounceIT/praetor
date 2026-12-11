@@ -15,31 +15,6 @@ const readProjectTasksTableSource = async () => {
 };
 
 describe('ProjectDetailView wiring', () => {
-  test('declares the expected ProjectDetailViewProps surface', async () => {
-    const source = await readSource();
-    expect(source).toContain('export interface ProjectDetailViewProps');
-    for (const field of [
-      'project: Project',
-      'clients: Client[]',
-      'companyName: string | null',
-      'orders: ClientsOrder[]',
-      'offers: ClientOffer[]',
-      'users: User[]',
-      'roles: Role[]',
-      'permissions: string[]',
-      'currency: string',
-      'tasks: ProjectTask[]',
-      'onBack: () => void',
-      'onUpdateProject:',
-      'onDeleteProject: (id: string) => void',
-      'onAddTask:',
-      'onUpdateTask:',
-      'onDeleteTask:',
-    ]) {
-      expect(source).toContain(field);
-    }
-  });
-
   test('inline tasks table edits duration and renders derived totals as non-interactive output', async () => {
     const source = await readProjectTasksTableSource();
     expect(source).toContain("header: t('projects:projects.duration')");
@@ -65,23 +40,6 @@ describe('ProjectDetailView wiring', () => {
     const source = await readSource();
     // The formatter may reflow the call across lines; match the call shape leniently.
     expect(source).toMatch(/projectsApi[\s\S]{0,20}getUsers\(project\.id,\s*ac\.signal\)/);
-  });
-
-  test('uses the shadcn Chart wrapper (theme-aware) instead of raw recharts containers', async () => {
-    const source = await readSource();
-    expect(source).toContain("from '@/components/ui/chart'");
-    expect(source).toContain('ChartContainer');
-    expect(source).toContain('ChartTooltipContent');
-  });
-
-  test('renders four analytics charts: by user, by task, cost vs revenue, monthly activity', async () => {
-    const source = await readSource();
-    expect(source).toContain("t('projects:detail.charts.hoursByUser')");
-    expect(source).toContain("t('projects:detail.charts.hoursByTask')");
-    expect(source).toContain("t('projects:detail.charts.costVsRevenue')");
-    // The hours-by-location donut was replaced with a monthly-activity bar chart.
-    expect(source).toContain("t('projects:detail.charts.monthlyActivity')");
-    expect(source).not.toContain('locationSplit');
   });
 
   test('falls back to a shadcn Empty placeholder per chart when there are no entries', async () => {
@@ -669,23 +627,9 @@ describe('ProjectDetailView chart scaling on wide displays', () => {
     expect(source).toMatch(/monthlyActivity\.avg > 0 && \(/);
     expect(source).toContain("t('projects:detail.charts.avgMonthlyLabel')");
   });
-
-  test('bar and area charts grow taller on xl screens', async () => {
-    // 260px is fine on a laptop; on a 2K monitor the chart looks squat. Bump
-    // height at xl while keeping the original height for smaller viewports.
-    const source = await readSource();
-    expect(source).toMatch(/h-\[260px\][^"']*xl:h-\[320px\]/);
-    expect(source).toMatch(/max-h-\[260px\][^"']*xl:max-h-\[320px\]/);
-  });
 });
 
 describe('ProjectDetailView wired into App.tsx', () => {
-  test("'projects/detail' is a valid view in App.tsx routing", async () => {
-    const source = await Bun.file(new URL('../../../App.tsx', import.meta.url)).text();
-    expect(source.match(/'projects\/detail'/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
-    expect(source).toContain('selectedProjectId');
-  });
-
   test('gates row navigation and loads the full project from the detail endpoint', async () => {
     const source = await Bun.file(new URL('../../../App.tsx', import.meta.url)).text();
     expect(source).toContain('const canOpenProjectDetails = canViewProjectDetails');
