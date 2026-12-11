@@ -104,14 +104,13 @@ export const authenticateMcpToken = async (request: FastifyRequest, reply: Fasti
     return reply.code(403).send({ error: 'Invalid or revoked MCP token' });
   }
 
-  // MCP itself always uses POST, so scope enforcement for tool calls remains in each tool.
-  // When the same credential is forwarded to a REST route by the generic MCP gateway (or used
-  // directly), fail closed for every unsafe HTTP method before an authenticate-only route can
-  // mutate data without a verb-specific permission guard.
+  // Only server-declared query POSTs (such as a filtered report) can use a read-only
+  // token. The target route still validates its body, record scope and view permissions.
   if (
     token.scope === 'read_only' &&
     !isMcpProtocolRequest(request) &&
-    !isReadOnlyHttpMethod(request.method)
+    !isReadOnlyHttpMethod(request.method) &&
+    !(request.method === 'POST' && request.routeOptions.config.readOnlyMcpPost === true)
   ) {
     return reply.code(403).send({ error: 'MCP token is read-only' });
   }

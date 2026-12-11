@@ -3,6 +3,7 @@ import 'fastify';
 declare module 'fastify' {
   interface FastifyContextConfig {
     passiveBrowserSession?: boolean;
+    readOnlyMcpPost?: boolean;
   }
 
   interface FastifyRequest {

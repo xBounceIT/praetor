@@ -148,6 +148,10 @@ Strumenti supportati:
 - `praetor_bulk_retrieve`
 - `praetor_mutate`
 - `praetor_bulk_mutate`
+- `praetor_time_report`
+- `praetor_upload_supplier_quote_attachment`
+- `praetor_download_supplier_quote_attachment`
+- `praetor_upload_branding_logo`
 - `praetor_get_users_hierarchy`
 - `praetor_list_clients`
 - `praetor_list_suppliers`
@@ -174,6 +178,20 @@ Gli strumenti bulk per i consuntivi accettano fino a 100 elementi per chiamata. 
 
 Le varianti bulk del gateway accettano fino a 25 richieste, eseguite con un massimo di cinque operazioni concorrenti. Mantengono l'ordine di input e restituiscono stato HTTP, header rilevanti, corpo e risultato per ogni elemento; una risposta binaria è codificata in base64. Il batch non è transazionale: un errore non annulla le operazioni già riuscite. I corpi oltre 2 MiB vengono omessi e un batch conserva complessivamente fino a 4 MiB di corpi, mantenendo sempre lo stato HTTP e l'esito reale della route; una mutazione riuscita non viene quindi riportata come fallita e non va ripetuta soltanto perché il corpo è stato troncato. Per dataset più grandi usa filtri o paginazione oppure dividi il batch.
 
+### Operazioni applicative
+
+| Flusso | Operazione MCP |
+| --- | --- |
+| Clienti e fornitori | Usa `/api/clients` e `/api/suppliers` per le anagrafiche e le rispettive rotte `/bulk` per importare le righe validate. Il browser mostra l'anteprima del file Excel locale prima di inviare le righe. |
+| Assegnazioni di commessa e attività | Leggi o invia l'elenco completo degli `userIds` su `/api/projects/{id}/users` o `/api/tasks/{id}/users`. Sostituisci l'ID della commessa o dell'attività nel percorso. |
+| Preventivi, offerte, ordini e fatture | Cerca le operazioni di creazione, modifica, promozione, revisione e ripristino disponibili per il documento con `praetor_list_api_operations`. Se il codice di un documento esistente contiene una barra o un altro carattere riservato, lascia il segnaposto letterale `{id}` nella rotta commerciale e passa il codice originale in `documentId`, anche nelle richieste bulk. |
+| Consuntivi e RIL | Usa i tool dei consuntivi, leggi le ore del mese con `/api/entries` e `purpose=ril` e consulta, salva o azzera la bozza mensile dell'utente su `/api/ril-drafts/{monthKey}`. Il pulsante **Esporta Excel** genera il file a partire dalle righe modificabili nella pagina RIL aperta. |
+| Report e notifiche | `praetor_time_report` accetta una `definition` con date inclusive `fromDate` e `toDate` e filtri, raggruppamenti e colonne facoltativi. Usa `format: "csv"` e `language: "it"` per il CSV italiano. Entrambi i formati accettano token di sola lettura e hanno un limite di risposta MCP di 2 MiB. Riduci il periodo o restringi i filtri quando ricevi `bodyTruncated`. Usa gli strumenti notifiche per i singoli elementi e `PUT /api/notifications/read-all` per segnare come letta la propria casella. |
+
+Per caricare un file, passa il nome in `fileName` e i byte in base64 standard in `data`. Puoi specificare anche `mimeType`. Il caricamento su preventivo fornitore richiede il `quoteId` originale e accetta PDF, XLSX o DOCX fino a 10 MiB sui preventivi modificabili. Leggi l'elenco tramite la rotta `/attachments` del preventivo, poi passa `attachmentId` e `quoteId` al tool di download. Il file completo è in `content[0].resource.blob`. Il caricamento del logo aziendale accetta PNG, JPEG, WEBP o SVG fino a 2 MiB e richiede il permesso `administration.general.update`.
+
+Accesso, scelta del ruolo attivo nel browser e gestione delle credenziali richiedono una sessione interattiva. La chat dei report AI espone la rotta JSON `/api/reports/ai-reporting/chat`. Nel browser è disponibile anche la visualizzazione progressiva della risposta in streaming.
+
 Gli strumenti di aggiornamento dei consuntivi richiedono il campo `version` restituito da `praetor_list_time_entries`. Se la registrazione è stata modificata dopo la lettura, l'aggiornamento restituisce un errore di conflitto e l'agente deve rileggere i dati prima di riprovare.
 
 I risultati delle presenze, incluse le risposte delle scritture singole e bulk, includono `hourlyCost` e `cost` soltanto se il ruolo associato al token possiede `reports.cost.view`, come nelle route REST.
@@ -181,7 +199,7 @@ I risultati delle presenze, incluse le risposte delle scritture singole e bulk, 
 Note di sicurezza:
 
 - I token MCP usano il ruolo attivo al momento della creazione. A ogni chiamata ereditano i permessi correnti di quel ruolo, filtrati dall'ambito del token (completo o sola lettura), e vengono rifiutati se l'utente non possiede più il ruolo.
-- Le chiamate del gateway attraversano le route REST reali: validazione, permessi, visibilità per riga, audit e controllo delle versioni restano identici all'applicazione. Un token sola lettura non può usare `praetor_mutate` o `praetor_bulk_mutate` e viene rifiutato anche sulle richieste REST con metodi di scrittura.
+- Le chiamate del gateway usano le route REST dell'applicazione per la validazione, i permessi, la visibilità dei record, l'audit e il controllo delle versioni. Le mutazioni REST e gli strumenti `praetor_mutate` e `praetor_bulk_mutate` richiedono un token con accesso completo. Le due route POST per generare ed esportare il report ore accettano anche token di sola lettura con il permesso di consultazione del report.
 - `praetor_get_users_hierarchy` restituisce tutti gli utenti con `timesheets.tracker_all.view`, senza richiedere la gestione dei relativi Competence Center. I dettagli HR e le email sono visibili solo per i tipi di dipendente autorizzati da `hr.internal.view` o `hr.external.view`, oppure con i permessi di gestione utenti; i costi orari restano regolati separatamente.
 - I token scadono automaticamente dopo 30 giorni di inattività. Gli operatori possono modificare la finestra tramite la variabile d'ambiente `MCP_IDLE_TIMEOUT_MS` (millisecondi).
 - Il cambio password del tuo account invalida anche tutti i token MCP precedentemente emessi. Dopo una rotazione della password devi ricreare i token e reimpostare gli agenti.

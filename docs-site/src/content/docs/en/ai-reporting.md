@@ -148,6 +148,10 @@ Supported tools:
 - `praetor_bulk_retrieve`
 - `praetor_mutate`
 - `praetor_bulk_mutate`
+- `praetor_time_report`
+- `praetor_upload_supplier_quote_attachment`
+- `praetor_download_supplier_quote_attachment`
+- `praetor_upload_branding_logo`
 - `praetor_get_users_hierarchy`
 - `praetor_list_clients`
 - `praetor_list_suppliers`
@@ -174,6 +178,20 @@ Bulk time-entry tools accept up to 100 items per call. They process each item in
 
 The bulk gateway variants accept up to 25 requests, with at most five operations running concurrently. They preserve input order and return each item's HTTP status, relevant headers, body, and outcome; binary responses are base64 encoded. A batch is not transactional: a failure does not roll back successful operations. Bodies larger than 2 MiB are omitted and each batch retains up to 4 MiB of bodies in total, while always preserving the target route's real HTTP status and outcome; a successful mutation is therefore not reported as failed and must not be retried solely because its body was truncated. Use route filters or pagination for larger datasets, or split the batch.
 
+### Application workflows
+
+| Workflow | MCP operation |
+| --- | --- |
+| Clients and suppliers | Use `/api/clients` and `/api/suppliers` for records, and their `/bulk` routes for validated import rows. The browser previews local Excel files before submitting those rows. |
+| Project and task assignments | Retrieve or submit the complete list of `userIds` at `/api/projects/{id}/users` or `/api/tasks/{id}/users`. Supply the selected project or task ID in the path. |
+| Quotes, offers, orders and invoices | Discover the document's creation, update, promotion, revision and restore operations with `praetor_list_api_operations`. For an existing document number containing a slash or other reserved character, keep the literal `{id}` in its commercial route and pass the raw number in `documentId`, including in bulk requests. |
+| Timesheets and RIL | Use the time-entry tools, retrieve monthly entries via `/api/entries` with `purpose=ril`, and read, save or reset the user's monthly draft at `/api/ril-drafts/{monthKey}`. The **Export Excel** button renders the workbook from the editable rows in the open RIL page. |
+| Reports and notifications | `praetor_time_report` accepts a `definition` with inclusive `fromDate` and `toDate` and optional filters, groups and fields. Use `format: "csv"` and `language: "en"` for an English CSV. Both report formats accept read-only tokens and use the 2 MiB MCP response limit. Narrow the period or filters if the response reports `bodyTruncated`. Use the notification tools for individual records and `PUT /api/notifications/read-all` for the caller's inbox. |
+
+Supply a file's name in `fileName` and standard base64 bytes in `data`. You can also supply `mimeType`. The supplier quote upload takes the raw `quoteId` and accepts PDF, XLSX or DOCX files up to 10 MiB on editable quotes. List attachments through the quote's `/attachments` route, then pass its `attachmentId` and `quoteId` to the download tool. Its result contains the complete file in `content[0].resource.blob`. The branding upload replaces the company logo and accepts PNG, JPEG, WEBP or SVG files up to 2 MiB with `administration.general.update`.
+
+Sign-in, active browser role selection and credential management require an interactive session. AI report chat has a JSON endpoint at `/api/reports/ai-reporting/chat`. The browser also supports incremental rendering of its event stream.
+
 Time-entry update tools require the `version` field returned by `praetor_list_time_entries`. If the entry changed after it was read, the update returns a conflict error and the agent should read the entry list again before retrying.
 
 Time-entry results, including single and bulk write responses, include `hourlyCost` and `cost` only when the role bound to the token grants `reports.cost.view`, matching the REST routes.
@@ -181,7 +199,7 @@ Time-entry results, including single and bulk write responses, include `hourlyCo
 Security notes:
 
 - MCP tokens use the role active when they were created. On every call they inherit that role's current permissions, filtered by the token scope (full or read-only), and are rejected if the user no longer holds the role.
-- Gateway calls pass through the real REST routes, so validation, permissions, row visibility, auditing, and version checks remain identical to the application. A read-only token cannot use `praetor_mutate` or `praetor_bulk_mutate` and is also rejected for direct REST requests that use write methods.
+- Gateway calls use the application’s REST routes for validation, permissions, record visibility, auditing and version checks. REST mutations and the `praetor_mutate` and `praetor_bulk_mutate` tools require a full-access token. The two POST routes for generating and exporting time reports also accept read-only tokens with report view permission.
 - `praetor_get_users_hierarchy` returns every user with `timesheets.tracker_all.view`, without requiring competence-center management. HR details and email addresses are visible only for employee types authorized by `hr.internal.view` or `hr.external.view`, or with user-management permissions; hourly costs remain controlled separately.
 - Tokens expire automatically after 30 days of inactivity. Operators can override the window with the `MCP_IDLE_TIMEOUT_MS` environment variable (milliseconds).
 - Changing your account password also invalidates every MCP token you previously issued. Re-issue and re-key your agents after a password rotation.

@@ -7,9 +7,10 @@ import {
   successResponseSchema,
 } from '../schemas/common.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
+import { requirePathSegment } from '../utils/path-segments.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { replyError } from '../utils/replyError.ts';
-import { badRequest, requireNonEmptyString } from '../utils/validation.ts';
+import { badRequest } from '../utils/validation.ts';
 
 const idParamSchema = {
   type: 'object',
@@ -97,7 +98,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!assertAuthenticated(request, reply)) return;
       const { id } = request.params as { id: string };
 
-      const idResult = requireNonEmptyString(id, 'id');
+      const idResult = requirePathSegment(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
 
       const found = await notificationsRepo.markReadForUser(idResult.value, request.user.id);
@@ -158,7 +159,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!assertAuthenticated(request, reply)) return;
       const { id } = request.params as { id: string };
 
-      const idResult = requireNonEmptyString(id, 'id');
+      const idResult = requirePathSegment(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
 
       const found = await notificationsRepo.deleteForUser(idResult.value, request.user.id);

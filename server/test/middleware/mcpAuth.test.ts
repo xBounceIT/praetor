@@ -74,6 +74,7 @@ const makeRequest = (token?: string, options: { method?: string; url?: string } 
     ip: '203.0.113.8',
     method: options.method ?? 'POST',
     url: options.url ?? '/api/mcp',
+    routeOptions: { config: {} },
     headers: token ? { authorization: `Bearer ${token}` } : {},
     log: {
       warn: mock(),

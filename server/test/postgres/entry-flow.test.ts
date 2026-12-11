@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../app.ts';
@@ -15,10 +18,14 @@ import {
   authSession,
   authUser,
   clients,
+  invoices,
+  notifications,
   projects,
   rolePermissions,
   roles,
   sales,
+  supplierQuotes,
+  suppliers,
   tasks,
   timeEntries,
   userClients,
@@ -107,6 +114,10 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       await tx.insert(rolePermissions).values([
         { roleId: memberRole, permission: 'timesheets.tracker.view' },
         { roleId: memberRole, permission: 'notifications.view' },
+        { roleId: memberRole, permission: 'reports.time_report.view' },
+        { roleId: memberRole, permission: 'timesheets.ril.view' },
+        { roleId: memberRole, permission: 'sales.supplier_quotes.view' },
+        { roleId: memberRole, permission: 'sales.supplier_quotes.update' },
         { roleId: memberRole, permission: 'timesheets.tracker.create' },
         { roleId: memberRole, permission: 'timesheets.tracker.update' },
         { roleId: memberRole, permission: 'accounting.clients_orders.view' },
@@ -262,6 +273,514 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     expect(response.cookies.some((header) => header.includes('HttpOnly'))).toBe(true);
     return cookie(response.cookies);
   }
+
+  describe('MCP domain contracts', () => {
+    async function mcpToken(session: Record<string, string>, scope: 'full' | 'read_only') {
+      const issued = await request<{ rawToken: string }>('/api/settings/mcp-tokens', {
+        method: 'POST',
+        headers: session,
+        payload: { name: 'HTTP contract', scope },
+      });
+      expect(issued.status).toBe(201);
+      return issued.body.rawToken;
+    }
+
+    const callTool = <StructuredContent = { status: number; body: unknown }>(
+      token: string,
+      name: string,
+      args: Record<string, unknown> = {},
+    ) =>
+      request<{
+        result: {
+          structuredContent: StructuredContent;
+          isError?: boolean;
+          content: Array<{ text?: string; resource?: { blob: string; mimeType: string } }>;
+        };
+      }>('/api/mcp', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          accept: 'application/json, text/event-stream',
+          'mcp-protocol-version': '2025-06-18',
+        },
+        payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+      });
+
+    let member: Record<string, string>;
+    let reader: string;
+    let writer: string;
+    let denied: string;
+    let uploadRoot: string;
+    const originalUploadPath = process.env.UPLOAD_PATH;
+    const originalEncryptionKey = process.env.ENCRYPTION_KEY;
+
+    beforeAll(async () => {
+      uploadRoot = await mkdtemp(join(tmpdir(), 'praetor-mcp-contract-'));
+      process.env.UPLOAD_PATH = uploadRoot;
+      process.env.ENCRYPTION_KEY ??= randomUUID();
+      member = await signIn(ownerId);
+      reader = await mcpToken(member, 'read_only');
+      writer = await mcpToken(member, 'full');
+      denied = await mcpToken(await signIn(reviewerId), 'full');
+    });
+    afterAll(async () => {
+      if (originalUploadPath === undefined) delete process.env.UPLOAD_PATH;
+      else process.env.UPLOAD_PATH = originalUploadPath;
+      if (originalEncryptionKey === undefined) delete process.env.ENCRYPTION_KEY;
+      else process.env.ENCRYPTION_KEY = originalEncryptionKey;
+      if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
+    });
+
+    test('advertises the domain tools through MCP discovery', async () => {
+      const discovery = await request<{ result: { tools: Array<{ name: string }> } }>('/api/mcp', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${reader}`,
+          accept: 'application/json, text/event-stream',
+          'mcp-protocol-version': '2025-06-18',
+        },
+        payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+      });
+      expect(discovery.status).toBe(200);
+      expect(discovery.body.result.tools.map((tool) => tool.name)).toEqual(
+        expect.arrayContaining([
+          'praetor_retrieve',
+          'praetor_mutate',
+          'praetor_time_report',
+          'praetor_upload_supplier_quote_attachment',
+          'praetor_download_supplier_quote_attachment',
+          'praetor_upload_branding_logo',
+        ]),
+      );
+    });
+
+    test('MCP read-only time reports match browser JSON and CSV, role permissions and record scope', async () => {
+      const definition = {
+        periodPreset: 'custom',
+        fromDate: entry.date,
+        toDate: entry.date,
+        userIds: [],
+        clientId: null,
+        projectIds: [],
+        task: null,
+        noteContains: '',
+        fields: ['duration', 'note'],
+        groupBy: [],
+        totalsOnly: false,
+      };
+      const created = await request<EntryResponse>('/api/entries', {
+        headers: member,
+        method: 'POST',
+        payload: entry,
+      });
+      expect(created.status).toBe(201);
+      try {
+        const browser = await request('/api/reports/time-report/generate', {
+          headers: member,
+          method: 'POST',
+          payload: definition,
+        });
+        expect(browser.status).toBe(200);
+        expect(browser.body).toMatchObject({
+          matchedEntryCount: 1,
+          totals: { duration: entry.duration, cost: null },
+        });
+        const report = await callTool(reader, 'praetor_time_report', { definition });
+        expect(report.body.result.structuredContent).toMatchObject({
+          status: 200,
+          body: browser.body,
+        });
+        const csv = await fetch(origin + '/api/reports/time-report/export.csv', {
+          method: 'POST',
+          headers: {
+            ...member,
+            origin: authConfiguration().origin,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ definition, language: 'en' }),
+        });
+        expect(csv.status).toBe(200);
+        const exported = await callTool(reader, 'praetor_time_report', {
+          definition,
+          format: 'csv',
+          language: 'en',
+        });
+        expect(exported.body.result.structuredContent.body).toBe(
+          Buffer.from(await csv.arrayBuffer()).toString(),
+        );
+        const entries = await callTool<EntryListResponse>(reader, 'praetor_list_time_entries', {});
+        const ownEntries = await request<EntryListResponse>('/api/entries', { headers: member });
+        expect(ownEntries.body.entries).toHaveLength(1);
+        expect(ownEntries.body.entries[0]).not.toHaveProperty('hourlyCost');
+        expect(ownEntries.body.entries[0]).not.toHaveProperty('cost');
+        expect(entries.body.result.structuredContent).toMatchObject({
+          entries: ownEntries.body.entries,
+        });
+        const costReport = await callTool(reader, 'praetor_time_report', {
+          definition: { ...definition, fields: ['cost'] },
+        });
+        expect(costReport.body.result.structuredContent.status).toBe(403);
+        expect(
+          (await callTool(denied, 'praetor_time_report', { definition })).body.result
+            .structuredContent.status,
+        ).toBe(403);
+
+        const path = '/api/ril-drafts/2026-06';
+        const own = await callTool(reader, 'praetor_retrieve', { path });
+        expect(own.body.result.structuredContent.body).toEqual(
+          (await request(path, { headers: member })).body,
+        );
+        const other = await callTool(reader, 'praetor_retrieve', {
+          path,
+          query: { userId: reviewerId },
+        });
+        expect(other.body.result.structuredContent.status).toBe(403);
+        const write = await callTool(reader, 'praetor_mutate', {
+          method: 'PUT',
+          path,
+          body: { rows: {} },
+        });
+        expect(write.body.result.isError).toBe(true);
+        const tokenList = await callTool(reader, 'praetor_retrieve', {
+          path: '/api/settings/mcp-tokens',
+        });
+        expect(tokenList.body.result.structuredContent.status).toBe(403);
+        await db
+          .delete(userRoles)
+          .where(and(eq(userRoles.userId, ownerId), eq(userRoles.roleId, memberRole)));
+        try {
+          expect((await callTool(reader, 'praetor_time_report', { definition })).status).toBe(403);
+        } finally {
+          await db.insert(userRoles).values({ userId: ownerId, roleId: memberRole });
+        }
+      } finally {
+        await db.delete(timeEntries).where(eq(timeEntries.id, created.body.id));
+      }
+    });
+
+    test('MCP supplier quote files round-trip through browser REST with the same actor, permissions and audit', async () => {
+      // A legacy varchar(100) code can include a slash and supplementary Unicode characters.
+      const quoteId = `${prefix}/${'𠮷'.repeat(100 - prefix.length - 1)}`;
+      const supplierId = `${prefix}-supplier`;
+      await db.transaction(async (tx) => {
+        await tx.insert(suppliers).values({ id: supplierId, name: supplierId });
+        await tx.insert(supplierQuotes).values({
+          id: quoteId,
+          supplierId,
+          supplierName: supplierId,
+          expirationDate: '2099-12-31',
+          communicationChannelId: 'qcc_email',
+        });
+      });
+      const path = '/api/sales/supplier-quotes/' + encodeURIComponent(quoteId) + '/attachments';
+      const bytes = Buffer.alloc(10 * 1024 * 1024, 123);
+      const args = {
+        quoteId,
+        fileName: 'fixture.pdf',
+        mimeType: 'application/pdf',
+        data: bytes.toString('base64'),
+      };
+      const smallFile = { ...args, data: 'YWJj' };
+      try {
+        const tooLong = await callTool(writer, 'praetor_upload_supplier_quote_attachment', {
+          ...smallFile,
+          quoteId: quoteId + '𠮷',
+        });
+        expect(tooLong.body.result.isError).toBe(true);
+        expect(tooLong.body.result.content[0].text).toContain('100');
+        expect(tooLong.body.result.structuredContent).toBeUndefined();
+        expect(
+          (await callTool(reader, 'praetor_upload_supplier_quote_attachment', smallFile)).body
+            .result.isError,
+        ).toBe(true);
+        expect(
+          (await callTool(denied, 'praetor_upload_supplier_quote_attachment', smallFile)).body
+            .result.structuredContent.status,
+        ).toBe(403);
+        const uploaded = await callTool(writer, 'praetor_upload_supplier_quote_attachment', args);
+        expect(uploaded.body.result.structuredContent).toMatchObject({
+          status: 201,
+          body: {
+            quoteId,
+            uploadedByUserId: ownerId,
+            fileName: args.fileName,
+            fileSize: bytes.length,
+          },
+        });
+        const { id } = uploaded.body.result.structuredContent.body as { id: string };
+        const listed = await callTool(reader, 'praetor_retrieve', {
+          path: '/api/sales/supplier-quotes/{id}/attachments',
+          documentId: quoteId,
+        });
+        expect(listed.body.result.structuredContent.body).toEqual(
+          (await request(path, { headers: member })).body,
+        );
+        const downloadArgs = { quoteId, attachmentId: id };
+        const file = await callTool(
+          reader,
+          'praetor_download_supplier_quote_attachment',
+          downloadArgs,
+        );
+        const browser = await fetch(origin + path + '/' + id + '/download', { headers: member });
+        expect(browser.status).toBe(200);
+        expect(Buffer.from(await browser.arrayBuffer()).equals(bytes)).toBe(true);
+        expect(file.body.result.content[0].resource?.blob === args.data).toBe(true);
+        expect(file.body.result.content[0].resource?.mimeType).toBe(args.mimeType);
+        const wrongParent = await callTool(reader, 'praetor_download_supplier_quote_attachment', {
+          ...downloadArgs,
+          quoteId: prefix,
+        });
+        expect(wrongParent.body.result.structuredContent.status).toBe(404);
+        expect(
+          (await callTool(denied, 'praetor_download_supplier_quote_attachment', downloadArgs)).body
+            .result.structuredContent.status,
+        ).toBe(403);
+        const audit = await db
+          .select()
+          .from(auditLogs)
+          .where(
+            and(
+              eq(auditLogs.userId, ownerId),
+              eq(auditLogs.action, 'supplier_quote_attachment.uploaded'),
+            ),
+          );
+        expect(audit).toContainEqual(
+          expect.objectContaining({ entityId: quoteId, ipAddress: '127.0.0.1' }),
+        );
+        const removed = await callTool(writer, 'praetor_mutate', {
+          method: 'DELETE',
+          path: `/api/sales/supplier-quotes/{id}/attachments/${id}`,
+          documentId: quoteId,
+        });
+        expect(removed.body.result.structuredContent.status).toBe(204);
+        const bad = await callTool(writer, 'praetor_upload_supplier_quote_attachment', {
+          ...smallFile,
+          fileName: 'invalid.txt',
+        });
+        expect(bad.body.result.structuredContent.status).toBe(415);
+      } finally {
+        const listed = await request<Array<{ id: string }>>(path, { headers: member });
+        for (const attachment of listed.body)
+          await request(path + '/' + attachment.id, { headers: member, method: 'DELETE' });
+        await db.delete(supplierQuotes).where(eq(supplierQuotes.id, quoteId));
+        await db.delete(suppliers).where(eq(suppliers.id, supplierId));
+      }
+    });
+
+    test('revoking a token in browser settings takes effect on its next MCP request', async () => {
+      const issued = await request<{ rawToken: string; token: { id: string } }>(
+        '/api/settings/mcp-tokens',
+        {
+          method: 'POST',
+          headers: member,
+          payload: { name: 'Disposable token', scope: 'read_only' },
+        },
+      );
+      expect(issued.status).toBe(201);
+      expect((await callTool(issued.body.rawToken, 'praetor_get_current_user')).status).toBe(200);
+      const revoked = await request('/api/settings/mcp-tokens/' + issued.body.token.id, {
+        method: 'DELETE',
+        headers: member,
+      });
+      expect(revoked.status).toBe(204);
+      expect((await callTool(issued.body.rawToken, 'praetor_get_current_user')).status).toBe(403);
+    });
+
+    test('MCP logo upload follows live role changes and REST file validation', async () => {
+      const name = 'praetor_upload_branding_logo';
+      const args = {
+        fileName: 'logo.png',
+        mimeType: 'image/png',
+        data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==',
+      };
+      const permission = 'administration.general.update';
+      expect((await callTool(writer, name, args)).body.result.structuredContent.status).toBe(403);
+      await db.insert(rolePermissions).values({ roleId: memberRole, permission });
+      try {
+        expect((await callTool(reader, name, args)).body.result.isError).toBe(true);
+        expect(
+          (await callTool(writer, name, { ...args, data: 'invalid base64' })).body.result.isError,
+        ).toBe(true);
+        const mismatch = await callTool(writer, name, { ...args, fileName: 'logo.txt' });
+        expect(mismatch.body.result.structuredContent.status).toBe(400);
+        const updated = await callTool(writer, name, args);
+        expect(updated.body.result.structuredContent).toMatchObject({
+          status: 200,
+          body: { hasLogo: true },
+        });
+        const browser = await fetch(origin + '/api/branding/logo');
+        expect(browser.status).toBe(200);
+        expect(Buffer.from(await browser.arrayBuffer()).toString('base64')).toBe(args.data);
+        expect(
+          (await request('/api/branding/logo', { method: 'DELETE', headers: member })).status,
+        ).toBe(200);
+      } finally {
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, permission)),
+          );
+      }
+      expect((await callTool(writer, name, args)).body.result.structuredContent.status).toBe(403);
+      expect((await fetch(origin + '/api/branding/logo')).status).toBe(404);
+    });
+
+    test('MCP business workflows persist through the same REST routes used by the UI', async () => {
+      const permissions = [
+        'crm.clients.create',
+        'crm.suppliers.create',
+        'projects.assignments.update',
+        'accounting.clients_invoices.create',
+        'accounting.clients_invoices.view',
+      ];
+      await db
+        .insert(rolePermissions)
+        .values(permissions.map((permission) => ({ roleId: memberRole, permission })));
+      const mutate = async (method: string, path: string, body: object) =>
+        (await callTool(writer, 'praetor_mutate', { method, path, body })).body.result
+          .structuredContent;
+      const invoiceId = `${prefix}-invoice`;
+      const rilPath = '/api/ril-drafts/2026-06';
+      const notifId = `${prefix}-notification`;
+      try {
+        const client = await mutate('POST', '/api/clients', {
+          name: prefix,
+          clientCode: prefix,
+          fiscalCode: prefix,
+        });
+        expect(client).toMatchObject({ status: 201, body: { name: prefix } });
+        const supplier = await mutate('POST', '/api/suppliers', {
+          name: prefix,
+          supplierCode: prefix,
+          vatNumber: prefix,
+          notes: 'Private supplier notes',
+        });
+        expect(supplier).toMatchObject({ status: 201, body: { name: prefix } });
+        const selector = await callTool<{
+          suppliers: Array<{ id: string; name: string; isDisabled: boolean }>;
+        }>(reader, 'praetor_list_suppliers');
+        expect(
+          selector.body.result.structuredContent.suppliers.find((item) => item.name === prefix),
+        ).toEqual({
+          id: (supplier.body as { id: string }).id,
+          name: prefix,
+          isDisabled: false,
+        });
+        for (const path of [
+          '/api/clients',
+          '/api/suppliers',
+          '/api/sales/supplier-quotes',
+          '/api/clients-orders',
+        ]) {
+          const rest = await request(path, { headers: member });
+          expect(rest.status).toBe(200);
+          expect(
+            (await callTool(reader, 'praetor_retrieve', { path })).body.result.structuredContent
+              .body,
+          ).toEqual(rest.body);
+        }
+        for (const path of [`/api/projects/${projectId}/users`, `/api/tasks/${taskId}/users`]) {
+          expect(
+            (await request(path, { headers: member })).body,
+            'Before assignment ' + path,
+          ).toEqual([ownerId]);
+          expect(await mutate('POST', path, { userIds: [ownerId] })).toMatchObject({ status: 200 });
+          expect(
+            (await request(path, { headers: member })).body,
+            'After assignment ' + path,
+          ).toEqual([ownerId]);
+        }
+        const assignees = `/api/projects/${projectId}/users`;
+        const both = [ownerId, reviewerId];
+        expect(await mutate('POST', assignees, { userIds: both })).toMatchObject({ status: 200 });
+        expect((await request<string[]>(assignees, { headers: member })).body.toSorted()).toEqual(
+          both.toSorted(),
+        );
+        expect(await mutate('POST', assignees, { userIds: [ownerId] })).toMatchObject({
+          status: 200,
+        });
+        expect((await request(assignees, { headers: member })).body).toEqual([ownerId]);
+        const invoice = await mutate('POST', '/api/invoices', {
+          id: invoiceId,
+          clientId,
+          clientName: entry.clientName,
+          linkedSaleId: orderIds[0],
+          issueDate: entry.date,
+          dueDate: entry.date,
+          items: [
+            { description: 'Fixture service', unitOfMeasure: 'hours', quantity: 2, unitPrice: 30 },
+          ],
+        });
+        expect(invoice).toMatchObject({ status: 201, body: { id: invoiceId, total: 60 } });
+        expect((await request('/api/invoices', { headers: member })).body).toContainEqual(
+          invoice.body,
+        );
+        const rows = {
+          '16': { entrance: '09:00', exit: '17:00', notes: 'MCP contract', transfer: '', code: '' },
+        };
+        expect(await mutate('PUT', rilPath, { rows })).toMatchObject({ status: 200 });
+        expect((await request(rilPath, { headers: member })).body).toMatchObject({ rows });
+        await db.insert(notifications).values({
+          id: notifId,
+          userId: ownerId,
+          type: 'test',
+          title: 'Fixture',
+          message: 'Fixture',
+        });
+        expect(
+          (await callTool(reader, 'praetor_delete_notification', { id: notifId })).body.result
+            .isError,
+        ).toBe(true);
+        expect(
+          (
+            await callTool<{ success: boolean }>(writer, 'praetor_mark_notification_read', {
+              id: notifId,
+            })
+          ).body.result.structuredContent,
+        ).toEqual({ success: true });
+        expect((await request('/api/notifications', { headers: member })).body).toMatchObject({
+          notifications: expect.arrayContaining([
+            expect.objectContaining({ id: notifId, isRead: true }),
+          ]),
+        });
+        const deletion = await callTool<{ success: boolean }>(
+          writer,
+          'praetor_delete_notification',
+          { id: notifId },
+        );
+        expect(deletion.body.result.structuredContent).toEqual({ success: true });
+        for (const [tool, action] of [
+          ['praetor_mark_notification_read', 'notification.mark_read.not_found'],
+          ['praetor_delete_notification', 'notification.delete.not_found'],
+        ] as const) {
+          const missing = await callTool(writer, tool, { id: notifId });
+          expect(missing.body.result).toMatchObject({
+            isError: true,
+            content: [{ type: 'text', text: 'Notification not found' }],
+          });
+          const audit = await db
+            .select({ userId: auditLogs.userId, ip: auditLogs.ipAddress })
+            .from(auditLogs)
+            .where(and(eq(auditLogs.entityId, notifId), eq(auditLogs.action, action)));
+          expect(audit).toEqual([{ userId: ownerId, ip: '127.0.0.1' }]);
+        }
+      } finally {
+        await db.delete(clients).where(eq(clients.clientCode, prefix));
+        await db.delete(suppliers).where(eq(suppliers.supplierCode, prefix));
+        await db.delete(notifications).where(eq(notifications.id, notifId));
+        await db.delete(invoices).where(eq(invoices.id, invoiceId));
+        await request(rilPath, { method: 'DELETE', headers: member });
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, permissions),
+            ),
+          );
+      }
+    });
+  });
 
   test('bootstraps once across concurrent starters and never restores a role or credentials', async () => {
     expect(bootstrapResults.sort()).toEqual([false, true]);

@@ -1,6 +1,11 @@
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { type CallToolResult, McpServer, type ServerContext } from '@modelcontextprotocol/server';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type {
+  FastifyInstance,
+  FastifyReply,
+  FastifyRequest,
+  LightMyRequestResponse,
+} from 'fastify';
 import { z } from 'zod';
 import {
   authenticateMcpToken,
@@ -42,7 +47,9 @@ import {
 import { APP_VERSION } from '../utils/app-version.ts';
 import { mapWithConcurrency } from '../utils/concurrency.ts';
 import { todayLocalDateOnly } from '../utils/date.ts';
+import { ATTACHMENT_MAX_BYTES, BRANDING_LOGO_MAX_BYTES } from '../utils/fileStorage.ts';
 import { createChildLogger, serializeError } from '../utils/logger.ts';
+import { encodePathSegment } from '../utils/path-segments.ts';
 import { canViewProjectDetails, equivalentPermissionsFor } from '../utils/permissions.ts';
 import {
   effectiveQuoteStatusFromDate,
@@ -50,6 +57,7 @@ import {
 } from '../utils/quote-status.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { normalizeUnitType } from '../utils/unit-type.ts';
+import { PERIOD_PRESETS, REPORT_FIELDS, REPORT_GROUPS } from './time-reports.ts';
 
 const mcpLogger = createChildLogger({ module: 'mcp' });
 
@@ -125,6 +133,25 @@ const INVOICE_LIST_PERMISSIONS = [
   'accounting.supplier_invoices.view',
 ] as const;
 
+const base64Length = (bytes: number) => 4 * Math.ceil(bytes / 3);
+// Largest permitted attachment, plus room for the JSON-RPC envelope and file metadata.
+const MCP_BODY_LIMIT = base64Length(ATTACHMENT_MAX_BYTES) + 16 * 1024;
+
+const fileInput = (maxBytes: number) =>
+  z.object({
+    fileName: z
+      .string()
+      .min(1)
+      .max(255)
+      .regex(/^[^/\\\r\n]+$/),
+    mimeType: z.string().min(1).max(127).default('application/octet-stream'),
+    data: z
+      .string()
+      .min(1)
+      .max(base64Length(maxBytes))
+      .describe('File bytes in standard padded base64.'),
+  });
+
 const MAX_BULK_TIME_ENTRY_ITEMS = 100;
 const MAX_BULK_API_REQUESTS = 25;
 const MAX_BULK_CONCURRENCY = 5;
@@ -175,19 +202,36 @@ const apiPathSchema = z
     'Encoded separators, path traversal, authentication endpoints, and MCP endpoints are not allowed',
   );
 
-const retrieveRequestSchema = z.object({
+// Document numbers are opaque business IDs and can contain e.g. a fiscal-year slash.
+// Accept a raw ID only in the document slot of these UI routes. The path itself still
+// passes the gateway's ordinary validation, including its ban on encoded separators.
+const documentRoute =
+  /^\/api\/(?:sales\/(?:client-quotes|supplier-quotes|client-offers)|clients-orders|invoices|accounting\/(?:supplier-orders|supplier-invoices))\/\{id\}(?:\/|$)/;
+// Zod 4.6 counts Unicode code points for maxLength, matching PostgreSQL varchar(100).
+const documentIdSchema = z.string().min(1).max(100);
+const requestFields = {
   requestId: z.string().min(1).max(128).optional(),
   path: apiPathSchema,
+  documentId: documentIdSchema
+    .optional()
+    .describe(
+      'Raw commercial document ID for the {id} slot in a quote, offer, order or invoice path.',
+    ),
   query: querySchema,
-});
-
-const mutationRequestSchema = z.object({
-  requestId: z.string().min(1).max(128).optional(),
-  method: z.enum(['POST', 'PUT', 'PATCH', 'DELETE']),
-  path: apiPathSchema,
-  query: querySchema,
-  body: z.unknown().optional(),
-});
+};
+const validDocumentRoute = ({ path, documentId }: { path: string; documentId?: string }) =>
+  documentId === undefined || documentRoute.test(path);
+const documentRouteMessage = 'documentId requires a commercial document path with an {id} slot';
+const retrieveRequestSchema = z
+  .object(requestFields)
+  .refine(validDocumentRoute, documentRouteMessage);
+const mutationRequestSchema = z
+  .object({
+    ...requestFields,
+    method: z.enum(['POST', 'PUT', 'PATCH', 'DELETE']),
+    body: z.unknown().optional(),
+  })
+  .refine(validDocumentRoute, documentRouteMessage);
 
 type RetrieveRequest = z.infer<typeof retrieveRequestSchema>;
 type MutationRequest = z.infer<typeof mutationRequestSchema>;
@@ -350,34 +394,41 @@ const requireMcpAuth = (
   return { clientIp: extra.clientIp, rawToken: authInfo.token, tokenScope: extra.tokenScope };
 };
 
-const buildApiUrl = (path: string, query: RetrieveRequest['query']): string => {
+const buildApiUrl = ({ path, query, documentId }: RetrieveRequest): string => {
+  const resolvedPath =
+    documentId === undefined ? path : path.replace('{id}', encodePathSegment(documentId));
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query ?? {})) {
     const values = Array.isArray(value) ? value : [value];
     for (const item of values) params.append(key, String(item));
   }
   const queryString = params.toString();
-  return queryString ? `${path}?${queryString}` : path;
+  return queryString ? `${resolvedPath}?${queryString}` : resolvedPath;
 };
 
-const runApiRequest = async (
+const injectApi = (
   fastify: FastifyInstance,
   rawToken: string,
   clientIp: string,
-  request: ApiGatewayRequest,
-): Promise<{ response: ApiGatewayResponse; bodyBytes: number }> => {
-  const response = await fastify.inject({
-    method: request.method,
-    url: buildApiUrl(request.path, request.query),
+  method: ApiGatewayRequest['method'],
+  url: string,
+  content?: { contentType: string; payload: string | Buffer },
+) =>
+  fastify.inject({
+    method,
+    url,
     remoteAddress: clientIp,
     headers: {
       authorization: `Bearer ${rawToken}`,
       accept: 'application/json, text/plain, */*',
-      ...(request.body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(content && { 'content-type': content.contentType }),
     },
-    ...(request.body === undefined ? {} : { payload: JSON.stringify(request.body) }),
+    ...(content && { payload: content.payload }),
   });
 
+const formatApiResponse = (
+  response: LightMyRequestResponse,
+): { response: ApiGatewayResponse; bodyBytes: number } => {
   const headers = Object.fromEntries(
     API_RESPONSE_HEADERS.flatMap((name) => {
       const value = response.headers[name];
@@ -433,6 +484,71 @@ const runApiRequest = async (
     },
     bodyBytes: Buffer.byteLength(typeof body === 'string' ? body : (JSON.stringify(body) ?? '')),
   };
+};
+
+const runApiRequest = async (
+  fastify: FastifyInstance,
+  rawToken: string,
+  clientIp: string,
+  request: ApiGatewayRequest,
+) =>
+  formatApiResponse(
+    await injectApi(
+      fastify,
+      rawToken,
+      clientIp,
+      request.method,
+      buildApiUrl(request),
+      request.body === undefined
+        ? undefined
+        : { contentType: 'application/json', payload: JSON.stringify(request.body) },
+    ),
+  );
+
+const domainResult = (response: ApiGatewayResponse): CallToolResult => ({
+  ...jsonResult(response),
+  ...(!response.ok && { isError: true }),
+});
+
+// Keep the original notification tool result while using the browser route's ownership and audit checks.
+const updateNotification = async (
+  fastify: FastifyInstance,
+  ctx: ServerContext,
+  id: string,
+  method: 'PUT' | 'DELETE',
+) => {
+  const { rawToken, clientIp } = requireMcpAuth(ctx);
+  const path = `/api/notifications/${encodePathSegment(id)}${method === 'PUT' ? '/read' : ''}`;
+  const response = await injectApi(fastify, rawToken, clientIp, method, path);
+  if (response.statusCode >= 400) {
+    const body = response.json<{ error?: string; message?: string }>();
+    return toolError(body.error ?? body.message ?? response.statusMessage);
+  }
+  return jsonResult({ success: true });
+};
+
+const uploadFile = async (
+  fastify: FastifyInstance,
+  ctx: ServerContext,
+  path: string,
+  file: { fileName: string; mimeType: string; data: string },
+  maxBytes: number,
+) => {
+  const { rawToken, clientIp, tokenScope } = requireMcpAuth(ctx);
+  if (tokenScope === 'read_only') return toolError('MCP token is read-only');
+  const bytes = Buffer.from(file.data, 'base64');
+  if (bytes.length > maxBytes || bytes.toString('base64') !== file.data)
+    return toolError('Invalid base64 or file exceeds the upload limit');
+  const form = new FormData();
+  form.append('file', new Blob([bytes], { type: file.mimeType }), file.fileName);
+  const multipart = new Response(form);
+  const contentType = multipart.headers.get('content-type');
+  if (!contentType) return toolError('Could not encode the file as multipart form data');
+  const response = await injectApi(fastify, rawToken, clientIp, 'POST', path, {
+    contentType,
+    payload: Buffer.from(await multipart.arrayBuffer()),
+  });
+  return domainResult(formatApiResponse(response).response);
 };
 
 const runBulkApiRequests = async (
@@ -538,7 +654,7 @@ const buildServer = (fastify: FastifyInstance) => {
     { name: 'praetor', version: APP_VERSION },
     {
       instructions:
-        'Use Praetor tools to inspect and update ERP data. Tool results are scoped to the authenticated MCP token user and their current Praetor role permissions. Use praetor_list_api_operations to discover additional REST capabilities, praetor_retrieve for GET operations, and praetor_mutate only for explicitly requested writes.',
+        'Use Praetor tools to inspect and update ERP data. Tool results are scoped to the authenticated MCP token user and their current Praetor role permissions. Use dedicated file tools for supplier quote attachments and the company logo, and praetor_time_report for time reports. Use praetor_list_api_operations to discover additional REST capabilities, praetor_retrieve for GET operations, and praetor_mutate only for explicitly requested writes.',
     },
   );
 
@@ -656,6 +772,110 @@ const buildServer = (fastify: FastifyInstance) => {
       const { clientIp, rawToken, tokenScope } = requireMcpAuth(ctx);
       if (tokenScope === 'read_only') return toolError('MCP token is read-only');
       return runBulkApiRequests(fastify, rawToken, clientIp, requests);
+    },
+  );
+
+  server.registerTool(
+    'praetor_upload_supplier_quote_attachment',
+    {
+      title: 'Attach File to Supplier Quote',
+      description: 'Upload a PDF, XLSX or DOCX to an editable supplier quote (up to 10 MiB).',
+      inputSchema: fileInput(ATTACHMENT_MAX_BYTES).extend({ quoteId: documentIdSchema }),
+      annotations: { destructiveHint: false, idempotentHint: false },
+    },
+    async ({ quoteId, ...file }, ctx) =>
+      uploadFile(
+        fastify,
+        ctx,
+        `/api/sales/supplier-quotes/${encodePathSegment(quoteId)}/attachments`,
+        file,
+        ATTACHMENT_MAX_BYTES,
+      ),
+  );
+
+  server.registerTool(
+    'praetor_download_supplier_quote_attachment',
+    {
+      title: 'Download Supplier Quote Attachment',
+      description:
+        'Return the complete attachment as an embedded MCP resource, including files above the generic GET response limit.',
+      inputSchema: z.object({
+        quoteId: documentIdSchema,
+        attachmentId: z.string().min(1).max(100),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ quoteId, attachmentId }, ctx) => {
+      const { rawToken, clientIp } = requireMcpAuth(ctx);
+      const path = `/api/sales/supplier-quotes/${encodePathSegment(quoteId)}/attachments/${encodePathSegment(attachmentId)}/download`;
+      const file = await injectApi(fastify, rawToken, clientIp, 'GET', path);
+      if (file.statusCode !== 200) return domainResult(formatApiResponse(file).response);
+      if (file.rawPayload.length > ATTACHMENT_MAX_BYTES)
+        return toolError('Attachment exceeds the application file limit');
+      return {
+        content: [
+          {
+            type: 'resource',
+            resource: {
+              uri: `praetor:${path}`,
+              mimeType: String(file.headers['content-type']),
+              blob: file.rawPayload.toString('base64'),
+            },
+          },
+        ],
+      };
+    },
+  );
+
+  server.registerTool(
+    'praetor_upload_branding_logo',
+    {
+      title: 'Upload Company Logo',
+      description: 'Replace the company logo with a PNG, JPEG, WEBP or SVG file (up to 2 MiB).',
+      inputSchema: fileInput(BRANDING_LOGO_MAX_BYTES),
+      annotations: { destructiveHint: true, idempotentHint: false },
+    },
+    async (file, ctx) =>
+      uploadFile(fastify, ctx, '/api/branding/logo', file, BRANDING_LOGO_MAX_BYTES),
+  );
+
+  server.registerTool(
+    'praetor_time_report',
+    {
+      title: 'Generate Time Report',
+      description:
+        'Generate a scoped time report as JSON or export CSV. Use /api/reports/time-report/options to discover accessible filters. Dates are inclusive.',
+      inputSchema: z.object({
+        definition: z.object({
+          periodPreset: z.enum(PERIOD_PRESETS).default('custom'),
+          fromDate: z.string(),
+          toDate: z.string(),
+          userIds: z.array(z.string()).default([]),
+          projectIds: z.array(z.string()).default([]),
+          clientId: z.string().nullable().default(null),
+          task: z
+            .object({ projectId: z.string(), taskId: z.string().nullable(), name: z.string() })
+            .nullable()
+            .default(null),
+          fields: z.array(z.enum(REPORT_FIELDS)).default(['duration']),
+          groupBy: z.array(z.enum(REPORT_GROUPS)).default([]),
+          totalsOnly: z.boolean().default(false),
+          noteContains: z.string().default(''),
+        }),
+        format: z.enum(['json', 'csv']).default('json'),
+        language: z.enum(['it', 'en']).default('it'),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ definition, format, language }, ctx) => {
+      const { rawToken, clientIp } = requireMcpAuth(ctx);
+      const csv = format === 'csv';
+      const { response } = await runApiRequest(fastify, rawToken, clientIp, {
+        method: 'POST',
+        path: csv ? '/api/reports/time-report/export.csv' : '/api/reports/time-report/generate',
+        body: csv ? { definition, language } : definition,
+      });
+      return domainResult(response);
     },
   );
 
@@ -1146,14 +1366,7 @@ const buildServer = (fastify: FastifyInstance) => {
       inputSchema: z.object({ id: z.string() }),
       annotations: { destructiveHint: false, idempotentHint: true },
     },
-    async ({ id }, ctx) => {
-      const user = requireUser(ctx);
-      const denied = enforce(user, 'notifications.update');
-      if (denied) return denied;
-      const found = await notificationsRepo.markReadForUser(id, user.id);
-      if (!found) return toolError('Notification not found');
-      return jsonResult({ success: true });
-    },
+    ({ id }, ctx) => updateNotification(fastify, ctx, id, 'PUT'),
   );
 
   server.registerTool(
@@ -1164,14 +1377,7 @@ const buildServer = (fastify: FastifyInstance) => {
       inputSchema: z.object({ id: z.string() }),
       annotations: { destructiveHint: true, idempotentHint: false },
     },
-    async ({ id }, ctx) => {
-      const user = requireUser(ctx);
-      const denied = enforce(user, 'notifications.delete');
-      if (denied) return denied;
-      const found = await notificationsRepo.deleteForUser(id, user.id);
-      if (!found) return toolError('Notification not found');
-      return jsonResult({ success: true });
-    },
+    ({ id }, ctx) => updateNotification(fastify, ctx, id, 'DELETE'),
   );
 
   return server;
@@ -1188,6 +1394,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/',
     {
+      bodyLimit: MCP_BODY_LIMIT,
       onRequest: [fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT), authenticateMcpToken],
       schema: {
         hide: true,
@@ -1206,6 +1413,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const transport = new NodeStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
+        maxRequestBodySize: MCP_BODY_LIMIT,
       });
       const mcpServer = buildServer(fastify);
       await mcpServer.connect(transport);
