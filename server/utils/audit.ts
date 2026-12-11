@@ -176,13 +176,12 @@ export async function logAudit({
 
   try {
     const normalizedDetails = normalizeAuditDetails(details);
-    const normalizedEntityId = entityId != null ? entityId.slice(0, 100) : null;
+    // PostgreSQL varchar(100) counts Unicode code points, including supplementary characters.
+    const normalizedEntityId = entityId?.match(/^.{0,100}/su)?.[0] ?? null;
     await auditLogsRepo.create({
       userId: effectiveUserId,
       action,
       entityType: entityType ?? null,
-      // `audit_logs.entity_id` is `varchar(100)`; truncate here so callers don't have to know
-      // the column width. The full label is also written into `details.targetLabel` if needed.
       entityId: normalizedEntityId,
       ipAddress: request.ip || 'unknown',
       details: normalizedDetails,

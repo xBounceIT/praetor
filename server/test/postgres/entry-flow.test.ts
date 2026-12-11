@@ -459,7 +459,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     });
 
     test('MCP supplier quote files round-trip through browser REST with the same actor, permissions and audit', async () => {
-      const quoteId = `${prefix}/Q-2026`;
+      // A legacy varchar(100) code can include a slash and supplementary Unicode characters.
+      const quoteId = `${prefix}/${'𠮷'.repeat(100 - prefix.length - 1)}`;
       const supplierId = `${prefix}-supplier`;
       await db.transaction(async (tx) => {
         await tx.insert(suppliers).values({ id: supplierId, name: supplierId });
@@ -472,21 +473,22 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         });
       });
       const path = '/api/sales/supplier-quotes/' + encodeURIComponent(quoteId) + '/attachments';
-      const bytes = Buffer.alloc(10 * 1024 * 1024 - 1, 123);
+      const bytes = Buffer.alloc(10 * 1024 * 1024, 123);
       const args = {
         quoteId,
         fileName: 'fixture.pdf',
         mimeType: 'application/pdf',
         data: bytes.toString('base64'),
       };
+      const smallFile = { ...args, data: 'YWJj' };
       try {
         expect(
-          (await callTool(reader, 'praetor_upload_supplier_quote_attachment', args)).body.result
-            .isError,
+          (await callTool(reader, 'praetor_upload_supplier_quote_attachment', smallFile)).body
+            .result.isError,
         ).toBe(true);
         expect(
-          (await callTool(denied, 'praetor_upload_supplier_quote_attachment', args)).body.result
-            .structuredContent.status,
+          (await callTool(denied, 'praetor_upload_supplier_quote_attachment', smallFile)).body
+            .result.structuredContent.status,
         ).toBe(403);
         const uploaded = await callTool(writer, 'praetor_upload_supplier_quote_attachment', args);
         expect(uploaded.body.result.structuredContent).toMatchObject({
@@ -545,8 +547,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         });
         expect(removed.body.result.structuredContent.status).toBe(204);
         const bad = await callTool(writer, 'praetor_upload_supplier_quote_attachment', {
-          ...args,
-          data: 'YWJj',
+          ...smallFile,
           fileName: 'invalid.txt',
         });
         expect(bad.body.result.structuredContent.status).toBe(415);
@@ -720,6 +721,10 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           message: 'Fixture',
         });
         expect(
+          (await callTool(reader, 'praetor_delete_notification', { id: notifId })).body.result
+            .isError,
+        ).toBe(true);
+        expect(
           (
             await callTool<{ success: boolean }>(writer, 'praetor_mark_notification_read', {
               id: notifId,
@@ -731,6 +736,27 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             expect.objectContaining({ id: notifId, isRead: true }),
           ]),
         });
+        const deletion = await callTool<{ success: boolean }>(
+          writer,
+          'praetor_delete_notification',
+          { id: notifId },
+        );
+        expect(deletion.body.result.structuredContent).toEqual({ success: true });
+        for (const [tool, action] of [
+          ['praetor_mark_notification_read', 'notification.mark_read.not_found'],
+          ['praetor_delete_notification', 'notification.delete.not_found'],
+        ] as const) {
+          const missing = await callTool(writer, tool, { id: notifId });
+          expect(missing.body.result).toMatchObject({
+            isError: true,
+            content: [{ type: 'text', text: 'Notification not found' }],
+          });
+          const audit = await db
+            .select({ userId: auditLogs.userId, ip: auditLogs.ipAddress })
+            .from(auditLogs)
+            .where(and(eq(auditLogs.entityId, notifId), eq(auditLogs.action, action)));
+          expect(audit).toEqual([{ userId: ownerId, ip: '127.0.0.1' }]);
+        }
       } finally {
         await db.delete(clients).where(eq(clients.clientCode, prefix));
         await db.delete(suppliers).where(eq(suppliers.supplierCode, prefix));

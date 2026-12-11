@@ -199,7 +199,7 @@ Time-entry results, including single and bulk write responses, include `hourlyCo
 Security notes:
 
 - MCP tokens use the role active when they were created. On every call they inherit that role's current permissions, filtered by the token scope (full or read-only), and are rejected if the user no longer holds the role.
-- Gateway calls pass through the real REST routes, so validation, permissions, row visibility, auditing, and version checks remain identical to the application. A read-only token cannot use `praetor_mutate` or `praetor_bulk_mutate` and is also rejected for direct REST requests that use write methods.
+- Gateway calls use the application’s REST routes for validation, permissions, record visibility, auditing and version checks. REST mutations and the `praetor_mutate` and `praetor_bulk_mutate` tools require a full-access token. The two POST routes for generating and exporting time reports also accept read-only tokens with report view permission.
 - `praetor_get_users_hierarchy` returns every user with `timesheets.tracker_all.view`, without requiring competence-center management. HR details and email addresses are visible only for employee types authorized by `hr.internal.view` or `hr.external.view`, or with user-management permissions; hourly costs remain controlled separately.
 - Tokens expire automatically after 30 days of inactivity. Operators can override the window with the `MCP_IDLE_TIMEOUT_MS` environment variable (milliseconds).
 - Changing your account password also invalidates every MCP token you previously issued. Re-issue and re-key your agents after a password rotation.

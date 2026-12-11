@@ -511,6 +511,23 @@ const domainResult = (response: ApiGatewayResponse): CallToolResult => ({
   ...(!response.ok && { isError: true }),
 });
 
+// Keep the original notification tool result while using the browser route's ownership and audit checks.
+const updateNotification = async (
+  fastify: FastifyInstance,
+  ctx: ServerContext,
+  id: string,
+  method: 'PUT' | 'DELETE',
+) => {
+  const { rawToken, clientIp } = requireMcpAuth(ctx);
+  const path = `/api/notifications/${encodePathSegment(id)}${method === 'PUT' ? '/read' : ''}`;
+  const response = await injectApi(fastify, rawToken, clientIp, method, path);
+  if (response.statusCode >= 400) {
+    const body = response.json<{ error?: string; message?: string }>();
+    return toolError(body.error ?? body.message ?? response.statusMessage);
+  }
+  return jsonResult({ success: true });
+};
+
 const uploadFile = async (
   fastify: FastifyInstance,
   ctx: ServerContext,
@@ -1350,14 +1367,7 @@ const buildServer = (fastify: FastifyInstance) => {
       inputSchema: z.object({ id: z.string() }),
       annotations: { destructiveHint: false, idempotentHint: true },
     },
-    async ({ id }, ctx) => {
-      const user = requireUser(ctx);
-      const denied = enforce(user, 'notifications.update');
-      if (denied) return denied;
-      const found = await notificationsRepo.markReadForUser(id, user.id);
-      if (!found) return toolError('Notification not found');
-      return jsonResult({ success: true });
-    },
+    ({ id }, ctx) => updateNotification(fastify, ctx, id, 'PUT'),
   );
 
   server.registerTool(
@@ -1368,14 +1378,7 @@ const buildServer = (fastify: FastifyInstance) => {
       inputSchema: z.object({ id: z.string() }),
       annotations: { destructiveHint: true, idempotentHint: false },
     },
-    async ({ id }, ctx) => {
-      const user = requireUser(ctx);
-      const denied = enforce(user, 'notifications.delete');
-      if (denied) return denied;
-      const found = await notificationsRepo.deleteForUser(id, user.id);
-      if (!found) return toolError('Notification not found');
-      return jsonResult({ success: true });
-    },
+    ({ id }, ctx) => updateNotification(fastify, ctx, id, 'DELETE'),
   );
 
   return server;
