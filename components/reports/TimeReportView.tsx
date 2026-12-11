@@ -49,7 +49,6 @@ import StandardTable, { type Column } from '../shared/StandardTable';
 import EntryEditDialog from '../timesheet/EntryEditDialog';
 
 const EMPTY_REPORT_OPTIONS = { users: [], clients: [] };
-const EMPTY_TRACKER_CATALOGS: TrackerCatalogs = { clients: [], projects: [], projectTasks: [] };
 
 const REPORT_SCOPE_KEY = 'reports.time_report';
 const DEFAULT_FIELDS: TimeReportField[] = ['client', 'project', 'task', 'duration', 'note'];
@@ -188,8 +187,10 @@ const TimeReportView = ({
   const [selectedFavoriteId, setSelectedFavoriteId] = useState('');
   const [favoriteName, setFavoriteName] = useState('');
   const [favoriteToDelete, setFavoriteToDelete] = useState<SavedViewDto | null>(null);
-  const [editingEntry, setEditingEntry] = useState<TimeEntry | null>(null);
-  const [editingCatalogs, setEditingCatalogs] = useState(EMPTY_TRACKER_CATALOGS);
+  const [editor, setEditor] = useState<{ entry: TimeEntry; catalogs: TrackerCatalogs } | null>(
+    null,
+  );
+  const catalogRequest = useRef<AbortController | null>(null);
   const [isLoadingOptions, setIsLoadingOptions] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -431,24 +432,32 @@ const TimeReportView = ({
     }
   };
 
+  useEffect(() => {
+    return () => catalogRequest.current?.abort();
+  }, [currentUserId, result, userCatalogsApi]);
+
   const closeEntryEditor = useCallback(() => {
-    setEditingEntry(null);
-    setEditingCatalogs(EMPTY_TRACKER_CATALOGS);
+    catalogRequest.current?.abort();
+    setEditor(null);
   }, []);
 
   const openEntryEditor = useCallback(
     async (entry: TimeEntry) => {
-      setEditingCatalogs(EMPTY_TRACKER_CATALOGS);
+      catalogRequest.current?.abort();
+      const request = new AbortController();
+      catalogRequest.current = request;
       try {
-        const catalogs = await userCatalogsApi.getTrackerCatalogs(entry.userId);
-        setEditingCatalogs(catalogs);
-        setEditingEntry(entry);
+        const catalogs = await userCatalogsApi.getTrackerCatalogs(entry.userId, request.signal);
+        if (!request.signal.aborted) setEditor({ entry, catalogs });
       } catch (catalogError) {
+        if (request.signal.aborted) return;
         toastError(
           catalogError instanceof Error
             ? catalogError.message
             : t('timeReport.errors.editCatalogs'),
         );
+      } finally {
+        if (catalogRequest.current === request) catalogRequest.current = null;
       }
     },
     [t, userCatalogsApi],
@@ -851,17 +860,19 @@ const TimeReportView = ({
         />
       )}
 
-      <EntryEditDialog
-        entry={editingEntry}
-        onClose={closeEntryEditor}
-        onSave={saveEditedEntry}
-        clients={editingCatalogs.clients}
-        projects={editingCatalogs.projects}
-        projectTasks={editingCatalogs.projectTasks}
-        permissions={permissions}
-        currency={currency}
-        onAddCustomTask={onAddCustomTask}
-      />
+      {editor && (
+        <EntryEditDialog
+          entry={editor.entry}
+          onClose={closeEntryEditor}
+          onSave={saveEditedEntry}
+          clients={editor.catalogs.clients}
+          projects={editor.catalogs.projects}
+          projectTasks={editor.catalogs.projectTasks}
+          permissions={permissions}
+          currency={currency}
+          onAddCustomTask={onAddCustomTask}
+        />
+      )}
 
       <DeleteConfirmModal
         isOpen={favoriteToDelete !== null}

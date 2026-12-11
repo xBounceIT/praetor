@@ -52,12 +52,12 @@ export const usersApi = {
   getAssignments: (id: string, includeTaskDetails = false): Promise<UserAssignments> =>
     fetchApi(`/users/${id}/assignments${includeTaskDetails ? '?includeTaskDetails=true' : ''}`),
 
-  getTrackerCatalogs: (id: string): Promise<TrackerCatalogs> =>
+  getTrackerCatalogs: (id: string, signal?: AbortSignal): Promise<TrackerCatalogs> =>
     fetchApi<{
       clients: Client[];
       projects: Project[];
       projectTasks: ProjectTask[];
-    }>(`/users/${id}/tracker-catalogs`).then((catalogs) => ({
+    }>(`/users/${id}/tracker-catalogs`, { signal }).then((catalogs) => ({
       clients: catalogs.clients.map(normalizeClient),
       projects: catalogs.projects.map(normalizeProject),
       projectTasks: catalogs.projectTasks.map(normalizeTask),

@@ -382,7 +382,7 @@ describe('TimeReportView', () => {
     expect(screen.queryByLabelText('timeReport.actions.edit')).toBeNull();
   });
 
-  test('shows the standard row actions menu for a managed user entry', async () => {
+  const openManagedEntry = async () => {
     const user = userEvent.setup();
     optionsMock.mockResolvedValue({
       editableUserIds: ['u1', 'u2'],
@@ -450,7 +450,30 @@ describe('TimeReportView', () => {
 
     await user.click(await screen.findByLabelText('table.rowActions'));
     await user.click(await screen.findByLabelText('timeReport.actions.edit'));
-    await waitFor(() => expect(getTrackerCatalogsMock).toHaveBeenCalledWith('u2'));
+    await waitFor(() => expect(getTrackerCatalogsMock).toHaveBeenCalled());
+    return user;
+  };
+
+  test('shows the standard row actions menu for a managed user entry', async () => {
+    await openManagedEntry();
+    expect(getTrackerCatalogsMock.mock.calls[0]?.[0]).toBe('u2');
     expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  test('a late catalog response cannot reopen a dismissed entry editor', async () => {
+    const first =
+      Promise.withResolvers<Awaited<ReturnType<UserCatalogsApi['getTrackerCatalogs']>>>();
+    getTrackerCatalogsMock.mockReturnValueOnce(first.promise);
+    const user = await openManagedEntry();
+    await user.click(await screen.findByLabelText('table.rowActions'));
+    await user.click(await screen.findByLabelText('timeReport.actions.edit'));
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryAllByRole('dialog').length).toBe(0));
+    await act(async () => {
+      first.resolve({ clients: [], projects: [], projectTasks: [] });
+      await first.promise;
+    });
+    expect(screen.queryAllByRole('dialog').length).toBe(0);
   });
 });
