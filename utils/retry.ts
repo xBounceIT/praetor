@@ -47,7 +47,7 @@ export const retryTransient = async <T>(
     if (isCancelled()) return null;
     try {
       const result = await fn();
-      return options.signal?.aborted ? null : result;
+      return isCancelled() ? null : result;
     } catch (err) {
       if (isCancelled()) return null;
       if (!isTransientError(err) || attempt >= delays.length) throw err;

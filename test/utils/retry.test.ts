@@ -81,6 +81,15 @@ describe('utils/retry', () => {
     });
   });
 
+  test('discards a page when the caller cancels while the request is in flight', async () => {
+    let cancelled = false;
+    const page = Promise.withResolvers<string>();
+    const pending = retryTransient(() => page.promise, { isCancelled: () => cancelled });
+    cancelled = true;
+    page.resolve('obsolete');
+    expect(await pending).toBeNull();
+  });
+
   test('discards a successful in-flight response after abort', async () => {
     const control = new AbortController();
     const { promise, resolve } = Promise.withResolvers<string>();
