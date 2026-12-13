@@ -518,12 +518,16 @@ describe('<RilView />', () => {
       api.rilDrafts.save.mockResolvedValue(emptyDraft);
     });
 
-    test('clears a missing transfer after saving the correction and exports the corrected row', async () => {
+    const renderWithMissingTransfer = () => {
       api.entries.listPage.mockResolvedValue({
-        entries: entriesForAllMay2026ValidWeekdays().slice(1),
+        entries: entriesForAllMay2026ValidWeekdays().filter((row) => row.date !== '2026-05-04'),
         nextCursor: null,
       });
       renderRilView();
+    };
+
+    test('clears a missing transfer after saving the correction and exports the corrected row', async () => {
+      renderWithMissingTransfer();
 
       const transfer = await screen.findByLabelText('ril.columns.transfer 4');
       const exportButton = screen.getByRole('button', { name: /ril.exportExcel/ });
@@ -546,12 +550,46 @@ describe('<RilView />', () => {
       );
     });
 
+    test('keeps a transfer correction pending when an earlier save fails', async () => {
+      let rejectEarlierSave!: (error: Error) => void;
+      api.rilDrafts.save.mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectEarlierSave = reject;
+          }),
+      );
+      renderWithMissingTransfer();
+
+      const entrance = await screen.findByLabelText('ril.columns.entrance 4');
+      fireEvent.change(entrance, { target: { value: '09:15' } });
+      await waitFor(() => expect(api.rilDrafts.save).toHaveBeenCalled(), { timeout: 3000 });
+      fireEvent.click(screen.getByRole('button', { name: /ril.exportExcel/ }));
+      fireEvent.click(screen.getByLabelText('ril.columns.transfer 4'));
+      fireEvent.click(screen.getByRole('option', { name: 'In office' }));
+
+      await act(async () => rejectEarlierSave(new Error('Earlier save failed')));
+      expect(screen.queryAllByText('ril.draft.saveError').length).toBe(0);
+      expect(screen.getByText('ril.draft.saving')).toBeInTheDocument();
+      expect(screen.getByText('ril.missingTransfer')).toBeInTheDocument();
+      await screen.findByText('ril.draft.saved', {}, { timeout: 3000 });
+      expect(screen.queryAllByText('ril.missingTransfer').length).toBe(0);
+    });
+
+    test('reports a failed save of the current transfer correction', async () => {
+      api.rilDrafts.save.mockRejectedValueOnce(new Error('Save failed'));
+      renderWithMissingTransfer();
+
+      const transfer = await screen.findByLabelText('ril.columns.transfer 4');
+      fireEvent.click(screen.getByRole('button', { name: /ril.exportExcel/ }));
+      fireEvent.click(transfer);
+      fireEvent.click(screen.getByRole('option', { name: 'In office' }));
+
+      await screen.findByText('ril.draft.saveError', {}, { timeout: 3000 });
+      expect(screen.queryAllByText('ril.draft.saved').length).toBe(0);
+    });
+
     test('shows the remaining missing transfer after saving corrected times', async () => {
-      api.entries.listPage.mockResolvedValue({
-        entries: entriesForAllMay2026ValidWeekdays().slice(1),
-        nextCursor: null,
-      });
-      renderRilView();
+      renderWithMissingTransfer();
 
       const entrance = await screen.findByLabelText('ril.columns.entrance 5');
       fireEvent.change(entrance, { target: { value: '' } });

@@ -202,7 +202,7 @@ type RilViewAction =
   | { type: 'setRows'; rows: RilRow[] }
   | { type: 'updateRows'; updater: (rows: RilRow[]) => RilRow[] }
   | { type: 'validationFailed'; error: RilValidationError }
-  | { type: 'draftSaved'; rows: RilRow[] }
+  | { type: 'draftSaveFinished'; rows: RilRow[]; ok: boolean }
   | { type: 'setDraftStatus'; draftStatus: RilDraftStatus }
   | { type: 'exportStart' }
   | { type: 'exportDone'; error?: string };
@@ -226,9 +226,10 @@ const rilViewReducer = (state: RilViewState, action: RilViewAction): RilViewStat
         loadedContext: action.context,
         error: action.error,
       };
-    case 'draftSaved':
-      // A late save must not validate newer edits or a different sheet.
-      if (action.rows !== state.rows) return state;
+    case 'draftSaveFinished':
+      // Only the current snapshot can update the save status and validation.
+      if (state.isLoading || action.rows !== state.rows) return state;
+      if (!action.ok) return { ...state, draftStatus: 'error' };
       return {
         ...state,
         draftStatus: 'saved',
@@ -599,11 +600,8 @@ const useRilController = ({
       extractRilDraftRows(rowsToSave),
       changedDays,
     );
-    if (!ok) {
-      dispatch({ type: 'setDraftStatus', draftStatus: 'error' });
-      return;
-    }
     if (
+      ok &&
       draftContextRef.current?.userId === effectiveUserId &&
       draftContextRef.current.monthKey === draftMonthKey
     ) {
@@ -612,7 +610,7 @@ const useRilController = ({
         if (changedDays.get(day) === revision) changedDays.delete(day);
       }
     }
-    dispatch({ type: 'draftSaved', rows: rowsToSave });
+    dispatch({ type: 'draftSaveFinished', rows: rowsToSave, ok });
   }, [draftMonthKey, effectiveUserId, enqueueDraftSave, getChangedDays]);
 
   const scheduleDraftSave = useCallback(() => {
