@@ -68,6 +68,7 @@ export interface RilRow {
 
 export interface RilTotals {
   totalHours: number;
+  extraHours: number;
   totalPicap: number;
   workedDays: number;
   workdays: number;
@@ -264,6 +265,9 @@ export const formatRilHoursAsDuration = (hours: number): string => {
 
 export const roundRilPicapHours = (hours: number): number => Math.round(hours * 4) / 4;
 
+const dailyExtraHours = (hours: number, isValidWorkday: boolean): number =>
+  Math.max(0, hours - (isValidWorkday ? 8 : 0));
+
 const getProjectCode = (
   entry: TimeEntry,
   projectById: Map<string, RilProjectCodeSource>,
@@ -353,8 +357,7 @@ export const generateRilRows = ({
     const isValidWorkday = isWorkday && !isHoliday;
     const dayEntries = entriesByDate.get(date) ?? [];
     const trackerHours = dayEntries.reduce((sum, entry) => sum + (Number(entry.duration) || 0), 0);
-    const hasTrackerOvertime =
-      trackerHours > 8 || (trackerHours > 0 && (!isValidWorkday || isHoliday));
+    const hasTrackerOvertime = dailyExtraHours(trackerHours, isValidWorkday) > 0;
     const hoursDecimal = hasTrackerOvertime
       ? trackerHours
       : isValidWorkday
@@ -486,6 +489,11 @@ export const calculateRilTotals = (rows: RilRow[]): RilTotals => {
   const attendanceRows = datedRows.filter((row) => !isRilAbsenceRow(row));
   return {
     totalHours: attendanceRows.reduce((sum, row) => sum + (Number(row.hoursDecimal) || 0), 0),
+    extraHours: attendanceRows.reduce(
+      (sum, row) =>
+        sum + dailyExtraHours(Number(row.hoursDecimal) || 0, row.isWorkday && !row.isHoliday),
+      0,
+    ),
     totalPicap: attendanceRows.reduce((sum, row) => sum + (Number(row.picap) || 0), 0),
     workedDays: attendanceRows.filter((row) => row.worked && isRequiredRilWorkday(row)).length,
     workdays: datedRows.filter(isRequiredRilWorkday).length,

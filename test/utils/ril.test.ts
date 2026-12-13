@@ -243,18 +243,42 @@ describe('RIL helpers', () => {
     expect(makeRilDownloadFilename(2026, 5, 'User Name')).toBe('RIL_2026_05_User_Name.xlsx');
   });
 
+  test('counts non-working days in full and keeps daily overtime despite a short weekday', () => {
+    const rows = generateRilRows({
+      year: 2026,
+      month: 5,
+      entries: [
+        entry({ date: '2026-05-01', duration: 9.25 }), // Italian holiday
+        entry({ date: '2026-05-02', duration: 2.5 }),
+        entry({ date: '2026-05-03', duration: 0.75 }),
+        entry({ id: 'morning', date: '2026-05-04', duration: 4 }),
+        entry({ id: 'afternoon', date: '2026-05-04', duration: 5.5 }),
+      ],
+    });
+    const edited = applyRilDraftToRows(rows, {
+      '5': { entrance: '09:00', exit: '13:00', notes: '', transfer: 'In sede', code: '' },
+    });
+
+    expect(calculateRilTotals(edited)).toMatchObject({
+      extraHours: 14,
+      totalHours: 170,
+      workedDays: 23,
+    });
+  });
+
   test('excludes absence-note workdays from worked totals', () => {
     const rows = generateRilRows({
       year: 2026,
       month: 5,
       entries: [],
-    }).map((row) => (row.day === 4 ? { ...row, notes: 'P' } : row));
+    }).map((row) => (row.day === 4 ? { ...row, notes: 'P', hoursDecimal: 9 } : row));
 
     const absenceRow = rows.find((row) => row.day === 4);
 
     expect(absenceRow).toBeDefined();
     expect(absenceRow ? isRilAbsenceRow(absenceRow) : false).toBe(true);
     expect(calculateRilTotals(rows)).toMatchObject({
+      extraHours: 0,
       totalHours: 152,
       totalPicap: 152,
       workedDays: 19,
@@ -283,6 +307,7 @@ describe('RIL helpers', () => {
     );
 
     expect(calculateRilTotals(rows)).toMatchObject({
+      extraHours: 0,
       totalHours: 160,
       totalPicap: 160,
       workedDays: 20,

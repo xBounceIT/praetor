@@ -730,11 +730,10 @@ const useRilController = ({
     { key: 'code', label: t('ril.columns.code'), className: 'w-32 min-w-32' },
   ];
 
-  const extraHours = Math.max(0, totals.totalHours - totals.workedDays * 8);
   const summaryRows = [
     { label: t('ril.summary.workedDays'), value: String(totals.workedDays) },
     { label: t('ril.summary.lunchWindow'), value: formatRilLunchWindow(lunchBreakMinutes) },
-    { label: t('ril.summary.extraHours'), value: formatDecimal(extraHours, 1) },
+    { label: t('ril.summary.extraHours'), value: formatDecimal(totals.extraHours, 1) },
     { label: t('ril.summary.totalHours'), value: formatDecimal(totals.totalHours, 1) },
     { label: t('ril.summary.totalPicap'), value: formatDecimal(totals.totalPicap) },
   ];
