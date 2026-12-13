@@ -266,6 +266,19 @@ describe('RIL helpers', () => {
     });
   });
 
+  test('preserves tracker hundredths when combining daily overtime', () => {
+    const rows = generateRilRows({
+      year: 2026,
+      month: 5,
+      entries: [
+        entry({ date: '2026-05-02', duration: 0.12 }),
+        entry({ date: '2026-05-04', duration: 8.23 }),
+      ],
+    });
+
+    expect(calculateRilTotals(rows).extraHours).toBe(0.35);
+  });
+
   test('excludes absence-note workdays from worked totals', () => {
     const rows = generateRilRows({
       year: 2026,

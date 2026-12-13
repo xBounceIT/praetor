@@ -345,6 +345,17 @@ describe('<RilView />', () => {
     expect(screen.getByLabelText('ril.summary.extraHours')).toHaveTextContent('3,0');
   });
 
+  test('rounds 21 minutes of weekday overtime to four tenths of an hour', async () => {
+    api.entries.listPage.mockResolvedValue({ entries: [], nextCursor: null });
+
+    renderRilView();
+
+    fireEvent.change(await screen.findByLabelText('ril.columns.exit 4'), {
+      target: { value: '18:21' },
+    });
+    expect(screen.getByLabelText('ril.summary.extraHours')).toHaveTextContent(/^0,4$/);
+  });
+
   test('highlights weekend rows in muted grey without disabling editing', async () => {
     api.entries.listPage.mockResolvedValue({ entries: [], nextCursor: null });
 
