@@ -164,12 +164,24 @@ const getLocale = (language: string | undefined) => (language?.startsWith('it') 
 // Key an in-flight draft save by the sheet it targets so a reload can find and await it.
 const draftSaveKey = (userId: string, monthKey: string) => `${userId}::${monthKey}`;
 
-const collectRilMissingDays = (rows: RilRow[], isMissing: (row: RilRow) => boolean): string[] => {
-  const days: string[] = [];
+type RilValidationError = {
+  key: 'ril.missingTimes' | 'ril.missingTransfer';
+  days: string;
+};
+
+const validateRilExport = (rows: RilRow[]): RilValidationError | null => {
+  const missingTimes: number[] = [];
+  const missingTransfer: number[] = [];
   for (const row of rows) {
-    if (isMissing(row)) days.push(String(row.day));
+    if (!isRequiredRilWorkday(row) || isRilAbsenceRow(row)) continue;
+    if (!row.entrance.trim() || !row.exit.trim()) missingTimes.push(row.day);
+    if (!row.transfer.trim()) missingTransfer.push(row.day);
   }
-  return days;
+  if (missingTimes.length) return { key: 'ril.missingTimes', days: missingTimes.join(', ') };
+  if (missingTransfer.length) {
+    return { key: 'ril.missingTransfer', days: missingTransfer.join(', ') };
+  }
+  return null;
 };
 
 type RilViewState = {
@@ -179,7 +191,7 @@ type RilViewState = {
   loadedContext: string | null;
   isExporting: boolean;
   draftStatus: RilDraftStatus;
-  error: string | null;
+  error: string | RilValidationError | null;
 };
 
 type RilViewAction =
@@ -189,10 +201,14 @@ type RilViewAction =
   | { type: 'loadError'; context: string; error: string; rows: RilRow[] }
   | { type: 'setRows'; rows: RilRow[] }
   | { type: 'updateRows'; updater: (rows: RilRow[]) => RilRow[] }
-  | { type: 'setError'; error: string }
+  | { type: 'validationFailed'; error: RilValidationError }
+  | { type: 'draftSaved'; rows: RilRow[] }
   | { type: 'setDraftStatus'; draftStatus: RilDraftStatus }
   | { type: 'exportStart' }
   | { type: 'exportDone'; error?: string };
+
+const refreshRilValidation = (error: RilViewState['error'], rows: RilRow[]) =>
+  error && typeof error !== 'string' ? validateRilExport(rows) : error;
 
 const rilViewReducer = (state: RilViewState, action: RilViewAction): RilViewState => {
   switch (action.type) {
@@ -210,11 +226,19 @@ const rilViewReducer = (state: RilViewState, action: RilViewAction): RilViewStat
         loadedContext: action.context,
         error: action.error,
       };
+    case 'draftSaved':
+      // A late save must not validate newer edits or a different sheet.
+      if (action.rows !== state.rows) return state;
+      return {
+        ...state,
+        draftStatus: 'saved',
+        error: refreshRilValidation(state.error, action.rows),
+      };
     case 'setRows':
-      return { ...state, rows: action.rows };
+      return { ...state, rows: action.rows, error: refreshRilValidation(state.error, action.rows) };
     case 'updateRows':
       return { ...state, rows: action.updater(state.rows) };
-    case 'setError':
+    case 'validationFailed':
       return { ...state, error: action.error };
     case 'setDraftStatus':
       return { ...state, draftStatus: action.draftStatus };
@@ -588,8 +612,7 @@ const useRilController = ({
         if (changedDays.get(day) === revision) changedDays.delete(day);
       }
     }
-    // A newer edit re-armed the timer while we were saving — let that save own the final status.
-    if (saveTimerRef.current === null) dispatch({ type: 'setDraftStatus', draftStatus: 'saved' });
+    dispatch({ type: 'draftSaved', rows: rowsToSave });
   }, [draftMonthKey, effectiveUserId, enqueueDraftSave, getChangedDays]);
 
   const scheduleDraftSave = useCallback(() => {
@@ -672,29 +695,9 @@ const useRilController = ({
   );
 
   const handleExport = async () => {
-    const validRows = rows.filter(isRequiredRilWorkday);
-    const attendanceRows = validRows.filter((row) => !isRilAbsenceRow(row));
-    const missingTimeDays = collectRilMissingDays(
-      attendanceRows,
-      (row) => !row.entrance.trim() || !row.exit.trim(),
-    );
-    if (missingTimeDays.length > 0) {
-      dispatch({
-        type: 'setError',
-        error: t('ril.missingTimes', { days: missingTimeDays.join(', ') }),
-      });
-      return;
-    }
-
-    const missingTransferDays = collectRilMissingDays(
-      attendanceRows,
-      (row) => !row.transfer.trim(),
-    );
-    if (missingTransferDays.length > 0) {
-      dispatch({
-        type: 'setError',
-        error: t('ril.missingTransfer', { days: missingTransferDays.join(', ') }),
-      });
+    const validationError = validateRilExport(rows);
+    if (validationError) {
+      dispatch({ type: 'validationFailed', error: validationError });
       return;
     }
 
@@ -756,7 +759,7 @@ const useRilController = ({
     currentUser,
     draftStatus,
     effectiveUserId,
-    error,
+    error: error && typeof error !== 'string' ? t(error.key, { days: error.days }) : error,
     getRowClassName,
     handleExport,
     handleReset,
