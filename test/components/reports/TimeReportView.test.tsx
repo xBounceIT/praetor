@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, mock } from 'bun:test';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createInstance } from 'i18next';
 import TimeReportView, {
   type TimeReportViewProps,
 } from '../../../components/reports/TimeReportView';
 import { CurrentUserIdProvider } from '../../../contexts/CurrentUserContext';
+import enReports from '../../../locales/en/reports.json';
+import itReports from '../../../locales/it/reports.json';
 
 type ReportApi = NonNullable<TimeReportViewProps['reportApi']>;
 type SavedViewsApi = NonNullable<TimeReportViewProps['savedViewsApi']>;
@@ -93,6 +96,35 @@ const renderView = (permissions: string[]) =>
   );
 
 describe('TimeReportView', () => {
+  for (const [lng, reports, labels] of [
+    ['it', itReports, ['0 registrazioni', '1 registrazione', '2 registrazioni']],
+    ['en', enReports, ['0 entries', '1 entry', '2 entries']],
+  ] as const) {
+    for (const [count, label] of labels.entries()) {
+      test(`shows “${label}” for the matched entries in ${lng}`, async () => {
+        const i18n = createInstance();
+        const t = await i18n.init({ lng, resources: { [lng]: { translation: reports } } });
+        mock.module('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
+        try {
+          const rows = count ? [{ kind: 'subtotal', label: 'Acme', duration: count }] : [];
+          generateMock.mockResolvedValue({
+            rows,
+            matchedEntryCount: count,
+            outputRowCount: rows.length,
+            truncated: false,
+            totals: { duration: count, cost: null },
+          });
+          renderView(['reports.time_report.view']);
+          fireEvent.click(await screen.findByText(reports.timeReport.actions.generate));
+          const results = await screen.findByTestId('time-report-results');
+          expect(within(results).getByText(label)).toBeTruthy();
+        } finally {
+          installI18nMock();
+        }
+      });
+    }
+  }
+
   test('keeps the current report options when a superseded request finishes last', async () => {
     const user = userEvent.setup();
     const options = (name: string): Awaited<ReturnType<ReportApi['options']>> => ({
