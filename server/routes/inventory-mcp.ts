@@ -1,0 +1,310 @@
+import type { CallToolResult, McpServer, ServerContext } from '@modelcontextprotocol/server';
+import { z } from 'zod';
+import { LICENSE_TYPES, PLACEMENTS } from '../db/schema/inventory.ts';
+import { RESALE_BILLING_FREQUENCIES } from '../db/schema/resales.ts';
+import type { McpAuthenticatedUser } from '../middleware/mcpAuth.ts';
+import * as inventory from '../repositories/inventoryRepo.ts';
+import { getUserVisibilityScope } from '../services/userVisibility.ts';
+import { encodePathSegment } from '../utils/path-segments.ts';
+import { hasPermission } from '../utils/permissions.ts';
+
+const id = z.string().trim().min(1).max(50);
+const text = (max = 255) => z.string().trim().min(1).max(max);
+const optional = (max = 255) => z.string().max(max).nullish();
+const date = z.iso.date();
+const paging = {
+  limit: z.number().int().min(1).max(50).default(25),
+  offset: z.number().int().min(0).max(2147483647).default(0),
+};
+const search = { ...paging, search: text().optional(), id: id.optional() };
+const filters = {
+  ...search,
+  expiry: z
+    .enum(['expired', 'soon', 'later', 'none'])
+    .optional()
+    .describe('Soon includes today through day 30. None means no date.'),
+};
+const purchase = {
+  purchasedOn: date.nullish(),
+  invoiceNumber: optional(100),
+  amount: z.number().nonnegative().max(9999999999999.99).nullish(),
+  notes: optional(4000).describe('Never enter credentials or product keys.'),
+};
+const placement = {
+  placement: z.enum(PLACEMENTS),
+  effectiveOn: date,
+  userId: id.nullish().describe('Visible enabled account for personal use. Omit to release.'),
+  recipientId: id.nullish().describe('Configured recipient for a transfer.'),
+  destination: optional().describe(
+    'Location for internal use. Transfer labels come from the recipient catalog.',
+  ),
+};
+const target = z.strictObject({ id, version: z.number().int().positive() });
+const saveTarget = target
+  .optional()
+  .describe(
+    'Omit to create. To replace a record supply its ID and current version, and send the complete record.',
+  );
+const read = { readOnlyHint: true };
+const write = { destructiveHint: true, idempotentHint: false };
+
+type Gateway = {
+  readOnly: (ctx: ServerContext) => boolean;
+  requireUser: (ctx: ServerContext) => McpAuthenticatedUser;
+  jsonResult: (data: Record<string, unknown>) => CallToolResult;
+  toolError: (message: string) => CallToolResult;
+  mutate: (
+    ctx: ServerContext,
+    method: 'POST' | 'PUT',
+    path: string,
+    body: unknown,
+  ) => Promise<CallToolResult>;
+};
+type Page = { limit: number; offset: number };
+const scopeFor = (user: McpAuthenticatedUser) => ({
+  ...getUserVisibilityScope({ user }),
+  viewerId: user.id,
+});
+
+export function registerInventoryTools(
+  server: McpServer,
+  { readOnly, requireUser, jsonResult, toolError, mutate }: Gateway,
+) {
+  const page = async (
+    ctx: ServerContext,
+    permission: string,
+    args: Page,
+    load: (scope: inventory.Scope, page: Page) => Promise<unknown[] | null>,
+  ) => {
+    const user = requireUser(ctx);
+    if (!hasPermission(user.permissions, permission)) return toolError('Insufficient permissions');
+    const { limit, offset } = args;
+    const rows = (await load(scopeFor(user), { limit: limit + 1, offset })) ?? [];
+    return jsonResult({
+      items: rows.slice(0, limit),
+      offset,
+      limit,
+      nextOffset: rows.length > limit ? offset + limit : null,
+    });
+  };
+  const save = (
+    ctx: ServerContext,
+    resource: 'assets' | 'subscriptions' | 'options',
+    record: object,
+    current?: z.infer<typeof target>,
+  ) =>
+    current
+      ? mutate(ctx, 'PUT', resource + '/' + encodePathSegment(current.id), {
+          ...record,
+          version: current.version,
+        })
+      : mutate(ctx, 'POST', resource, record);
+  const view = 'inventory.assets.view';
+
+  server.registerTool(
+    'praetor_list_assets',
+    {
+      title: 'List internal assets',
+      description:
+        'Search visible equipment by code, model, brand, serial or destination. Type is a catalog ID. Set available=true for unassigned personal assets or false for assigned assets.',
+      annotations: read,
+      inputSchema: z.strictObject({
+        ...filters,
+        type: id.optional(),
+        placement: z.enum(PLACEMENTS).optional(),
+        userId: id.optional(),
+        available: z.boolean().optional(),
+        recipientId: id.optional(),
+      }),
+    },
+    async (args, ctx) =>
+      page(ctx, view, args, (scope, p) => inventory.findAssets(scope, { ...args, ...p })),
+  );
+
+  server.registerTool(
+    'praetor_get_asset',
+    {
+      title: 'Get internal asset',
+      description: 'Get one visible asset with its current version and placement.',
+      annotations: read,
+      inputSchema: z.strictObject({ id }),
+    },
+    async ({ id }, ctx) => {
+      const user = requireUser(ctx);
+      if (!hasPermission(user.permissions, view)) return toolError('Insufficient permissions');
+      const [asset] = await inventory.findAssets(scopeFor(user), { id, offset: 0, limit: 1 });
+      return asset ? jsonResult({ asset }) : toolError('Asset not found');
+    },
+  );
+
+  server.registerTool(
+    'praetor_asset_history',
+    {
+      title: 'Asset history',
+      description:
+        'List placement snapshots newest first. Actor and assignee names respect current user visibility.',
+      annotations: read,
+      inputSchema: z.strictObject({ id, ...paging }),
+    },
+    async (args, ctx) => page(ctx, view, args, (scope, p) => inventory.history(scope, args.id, p)),
+  );
+
+  server.registerTool(
+    'praetor_save_asset',
+    {
+      title: 'Save internal asset',
+      description:
+        'Create or fully replace an asset. Omitted optional fields are cleared on replacement. Use praetor_move_asset for placement alone.',
+      annotations: write,
+      inputSchema: z.strictObject({
+        target: saveTarget,
+        asset: z.strictObject({
+          ...purchase,
+          ...placement,
+          code: text(100),
+          type: id,
+          supplier: optional(),
+          brand: optional(100),
+          model: optional(),
+          serial: optional(),
+          equipment: optional(2000),
+          hasOsLicense: z.boolean().nullish(),
+          hasOfficeLicense: z.boolean().nullish(),
+          warrantyUntil: date.nullish(),
+        }),
+      }),
+    },
+    async ({ target, asset }, ctx) => save(ctx, 'assets', asset, target),
+  );
+
+  server.registerTool(
+    'praetor_move_asset',
+    {
+      title: 'Change asset assignment or destination',
+      description:
+        'Assign or reassign a person, release to personal stock, move to an internal location or transfer to a configured recipient. Other fields are preserved.',
+      annotations: write,
+      inputSchema: z.strictObject({ target, ...placement }),
+    },
+    async ({ target, ...move }, ctx) => {
+      if (readOnly(ctx)) return toolError('MCP token is read-only');
+      const user = requireUser(ctx);
+      if (
+        !hasPermission(user.permissions, view) ||
+        !hasPermission(user.permissions, 'inventory.assets.update')
+      )
+        return toolError('Insufficient permissions');
+      const [current] = await inventory.findAssets(scopeFor(user), {
+        id: target.id,
+        offset: 0,
+        limit: 1,
+      });
+      if (!current) return toolError('Asset not found');
+      const { id: _id, version: _version, ...record } = current;
+      return save(
+        ctx,
+        'assets',
+        { ...record, userId: null, recipientId: null, destination: null, ...move },
+        target,
+      );
+    },
+  );
+
+  server.registerTool(
+    'praetor_list_subscriptions',
+    {
+      title: 'List internal subscriptions',
+      description:
+        'Search by product or supplier, or get a record by ID. Set active=true for active services. Amounts are per billing frequency.',
+      annotations: read,
+      inputSchema: z.strictObject({
+        ...filters,
+        active: z.boolean().optional(),
+        type: z.enum(LICENSE_TYPES).optional(),
+        billingFrequency: z.enum(RESALE_BILLING_FREQUENCIES).optional(),
+      }),
+    },
+    async (args, ctx) =>
+      page(ctx, 'inventory.subscriptions.view', args, (_, p) =>
+        inventory.listSubscriptions({ ...args, ...p }),
+      ),
+  );
+
+  server.registerTool(
+    'praetor_save_subscription',
+    {
+      title: 'Save internal subscription',
+      description:
+        'Create or fully replace a subscription. Perpetual licenses are one_time without expiry. Fixed terms need expiresOn. Recurring services can have a renewal date.',
+      annotations: write,
+      inputSchema: z.strictObject({
+        target: saveTarget,
+        subscription: z.strictObject({
+          ...purchase,
+          product: text(),
+          supplier: text(),
+          active: z.boolean(),
+          type: z.enum(LICENSE_TYPES),
+          billingFrequency: z.enum(RESALE_BILLING_FREQUENCIES),
+          expiresOn: date.nullish(),
+        }),
+      }),
+    },
+    async ({ target, subscription }, ctx) => save(ctx, 'subscriptions', subscription, target),
+  );
+
+  server.registerTool(
+    'praetor_inventory_directory',
+    {
+      title: 'Inventory directory',
+      description:
+        'Find visible people and their selected flag IDs or list editable types, flags and transfer recipients, including inactive entries.',
+      annotations: read,
+      inputSchema: z.strictObject({
+        ...search,
+        kind: z.enum(['people', 'type', 'flag', 'recipient']),
+      }),
+    },
+    async (args, ctx) =>
+      page(ctx, view, args, async (scope, p) =>
+        args.kind === 'people'
+          ? inventory.listPeople(scope, { ...args, ...p })
+          : inventory.listOptions({ ...args, ...p }),
+      ),
+  );
+
+  server.registerTool(
+    'praetor_save_inventory_option',
+    {
+      title: 'Save inventory option',
+      description:
+        'Create, rename, disable or reactivate a type, user flag or transfer recipient. Keep the original kind on update.',
+      annotations: write,
+      inputSchema: z.strictObject({
+        target: saveTarget,
+        kind: z.enum(['type', 'flag', 'recipient']),
+        name: text(100),
+        active: z.boolean(),
+      }),
+    },
+    async ({ target, ...option }, ctx) => save(ctx, 'options', option, target),
+  );
+
+  server.registerTool(
+    'praetor_set_user_flag',
+    {
+      title: 'Set inventory user flag',
+      description:
+        'Set one active flag for a visible enabled Praetor account. Does not modify subscriptions.',
+      annotations: write,
+      inputSchema: z.strictObject({ userId: id, flagId: id, enabled: z.boolean() }),
+    },
+    async ({ userId, flagId, enabled }, ctx) =>
+      mutate(
+        ctx,
+        'PUT',
+        'people/' + encodePathSegment(userId) + '/flags/' + encodePathSegment(flagId),
+        { enabled },
+      ),
+  );
+}

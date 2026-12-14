@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, or, sql, type SQLWrapper } from 'drizzle-orm';
 import { db, type DbExecutor, executeRows, runAtomically } from '../db/drizzle.ts';
 import {
   assetHistory,
@@ -8,6 +8,7 @@ import {
   inventoryUserFlags as flags,
 } from '../db/schema/inventory.ts';
 import type { UserVisibilityScope } from '../services/userVisibility.ts';
+import { todayLocalDateOnly } from '../utils/date.ts';
 import { parseNullableDbNumber } from '../utils/parse.ts';
 import { managerVisibilitySql } from './usersRepo.ts';
 
@@ -40,30 +41,125 @@ const withAmount = <T extends { amount: string | null }>(row: T) => ({
   amount: parseNullableDbNumber(row.amount),
 });
 
-export async function listAssets(scope: Scope, exec: DbExecutor = db) {
-  const [rows, catalog, people] = await Promise.all([
-    exec.select().from(assets).where(visibleAsset(scope)).orderBy(assets.code),
-    exec.select().from(options).orderBy(options.name),
-    executeRows<{ id: string; name: string; enabled: boolean; flagIds: string[] }>(
-      exec,
-      sql`
-      SELECT u.id, u.name, (${eligible}) AS enabled,
-        ARRAY(SELECT f.flag_id FROM inventory_user_flags f WHERE f.user_id=u.id) AS "flagIds"
-      FROM users u WHERE u.id IN (${visibleUsers(scope)}) AND (
-        (${eligible}) OR EXISTS (SELECT 1 FROM internal_assets a WHERE a.user_id=u.id)
-      ) ORDER BY u.name, u.id`,
-    ),
-  ]);
-  return { assets: rows.map(withAmount), catalog, people };
+type Page = { limit: number; offset: number };
+type Search = Page & {
+  id?: string;
+  search?: string;
+  expiry?: 'expired' | 'soon' | 'later' | 'none';
+};
+const matches = (search: string | undefined, ...columns: SQLWrapper[]) =>
+  search
+    ? or(...columns.map((col) => sql`strpos(lower(${col}), lower(${search})) > 0`))
+    : undefined;
+function expiryFilter(column: SQLWrapper, expiry: Search['expiry']) {
+  if (!expiry) return undefined;
+  const today = todayLocalDateOnly();
+  switch (expiry) {
+    case 'expired':
+      return sql`${column} < ${today}::date`;
+    case 'soon':
+      return sql`${column} between ${today}::date and ${today}::date + 30`;
+    case 'later':
+      return sql`${column} > ${today}::date + 30`;
+    case 'none':
+      return sql`${column} IS NULL`;
+  }
 }
 
-export async function history(scope: Scope, assetId: string, exec: DbExecutor = db) {
-  const events = await exec
+type AssetSearch = Search & {
+  type?: string;
+  placement?: AssetWrite['placement'];
+  userId?: string;
+  available?: boolean;
+  recipientId?: string;
+};
+export async function findAssets(scope: Scope, filter?: AssetSearch, exec: DbExecutor = db) {
+  const query = exec
+    .select()
+    .from(assets)
+    .where(
+      and(
+        visibleAsset(scope),
+        filter?.id ? eq(assets.id, filter.id) : undefined,
+        filter?.type ? eq(assets.type, filter.type) : undefined,
+        filter?.placement ? eq(assets.placement, filter.placement) : undefined,
+        filter?.userId ? eq(assets.userId, filter.userId) : undefined,
+        filter?.recipientId ? eq(assets.recipientId, filter.recipientId) : undefined,
+        filter?.available === undefined
+          ? undefined
+          : and(
+              eq(assets.placement, 'personal'),
+              filter.available ? isNull(assets.userId) : isNotNull(assets.userId),
+            ),
+        matches(
+          filter?.search,
+          assets.code,
+          assets.model,
+          assets.brand,
+          assets.serial,
+          assets.destination,
+        ),
+        expiryFilter(assets.warrantyUntil, filter?.expiry),
+      ),
+    )
+    .orderBy(assets.code);
+  const rows = await (filter ? query.limit(filter.limit).offset(filter.offset) : query);
+  return rows.map(withAmount);
+}
+
+type DirectorySearch = Page & {
+  kind: OptionWrite['kind'] | 'people';
+  search?: string;
+  id?: string;
+};
+export function listOptions(filter?: DirectorySearch, exec: DbExecutor = db) {
+  const query = exec
+    .select()
+    .from(options)
+    .where(
+      and(
+        filter && filter.kind !== 'people' ? eq(options.kind, filter.kind) : undefined,
+        filter?.id ? eq(options.id, filter.id) : undefined,
+        matches(filter?.search, options.name),
+      ),
+    )
+    .orderBy(options.name, options.id);
+  return filter ? query.limit(filter.limit).offset(filter.offset) : query;
+}
+
+export function listPeople(scope: Scope, filter?: DirectorySearch, exec: DbExecutor = db) {
+  return executeRows<{ id: string; name: string; enabled: boolean; flagIds: string[] }>(
+    exec,
+    sql`
+      SELECT u.id, u.name, (${eligible}) AS enabled,
+        ARRAY(SELECT f.flag_id FROM inventory_user_flags f WHERE f.user_id=u.id ORDER BY f.flag_id) AS "flagIds"
+      FROM users u WHERE u.id IN (${visibleUsers(scope)}) AND (
+        (${eligible}) OR EXISTS (SELECT 1 FROM internal_assets a WHERE a.user_id=u.id)
+      )
+      ${filter?.id ? sql`AND u.id=${filter.id}` : sql``}
+      ${filter?.search ? sql`AND ${matches(filter.search, sql`u.name`)}` : sql``}
+      ORDER BY u.name, u.id
+      ${filter ? sql`LIMIT ${filter.limit} OFFSET ${filter.offset}` : sql``}`,
+  );
+}
+
+export async function listAssets(scope: Scope, exec: DbExecutor = db) {
+  const [rows, catalog, people] = await Promise.all([
+    findAssets(scope, undefined, exec),
+    listOptions(undefined, exec),
+    listPeople(scope, undefined, exec),
+  ]);
+  return { assets: rows, catalog, people };
+}
+
+export async function history(scope: Scope, assetId: string, page?: Page, exec: DbExecutor = db) {
+  const query = exec
     .select({ event: assetHistory })
     .from(assetHistory)
     .innerJoin(assets, eq(assetHistory.assetId, assets.id))
     .where(and(eq(assets.id, assetId), visibleAsset(scope)))
     .orderBy(desc(assetHistory.version));
+  const events = await (page ? query.limit(page.limit).offset(page.offset) : query);
   if (!events.length) return null;
   const ids = new Set(
     events.flatMap(({ event }) => [event.userId, event.actorId]).filter((id) => id !== null),
@@ -181,10 +277,32 @@ export const setFlag = (
     return 'saved';
   });
 
-export async function listSubscriptions(exec: DbExecutor = db) {
-  return (
-    await exec.select().from(subscriptions).orderBy(subscriptions.expiresOn, subscriptions.product)
-  ).map(withAmount);
+export async function listSubscriptions(
+  filter?: Search & {
+    active?: boolean;
+    type?: SubscriptionWrite['type'];
+    billingFrequency?: SubscriptionWrite['billingFrequency'];
+  },
+  exec: DbExecutor = db,
+) {
+  const query = exec
+    .select()
+    .from(subscriptions)
+    .where(
+      and(
+        filter?.id ? eq(subscriptions.id, filter.id) : undefined,
+        filter?.type ? eq(subscriptions.type, filter.type) : undefined,
+        filter?.billingFrequency
+          ? eq(subscriptions.billingFrequency, filter.billingFrequency)
+          : undefined,
+        filter?.active !== undefined ? eq(subscriptions.active, filter.active) : undefined,
+        matches(filter?.search, subscriptions.product, subscriptions.supplier),
+        expiryFilter(subscriptions.expiresOn, filter?.expiry),
+      ),
+    )
+    .orderBy(subscriptions.expiresOn, subscriptions.product, subscriptions.id);
+  const rows = await (filter ? query.limit(filter.limit).offset(filter.offset) : query);
+  return rows.map(withAmount);
 }
 
 export async function saveSubscription(

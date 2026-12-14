@@ -3,6 +3,8 @@ title: Inventory
 description: Track assignments, transfers, user flags, warranties and subscription costs.
 ---
 
+Use the column header filters to search and select values across all pages. **Alerts** groups warranty and subscription dates by urgency. The **Flags** column opens all selections for that person. On small screens, scroll horizontally within the table and use **Actions** to manage catalogs. Tap a shortened text value or activate it using the keyboard to read it in full.
+
 ## User assets
 
 Open **Inventory → User assets** and select **New asset**. Enter a unique asset ID. PCs, phones, SIMs, monitors and Office licenses share one register. Use **Types** to add more categories. Search by ID, model or serial number and filter by type, assignee or warranty date.
@@ -30,3 +32,20 @@ The initial list shows active subscriptions. Totals include known costs for all 
 ## Access
 
 Manager and Top Manager receive the initial permissions. Use **Administration → Roles** to grant separate read, create and update access for assets and subscriptions. Updating assets also allows user flag changes. Managing types, recipients and flag definitions requires catalog update and asset read access. People follow the existing user directory scope.
+
+## Inventory through MCP
+
+Tools at `/api/mcp` use the current permissions of the role bound to the token and the same visibility rules as the UI. A read-only token permits queries only. Purchase amounts follow read access to the relevant register. The directory excludes salaries and hourly costs.
+
+| Action | Tools |
+| --- | --- |
+| Search assets, retrieve a record and read its history | `praetor_list_assets`, `praetor_get_asset`, `praetor_asset_history` |
+| Create or replace an asset and record a movement | `praetor_save_asset`, `praetor_move_asset` |
+| Search by product or supplier, read or save a subscription | `praetor_list_subscriptions`, `praetor_save_subscription` |
+| Find people and catalog entries, save an option or change a personal flag | `praetor_inventory_directory`, `praetor_save_inventory_option`, `praetor_set_user_flag` |
+
+Use `search` or `id` in lists. Pages default to 25 items, up to 50 with `limit`. Pass `nextOffset` as `offset` until it is null. Use `expiry` with `expired`, `soon`, `later` or `none` for warranties and subscriptions. Set `active` to `true` for active subscriptions only. Asset filters include `placement`, `type`, `userId`, `recipientId` and `available` for available or assigned personal assets.
+
+Look up IDs using the directory with `kind` set to `people`, `type`, `flag` or `recipient`. Omit `target` to create. For replacements, supply the current `id` and `version` in `target` and send the complete record. Omitted optional fields are cleared. Read the current version again after a conflict.
+
+To move an asset while retaining all other details, call `praetor_move_asset` with `target`, `effectiveOn` in `YYYY-MM-DD` format and `placement`. Use `personal` with `userId` to assign or omit the person to release. Use `internal` with an optional `destination` for shared equipment or `transferred` with `recipientId` to transfer it. To set a personal flag, send `userId`, `flagId` and `enabled`. Changes use the REST operations with their validation, audit and movement history.

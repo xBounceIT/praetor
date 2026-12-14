@@ -30,6 +30,7 @@ import {
   ArrowUpDown,
   Ellipsis,
   FilterX,
+  Funnel,
   GripVertical,
   Lightbulb,
   ZoomIn,
@@ -334,7 +335,7 @@ const HeaderFilter = <T extends object>({
           onClick={(event) => event.stopPropagation()}
           className="size-6 rounded-lg"
         >
-          <i className="fa-solid fa-filter text-[10px]" aria-hidden="true"></i>
+          <Funnel className="size-3" aria-hidden="true" />
           {hasFilter && <span className="sr-only">{selectedValues.length}</span>}
         </Button>
       </DropdownMenuTrigger>

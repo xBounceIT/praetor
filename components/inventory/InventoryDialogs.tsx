@@ -50,7 +50,7 @@ export function InventoryDialog({
     >
       <ModalContent size="xl">
         <ModalHeader>
-          <ModalTitle>{title}</ModalTitle>
+          <ModalTitle className="min-w-0 wrap-anywhere">{title}</ModalTitle>
           <ModalCloseButton disabled={busy} onClick={close} />
         </ModalHeader>
         <ModalBody className="space-y-4">{children}</ModalBody>
@@ -240,7 +240,12 @@ export function FlagsDialog({
     }
   }
   return (
-    <InventoryDialog title={t('flags')} close={close} busy={busy} error={error}>
+    <InventoryDialog
+      title={user ? t('flags') + ' · ' + user.name : t('flags')}
+      close={close}
+      busy={busy}
+      error={error}
+    >
       <p className="text-sm text-muted-foreground">{t('flagHelp')}</p>
       <SelectControl
         id="flag-person"
