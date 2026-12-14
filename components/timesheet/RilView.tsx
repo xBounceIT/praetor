@@ -28,11 +28,9 @@ import { formatDecimal } from '../../utils/numbers';
 import {
   applyRilDraftToRows,
   calculateRilTotals,
-  calculateRilWorkedHoursFromTimes,
   DEFAULT_RIL_EXIT_TIME,
   DEFAULT_RIL_START_TIME,
   extractRilDraftRows,
-  formatRilHoursAsDuration,
   formatRilLunchWindow,
   generateRilRows,
   getCurrentRilMonthKey,
@@ -42,7 +40,7 @@ import {
   normalizeRilNoteOptions,
   normalizeRilTransferOptions,
   type RilRow,
-  roundRilPicapHours,
+  recomputeRilRow,
 } from '../../utils/ril';
 
 const EMPTY_SELECT_VALUE = '__empty__';
@@ -83,7 +81,8 @@ interface RilViewProps {
 
 type EditableRilField = 'entrance' | 'exit' | 'notes' | 'transfer' | 'code';
 
-const canEditRilRow = (row: RilRow) => Boolean(row.date);
+const canEditRilField = (row: RilRow, field: EditableRilField) =>
+  Boolean(row.date && (field === 'notes' || field === 'code' || !isRilAbsenceRow(row)));
 
 const RilEditableInput: React.FC<{
   row: RilRow;
@@ -95,7 +94,7 @@ const RilEditableInput: React.FC<{
     aria-label={`${label} ${row.day}`}
     type="time"
     value={String(row[field] ?? '')}
-    disabled={!canEditRilRow(row)}
+    disabled={!canEditRilField(row, field)}
     onChange={(event) => onUpdate(row.day, field, event.target.value)}
     className="h-7 w-full min-w-0 px-2 text-xs tabular-nums disabled:cursor-not-allowed"
   />
@@ -131,7 +130,7 @@ const RilSelectControl: React.FC<{
     <Select
       value={currentValue || EMPTY_SELECT_VALUE}
       onValueChange={(value) => onUpdate(row.day, field, value === EMPTY_SELECT_VALUE ? '' : value)}
-      disabled={!canEditRilRow(row)}
+      disabled={!canEditRilField(row, field)}
     >
       <SelectTrigger
         aria-label={`${label} ${row.day}`}
@@ -632,35 +631,13 @@ const useRilController = ({
         type: 'updateRows',
         updater: (currentRows) =>
           currentRows.map((row) => {
-            if (row.day !== day || !canEditRilRow(row)) return row;
+            if (row.day !== day || !canEditRilField(row, field)) return row;
 
             const nextRow = { ...row, [field]: value };
-            if (field === 'notes' && isRilAbsenceRow(nextRow)) {
-              return {
-                ...nextRow,
-                entrance: '',
-                exit: '',
-                hours: '',
-                hoursDecimal: 0,
-                picap: 0,
-                transfer: '',
-                worked: false,
-              };
+            if (field === 'entrance' || field === 'exit' || isRilAbsenceRow(nextRow)) {
+              return recomputeRilRow(nextRow, lunchBreakMinutes);
             }
-            if (field !== 'entrance' && field !== 'exit') return nextRow;
-
-            const hoursDecimal = calculateRilWorkedHoursFromTimes(
-              nextRow.entrance,
-              nextRow.exit,
-              lunchBreakMinutes,
-            );
-            return {
-              ...nextRow,
-              hours: formatRilHoursAsDuration(hoursDecimal),
-              hoursDecimal,
-              picap: hoursDecimal > 0 ? roundRilPicapHours(hoursDecimal) : 0,
-              worked: hoursDecimal > 0,
-            };
+            return nextRow;
           }),
       });
       if (field === 'entrance' || field === 'exit') {

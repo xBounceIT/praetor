@@ -46,7 +46,7 @@ Each existing entry occupies its own row. The "New entry" row at the top is for 
 
 The **RIL** page in Timesheets generates a monthly attendance statement from the selected user's time entries. It is available to users with **timesheets.ril.view**; the migration automatically grants that permission to roles that already had Time Tracker access. You can choose the month and year and, for managed users, the collaborator to review.
 
-Praetor retrieves entries with `GET /api/entries?purpose=ril` using inclusive `fromDate` and `toDate` filters for the full month, then builds an editable draft. Edits made in the RIL table stay local to the page and Excel export; they do not update the underlying time entries.
+Praetor retrieves entries with `GET /api/entries?purpose=ril` using inclusive `fromDate` and `toDate` filters for the full month, then builds an editable draft. Editing the RIL draft does not change the underlying time entries.
 
 Your edits are saved automatically as a per-month draft, scoped to the selected user, and restored when you reopen or refresh the page so nothing is lost on reload. A small status indicator near the title shows when the draft is **saving** or **saved**. Drafts persist server-side via `GET`/`PUT`/`DELETE /api/ril-drafts/:monthKey`, so they follow you across devices. Use **Reset from timesheets** to discard the saved draft and regenerate the month from the current time entries. Automatically marked holiday rows stay highlighted but are editable; weekend rows are highlighted for quick scanning.
 
@@ -60,7 +60,11 @@ On their first sign-in, users who can view RIL receive a **Tip** notification re
 
 In the statement, **Notes** and **Location** use the option lists configured by administrators in RIL global settings. **Code** can be selected from `TR` business trip and `SD` hardship office.
 
-Before export, every valid weekday and every worked overtime row must have **Start**, **End**, and **Location** filled in. The **Export Excel** button creates a one-sheet `.xlsx` workbook named **Prospetto Presenze** with the RIL columns: Giorno, Entrata, Uscita, Ore, PICAP, Reperib. Telef., Note, Trasferta, Cod, and Commessa. The sheet shows **Dipendente** (employee), **Società** (company), and **MESE** (month) at the top, followed by the day grid and, at the bottom, the code legend (P, P2, M, F, TR, SD) and the monthly totals: **Giorni Lavorati**, **Ore Extra**, **Totale Ore**, **Totale PICAP**, and **Pausa Pranzo**.
+For partial leave, select `P2` under **Notes** and enter your actual working hours and **Location**. For example, working from **09:00** to **13:00** adds one worked day and four hours to the summary and Excel export. The draft keeps those details when you reopen the month.
+
+Before exporting, fill in **Start**, **End**, and **Location** for each regular weekday, including days with `P2`, and for any weekend or holiday you worked. On a regular weekday, full-day absence notes such as `P` (vacation) or `M` (sick leave) clear and disable these fields until you change the note.
+
+The **Export Excel** button creates a one-sheet `.xlsx` workbook named **Prospetto Presenze** with the RIL columns: Giorno, Entrata, Uscita, Ore, PICAP, Reperib. Telef., Note, Trasferta, Cod, and Commessa. The sheet shows **Dipendente** (employee), **Società** (company), and **MESE** (month) at the top, followed by the day grid and, at the bottom, the code legend (P, P2, M, F, TR, SD) and the monthly totals: **Giorni Lavorati**, **Ore Extra**, **Totale Ore**, **Totale PICAP**, and **Pausa Pranzo**.
 
 ## Recurring tasks
 

@@ -407,16 +407,17 @@ export const generateRilRows = ({
 export const isRequiredRilWorkday = (row: RilRow): boolean =>
   Boolean(row.date && ((row.isWorkday && !row.isHoliday) || row.worked));
 
-export const isRilAbsenceRow = (row: RilRow): boolean =>
-  Boolean(row.date && row.isWorkday && !row.isHoliday && row.notes.trim().length > 0);
+// P2 is partial leave in the RIL form. Other weekday notes mark a full-day absence.
+export const isRilAbsenceRow = (row: RilRow): boolean => {
+  const note = row.notes.trim();
+  return Boolean(row.date && row.isWorkday && !row.isHoliday && note && note !== 'P2');
+};
 
 // Only dated rows are persisted. Non-month placeholders are read-only and never carry a draft.
 const isDraftableRilRow = (row: RilRow): boolean => Boolean(row.date);
 
-// Re-derive hours/PICAP/worked (and clear time fields for absence rows) after applying stored
-// editable fields. Mirrors the per-field logic in RilView's updateRow so a hydrated draft matches
-// what live editing would have produced.
-const recomputeRilRow = (row: RilRow, lunchBreakMinutes: number): RilRow => {
+// Use the same attendance rules when editing a shift and restoring its draft.
+export const recomputeRilRow = (row: RilRow, lunchBreakMinutes: number): RilRow => {
   if (isRilAbsenceRow(row)) {
     return {
       ...row,
