@@ -464,9 +464,9 @@ export default function InventoryView({ view, permissions, currency }: Props) {
             {services && (
               <h2 className="text-sm font-medium text-muted-foreground">{t('costs')}</h2>
             )}
-            <Card className="grid grid-cols-2 gap-3 px-4 py-3 md:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 lg:grid-cols-4">
               {metrics.map(({ key, value, icon: Icon }) => (
-                <div key={key} className="flex min-w-0 items-center gap-2">
+                <Card key={key} className="min-w-0 flex-row items-center gap-2 px-4 py-3">
                   <Icon
                     aria-hidden="true"
                     className="size-4 shrink-0 text-muted-foreground sm:size-5"
@@ -477,9 +477,9 @@ export default function InventoryView({ view, permissions, currency }: Props) {
                       <TextValue value={String(value)} />
                     </p>
                   </div>
-                </div>
+                </Card>
               ))}
-            </Card>
+            </div>
           </div>
           <StandardTable<Item>
             persistenceKey={view}
