@@ -460,26 +460,25 @@ export default function InventoryView({ view, permissions, currency }: Props) {
         <p>{t('common:states.loading')}</p>
       ) : (
         <>
-          <div className="space-y-2">
-            {services && (
-              <h2 className="text-sm font-medium text-muted-foreground">{t('costs')}</h2>
-            )}
-            <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 lg:grid-cols-4">
-              {metrics.map(({ key, value, icon: Icon }) => (
-                <Card key={key} className="min-w-0 flex-row items-center gap-2 px-4 py-3">
-                  <Icon
-                    aria-hidden="true"
-                    className="size-4 shrink-0 text-muted-foreground sm:size-5"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-xs text-muted-foreground">{t(key)}</p>
-                    <p className="truncate text-base font-semibold tabular-nums sm:text-lg">
-                      <TextValue value={String(value)} />
-                    </p>
-                  </div>
-                </Card>
-              ))}
-            </div>
+          <div
+            role={services ? 'group' : undefined}
+            aria-label={services ? t('costs') : undefined}
+            className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 lg:grid-cols-4"
+          >
+            {metrics.map(({ key, value, icon: Icon }) => (
+              <Card key={key} className="min-w-0 flex-row items-center gap-2 px-4 py-3">
+                <Icon
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-muted-foreground sm:size-5"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs text-muted-foreground">{t(key)}</p>
+                  <p className="truncate text-base font-semibold tabular-nums sm:text-lg">
+                    <TextValue value={String(value)} />
+                  </p>
+                </div>
+              </Card>
+            ))}
           </div>
           <StandardTable<Item>
             persistenceKey={view}
