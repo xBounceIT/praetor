@@ -29,6 +29,14 @@ export type Asset = RecordIdentity &
     destination: string | null;
     effectiveOn: string;
   };
+export type OwnAsset = Pick<
+  Asset,
+  'id' | 'code' | 'type' | 'brand' | 'model' | 'serial' | 'effectiveOn' | 'warrantyUntil'
+> & { typeName: string };
+export type OwnInventory = {
+  assets: OwnAsset[];
+  flags: Pick<CatalogOption, 'id' | 'name' | 'active'>[];
+};
 export type Subscription = RecordIdentity &
   Purchase & {
     product: string;
@@ -64,6 +72,20 @@ function save(path: string, { id, version, ...data }: Asset | Subscription | Cat
 }
 
 export const inventoryApi = {
+  async ownAssets(signal: AbortSignal): Promise<OwnInventory> {
+    const assets: OwnAsset[] = [];
+    let offset = 0;
+    // StandardTable filters and paginates the whole set of personal assignments.
+    for (;;) {
+      const page = await fetchApi<OwnInventory & { nextOffset: number | null }>(
+        '/inventory/me/assets?offset=' + offset,
+        { signal },
+      );
+      assets.push(...page.assets);
+      if (page.nextOffset === null) return { assets, flags: page.flags };
+      offset = page.nextOffset;
+    }
+  },
   assets: (signal?: AbortSignal) => fetchApi<AssetDirectory>('/inventory/assets', { signal }),
   subscriptions: (signal?: AbortSignal) =>
     fetchApi<Subscription[]>('/inventory/subscriptions', { signal }),

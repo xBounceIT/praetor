@@ -64,6 +64,12 @@ describe('internal inventory', () => {
     });
   });
   test('keeps subscription access separate from both equipment views', () => {
+    const personal = ['inventory.own_assets.view'];
+    expect(hasViewAccess(personal, 'inventory/personal')).toBe(true);
+    expect(hasViewAccess(personal, 'inventory/internal')).toBe(false);
+    expect(hasViewAccess(personal, 'inventory/subscriptions')).toBe(false);
+    expect(hasViewAccess([], 'inventory/personal')).toBe(false);
+    expect(hasViewAccess(['inventory.catalog.update'], 'inventory/personal')).toBe(false);
     const assets = ['inventory.assets.view'];
     expect(hasViewAccess(assets, 'inventory/personal')).toBe(true);
     expect(hasViewAccess(assets, 'inventory/internal')).toBe(true);

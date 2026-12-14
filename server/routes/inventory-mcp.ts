@@ -70,16 +70,24 @@ export function registerInventoryTools(
   server: McpServer,
   { readOnly, requireUser, jsonResult, toolError, mutate }: Gateway,
 ) {
+  const view = 'inventory.assets.view';
+  const own = 'inventory.own_assets.view';
   const page = async (
     ctx: ServerContext,
     permission: string,
     args: Page,
     load: (scope: inventory.Scope, page: Page) => Promise<unknown[] | null>,
+    loadOwn?: (viewerId: string, page: Page) => Promise<unknown[]>,
   ) => {
     const user = requireUser(ctx);
-    if (!hasPermission(user.permissions, permission)) return toolError('Insufficient permissions');
     const { limit, offset } = args;
-    const rows = (await load(scopeFor(user), { limit: limit + 1, offset })) ?? [];
+    const window = { limit: limit + 1, offset };
+    let rows: unknown[];
+    if (hasPermission(user.permissions, permission))
+      rows = (await load(scopeFor(user), window)) ?? [];
+    else if (permission === view && loadOwn && hasPermission(user.permissions, own))
+      rows = await loadOwn(user.id, window);
+    else return toolError('Insufficient permissions');
     return jsonResult({
       items: rows.slice(0, limit),
       offset,
@@ -99,14 +107,13 @@ export function registerInventoryTools(
           version: current.version,
         })
       : mutate(ctx, 'POST', resource, record);
-  const view = 'inventory.assets.view';
 
   server.registerTool(
     'praetor_list_assets',
     {
       title: 'List internal assets',
       description:
-        'Search visible equipment by code, model, brand, serial or destination. Type is a catalog ID. Set available=true for unassigned personal assets or false for assigned assets.',
+        'Personal access returns current assignments only, without purchase data. Search visible equipment by code, model, brand, serial or destination. Type is a catalog ID. Set available=true for unassigned personal assets or false for assigned assets.',
       annotations: read,
       inputSchema: z.strictObject({
         ...filters,
@@ -118,21 +125,34 @@ export function registerInventoryTools(
       }),
     },
     async (args, ctx) =>
-      page(ctx, view, args, (scope, p) => inventory.findAssets(scope, { ...args, ...p })),
+      page(
+        ctx,
+        view,
+        args,
+        (scope, p) => inventory.findAssets(scope, { ...args, ...p }),
+        (viewerId, p) => inventory.ownAssets(viewerId, { ...args, ...p }),
+      ),
   );
 
   server.registerTool(
     'praetor_get_asset',
     {
       title: 'Get internal asset',
-      description: 'Get one visible asset with its current version and placement.',
+      description:
+        'Get one visible asset. Personal access omits version, people and purchase data.',
       annotations: read,
       inputSchema: z.strictObject({ id }),
     },
     async ({ id }, ctx) => {
       const user = requireUser(ctx);
-      if (!hasPermission(user.permissions, view)) return toolError('Insufficient permissions');
-      const [asset] = await inventory.findAssets(scopeFor(user), { id, offset: 0, limit: 1 });
+      const filter = { id, offset: 0, limit: 1 };
+      const results = hasPermission(user.permissions, view)
+        ? await inventory.findAssets(scopeFor(user), filter)
+        : hasPermission(user.permissions, own)
+          ? await inventory.ownAssets(user.id, filter)
+          : null;
+      if (!results) return toolError('Insufficient permissions');
+      const [asset] = results;
       return asset ? jsonResult({ asset }) : toolError('Asset not found');
     },
   );
@@ -258,7 +278,7 @@ export function registerInventoryTools(
     {
       title: 'Inventory directory',
       description:
-        'Find visible people and their selected flag IDs or list editable types, flags and transfer recipients, including inactive entries.',
+        'Find visible people and their selected flag IDs or list editable types, flags and transfer recipients, including inactive entries. Personal access supports only kind=flag and returns selected flags.',
       annotations: read,
       inputSchema: z.strictObject({
         ...search,
@@ -266,10 +286,17 @@ export function registerInventoryTools(
       }),
     },
     async (args, ctx) =>
-      page(ctx, view, args, async (scope, p) =>
-        args.kind === 'people'
-          ? inventory.listPeople(scope, { ...args, ...p })
-          : inventory.listOptions({ ...args, ...p }),
+      page(
+        ctx,
+        view,
+        args,
+        async (scope, p) =>
+          args.kind === 'people'
+            ? inventory.listPeople(scope, { ...args, ...p })
+            : inventory.listOptions({ ...args, ...p }),
+        args.kind === 'flag'
+          ? (viewerId, p) => inventory.ownFlags(viewerId, { ...args, ...p })
+          : undefined,
       ),
   );
 

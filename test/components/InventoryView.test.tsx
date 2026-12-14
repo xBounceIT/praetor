@@ -94,3 +94,106 @@ test('the default subscription filter can be cleared without changing active cos
     request.mockRestore();
   }
 });
+
+test('personal access loads just current assignments and selected flags, even with unrelated write permissions', async () => {
+  localStorage.setItem(
+    'praetor_table_filters_inventory_own',
+    JSON.stringify({ code: ['OTHER-DEVICE'] }),
+  );
+  const request = spyOn(inventoryApi, 'ownAssets').mockResolvedValue({
+    assets: [
+      {
+        id: 'a',
+        code: 'MY-PC',
+        type: 'pc',
+        typeName: 'PC',
+        model: 'Orbit',
+        brand: null,
+        serial: null,
+        effectiveOn: '2026-05-15',
+        warrantyUntil: null,
+      },
+    ],
+    flags: [
+      { id: 'f', name: 'Access', active: true },
+      { id: 'old', name: 'Archive', active: false },
+    ],
+  });
+  const register = spyOn(inventoryApi, 'assets').mockResolvedValue({
+    assets: [],
+    catalog: [],
+    people: [],
+  });
+  try {
+    render(
+      <InventoryView
+        view="inventory/personal"
+        permissions={[
+          'inventory.own_assets.view',
+          'inventory.assets.create',
+          'inventory.assets.update',
+          'inventory.catalog.update',
+        ]}
+        currency="EUR"
+      />,
+    );
+    await screen.findByText('MY-PC');
+    expect(screen.getByText('Access')).toBeTruthy();
+    expect(screen.getByText('Archive · inactiveOption')).toBeTruthy();
+    for (const key of [
+      'newAsset',
+      'flags',
+      'configuration',
+      'history',
+      'edit',
+      'amount',
+      'assignee',
+      'assetsCount',
+    ]) {
+      expect(screen.queryByText(key)).toBeNull();
+    }
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(register).not.toHaveBeenCalled();
+    request.mockResolvedValue({ assets: [], flags: [{ id: 'f', name: 'Access', active: true }] });
+    fireEvent.focus(window);
+    await screen.findByText('Access');
+    expect(screen.queryByText('MY-PC')).toBeNull();
+    expect(screen.queryByText(/Archive/)).toBeNull();
+  } finally {
+    request.mockRestore();
+    register.mockRestore();
+  }
+});
+
+test('a manager sees a single configuration menu and the two direct actions', async () => {
+  const directory = spyOn(inventoryApi, 'assets').mockResolvedValue({
+    assets: [],
+    catalog: [],
+    people: [],
+  });
+  try {
+    render(
+      <InventoryView
+        view="inventory/personal"
+        permissions={[
+          'inventory.own_assets.view',
+          'inventory.assets.view',
+          'inventory.catalog.update',
+          'inventory.assets.create',
+        ]}
+        currency="EUR"
+      />,
+    );
+    const user = userEvent.setup();
+    const menu = await screen.findByRole('button', { name: 'configuration' });
+    for (const name of ['flags', 'newAsset'])
+      expect(screen.getByRole('button', { name })).toBeTruthy();
+    expect(screen.queryByText('manageFlags')).toBeNull();
+    await user.click(menu);
+    for (const name of ['manageTypes', 'manageFlags'])
+      expect(screen.getByRole('menuitem', { name })).toBeTruthy();
+    expect(screen.queryByText('recipients')).toBeNull();
+  } finally {
+    directory.mockRestore();
+  }
+});

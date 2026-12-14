@@ -91,6 +91,7 @@
     },
     "notifications": "Notifications",
     "inventory": {
+      "own_assets": "Own assigned assets and personal flags only",
       "assets": "Assets and user flags",
       "catalog": "Flag and recipient catalog",
       "subscriptions": "Subscriptions"

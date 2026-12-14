@@ -72,8 +72,8 @@
   "by": "Recorded by {{name}} on {{date}}",
   "initial": "Added",
   "person": "User",
-  "flags": "User flags",
-  "manageFlags": "Configure flags",
+  "flags": "Flags by user",
+  "manageFlags": "Flag catalog",
   "manageRecipients": "Configure recipients",
   "flagHelp": "Flags belong to the user and are independent of subscriptions.",
   "noFlags": "No flags configured.",
@@ -97,8 +97,12 @@
   "outdated": "Expired warranties",
   "actions": "Actions",
   "access": "Assignment",
-  "manageTypes": "Configure types",
-  "types": "Types",
+  "manageTypes": "Asset types",
   "flagColumn": "Flags",
-  "alerts": "Alerts"
+  "alerts": "Alerts",
+  "configuration": "Configuration",
+  "ownAssets": "My assets",
+  "myFlags": "My flags",
+  "noAssignedFlags": "No flags assigned",
+  "assignedOn": "Assigned on"
 }

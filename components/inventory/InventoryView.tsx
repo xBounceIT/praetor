@@ -8,6 +8,8 @@ import {
   CalendarRange,
   CalendarSync,
   ChevronDown,
+  Shapes,
+  Building2,
   Clock3,
   Eye,
   History,
@@ -30,7 +32,7 @@ import {
 import { formatDateOnlyForLocale } from '@/utils/date';
 import { expiryBucket, subscriptionCosts, newItem } from '@/utils/inventory';
 import { formatDecimal } from '@/utils/numbers';
-import { hasPermission } from '@/utils/permissions';
+import { hasPermission, hasViewAccess } from '@/utils/permissions';
 import HeaderAddButton from '../shared/HeaderAddButton';
 import { PageHeader } from '../shared/PageHeader';
 import StandardTable, { type Column } from '../shared/StandardTable';
@@ -43,9 +45,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
-import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { CatalogDialog, FlagsDialog, HistoryDialog } from './InventoryDialogs';
 import InventoryEditor from './InventoryEditor';
+import OwnAssetsView from './OwnAssetsView';
+import TextValue from './TextValue';
 
 type Props = { view: InventoryPage; permissions: string[]; currency: string };
 type Item = Asset | Subscription;
@@ -64,28 +67,17 @@ const costIcons = {
   annual: CalendarSync,
 };
 
-// Keep the complete value available to keyboard and touch users even when the column is narrow.
-function TextValue({ value }: { value: string | null }) {
-  if (!value) return '—';
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          className="block h-auto max-w-full truncate p-0 text-left text-[length:inherit] font-[inherit]"
-          title={value}
-        >
-          {value}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="max-w-[calc(100vw-2rem)] text-sm wrap-anywhere" align="start">
-        {value}
-      </PopoverContent>
-    </Popover>
-  );
+export default function InventoryView(props: Props) {
+  if (!hasViewAccess(props.permissions, props.view)) return null;
+  if (
+    props.view === 'inventory/personal' &&
+    !hasPermission(props.permissions, 'inventory.assets.view')
+  )
+    return <OwnAssetsView />;
+  return <InventoryRegister {...props} />;
 }
 
-export default function InventoryView({ view, permissions, currency }: Props) {
+function InventoryRegister({ view, permissions, currency }: Props) {
   const { t, i18n } = useTranslation('inventory');
   const mobile = useIsMobile();
   const personal = view === 'inventory/personal';
@@ -382,60 +374,52 @@ export default function InventoryView({ view, permissions, currency }: Props) {
           icon: AlertTriangle,
         },
       ];
-  const tools = [];
-  if (!services && !failed && !loading) {
-    if (personal)
-      tools.push({
-        label: t('flags'),
-        icon: Tags,
-        run: () => showFlags(directory.people[0]?.id ?? ''),
-      });
-    if (canManage)
-      tools.push(
-        {
-          label: t('types'),
-          icon: Settings2,
-          run: () => setDialog({ kind: 'catalog', option: 'type' }),
-        },
-        {
-          label: t(personal ? 'manageFlags' : 'recipients'),
-          icon: Settings2,
-          run: () => setDialog({ kind: 'catalog', option: personal ? 'flag' : 'recipient' }),
-        },
-      );
-  }
+  const showTools = !services && !failed && !loading;
   const tableLabel = t(services ? 'services' : personal ? 'assignable' : 'stock');
   return (
     <section className="min-w-0 space-y-4">
       <PageHeader
         title={t(services ? 'subscriptions' : personal ? 'personal' : 'internal')}
         primaryAction={
-          (tools.length > 0 || canCreate) && (
+          ((showTools && (personal || canManage)) || canCreate) && (
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-              {mobile && tools.length > 1 ? (
+              {showTools && personal && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  title={t('flags')}
+                  onClick={() => showFlags(directory.people[0]?.id ?? '')}
+                >
+                  <Tags />
+                  <span className="max-[380px]:sr-only">{t('flags')}</span>
+                </Button>
+              )}
+              {showTools && canManage && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="sm">
-                      {t('actions')}
-                      <ChevronDown />
+                    <Button variant="outline" size="sm" title={t('configuration')}>
+                      <Settings2 />
+                      <span className="max-sm:sr-only">{t('configuration')}</span>
+                      <ChevronDown className="max-sm:hidden" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start">
-                    {tools.map(({ label, icon: Icon, run }) => (
-                      <DropdownMenuItem key={label} onSelect={run}>
-                        <Icon />
-                        {label}
-                      </DropdownMenuItem>
-                    ))}
+                    <DropdownMenuItem
+                      onSelect={() => setDialog({ kind: 'catalog', option: 'type' })}
+                    >
+                      <Shapes />
+                      {t('manageTypes')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() =>
+                        setDialog({ kind: 'catalog', option: personal ? 'flag' : 'recipient' })
+                      }
+                    >
+                      {personal ? <Tags /> : <Building2 />}
+                      {t(personal ? 'manageFlags' : 'recipients')}
+                    </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-              ) : (
-                tools.map(({ label, icon: Icon, run }) => (
-                  <Button key={label} variant="outline" size="sm" onClick={run}>
-                    <Icon />
-                    {label}
-                  </Button>
-                ))
               )}
               {canCreate && (
                 <HeaderAddButton

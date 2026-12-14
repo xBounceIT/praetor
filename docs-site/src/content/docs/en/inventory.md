@@ -3,23 +3,23 @@ title: Inventory
 description: Track assignments, transfers, user flags, warranties and subscription costs.
 ---
 
-Use the column header filters to search and select values across all pages. **Alerts** groups warranty and subscription dates by urgency. The **Flags** column opens all selections for that person. On small screens, scroll horizontally within the table and use **Actions** to manage catalogs. Tap a shortened text value or activate it using the keyboard to read it in full.
+Use the column header filters to search and select values across all pages. **Alerts** groups warranty and subscription dates by urgency. The **Flags** column opens all selections for that person. On small screens, scroll horizontally within the table and use **Configuration** (settings icon) to manage catalogs. Tap a shortened text value or activate it using the keyboard to read it in full.
 
 ## User assets
 
-Open **Inventory → User assets** and select **New asset**. Enter a unique asset ID. PCs, phones, SIMs, monitors and Office licenses share one register. Use **Types** to add more categories. Search by ID, model or serial number and filter by type, assignee or warranty date.
+Open **Inventory → User assets** and select **New asset**. Enter a unique asset ID. PCs, phones, SIMs, monitors and Office licenses share one register. Use **Configuration → Asset types** to add more categories. Search by ID, model or serial number and filter by type, assignee or warranty date.
 
 Select an enabled Praetor account in your scope or leave the asset **Available**. To issue, reassign or return equipment, edit the assignee, check the effective date and save. **History** shows the previous and new placement, effective date and person who recorded the change. Names outside your scope are hidden. Removing an account automatically releases its equipment.
 
 Record whether a computer includes OS and Office licenses. To track an assigned Office license individually, register it as an asset. Never enter product keys in notes or other fields.
 
-### User flags
+### Flags by user
 
-Use **Configure flags** to add or rename options. Open **User flags**, select a person and toggle each flag independently, even if they have no assets. You can also select a name in the table. Deactivating a catalog option preserves existing selections and locks changes until reactivation. Flags create no subscriptions or costs.
+Use **Configuration → Flag catalog** to add or rename options. Open **Flags by user**, select a person and toggle each flag independently, even if they have no assets. You can also select a name in the table. Deactivating a catalog option preserves existing selections and locks changes until reactivation. Flags create no subscriptions or costs.
 
 ## Internal assets
 
-Select **Internal use** and enter a location for shared equipment. To transfer an asset, create an organization in **Recipients**, edit the asset, choose **Transferred** and select the recipient. History preserves the name at transfer time even after renaming or deactivation.
+Select **Internal use** and enter a location for shared equipment. To transfer an asset, create an organization in **Configuration → Recipients**, edit the asset, choose **Transferred** and select the recipient. History preserves the name at transfer time even after renaming or deactivation.
 
 Change an asset’s placement to move it between views while keeping its ID and history. No customer, project or placeholder user is required.
 
@@ -33,7 +33,17 @@ The initial list shows active subscriptions. Totals include known costs for all 
 
 Manager and Top Manager receive the initial permissions. Use **Administration → Roles** to grant separate read, create and update access for assets and subscriptions. Updating assets also allows user flag changes. Managing types, recipients and flag definitions requires catalog update and asset read access. People follow the existing user directory scope.
 
+### Read-only personal access
+
+In **Administration → Roles → Edit permissions → Inventory**, grant only view access to **Own assigned assets and personal flags only** (`inventory.own_assets.view`). Assign the role to the intended accounts. Existing roles do not receive this permission automatically. Check the active session role or the role associated with the token. If it also includes `inventory.assets.view`, the management view takes precedence. Subscription access is independent.
+
+With personal access only, open **Inventory → My assets** for your selected flags and current assignments. Inactive flags remain marked. This page excludes other people, available stock, history, notes, purchases and costs. Reassigned equipment moves to its new holder. Returning to the window also refreshes the page.
+
+Use `GET /api/inventory/me/assets` and `GET /api/inventory/me/assets/{id}`. The list includes selected flags even without equipment and returns up to 50 assets per page. Pass `nextOffset` as `offset` to continue. The authenticated session or token determines the account. A user filter can only narrow the result.
+
 ## Inventory through MCP
+
+With personal access only, use `praetor_list_assets` and `praetor_get_asset` for your equipment and `praetor_inventory_directory` with `kind: "flag"` for your flags. These limits also apply to full-scope tokens. History, other directories and changes require management permissions.
 
 Tools at `/api/mcp` use the current permissions of the role bound to the token and the same visibility rules as the UI. A read-only token permits queries only. Purchase amounts follow read access to the relevant register. The directory excludes salaries and hourly costs.
 

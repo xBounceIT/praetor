@@ -248,7 +248,13 @@ const useSidebarNavigation = (
         name: t('modules.inventory'),
         icon: MonitorSmartphone,
         routes: [
-          { view: 'inventory/personal', label: t('routes.personal'), icon: MonitorSmartphone },
+          {
+            view: 'inventory/personal',
+            label: hasPermission(permissions, 'inventory.assets.view')
+              ? t('routes.personal')
+              : t('routes.ownAssets'),
+            icon: MonitorSmartphone,
+          },
           { view: 'inventory/internal', label: t('routes.internal'), icon: Server },
           { view: 'inventory/subscriptions', label: t('routes.subscriptions'), icon: BadgeCheck },
         ],

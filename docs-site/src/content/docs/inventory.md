@@ -3,23 +3,23 @@ title: Inventario
 description: Assegnazioni, cessioni, flag personali, garanzie e costi delle sottoscrizioni.
 ---
 
-Usa i filtri nelle intestazioni della tabella per cercare e selezionare i valori su tutte le pagine. **Avvisi** raggruppa le scadenze di garanzie e sottoscrizioni. La colonna **Flag** apre tutte le selezioni della persona. Sui piccoli schermi scorri orizzontalmente nella tabella e apri **Azioni** per i cataloghi. Tocca un testo abbreviato o selezionalo con la tastiera per leggerlo per intero.
+Usa i filtri nelle intestazioni della tabella per cercare e selezionare i valori su tutte le pagine. **Avvisi** raggruppa le scadenze di garanzie e sottoscrizioni. La colonna **Flag** apre tutte le selezioni della persona. Sui piccoli schermi scorri orizzontalmente nella tabella e apri **Configurazione** (icona delle impostazioni) per i cataloghi. Tocca un testo abbreviato o selezionalo con la tastiera per leggerlo per intero.
 
 ## Asset utenti
 
-Da **Inventario → Asset utenti** scegli **Nuovo asset** e assegna un ID univoco. PC, telefoni, SIM, monitor e licenze Office sono tipi dello stesso registro. Con **Tipi** puoi aggiungerne altri. Per ritrovare una dotazione cerca ID, modello o seriale oppure filtra per tipo, assegnatario e fine garanzia.
+Da **Inventario → Asset utenti** scegli **Nuovo asset** e assegna un ID univoco. PC, telefoni, SIM, monitor e licenze Office sono tipi dello stesso registro. Con **Configurazione → Tipi di asset** puoi aggiungerne altri. Per ritrovare una dotazione cerca ID, modello o seriale oppure filtra per tipo, assegnatario e fine garanzia.
 
 Seleziona un account Praetor abilitato tra quelli visibili o lascia **Disponibile**. Per consegnare, riassegnare o ritirare il bene, modifica l’assegnatario, verifica la data del movimento e salva. **Storico** riporta il passaggio precedente e quello nuovo, la data effettiva e chi lo ha registrato. Se un utente esce dal tuo ambito, il suo nome rimane nascosto. L’eliminazione di un account libera automaticamente le dotazioni.
 
 Puoi annotare le licenze SO e Office fornite con un computer. Per seguire singolarmente una licenza Office assegnata, registrala come asset. Non inserire chiavi di prodotto nelle note o negli altri campi.
 
-### Flag utenti
+### Flag per utente
 
-Usa **Configura flag** per creare o rinominare le voci. Da **Flag utenti** scegli una persona e attiva o disattiva ogni voce separatamente, anche senza asset assegnati. Puoi anche selezionare il nome nell’elenco. Disattivare una voce del catalogo blocca le modifiche e conserva le selezioni esistenti fino alla riattivazione. Un flag non genera una sottoscrizione o un costo.
+Usa **Configurazione → Catalogo flag** per creare o rinominare le voci. Da **Flag per utente** scegli una persona e attiva o disattiva ogni voce separatamente, anche senza asset assegnati. Puoi anche selezionare il nome nell’elenco. Disattivare una voce del catalogo blocca le modifiche e conserva le selezioni esistenti fino alla riattivazione. Un flag non genera una sottoscrizione o un costo.
 
 ## Asset interni
 
-Scegli **Uso interno** e compila l’ubicazione per un apparato condiviso. Per la cessione, crea un destinatario da **Destinatari**, modifica il bene, scegli **Ceduto** e seleziona l’organizzazione. Lo storico conserva il nome al momento della cessione anche dopo una rinomina o disattivazione.
+Scegli **Uso interno** e compila l’ubicazione per un apparato condiviso. Per la cessione, crea un destinatario da **Configurazione → Destinatari**, modifica il bene, scegli **Ceduto** e seleziona l’organizzazione. Lo storico conserva il nome al momento della cessione anche dopo una rinomina o disattivazione.
 
 Puoi passare da una vista all’altra cambiando la destinazione dello stesso asset. ID e storico restano invariati. Non occorrono clienti, commesse o utenti fittizi.
 
@@ -33,7 +33,17 @@ La vista mostra inizialmente le sottoscrizioni attive. I totali includono gli im
 
 I ruoli Manager e Top Manager ricevono i permessi iniziali. In **Amministrazione → Ruoli** puoi distinguere lettura, creazione e modifica di asset e sottoscrizioni. La modifica degli asset abilita anche i flag personali. La gestione di tipi, destinatari e definizioni dei flag richiede l’aggiornamento del catalogo e la lettura degli asset. La visibilità delle persone segue quella della rubrica utenti.
 
+### Accesso personale in sola lettura
+
+In **Amministrazione → Ruoli → Modifica permessi → Inventario** abilita la sola lettura di **Solo asset assegnati a sé e flag personali** (`inventory.own_assets.view`). Assegna il ruolo agli interessati. Il permesso è facoltativo e non viene aggiunto automaticamente ai ruoli. Verifica il ruolo attivo nella sessione o associato al token. Se include anche la lettura di **Asset e flag utenti** (`inventory.assets.view`), mantiene la visualizzazione gestionale. Le sottoscrizioni hanno permessi separati.
+
+Con il solo accesso personale apri **Inventario → I miei asset** per leggere i tuoi flag e le dotazioni attualmente assegnate. I flag disattivati rimangono contrassegnati. La pagina non mostra altre persone, disponibilità, storico, note, acquisti o costi. Dopo una riassegnazione il bene passa al nuovo assegnatario. La pagina si aggiorna anche quando torni alla finestra.
+
+Le API dedicate sono `GET /api/inventory/me/assets` e `GET /api/inventory/me/assets/{id}`. La lista include i flag assegnati, anche senza asset, e restituisce fino a 50 beni per pagina. Usa `nextOffset` come `offset` per continuare. L’identità proviene dalla sessione o dal token. Un filtro per persona può solo restringere il risultato.
+
 ## Inventario via MCP
+
+Con il solo accesso personale usa `praetor_list_assets` e `praetor_get_asset` per le tue dotazioni e `praetor_inventory_directory` con `kind: "flag"` per i tuoi flag. Anche un token con accesso completo rispetta questi limiti. Storico, altri cataloghi e modifiche richiedono i permessi gestionali.
 
 Gli strumenti su `/api/mcp` usano il ruolo corrente associato al token e gli stessi permessi e limiti di visibilità della UI. Un token in sola lettura consente solo consultazioni. Gli importi d’acquisto seguono il permesso di lettura del relativo registro. La rubrica non espone retribuzioni o costi orari.
 

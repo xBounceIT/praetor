@@ -50,6 +50,7 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   { id: 'catalog.internal_listing', actions: CRUD, module: 'catalog' },
 
   // Inventory
+  { id: 'inventory.own_assets', actions: VIEW_ONLY, module: 'inventory' },
   { id: 'inventory.assets', actions: ['view', 'create', 'update'], module: 'inventory' },
   { id: 'inventory.catalog', actions: ['update'], module: 'inventory' },
   { id: 'inventory.subscriptions', actions: ['view', 'create', 'update'], module: 'inventory' },
@@ -224,7 +225,9 @@ const VIEW_PERMISSION_OPTIONS: Record<View, Permission[]> = Object.fromEntries(
       PermissionResource,
       PermissionAction,
     ];
-    return [view, equivalentPermissionsFor(resource, action)];
+    const options = equivalentPermissionsFor(resource, action);
+    if (view === 'inventory/personal') options.push('inventory.own_assets.view');
+    return [view, options];
   }),
 ) as Record<View, Permission[]>;
 

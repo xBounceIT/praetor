@@ -73,35 +73,35 @@ type AssetSearch = Search & {
   available?: boolean;
   recipientId?: string;
 };
+const assetFilters = (filter?: AssetSearch) =>
+  and(
+    filter?.id ? eq(assets.id, filter.id) : undefined,
+    filter?.type ? eq(assets.type, filter.type) : undefined,
+    filter?.placement ? eq(assets.placement, filter.placement) : undefined,
+    filter?.userId ? eq(assets.userId, filter.userId) : undefined,
+    filter?.recipientId ? eq(assets.recipientId, filter.recipientId) : undefined,
+    filter?.available === undefined
+      ? undefined
+      : and(
+          eq(assets.placement, 'personal'),
+          filter.available ? isNull(assets.userId) : isNotNull(assets.userId),
+        ),
+    matches(
+      filter?.search,
+      assets.code,
+      assets.model,
+      assets.brand,
+      assets.serial,
+      assets.destination,
+    ),
+    expiryFilter(assets.warrantyUntil, filter?.expiry),
+  );
+
 export async function findAssets(scope: Scope, filter?: AssetSearch, exec: DbExecutor = db) {
   const query = exec
     .select()
     .from(assets)
-    .where(
-      and(
-        visibleAsset(scope),
-        filter?.id ? eq(assets.id, filter.id) : undefined,
-        filter?.type ? eq(assets.type, filter.type) : undefined,
-        filter?.placement ? eq(assets.placement, filter.placement) : undefined,
-        filter?.userId ? eq(assets.userId, filter.userId) : undefined,
-        filter?.recipientId ? eq(assets.recipientId, filter.recipientId) : undefined,
-        filter?.available === undefined
-          ? undefined
-          : and(
-              eq(assets.placement, 'personal'),
-              filter.available ? isNull(assets.userId) : isNotNull(assets.userId),
-            ),
-        matches(
-          filter?.search,
-          assets.code,
-          assets.model,
-          assets.brand,
-          assets.serial,
-          assets.destination,
-        ),
-        expiryFilter(assets.warrantyUntil, filter?.expiry),
-      ),
-    )
+    .where(and(visibleAsset(scope), assetFilters(filter)))
     .orderBy(assets.code);
   const rows = await (filter ? query.limit(filter.limit).offset(filter.offset) : query);
   return rows.map(withAmount);
@@ -112,6 +112,45 @@ type DirectorySearch = Page & {
   search?: string;
   id?: string;
 };
+// A separate allowlist keeps purchases, free text, people, versions and past placements
+// out of personal responses. Caller-supplied filters can only narrow the authenticated scope.
+export function ownAssets(viewerId: string, filter: AssetSearch, exec: DbExecutor = db) {
+  return exec
+    .select({
+      id: assets.id,
+      code: assets.code,
+      type: assets.type,
+      typeName: options.name,
+      brand: assets.brand,
+      model: assets.model,
+      serial: assets.serial,
+      effectiveOn: assets.effectiveOn,
+      warrantyUntil: assets.warrantyUntil,
+    })
+    .from(assets)
+    .innerJoin(options, and(eq(options.id, assets.type), eq(options.kind, 'type')))
+    .where(and(eq(assets.placement, 'personal'), eq(assets.userId, viewerId), assetFilters(filter)))
+    .orderBy(assets.code)
+    .limit(filter.limit)
+    .offset(filter.offset);
+}
+
+export function ownFlags(viewerId: string, filter?: DirectorySearch, exec: DbExecutor = db) {
+  const query = exec
+    .select({ id: options.id, name: options.name, active: options.active })
+    .from(flags)
+    .innerJoin(options, and(eq(options.id, flags.flagId), eq(options.kind, 'flag')))
+    .where(
+      and(
+        eq(flags.userId, viewerId),
+        filter?.id ? eq(options.id, filter.id) : undefined,
+        matches(filter?.search, options.name),
+      ),
+    )
+    .orderBy(options.name, options.id);
+  return filter ? query.limit(filter.limit).offset(filter.offset) : query;
+}
+
 export function listOptions(filter?: DirectorySearch, exec: DbExecutor = db) {
   const query = exec
     .select()

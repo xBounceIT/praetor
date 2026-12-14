@@ -52,6 +52,17 @@ const asset = {
   hasOfficeLicense: { type: ['boolean', 'null'] },
   warrantyUntil: date,
 };
+const ownAsset = object({
+  id: identity.id,
+  code: asset.code,
+  type: asset.type,
+  typeName: text(100),
+  brand: asset.brand,
+  model: asset.model,
+  serial: asset.serial,
+  effectiveOn: placement.effectiveOn,
+  warrantyUntil: date,
+});
 const subscription = {
   ...purchase,
   product: text(),
@@ -133,6 +144,72 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
   fastify.addHook('onRequest', fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT));
   const viewAssets = 'inventory.assets.view';
   const viewSubscriptions = 'inventory.subscriptions.view';
+  const viewOwn = requirePermission('inventory.own_assets.view');
+  fastify.get<{ Querystring: Parameters<typeof inventoryRepo.ownAssets>[1] }>(
+    '/me/assets',
+    {
+      onRequest: [viewOwn],
+      schema: {
+        tags,
+        summary: 'Current personal assignments and selected flags of the authenticated account',
+        querystring: object(
+          {
+            id: identity.id,
+            type: asset.type,
+            userId: identity.id,
+            search: text(),
+            expiry: { type: 'string', enum: ['expired', 'soon', 'later', 'none'] },
+            limit: { type: 'integer', minimum: 1, maximum: 50, default: 50 },
+            offset: { type: 'integer', minimum: 0, maximum: 2147483647, default: 0 },
+          },
+          [],
+        ),
+        response: response(
+          object({
+            assets: array(ownAsset),
+            flags: array(object({ id: identity.id, name: option.name, active: bool })),
+            nextOffset: { type: ['integer', 'null'] },
+          }),
+        ),
+      },
+    },
+    async (request, reply) => {
+      const { viewerId } = scope(request);
+      const { limit, offset } = request.query;
+      const [rows, flags] = await Promise.all([
+        inventoryRepo.ownAssets(viewerId, { ...request.query, limit: limit + 1 }),
+        inventoryRepo.ownFlags(viewerId),
+      ]);
+      return reply.header('Cache-Control', 'private, no-store').send({
+        assets: rows.slice(0, limit),
+        flags,
+        nextOffset: rows.length > limit ? offset + limit : null,
+      });
+    },
+  );
+
+  fastify.get<{ Params: { id: string } }>(
+    '/me/assets/:id',
+    {
+      onRequest: [viewOwn],
+      schema: {
+        tags,
+        params,
+        summary: 'One current assignment of the authenticated account',
+        response: response(ownAsset),
+      },
+    },
+    async (request, reply) => {
+      const [item] = await inventoryRepo.ownAssets(scope(request).viewerId, {
+        id: request.params.id,
+        limit: 1,
+        offset: 0,
+      });
+      reply.header('Cache-Control', 'private, no-store');
+      return item ?? reply.code(404).send({ error: 'Asset not found' });
+    },
+  );
+
   fastify.get(
     '/assets',
     {

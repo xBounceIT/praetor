@@ -22,6 +22,7 @@ export type KnownPermissionResource =
   | 'sales.client_quotes'
   | 'sales.client_offers'
   | 'sales.supplier_quotes'
+  | 'inventory.own_assets'
   | 'inventory.assets'
   | 'inventory.catalog'
   | 'inventory.subscriptions'

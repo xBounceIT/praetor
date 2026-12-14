@@ -72,8 +72,8 @@
   "by": "Registrato da {{name}} il {{date}}",
   "initial": "Inserimento",
   "person": "Utente",
-  "flags": "Flag utenti",
-  "manageFlags": "Configura flag",
+  "flags": "Flag per utente",
+  "manageFlags": "Catalogo flag",
   "manageRecipients": "Configura destinatari",
   "flagHelp": "I flag appartengono all’utente e restano indipendenti dalle sottoscrizioni.",
   "noFlags": "Nessun flag configurato.",
@@ -97,8 +97,12 @@
   "outdated": "Garanzie scadute",
   "actions": "Azioni",
   "access": "Assegnazione",
-  "manageTypes": "Configura tipi",
-  "types": "Tipi",
+  "manageTypes": "Tipi di asset",
   "flagColumn": "Flag",
-  "alerts": "Avvisi"
+  "alerts": "Avvisi",
+  "configuration": "Configurazione",
+  "ownAssets": "I miei asset",
+  "myFlags": "I miei flag",
+  "noAssignedFlags": "Nessun flag assegnato",
+  "assignedOn": "Data di assegnazione"
 }

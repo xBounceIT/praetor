@@ -44,6 +44,7 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   { id: 'catalog.internal_listing', actions: CRUD },
 
   // Inventory
+  { id: 'inventory.own_assets', actions: VIEW_ONLY },
   { id: 'inventory.assets', actions: ['view', 'create', 'update'] },
   { id: 'inventory.catalog', actions: ['update'] },
   { id: 'inventory.subscriptions', actions: ['view', 'create', 'update'] },

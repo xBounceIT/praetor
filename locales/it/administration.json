@@ -91,6 +91,7 @@
     },
     "notifications": "Notifiche",
     "inventory": {
+      "own_assets": "Solo asset assegnati a sé e flag personali",
       "assets": "Asset e flag utenti",
       "catalog": "Catalogo flag e destinatari",
       "subscriptions": "Sottoscrizioni"
