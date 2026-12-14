@@ -32,6 +32,7 @@ export { projectRulesApi } from './api/projectRules';
 export { projectsApi } from './api/projects';
 export { quoteCommunicationChannelsApi } from './api/quoteCommunicationChannels';
 export { reportsApi } from './api/reports';
+export { inventoryApi } from './api/inventory';
 export { resalesApi } from './api/resales';
 export { revisionCodeTemplateApi } from './api/revisionCodeTemplate';
 export { rilDraftsApi } from './api/rilDrafts';
@@ -71,6 +72,7 @@ import { emailApi } from './api/email';
 import { employeesApi } from './api/employees';
 import { entriesApi } from './api/entries';
 import { generalSettingsApi } from './api/generalSettings';
+import { inventoryApi } from './api/inventory';
 import { invoicesApi } from './api/invoices';
 import { logsApi } from './api/logs';
 import { notificationsApi } from './api/notifications';
@@ -103,6 +105,7 @@ export default {
   employees: employeesApi,
   clients: clientsApi,
   projects: projectsApi,
+  inventory: inventoryApi,
   resales: resalesApi,
   tasks: tasksApi,
   entries: entriesApi,

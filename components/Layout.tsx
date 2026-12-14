@@ -16,6 +16,9 @@ import {
   type LucideIcon,
   Mail,
   PackageOpen,
+  MonitorSmartphone,
+  Server,
+  BadgeCheck,
   Receipt,
   Repeat,
   Settings,
@@ -85,6 +88,7 @@ const getModuleFromRoute = (route: View): string => {
   if (route.startsWith('crm/')) return 'crm';
   if (route.startsWith('sales/')) return 'sales';
   if (route.startsWith('catalog/')) return 'catalog';
+  if (route.startsWith('inventory/')) return 'inventory';
   if (route.startsWith('hr/')) return 'hr';
   if (route.startsWith('projects/')) return 'projects';
   if (route.startsWith('accounting/')) return 'accounting';
@@ -237,6 +241,16 @@ const useSidebarNavigation = (
         routes: [
           { view: 'crm/clients', label: t('routes.clients'), icon: Building },
           { view: 'crm/suppliers', label: t('routes.suppliers'), icon: Truck },
+        ],
+      },
+      {
+        id: 'inventory',
+        name: t('modules.inventory'),
+        icon: MonitorSmartphone,
+        routes: [
+          { view: 'inventory/personal', label: t('routes.personal'), icon: MonitorSmartphone },
+          { view: 'inventory/internal', label: t('routes.internal'), icon: Server },
+          { view: 'inventory/subscriptions', label: t('routes.subscriptions'), icon: BadgeCheck },
         ],
       },
       {

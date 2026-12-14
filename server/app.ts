@@ -16,6 +16,7 @@ import documentCodeTemplatesRoutes from './routes/document-code-templates.ts';
 import emailRoutes from './routes/email.ts';
 import entriesRoutes from './routes/entries.ts';
 import generalSettingsRoutes from './routes/general-settings.ts';
+import inventoryRoutes from './routes/inventory.ts';
 import invoicesRoutes from './routes/invoices.ts';
 import logsRoutes from './routes/logs.ts';
 import mcpRoutes from './routes/mcp.ts';
@@ -165,6 +166,7 @@ export const buildApp = async ({ staticRoot }: { staticRoot?: string } = {}) => 
   fastify.register(clientsRoutes, { prefix: '/api/clients' });
   fastify.register(projectsRoutes, { prefix: '/api/projects' });
   fastify.register(projectRulesRoutes, { prefix: '/api/projects' });
+  fastify.register(inventoryRoutes, { prefix: '/api/inventory' });
   fastify.register(resalesRoutes, { prefix: '/api/projects/resales' });
   fastify.register(tasksRoutes, { prefix: '/api/tasks' });
   fastify.register(entriesRoutes, { prefix: '/api/entries' });

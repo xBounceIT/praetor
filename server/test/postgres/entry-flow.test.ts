@@ -11,6 +11,10 @@ import { ensureBootstrapAdmin } from '../../db/bootstrapAdmin.ts';
 import { db, withDbTransaction } from '../../db/drizzle.ts';
 import pool from '../../db/index.ts';
 import {
+  internalAssets,
+  internalSubscriptions,
+  inventoryOptions,
+  inventoryUserFlags,
   auditLogs,
   authAccount,
   authBootstrap,
@@ -823,6 +827,195 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     );
     const audit = await db.select().from(auditLogs).where(eq(auditLogs.userId, ownerId));
     expect(audit).toContainEqual(expect.objectContaining({ action: 'user.login' }));
+  });
+
+  test('inventory enforces per-action permissions and user scope for reads, changes, flags and history', async () => {
+    const member = await signIn(ownerId);
+    const reviewer = await signIn(reviewerId);
+    const path = '/api/inventory';
+    const asset = {
+      code: prefix,
+      type: 'pc',
+      placement: 'personal',
+      effectiveOn: '2026-06-01',
+      userId: ownerId,
+    };
+    const post = (url: string, payload: object, headers = member) =>
+      request<{ id: string }>(path + url, { method: 'POST', headers, payload });
+    const put = (url: string, payload: object, headers = member) =>
+      request(path + url, { method: 'PUT', headers, payload });
+    const grants = [
+      'inventory.assets.view',
+      'inventory.assets.create',
+      'inventory.assets.update',
+      'inventory.catalog.update',
+      'inventory.subscriptions.view',
+      'inventory.subscriptions.create',
+      'inventory.subscriptions.update',
+    ];
+    const grant = async (roleId: string, permissions: string[]) =>
+      db.insert(rolePermissions).values(permissions.map((permission) => ({ roleId, permission })));
+    const list = () =>
+      request<{
+        assets: { id: string; userId: string | null }[];
+        people: { id: string; flagIds: string[] }[];
+      }>(path + '/assets', { headers: member });
+    const sub = {
+      product: prefix,
+      supplier: 'Test',
+      type: 'term',
+      billingFrequency: 'monthly',
+      active: true,
+      amount: 19.75,
+      expiresOn: '2026-07-01',
+    };
+    expect((await request(path + '/assets')).status).toBe(401);
+    expect((await list()).status).toBe(403);
+    expect((await post('/assets', asset)).status).toBe(403);
+    expect((await post('/subscriptions', sub)).status).toBe(403);
+    try {
+      await grant(memberRole, [grants[0]]);
+      expect((await list()).body.people.map((p) => p.id)).toEqual([ownerId]);
+      expect((await post('/assets', asset)).status).toBe(403);
+      expect((await post('/options', { kind: 'flag', name: prefix, active: true })).status).toBe(
+        403,
+      );
+      expect((await put('/people/' + ownerId + '/flags/example', { enabled: true })).status).toBe(
+        403,
+      );
+      await grant(memberRole, grants.slice(1, 4));
+      await grant(reviewerRole, grants);
+      expect((await request(path + '/subscriptions', { headers: member })).status).toBe(403);
+      expect((await post('/assets', { ...asset, userId: reviewerId })).status).toBe(400);
+      expect((await post('/assets', { ...asset, type: 'nonexistent' })).status).toBe(400);
+      expect((await post('/assets', { ...asset, placement: 'internal' })).status).toBe(400);
+      expect(
+        (await post('/assets', { ...asset, userId: null, placement: 'transferred' })).status,
+      ).toBe(400);
+      await db.update(users).set({ isDisabled: true }).where(eq(users.id, ownerId));
+      try {
+        expect((await post('/assets', asset, reviewer)).status).toBe(400);
+      } finally {
+        await db.update(users).set({ isDisabled: false }).where(eq(users.id, ownerId));
+      }
+      const created = await post('/assets', asset);
+      expect(created.status).toBe(201);
+      const url = '/assets/' + created.body.id;
+      expect((await post('/assets', { ...asset, code: prefix.toUpperCase() })).status).toBe(409);
+      expect((await put(url, { ...asset, userId: reviewerId, version: 1 })).status).toBe(400);
+      expect((await put(url, { ...asset, userId: reviewerId, version: 1 }, reviewer)).status).toBe(
+        200,
+      );
+      expect((await list()).body.assets.some((row) => row.id === created.body.id)).toBe(false);
+      expect((await request(path + url + '/history', { headers: member })).status).toBe(404);
+      expect((await put(url, { ...asset, version: 2 })).status).toBe(404);
+      expect((await put(url, { ...asset, userId: null, version: 2 }, reviewer)).status).toBe(200);
+      expect((await put(url, { ...asset, version: 2 })).status).toBe(409);
+      const history = await request<object[]>(path + url + '/history', { headers: member });
+      expect(history.body).toHaveLength(3);
+      expect(history.body[1]).toMatchObject({ assigned: true, userName: null, actorName: null });
+      expect(JSON.stringify(history.body)).not.toContain(reviewerId);
+      const flag = { kind: 'flag', name: prefix, active: true };
+      const {
+        body: { id: flagId },
+      } = await post('/options', flag);
+      const toggle = '/people/' + ownerId + '/flags/' + flagId;
+      expect(
+        (await put('/people/' + reviewerId + '/flags/' + flagId, { enabled: true })).status,
+      ).toBe(400);
+      expect((await put(toggle, { enabled: true })).status).toBe(200);
+      expect(
+        (
+          await put('/options/' + flagId, {
+            ...flag,
+            name: prefix + ' renamed',
+            version: 1,
+            active: false,
+          })
+        ).status,
+      ).toBe(200);
+      expect((await put(toggle, { enabled: false })).status).toBe(400);
+      expect((await list()).body.people[0].flagIds).toContain(flagId);
+      const recipient = { kind: 'recipient', name: prefix + ' original', active: true };
+      const {
+        body: { id: recipientId },
+      } = await post('/options', recipient);
+      const transfer = {
+        ...asset,
+        userId: null,
+        placement: 'transferred',
+        recipientId,
+        version: 3,
+      };
+      expect((await put(url, { ...transfer, recipientId: flagId })).status).toBe(400);
+      expect((await put(url, transfer)).status).toBe(200);
+      expect(
+        (
+          await put('/options/' + recipientId, {
+            ...recipient,
+            name: prefix + ' changed',
+            active: false,
+            version: 1,
+          })
+        ).status,
+      ).toBe(200);
+      expect((await put(url, { ...transfer, version: 4, model: 'updated' })).status).toBe(200);
+      const transferred = await request<object[]>(path + url + '/history', { headers: member });
+      expect(transferred.body).toHaveLength(4);
+      expect(transferred.body[0]).toMatchObject({
+        destination: recipient.name,
+        actorName: 'Test member',
+      });
+      expect((await post('/subscriptions', { ...sub, type: 'perpetual' }, reviewer)).status).toBe(
+        400,
+      );
+      expect((await post('/subscriptions', { ...sub, amount: 12.345 }, reviewer)).status).toBe(400);
+      expect(
+        (await post('/subscriptions', { ...sub, expiresOn: '2026-02-30' }, reviewer)).status,
+      ).toBe(400);
+      expect(
+        (
+          await post(
+            '/subscriptions',
+            { ...sub, type: 'ongoing', billingFrequency: 'one_time' },
+            reviewer,
+          )
+        ).status,
+      ).toBe(400);
+      expect((await post('/subscriptions', { ...sub, expiresOn: null }, reviewer)).status).toBe(
+        400,
+      );
+      const subscription = await post('/subscriptions', sub, reviewer);
+      expect(subscription.status).toBe(201);
+      expect(
+        (await put('/subscriptions/' + subscription.body.id, { ...sub, version: 1 })).status,
+      ).toBe(403);
+      expect((await request(path + '/subscriptions', { headers: reviewer })).body).toContainEqual(
+        expect.objectContaining(sub),
+      );
+    } finally {
+      await db.delete(internalAssets).where(eq(internalAssets.code, prefix));
+      await db.delete(internalSubscriptions).where(eq(internalSubscriptions.product, prefix));
+      await db.delete(inventoryUserFlags).where(eq(inventoryUserFlags.userId, ownerId));
+      await db
+        .delete(inventoryOptions)
+        .where(
+          inArray(inventoryOptions.name, [
+            prefix,
+            prefix + ' renamed',
+            prefix + ' original',
+            prefix + ' changed',
+          ]),
+        );
+      await db
+        .delete(rolePermissions)
+        .where(
+          and(
+            inArray(rolePermissions.roleId, [memberRole, reviewerRole]),
+            inArray(rolePermissions.permission, grants),
+          ),
+        );
+    }
   });
 
   test('lists direct project links per order according to project detail and assignment access', async () => {

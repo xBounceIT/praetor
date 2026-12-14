@@ -22,6 +22,9 @@ export type KnownPermissionResource =
   | 'sales.client_quotes'
   | 'sales.client_offers'
   | 'sales.supplier_quotes'
+  | 'inventory.assets'
+  | 'inventory.catalog'
+  | 'inventory.subscriptions'
   | 'catalog.internal_listing'
   | 'accounting.clients_orders'
   | 'accounting.clients_invoices'
@@ -1082,6 +1085,9 @@ export type View =
   | 'sales/client-offers'
   | 'sales/supplier-quotes'
   // Catalog module
+  | 'inventory/personal'
+  | 'inventory/internal'
+  | 'inventory/subscriptions'
   | 'catalog/internal-listing'
   // Accounting module
   | 'accounting/clients-orders'
@@ -1592,6 +1598,10 @@ export const AUDIT_ENTITY_TYPES = [
   'resale',
   'resale_activity',
   'resale_category',
+  'internal_asset',
+  'internal_subscription',
+  'inventory_option',
+  'inventory_flag',
   'reports_ai',
   'reports_ai_message',
   'reports_ai_session',
