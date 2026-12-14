@@ -22,6 +22,20 @@
       "when": 1796474797001,
       "tag": "0002_add_default_table_rows_per_page",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797254525068,
+      "tag": "0003_internal_inventory",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797254526273,
+      "tag": "0004_inventory_history_and_permissions",
+      "breakpoints": true
     }
   ]
 }

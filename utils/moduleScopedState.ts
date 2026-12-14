@@ -91,6 +91,7 @@ const MODULE_OWNED_KEYS: Record<string, readonly ModuleScopedStateKey[]> = {
     'clientsOrders',
   ],
   suppliers: ['suppliers', 'supplierQuotes', 'products'],
+  inventory: [],
   reports: [],
 };
 

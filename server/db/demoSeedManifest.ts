@@ -704,7 +704,14 @@ const countSeededAssignmentsWithTopManagers = (
 
 export const DEMO_LOGIN_USERS = DEMO_USERS.filter((user) => user.employeeType === 'app_user');
 
+export const DEMO_INVENTORY = {
+  internal_assets: ['dm_ast01', 'dm_ast02'],
+  internal_subscriptions: ['dm_sub01'],
+};
+
 export const DEMO_EXPECTED_COUNTS = {
+  internal_assets: DEMO_INVENTORY.internal_assets.length,
+  internal_subscriptions: DEMO_INVENTORY.internal_subscriptions.length,
   users: DEMO_USERS.length,
   user_hourly_cost_periods: DEMO_USERS.length,
   settings: DEMO_USERS.length,

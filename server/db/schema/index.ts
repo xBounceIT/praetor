@@ -8,6 +8,7 @@ export * from './customerOffers.ts';
 export * from './documentCodes.ts';
 export * from './emailConfig.ts';
 export * from './generalSettings.ts';
+export * from './inventory.ts';
 export * from './invoices.ts';
 export * from './mcpTokens.ts';
 export * from './notifications.ts';
