@@ -443,6 +443,32 @@ describe('<RilView />', () => {
     expect(downloadRilWorkbookMock).not.toHaveBeenCalled();
   });
 
+  test('requires times and transfer again when switching from full-day leave to P2', async () => {
+    api.entries.listPage.mockResolvedValue({
+      entries: entriesForAllMay2026ValidWeekdays(),
+      nextCursor: null,
+    });
+    renderRilView();
+
+    const notes = await screen.findByLabelText('ril.columns.notes 4');
+    fireEvent.click(notes);
+    fireEvent.click(screen.getByRole('option', { name: 'P - Ferie' }));
+    fireEvent.click(notes);
+    fireEvent.click(screen.getByRole('option', { name: 'P2 - Permesso' }));
+    expect(screen.getByLabelText('ril.columns.transfer 4')).not.toBeDisabled();
+    const exportButton = screen.getByRole('button', { name: /ril.exportExcel/ });
+    fireEvent.click(exportButton);
+    expect(await screen.findByText('ril.missingTimes')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('ril.columns.entrance 4'), {
+      target: { value: '09:00' },
+    });
+    fireEvent.change(screen.getByLabelText('ril.columns.exit 4'), { target: { value: '13:00' } });
+    fireEvent.click(exportButton);
+    expect(await screen.findByText('ril.missingTransfer')).toBeInTheDocument();
+    expect(downloadRilWorkbookMock).not.toHaveBeenCalled();
+  });
+
   test('allows absence-note weekdays to export without times or transfer', async () => {
     api.entries.listPage.mockResolvedValue({
       entries: entriesForAllMay2026ValidWeekdays(),
@@ -460,6 +486,9 @@ describe('<RilView />', () => {
     expect(screen.getByLabelText('ril.columns.hours 4')).toHaveTextContent('-');
     expect(screen.getByLabelText('ril.columns.picap 4')).toHaveTextContent('-');
     expect(screen.getByLabelText('ril.columns.transfer 4')).toHaveTextContent('-');
+    expect(screen.getByLabelText('ril.columns.entrance 4')).toBeDisabled();
+    expect(screen.getByLabelText('ril.columns.exit 4')).toBeDisabled();
+    expect(screen.getByLabelText('ril.columns.transfer 4')).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: /ril.exportExcel/ }));
 
@@ -589,6 +618,39 @@ describe('<RilView />', () => {
       await waitFor(() => expect(api.rilDrafts.save).toHaveBeenCalled(), { timeout: 3000 });
       expect(api.rilDrafts.save.mock.calls.at(-1)?.[3]).toEqual([4]);
       await waitFor(() => expect(screen.getByText('ril.draft.saved')).toBeInTheDocument());
+    });
+
+    test('keeps a worked shift when selecting P2 and saves the edited hours and transfer', async () => {
+      api.entries.listPage.mockResolvedValue({
+        entries: entriesForAllMay2026ValidWeekdays(),
+        nextCursor: null,
+      });
+      renderRilView();
+
+      const exit = await screen.findByLabelText('ril.columns.exit 4');
+      fireEvent.change(exit, { target: { value: '13:00' } });
+      fireEvent.click(screen.getByLabelText('ril.columns.notes 4'));
+      fireEvent.click(screen.getByRole('option', { name: 'P2 - Permesso' }));
+      expect(exit).toHaveValue('13:00');
+      expect(screen.getByLabelText('ril.columns.transfer 4')).toHaveTextContent('Remote working');
+      fireEvent.change(screen.getByLabelText('ril.columns.entrance 4'), {
+        target: { value: '08:30' },
+      });
+      fireEvent.click(screen.getByLabelText('ril.columns.transfer 4'));
+      fireEvent.click(screen.getByRole('option', { name: 'In office' }));
+
+      expect(screen.getByLabelText('ril.columns.hours 4')).toHaveTextContent('4:30');
+      expect(screen.getByLabelText('ril.summary.workedDays')).toHaveTextContent('20');
+      expect(screen.getByLabelText('ril.summary.totalHours')).toHaveTextContent('156,5');
+      expect(screen.getByLabelText('ril.summary.totalPicap')).toHaveTextContent('156,50');
+      await screen.findByText('ril.draft.saved', {}, { timeout: 3000 });
+      expect(api.rilDrafts.save.mock.calls.at(-1)?.[1]['4']).toEqual({
+        entrance: '08:30',
+        exit: '13:00',
+        notes: 'P2',
+        transfer: 'In office',
+        code: '',
+      });
     });
 
     test('autosaves editable holiday rows with changedDays', async () => {

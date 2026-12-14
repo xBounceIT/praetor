@@ -46,7 +46,7 @@ Ogni registrazione esistente occupa una propria riga. La riga "Nuova voce" in al
 
 La pagina **RIL** nel modulo Presenze genera un prospetto mensile partendo dalle registrazioni dell'utente selezionato. È disponibile agli utenti con il permesso **timesheets.ril.view**; la migrazione assegna automaticamente questo permesso ai ruoli che già avevano accesso alla vista Time Tracker. È possibile scegliere mese e anno e, per gli utenti gestiti, anche il collaboratore da consultare.
 
-Praetor recupera le registrazioni con `GET /api/entries?purpose=ril` usando i filtri inclusivi `fromDate` e `toDate` sul mese intero, quindi costruisce una bozza modificabile: le modifiche fatte nel prospetto restano locali alla pagina e all'esportazione Excel, senza aggiornare le registrazioni originali.
+Praetor recupera le registrazioni con `GET /api/entries?purpose=ril` usando i filtri inclusivi `fromDate` e `toDate` sul mese intero, quindi costruisce una bozza modificabile. Le modifiche al prospetto non aggiornano le registrazioni originali.
 
 Le modifiche vengono salvate automaticamente come bozza mensile, riferita all'utente selezionato, e ripristinate quando riapri o ricarichi la pagina, così nulla va perso al refresh. Un piccolo indicatore vicino al titolo mostra quando la bozza è in **salvataggio** o **salvata**. Le bozze sono persistite lato server tramite `GET`/`PUT`/`DELETE /api/ril-drafts/:monthKey`, quindi ti seguono tra dispositivi diversi. Usa **Ripristina dai timesheet** per scartare la bozza salvata e rigenerare il mese dalle registrazioni correnti. Le righe festive marcate automaticamente restano evidenziate ma sono modificabili; le righe del weekend sono evidenziate per riconoscerle rapidamente.
 
@@ -60,7 +60,11 @@ Al primo accesso, gli utenti che possono consultare il RIL ricevono una notifica
 
 Nel prospetto, **Note** e **Trasferta** usano le opzioni configurate dagli amministratori nelle impostazioni globali RIL. **Cod** è selezionabile tra `TR` trasferta e `SD` sede disagiata.
 
-Prima dell'esportazione, ogni giorno feriale valido e ogni riga straordinaria lavorata deve avere **Entrata**, **Uscita** e **Trasferta** compilati. Il pulsante **Esporta Excel** crea un file `.xlsx` con un solo foglio, **Prospetto Presenze**, e colonne compatibili con il modello RIL: Giorno, Entrata, Uscita, Ore, PICAP, Reperib. Telef., Note, Trasferta, Cod e Commessa. Il foglio riporta in alto **Dipendente**, **Società** e **MESE**, seguiti dalla griglia dei giorni e, in fondo, dalla legenda dei codici (P, P2, M, F, TR, SD) e dai totali del mese: **Giorni Lavorati**, **Ore Extra**, **Totale Ore**, **Totale PICAP** e **Pausa Pranzo**.
+Per un permesso parziale, seleziona `P2` in **Note** e indica gli orari effettivi e la **Trasferta**. Ad esempio, dalle **09:00** alle **13:00** il riepilogo e il file Excel contano un giorno lavorato e quattro ore. La bozza conserva questi dati anche quando riapri il mese.
+
+Prima di esportare, compila **Entrata**, **Uscita** e **Trasferta** per ogni feriale lavorativo, inclusi i giorni con `P2`, e per le ore lavorate nel weekend o nei festivi. Su un feriale, le note di assenza per l'intera giornata, come `P` (ferie) o `M` (malattia), svuotano e disabilitano questi campi finché non cambi la nota.
+
+Il pulsante **Esporta Excel** crea un file `.xlsx` con un solo foglio, **Prospetto Presenze**, e colonne compatibili con il modello RIL: Giorno, Entrata, Uscita, Ore, PICAP, Reperib. Telef., Note, Trasferta, Cod e Commessa. Il foglio riporta in alto **Dipendente**, **Società** e **MESE**, seguiti dalla griglia dei giorni e, in fondo, dalla legenda dei codici (P, P2, M, F, TR, SD) e dai totali del mese: **Giorni Lavorati**, **Ore Extra**, **Totale Ore**, **Totale PICAP** e **Pausa Pranzo**.
 
 ## Attività ricorrenti
 
