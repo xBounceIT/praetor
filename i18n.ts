@@ -72,6 +72,12 @@ const resources = {
   },
 };
 
+i18n.on('languageChanged', () => {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = i18n.resolvedLanguage ?? 'en';
+  }
+});
+
 i18n
   .use(LanguageDetector)
   .use(initReactI18next)

@@ -327,9 +327,17 @@ describe('<RilView />', () => {
 
     renderRilView();
 
-    const weekendNotesSelect = await screen.findByLabelText('ril.columns.notes 2');
-    expect(weekendNotesSelect).not.toBeDisabled();
-    expect(weekendNotesSelect.closest('tr')?.className).toContain('bg-zinc-900');
+    for (const day of [2, 3]) {
+      const notes = await screen.findByLabelText(`ril.columns.notes ${day}`);
+      expect(notes).not.toBeDisabled();
+      const row = notes.closest('tr');
+      expect(row?.className).toContain('bg-zinc-900');
+      expect(row).toHaveClass('text-zinc-100', 'has-aria-expanded:bg-zinc-900');
+      expect(row?.cells[0]).not.toHaveClass('text-muted-foreground');
+    }
+    expect(screen.getByLabelText('ril.columns.notes 4').closest('tr')?.cells[0]).toHaveClass(
+      'text-muted-foreground',
+    );
   });
 
   test('keeps non-month placeholder rows read-only', async () => {

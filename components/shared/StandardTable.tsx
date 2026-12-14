@@ -2909,6 +2909,7 @@ const useStandardTableController = <T extends object>({
             }
           >
             <SelectTrigger
+              aria-label={t('pagination.rowsPerPage')}
               size="sm"
               className={`${TABLE_CONTROL_BUTTON_CLASSNAME} w-[68px] text-foreground`}
             >

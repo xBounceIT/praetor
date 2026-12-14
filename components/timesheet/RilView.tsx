@@ -22,6 +22,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { cn } from '@/lib/utils';
 import api from '../../services/api';
 import type { GeneralSettings, RilProjectReference, TimeEntry, User } from '../../types';
 import { formatDecimal } from '../../utils/numbers';
@@ -723,7 +724,7 @@ const useRilController = ({
         : row.isHoliday
           ? 'bg-amber-50/80 text-amber-950 hover:bg-amber-50 dark:bg-amber-950/30 dark:text-amber-100'
           : row.date && !row.isWorkday
-            ? 'bg-zinc-900/85 text-zinc-100 hover:bg-zinc-900 dark:bg-zinc-900/80 dark:text-zinc-100'
+            ? 'bg-zinc-900/85 text-zinc-100 hover:bg-zinc-900 has-aria-expanded:bg-zinc-900 dark:bg-zinc-900/80 dark:text-zinc-100'
             : 'hover:bg-muted/50',
     [],
   );
@@ -944,7 +945,12 @@ const RilDataTable: React.FC<{ controller: RilController }> = ({ controller }) =
 
 const RilDataRow: React.FC<{ controller: RilController; row: RilRow }> = ({ controller, row }) => (
   <TableRow className={controller.getRowClassName(row)}>
-    <TableCell className="w-8 min-w-8 py-1 pr-1 pl-2 text-xs font-normal text-muted-foreground">
+    <TableCell
+      className={cn(
+        'w-8 min-w-8 py-1 pr-1 pl-2 text-xs font-normal',
+        row.isWorkday && 'text-muted-foreground',
+      )}
+    >
       {row.weekday || '-'}
     </TableCell>
     <TableCell className="w-8 min-w-8 py-1 pr-2 pl-1 text-right font-medium tabular-nums">

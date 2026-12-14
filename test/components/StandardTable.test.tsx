@@ -313,7 +313,7 @@ describe('<StandardTable />', () => {
     );
 
     // The rows-per-page shadcn Select trigger shows the current value (default 10).
-    const trigger = screen.getByRole('combobox');
+    const trigger = screen.getByRole('combobox', { name: 'pagination.rowsPerPage' });
     expect(trigger.textContent).toContain('10');
     expect(trigger.className).toContain('rounded-lg');
     await user.click(trigger);

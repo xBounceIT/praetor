@@ -27,6 +27,18 @@ describe('i18n configuration', () => {
     expect(detection.lookupLocalStorage ?? STORAGE_KEY).toBe(STORAGE_KEY);
   });
 
+  test('the document follows the resolved translation including locale and fallback', async () => {
+    const previous = i18n.language;
+    try {
+      await i18n.changeLanguage('it-IT');
+      expect(document.documentElement.lang).toBe('it');
+      await i18n.changeLanguage('fr-FR');
+      expect(document.documentElement.lang).toBe('en');
+    } finally {
+      await i18n.changeLanguage(previous);
+    }
+  });
+
   test('changeLanguage caches the language to localStorage', async () => {
     await i18n.changeLanguage('it');
     expect(localStorage.getItem(STORAGE_KEY)).toBe('it');
