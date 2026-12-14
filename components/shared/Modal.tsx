@@ -11,6 +11,7 @@ import { ModalThemeContext } from './ModalThemeContext';
 export interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onCloseAutoFocus?: React.ComponentProps<typeof DialogContent>['onCloseAutoFocus'];
   children: React.ReactNode | (() => React.ReactNode);
   ariaLabel?: string | null;
   zIndex?: number;
@@ -85,6 +86,7 @@ const renderWithShadcnFormPrimitives = (node: React.ReactNode): React.ReactNode 
 const Modal: React.FC<ModalProps> = ({
   isOpen,
   onClose,
+  onCloseAutoFocus,
   children,
   ariaLabel = 'Dialog',
   zIndex = 60,
@@ -195,6 +197,7 @@ const Modal: React.FC<ModalProps> = ({
             e.preventDefault();
           }
         }}
+        onCloseAutoFocus={onCloseAutoFocus}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           focusModalContent();

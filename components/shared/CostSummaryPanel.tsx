@@ -1,4 +1,7 @@
 import type React from 'react';
+import { useId } from 'react';
+import { useTranslation } from 'react-i18next';
+import { FieldLabel } from '@/components/ui/field';
 import type { DiscountType } from '../../types';
 import { formatDecimal, formatMolPercentage } from '../../utils/numbers';
 import SelectControl from './SelectControl';
@@ -62,15 +65,22 @@ const CostSummaryPanel: React.FC<CostSummaryPanelProps> = ({
   balanceDue,
   margin,
 }) => {
+  const { t } = useTranslation('common');
+  const discountId = useId();
+
   return (
     <div className="space-y-2 rounded-md border border-border bg-muted/30 p-4">
       {globalDiscount && (
         <div className="flex items-center justify-between gap-2">
-          <span className="shrink-0 text-xs font-medium text-muted-foreground">
+          <FieldLabel
+            htmlFor={discountId}
+            className="shrink-0 text-xs font-medium text-muted-foreground"
+          >
             {globalDiscount.label}
-          </span>
+          </FieldLabel>
           <div className="flex items-center gap-1">
             <ValidatedNumberInput
+              id={discountId}
               step="0.01"
               min="0"
               max={globalDiscount.type === 'percentage' ? '100' : undefined}
@@ -81,6 +91,9 @@ const CostSummaryPanel: React.FC<CostSummaryPanelProps> = ({
               className="w-20 text-center font-medium"
             />
             <SelectControl
+              id={`${discountId}-type`}
+              label={t('labels.globalDiscountType')}
+              labelClassName="sr-only"
               options={[
                 { id: 'percentage', name: '%' },
                 { id: 'currency', name: currency },
