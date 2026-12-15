@@ -438,13 +438,7 @@ describe('schema invariants', () => {
     expect([...PROJECTION_KEYS] as string[]).toEqual(expectedKeys);
   });
 
-  // The typed-non-nullable `GeneralSettings` fields can technically be null at the row
-  // layer (the schema columns are nullable in TS), so `mapRow` falls back via a private
-  // `DEFAULT_FALLBACKS` const. Those fallbacks duplicate the `.default(...)` values declared
-  // on the Drizzle schema (and, by transit, the DEFAULTs in schema.sql:693-720). This test
-  // builds a row where those columns are null and asserts mapRow's fallback values
-  // match the schema column defaults - so any drift between schema.sql, the Drizzle schema,
-  // and the repo's fallback const fails CI rather than silently shipping a wrong default.
+  // Exercise the fallback for null database values and compare it with Drizzle's defaults.
   test('mapRow defaults match the schema column defaults (drift guard)', async () => {
     const cols = getTableColumns(generalSettings);
     exec.enqueue({

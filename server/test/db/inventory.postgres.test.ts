@@ -2,41 +2,44 @@ import { describe, expect, test } from 'bun:test';
 import pg from 'pg';
 import { getPostgresTestConfig, skipPostgresTest } from '../helpers/postgresTestConfig.ts';
 
-describe.skipIf(skipPostgresTest('RUN_INVENTORY_TEST'))('inventory upgrade', () => {
-  test('grants once to existing system managers only, preserving custom roles and assignments', async () => {
+describe.skipIf(skipPostgresTest('RUN_INVENTORY_TEST'))('inventory defaults', () => {
+  test('seeds asset types and grants inventory permissions only to system managers', async () => {
     const client = new pg.Client(getPostgresTestConfig());
     await client.connect();
     try {
-      await client.query('BEGIN');
-      await client.query(`
-       CREATE TEMP TABLE roles (id text PRIMARY KEY,is_system boolean);
-       CREATE TEMP TABLE role_permissions(role_id text,permission text,PRIMARY KEY(role_id,permission));
-       INSERT INTO roles VALUES ('manager',true),('top_manager',true),('user',true),('admin',true),('custom',false);
-       INSERT INTO role_permissions VALUES ('custom','projects.manage.view'),('manager','inventory.assets.view')
-     `);
-      const migration = await Bun.file(
-        new URL('../../db/initial/0004_inventory_history_and_permissions.sql', import.meta.url),
-      ).text();
-      const grants = migration.split('--> statement-breakpoint').at(-1);
-      if (!grants) throw new Error('Missing permission grants');
-      await client.query(grants);
-      await client.query(grants);
-      expect(
-        (
-          await client.query(
-            'SELECT role_id, count(*)::int n FROM role_permissions GROUP BY role_id ORDER BY role_id',
-          )
-        ).rows,
-      ).toEqual([
-        { role_id: 'custom', n: 1 },
-        { role_id: 'manager', n: 7 },
-        { role_id: 'top_manager', n: 7 },
+      const types = await client.query(
+        "SELECT id FROM inventory_options WHERE kind='type' AND active ORDER BY id",
+      );
+      expect(types.rows.map(({ id }) => id)).toEqual([
+        'monitor',
+        'nas',
+        'office',
+        'other',
+        'pc',
+        'phone',
+        'server',
+        'sim',
+        'ups',
       ]);
-      expect(
-        (await client.query("SELECT permission FROM role_permissions WHERE role_id='custom'")).rows,
-      ).toEqual([{ permission: 'projects.manage.view' }]);
+      const grants = await client.query(`
+        SELECT role_id, array_agg(permission ORDER BY permission) AS permissions FROM role_permissions
+        WHERE permission LIKE 'inventory.%' GROUP BY role_id ORDER BY role_id
+      `);
+      expect(grants.rows).toEqual(
+        ['manager', 'top_manager'].map((role_id) => ({
+          role_id,
+          permissions: [
+            'inventory.assets.create',
+            'inventory.assets.update',
+            'inventory.assets.view',
+            'inventory.catalog.update',
+            'inventory.subscriptions.create',
+            'inventory.subscriptions.update',
+            'inventory.subscriptions.view',
+          ],
+        })),
+      );
     } finally {
-      await client.query('ROLLBACK');
       await client.end();
     }
   });

@@ -128,9 +128,7 @@ type GeneralSettingsRow = {
 // columns are nullable in TS (Drizzle infers from `.default(...)` without `.notNull()`)
 // but always populated at runtime via DB defaults on the seeded id=1 row, so these
 // fallbacks are TS-strict appeasement that fire only on a never-actually-happens null.
-// Values MUST mirror the `.default(...)` calls in `db/schema/generalSettings.ts` (and the
-// underlying DEFAULTs in `schema.sql:693-720`); the `mapRow defaults match the schema
-// column defaults` test in the repo's spec guards against drift across the three places.
+// Match the defaults in db/schema/generalSettings.ts. The mapRow test checks for drift.
 // `dailyLimit` is the string form because pg returns `numeric` as a string and `parseFloat`
 // runs on it inside `mapRow`.
 //

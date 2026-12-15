@@ -1,17 +1,7 @@
-import { readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { getTableName, sql } from 'drizzle-orm';
 import { PgTable } from 'drizzle-orm/pg-core';
 import { type DbExecutor, db, executeRows, schema } from './drizzle.ts';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-const migrationsFolder = join(__dirname, 'initial');
-
-type MigrationCountRow = {
-  appliedCount: string | number | bigint;
-};
+import { getPendingMigrations, readMigrations } from './migrationLedger.ts';
 
 export type DbReadinessProbe = {
   name: string;
@@ -42,35 +32,22 @@ export const schemaReadinessProbes = schemaReadinessTables.map(
   }),
 );
 
-const countMigrationFiles = (dir: string): number =>
-  readdirSync(dir).filter((fileName) => /^\d+_.+\.sql$/.test(fileName)).length;
-
-const parseMigrationCount = (value: string | number | bigint | undefined): number => {
-  if (typeof value === 'number') return value;
-  if (typeof value === 'bigint') return Number(value);
-  if (typeof value === 'string') {
-    const parsed = Number.parseInt(value, 10);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  throw new Error(`Unexpected Drizzle migration count value: ${String(value)}`);
-};
-
 export const verifyDbReadiness = async (
   options: VerifyDbReadinessOptions = {},
 ): Promise<DbReadinessResult> => {
   const exec = options.exec ?? db;
-  const expectedMigrations = countMigrationFiles(options.migrationsDir ?? migrationsFolder);
+  const migrations = readMigrations(options.migrationsDir);
+  const expectedMigrations = migrations.length;
   const probes = options.probes ?? schemaReadinessProbes;
 
   await executeRows(exec, sql`SELECT 1 AS ok`);
 
-  const migrationRows = await executeRows<MigrationCountRow>(
+  const migrationRows = await executeRows<{ hash: string }>(
     exec,
-    sql`SELECT COUNT(*) AS "appliedCount" FROM drizzle.__drizzle_migrations`,
+    sql`SELECT hash FROM drizzle.__drizzle_migrations ORDER BY id`,
   );
-  const appliedMigrations = parseMigrationCount(migrationRows[0]?.appliedCount);
-
-  if (appliedMigrations < expectedMigrations) {
+  const appliedMigrations = migrationRows.length;
+  if (getPendingMigrations(migrations, migrationRows).length) {
     throw new Error(
       `Database migrations incomplete. Applied ${appliedMigrations} of ${expectedMigrations} migration files.`,
     );

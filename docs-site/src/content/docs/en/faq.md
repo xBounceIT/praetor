@@ -21,9 +21,9 @@ Review discounts, discount type, units, quantities, and unit price. If the docum
 
 Sign in again. Sessions expire to protect data when the application is left idle.
 
-## An upgrade stops during migrations
+## Database initialization stops
 
-The backend applies database migrations before accepting traffic. If a deployment is interrupted halfway through, run the same upgrade command again: recorded migrations are skipped and missing entries are detected by hash. If startup still fails, inspect backend logs before rolling back.
+This release requires an empty PostgreSQL database. First startup creates the schema and administrator. On restart, Praetor checks the ledger and skips recorded migrations. If the database belongs to a previous release, keep its data and volumes intact and configure a new database. Never clear the ledger. After an interrupted startup, check the logs, correct the cause and restart the same version.
 
 ## Is technical documentation still available?
 
