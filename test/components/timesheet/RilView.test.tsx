@@ -318,6 +318,40 @@ describe('<RilView />', () => {
     expect(screen.getByLabelText('ril.columns.exit 2')).toHaveValue('13:00');
     expect(screen.getByLabelText('ril.columns.hours 2')).toHaveTextContent('4:00');
     expect(screen.getByLabelText('ril.columns.transfer 2')).toHaveTextContent('Remote working');
+    expect(screen.getByLabelText('ril.summary.extraHours')).toHaveTextContent('4,0');
+  });
+
+  test('adds manual Saturday hours to weekday overtime from the tracker', async () => {
+    setSystemTime(new Date('2026-10-15T12:00:00Z'));
+    api.entries.listPage.mockResolvedValue({
+      entries: [entry({ date: '2026-10-01', duration: 9 })],
+      nextCursor: null,
+    });
+
+    renderRilView();
+
+    expect(await screen.findByLabelText('ril.summary.totalHours')).toHaveTextContent('177,0');
+    expect(screen.getByLabelText('ril.summary.extraHours')).toHaveTextContent('1,0');
+
+    fireEvent.change(screen.getByLabelText('ril.columns.entrance 3'), {
+      target: { value: '09:00' },
+    });
+    fireEvent.change(screen.getByLabelText('ril.columns.exit 3'), { target: { value: '11:00' } });
+
+    expect(screen.getByLabelText('ril.summary.workedDays')).toHaveTextContent('23');
+    expect(screen.getByLabelText('ril.summary.totalHours')).toHaveTextContent('179,0');
+    expect(screen.getByLabelText('ril.summary.extraHours')).toHaveTextContent('3,0');
+  });
+
+  test('rounds 21 minutes of weekday overtime to four tenths of an hour', async () => {
+    api.entries.listPage.mockResolvedValue({ entries: [], nextCursor: null });
+
+    renderRilView();
+
+    fireEvent.change(await screen.findByLabelText('ril.columns.exit 4'), {
+      target: { value: '18:21' },
+    });
+    expect(screen.getByLabelText('ril.summary.extraHours')).toHaveTextContent(/^0,4$/);
   });
 
   test('highlights weekend rows in muted grey without disabling editing', async () => {

@@ -68,6 +68,7 @@ export interface RilRow {
 
 export interface RilTotals {
   totalHours: number;
+  extraHours: number;
   totalPicap: number;
   workedDays: number;
   workdays: number;
@@ -264,6 +265,11 @@ export const formatRilHoursAsDuration = (hours: number): string => {
 
 export const roundRilPicapHours = (hours: number): number => Math.round(hours * 4) / 4;
 
+// Whole seconds represent both tracker hundredths and manual minutes exactly.
+const SECONDS_PER_HOUR = 3600;
+const dailyExtraSeconds = (hours: number, isValidWorkday: boolean): number =>
+  Math.round(Math.max(0, hours - (isValidWorkday ? 8 : 0)) * SECONDS_PER_HOUR);
+
 const getProjectCode = (
   entry: TimeEntry,
   projectById: Map<string, RilProjectCodeSource>,
@@ -353,8 +359,7 @@ export const generateRilRows = ({
     const isValidWorkday = isWorkday && !isHoliday;
     const dayEntries = entriesByDate.get(date) ?? [];
     const trackerHours = dayEntries.reduce((sum, entry) => sum + (Number(entry.duration) || 0), 0);
-    const hasTrackerOvertime =
-      trackerHours > 8 || (trackerHours > 0 && (!isValidWorkday || isHoliday));
+    const hasTrackerOvertime = dailyExtraSeconds(trackerHours, isValidWorkday) > 0;
     const hoursDecimal = hasTrackerOvertime
       ? trackerHours
       : isValidWorkday
@@ -485,8 +490,14 @@ export const extractRilDraftRows = (rows: RilRow[]): RilDraftRowsMap => {
 export const calculateRilTotals = (rows: RilRow[]): RilTotals => {
   const datedRows = rows.filter((row) => row.date);
   const attendanceRows = datedRows.filter((row) => !isRilAbsenceRow(row));
+  const extraSeconds = attendanceRows.reduce(
+    (sum, row) =>
+      sum + dailyExtraSeconds(Number(row.hoursDecimal) || 0, row.isWorkday && !row.isHoliday),
+    0,
+  );
   return {
     totalHours: attendanceRows.reduce((sum, row) => sum + (Number(row.hoursDecimal) || 0), 0),
+    extraHours: extraSeconds / SECONDS_PER_HOUR,
     totalPicap: attendanceRows.reduce((sum, row) => sum + (Number(row.picap) || 0), 0),
     workedDays: attendanceRows.filter((row) => row.worked && isRequiredRilWorkday(row)).length,
     workdays: datedRows.filter(isRequiredRilWorkday).length,

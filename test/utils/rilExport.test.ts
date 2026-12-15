@@ -216,6 +216,27 @@ describe('RIL Excel export', () => {
     expect(worksheet?.getCell('H42').value).toBe('152,00');
   });
 
+  test('exports daily overtime without offsetting it against short weekdays', () => {
+    const rows = applyRilDraftToRows(generateRilRows({ year: 2026, month: 10, entries: [] }), {
+      '1': { entrance: '09:00', exit: '19:10', notes: '', transfer: 'In sede', code: '' },
+      '2': { entrance: '09:00', exit: '13:00', notes: '', transfer: 'In sede', code: '' },
+      '3': { entrance: '09:00', exit: '11:00', notes: '', transfer: 'In sede', code: '' },
+    });
+    const worksheet = buildTestRilWorkbook({
+      rows,
+      employeeName: 'User Name',
+      companyName: 'ACME',
+      year: 2026,
+      month: 10,
+      lunchBreakMinutes: 60,
+    }).getWorksheet('Prospetto Presenze');
+
+    expect(worksheet?.getCell('H39').value).toBe(23);
+    expect(worksheet?.getCell('H40').value).toBe('3:10');
+    expect(worksheet?.getCell('H41').value).toBe('175:10');
+    expect(worksheet?.getCell('H42').value).toBe('175,25');
+  });
+
   test('exports worked holidays even when the holiday note remains selected', () => {
     const rows = applyRilDraftToRows(
       generateRilRows({
@@ -253,6 +274,7 @@ describe('RIL Excel export', () => {
     expect(worksheet?.getCell('H7').value).toBe('Remote working');
     expect(worksheet?.getCell('I7').value).toBe('Z');
     expect(worksheet?.getCell('H39').value).toBe(21);
+    expect(worksheet?.getCell('H40').value).toBe('8:00');
     expect(worksheet?.getCell('H41').value).toBe('168:00');
     expect(worksheet?.getCell('H42').value).toBe('168,00');
   });

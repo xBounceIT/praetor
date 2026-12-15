@@ -242,10 +242,9 @@ export const buildRilWorkbook = (input: RilWorkbookInput, workbook: Workbook): W
   });
 
   const totals = calculateRilTotals(rows);
-  const extraHours = Math.max(0, totals.totalHours - totals.workedDays * 8);
   const summaryRows: ReadonlyArray<readonly [string, string | number, string]> = [
     ['Giorni Lavorati', totals.workedDays, SUMMARY_FILL],
-    ['Ore Extra', formatHoursClock(extraHours), SUMMARY_FILL],
+    ['Ore Extra', formatHoursClock(totals.extraHours), SUMMARY_FILL],
     ['Totale Ore', formatHoursClock(totals.totalHours), SUMMARY_FILL],
     ['Totale PICAP', formatPicap(totals.totalPicap), SUMMARY_FILL],
     ['Pausa Pranzo', formatMinutesClock(input.lunchBreakMinutes), LUNCH_FILL],
