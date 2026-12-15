@@ -497,11 +497,8 @@ export const listAllForAdmin = async (exec: DbExecutor = db): Promise<UserListRo
   return rows.map(mapUserListRow);
 };
 
-export const listScopedForManager = async (
-  viewerId: string,
-  options: ManagerScopeOptions,
-  exec: DbExecutor = db,
-): Promise<UserListRow[]> => {
+// Reuse the same joins and visibility predicate for minimal, scoped user projections.
+export const managerVisibilitySql = (viewerId: string, options: ManagerScopeOptions) => {
   const conditions = [sql`u.id = ${viewerId}`];
   if (options.canViewManagedUsers) conditions.push(sql`wum.user_id = ${viewerId}`);
   if (options.canViewInternal) {
@@ -527,6 +524,17 @@ export const listScopedForManager = async (
            WHERE ur_tm.user_id = u.id AND ur_tm.role_id = ${TOP_MANAGER_ROLE_ID}
          )`;
 
+  return sql`LEFT JOIN user_work_units uw ON u.id = uw.user_id
+       LEFT JOIN work_unit_managers wum ON uw.work_unit_id = wum.work_unit_id
+       WHERE (${whereClause})
+         AND (u.id = ${viewerId} OR ${topManagerFilter})`;
+};
+
+export const listScopedForManager = async (
+  viewerId: string,
+  options: ManagerScopeOptions,
+  exec: DbExecutor = db,
+): Promise<UserListRow[]> => {
   const rows = await executeRows<UserListRowDb>(
     exec,
     sql`SELECT DISTINCT u.id,
@@ -546,10 +554,7 @@ export const listScopedForManager = async (
        FROM users u
        LEFT JOIN settings s ON s.user_id = u.id
        LEFT JOIN users responsible_user ON responsible_user.id = u.responsible_user_id
-       LEFT JOIN user_work_units uw ON u.id = uw.user_id
-       LEFT JOIN work_unit_managers wum ON uw.work_unit_id = wum.work_unit_id
-       WHERE (${whereClause})
-         AND (u.id = ${viewerId} OR ${topManagerFilter})
+       ${managerVisibilitySql(viewerId, options)}
        ORDER BY u.name`,
   );
   return rows.map(mapUserListRow);

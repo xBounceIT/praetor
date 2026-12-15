@@ -146,6 +146,37 @@ describe('RIL Excel export', () => {
     expect(worksheet?.getCell('H42').value).toBe('160,00');
   });
 
+  test('exports P2 alongside the worked shift and includes it in monthly totals', () => {
+    const rows = applyRilDraftToRows(generateRilRows({ year: 2026, month: 5, entries: [] }), {
+      '4': {
+        entrance: '09:00',
+        exit: '13:00',
+        notes: 'P2',
+        transfer: 'Remote working',
+        code: 'TR',
+      },
+    });
+    const sheet = buildTestRilWorkbook({
+      rows,
+      employeeName: 'User Name',
+      companyName: 'ACME',
+      year: 2026,
+      month: 5,
+      lunchBreakMinutes: 60,
+    }).getWorksheet('Prospetto Presenze');
+
+    expect(sheet?.getCell('B10').value).toBe('09:00');
+    expect(sheet?.getCell('C10').value).toBe('13:00');
+    expect(sheet?.getCell('D10').value).toBe('4:00');
+    expect(sheet?.getCell('E10').value).toBe(4);
+    expect(sheet?.getCell('G10').value).toBe('P2');
+    expect(sheet?.getCell('H10').value).toBe('Remote working');
+    expect(sheet?.getCell('I10').value).toBe('TR');
+    expect(sheet?.getCell('H39').value).toBe(20);
+    expect(sheet?.getCell('H41').value).toBe('156:00');
+    expect(sheet?.getCell('H42').value).toBe('156,00');
+  });
+
   test('exports absence-note rows without worked time', () => {
     const rows = generateRilRows({
       year: 2026,

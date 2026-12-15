@@ -93,6 +93,7 @@ const MODULE_ICONS: Record<string, LucideIcon> = {
   timesheets: Clock,
   crm: Handshake,
   sales: FileText,
+  inventory: PackageOpen,
   catalog: PackageOpen,
   projects: FolderTree,
   accounting: Calculator,

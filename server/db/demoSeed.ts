@@ -21,6 +21,7 @@ import {
   DEMO_EXPECTED_COUNTS,
   DEMO_FIRST_LOGIN_AT,
   DEMO_ITEM_IDS,
+  DEMO_INVENTORY,
   DEMO_LOGIN_USERS,
   DEMO_NOTIFICATIONS,
   DEMO_PRICING_SEMANTICS_VERSION,
@@ -741,6 +742,13 @@ export const cleanupDemoNamespace = async (
     ...LEGACY_DEMO_SUPPLIER_INVOICE_IDS,
   ];
   const cleanupCountsByTable: Record<string, number> = {};
+  for (const [table, ids] of Object.entries(DEMO_INVENTORY)) {
+    incrementCount(
+      cleanupCountsByTable,
+      table,
+      await executeDelete(client, table, (builder) => pushTextArrayPredicate(builder, 'id', ids)),
+    );
+  }
 
   incrementCount(
     cleanupCountsByTable,
@@ -1233,6 +1241,7 @@ const buildVerificationSteps = (
   demoIds: RuntimeDemoIds,
   assignmentTargetIds: RuntimeDemoAssignmentTargetIds,
 ): VerificationStep[] => [
+  ...Object.entries(DEMO_INVENTORY).map(([table, ids]) => ({ table, ids, expected: ids.length })),
   { table: 'users', countColumn: 'id', ids: DEMO_USER_IDS, expected: DEMO_EXPECTED_COUNTS.users },
   { table: 'auth_user', countColumn: 'id', ids: DEMO_USER_IDS, expected: DEMO_LOGIN_USERS.length },
   {

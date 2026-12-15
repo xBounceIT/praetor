@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getTableColumns } from 'drizzle-orm';
+import { internalAssets, internalSubscriptions } from '../../db/schema/inventory.ts';
 import { projects } from '../../db/schema/projects.ts';
 import { users } from '../../db/schema/users.ts';
 import { parseInsertValuesBlocks } from './seedSqlParsing.ts';
@@ -56,3 +57,17 @@ describe('seed.sql user inserts stay in sync with the users schema', () => {
     expect(unknown).toEqual([]);
   });
 });
+
+for (const [table, definition] of Object.entries({
+  internal_assets: internalAssets,
+  internal_subscriptions: internalSubscriptions,
+})) {
+  test(`demo ${table} columns match the inventory schema`, () => {
+    const columns = new Set(Object.values(getTableColumns(definition)).map((c) => c.name));
+    const rows = parseInsertValuesBlocks(SEED_SQL, table);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(
+      rows.flatMap((row) => Object.keys(row)).filter((column) => !columns.has(column)),
+    ).toEqual([]);
+  });
+}

@@ -2180,3 +2180,11 @@ ON CONFLICT (id) DO UPDATE SET
     hourly_cost = EXCLUDED.hourly_cost,
     is_placeholder = EXCLUDED.is_placeholder,
     location = EXCLUDED.location;
+
+-- Independent synthetic inventory, refreshed only on demo databases.
+INSERT INTO internal_assets (id, code, type, brand, model, placement, user_id, destination, effective_on, warranty_until, amount) VALUES
+    ('dm_ast01','DEMO-PC-01','pc','Orion','Air 14','personal','u3',NULL,CURRENT_DATE - 60,CURRENT_DATE + 14,940.00),
+    ('dm_ast02','DEMO-NAS-01','nas','Atlas','Vault 4','internal',NULL,'Lab 01',CURRENT_DATE - 90,CURRENT_DATE + 180,680.00);
+
+INSERT INTO internal_subscriptions (id, product, supplier, type, expires_on, amount, billing_frequency) VALUES
+    ('dm_sub01','Cloud Desk','Orion Demo','ongoing',CURRENT_DATE + 10,120.00,'monthly');

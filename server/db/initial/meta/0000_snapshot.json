@@ -1,5 +1,5 @@
 {
-  "id": "87e09f06-7db1-4369-abec-42a18d458866",
+  "id": "4b488545-31be-4f48-b072-c3e8d7368ca6",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -2072,6 +2072,527 @@
           "value": "\"general_settings\".\"session_idle_timeout_minutes\" >= 5 AND \"general_settings\".\"session_idle_timeout_minutes\" <= 1440"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.asset_history": {
+      "name": "asset_history",
+      "schema": "",
+      "columns": {
+        "asset_id": {
+          "name": "asset_id",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "placement": {
+          "name": "placement",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recipient_id": {
+          "name": "recipient_id",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "destination": {
+          "name": "destination",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "effective_on": {
+          "name": "effective_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "asset_history_asset_id_internal_assets_id_fk": {
+          "name": "asset_history_asset_id_internal_assets_id_fk",
+          "tableFrom": "asset_history",
+          "tableTo": "internal_assets",
+          "columnsFrom": ["asset_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "asset_history_recipient_id_inventory_options_id_fk": {
+          "name": "asset_history_recipient_id_inventory_options_id_fk",
+          "tableFrom": "asset_history",
+          "tableTo": "inventory_options",
+          "columnsFrom": ["recipient_id"],
+          "columnsTo": ["id"],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "asset_history_asset_id_version_pk": {
+          "name": "asset_history_asset_id_version_pk",
+          "columns": ["asset_id", "version"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.internal_assets": {
+      "name": "internal_assets",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "varchar(50)",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "supplier": {
+          "name": "supplier",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "purchased_on": {
+          "name": "purchased_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "invoice_number": {
+          "name": "invoice_number",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "placement": {
+          "name": "placement",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recipient_id": {
+          "name": "recipient_id",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "destination": {
+          "name": "destination",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "effective_on": {
+          "name": "effective_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "code": {
+          "name": "code",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "brand": {
+          "name": "brand",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model": {
+          "name": "model",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "serial": {
+          "name": "serial",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "equipment": {
+          "name": "equipment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "has_os_license": {
+          "name": "has_os_license",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "has_office_license": {
+          "name": "has_office_license",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "warranty_until": {
+          "name": "warranty_until",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_internal_assets_code": {
+          "name": "idx_internal_assets_code",
+          "columns": [
+            {
+              "expression": "lower(trim(\"code\"))",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_internal_assets_user": {
+          "name": "idx_internal_assets_user",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "internal_assets_recipient_id_inventory_options_id_fk": {
+          "name": "internal_assets_recipient_id_inventory_options_id_fk",
+          "tableFrom": "internal_assets",
+          "tableTo": "inventory_options",
+          "columnsFrom": ["recipient_id"],
+          "columnsTo": ["id"],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "internal_assets_user_id_users_id_fk": {
+          "name": "internal_assets_user_id_users_id_fk",
+          "tableFrom": "internal_assets",
+          "tableTo": "users",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "internal_assets_type_inventory_options_id_fk": {
+          "name": "internal_assets_type_inventory_options_id_fk",
+          "tableFrom": "internal_assets",
+          "tableTo": "inventory_options",
+          "columnsFrom": ["type"],
+          "columnsTo": ["id"],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "asset_placement": {
+          "name": "asset_placement",
+          "value": "\n    (\"internal_assets\".\"placement\" = 'personal' AND \"internal_assets\".\"destination\" IS NULL AND \"internal_assets\".\"recipient_id\" IS NULL)\n    OR (\"internal_assets\".\"placement\" = 'internal' AND \"internal_assets\".\"user_id\" IS NULL AND \"internal_assets\".\"recipient_id\" IS NULL)\n    OR (\"internal_assets\".\"placement\" = 'transferred' AND \"internal_assets\".\"user_id\" IS NULL AND \"internal_assets\".\"recipient_id\" IS NOT NULL AND \"internal_assets\".\"destination\" IS NOT NULL)\n  "
+        },
+        "asset_amount": {
+          "name": "asset_amount",
+          "value": "\"internal_assets\".\"amount\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.internal_subscriptions": {
+      "name": "internal_subscriptions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "varchar(50)",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "supplier": {
+          "name": "supplier",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "purchased_on": {
+          "name": "purchased_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "invoice_number": {
+          "name": "invoice_number",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "product": {
+          "name": "product",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_on": {
+          "name": "expires_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "billing_frequency": {
+          "name": "billing_frequency",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "license_amount": {
+          "name": "license_amount",
+          "value": "\"internal_subscriptions\".\"amount\" >= 0"
+        },
+        "license_frequency": {
+          "name": "license_frequency",
+          "value": "\"internal_subscriptions\".\"billing_frequency\" IN ('one_time','monthly','quarterly','annual')"
+        },
+        "license_term": {
+          "name": "license_term",
+          "value": "(\"internal_subscriptions\".\"type\" = 'perpetual' AND \"internal_subscriptions\".\"expires_on\" IS NULL AND \"internal_subscriptions\".\"billing_frequency\" = 'one_time') OR ((\"internal_subscriptions\".\"type\" = 'term' AND \"internal_subscriptions\".\"expires_on\" IS NOT NULL OR \"internal_subscriptions\".\"type\" = 'ongoing') AND (\"internal_subscriptions\".\"purchased_on\" IS NULL OR \"internal_subscriptions\".\"expires_on\" IS NULL OR \"internal_subscriptions\".\"purchased_on\" <= \"internal_subscriptions\".\"expires_on\"))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.inventory_options": {
+      "name": "inventory_options",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "varchar(50)",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {
+        "idx_inventory_options_name": {
+          "name": "idx_inventory_options_name",
+          "columns": [
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(trim(\"name\"))",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "option_kind": {
+          "name": "option_kind",
+          "value": "\"inventory_options\".\"kind\" IN ('flag','recipient','type')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.inventory_user_flags": {
+      "name": "inventory_user_flags",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "flag_id": {
+          "name": "flag_id",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "inventory_user_flags_user_id_users_id_fk": {
+          "name": "inventory_user_flags_user_id_users_id_fk",
+          "tableFrom": "inventory_user_flags",
+          "tableTo": "users",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "inventory_user_flags_flag_id_inventory_options_id_fk": {
+          "name": "inventory_user_flags_flag_id_inventory_options_id_fk",
+          "tableFrom": "inventory_user_flags",
+          "tableTo": "inventory_options",
+          "columnsFrom": ["flag_id"],
+          "columnsTo": ["id"],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "inventory_user_flags_user_id_flag_id_pk": {
+          "name": "inventory_user_flags_user_id_flag_id_pk",
+          "columns": ["user_id", "flag_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.invoice_items": {
@@ -6807,6 +7328,12 @@
           "primaryKey": false,
           "notNull": false,
           "default": "CURRENT_TIMESTAMP"
+        },
+        "default_table_rows_per_page": {
+          "name": "default_table_rows_per_page",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -6842,6 +7369,10 @@
         "settings_ril_weekday_transfer_defaults_object_check": {
           "name": "settings_ril_weekday_transfer_defaults_object_check",
           "value": "jsonb_typeof(\"settings\".\"ril_weekday_transfer_defaults\") = 'object'"
+        },
+        "settings_default_table_rows_per_page_check": {
+          "name": "settings_default_table_rows_per_page_check",
+          "value": "\"settings\".\"default_table_rows_per_page\" IN (5, 10, 20, 50)"
         }
       },
       "isRLSEnabled": false

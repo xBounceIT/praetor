@@ -22,17 +22,16 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { cn } from '@/lib/utils';
 import api from '../../services/api';
 import type { GeneralSettings, RilProjectReference, TimeEntry, User } from '../../types';
 import { formatDecimal } from '../../utils/numbers';
 import {
   applyRilDraftToRows,
   calculateRilTotals,
-  calculateRilWorkedHoursFromTimes,
   DEFAULT_RIL_EXIT_TIME,
   DEFAULT_RIL_START_TIME,
   extractRilDraftRows,
-  formatRilHoursAsDuration,
   formatRilLunchWindow,
   generateRilRows,
   getCurrentRilMonthKey,
@@ -42,7 +41,7 @@ import {
   normalizeRilNoteOptions,
   normalizeRilTransferOptions,
   type RilRow,
-  roundRilPicapHours,
+  recomputeRilRow,
 } from '../../utils/ril';
 
 const EMPTY_SELECT_VALUE = '__empty__';
@@ -83,7 +82,8 @@ interface RilViewProps {
 
 type EditableRilField = 'entrance' | 'exit' | 'notes' | 'transfer' | 'code';
 
-const canEditRilRow = (row: RilRow) => Boolean(row.date);
+const canEditRilField = (row: RilRow, field: EditableRilField) =>
+  Boolean(row.date && (field === 'notes' || field === 'code' || !isRilAbsenceRow(row)));
 
 const RilEditableInput: React.FC<{
   row: RilRow;
@@ -95,7 +95,7 @@ const RilEditableInput: React.FC<{
     aria-label={`${label} ${row.day}`}
     type="time"
     value={String(row[field] ?? '')}
-    disabled={!canEditRilRow(row)}
+    disabled={!canEditRilField(row, field)}
     onChange={(event) => onUpdate(row.day, field, event.target.value)}
     className="h-7 w-full min-w-0 px-2 text-xs tabular-nums disabled:cursor-not-allowed"
   />
@@ -131,7 +131,7 @@ const RilSelectControl: React.FC<{
     <Select
       value={currentValue || EMPTY_SELECT_VALUE}
       onValueChange={(value) => onUpdate(row.day, field, value === EMPTY_SELECT_VALUE ? '' : value)}
-      disabled={!canEditRilRow(row)}
+      disabled={!canEditRilField(row, field)}
     >
       <SelectTrigger
         aria-label={`${label} ${row.day}`}
@@ -632,35 +632,13 @@ const useRilController = ({
         type: 'updateRows',
         updater: (currentRows) =>
           currentRows.map((row) => {
-            if (row.day !== day || !canEditRilRow(row)) return row;
+            if (row.day !== day || !canEditRilField(row, field)) return row;
 
             const nextRow = { ...row, [field]: value };
-            if (field === 'notes' && isRilAbsenceRow(nextRow)) {
-              return {
-                ...nextRow,
-                entrance: '',
-                exit: '',
-                hours: '',
-                hoursDecimal: 0,
-                picap: 0,
-                transfer: '',
-                worked: false,
-              };
+            if (field === 'entrance' || field === 'exit' || isRilAbsenceRow(nextRow)) {
+              return recomputeRilRow(nextRow, lunchBreakMinutes);
             }
-            if (field !== 'entrance' && field !== 'exit') return nextRow;
-
-            const hoursDecimal = calculateRilWorkedHoursFromTimes(
-              nextRow.entrance,
-              nextRow.exit,
-              lunchBreakMinutes,
-            );
-            return {
-              ...nextRow,
-              hours: formatRilHoursAsDuration(hoursDecimal),
-              hoursDecimal,
-              picap: hoursDecimal > 0 ? roundRilPicapHours(hoursDecimal) : 0,
-              worked: hoursDecimal > 0,
-            };
+            return nextRow;
           }),
       });
       if (field === 'entrance' || field === 'exit') {
@@ -746,7 +724,7 @@ const useRilController = ({
         : row.isHoliday
           ? 'bg-amber-50/80 text-amber-950 hover:bg-amber-50 dark:bg-amber-950/30 dark:text-amber-100'
           : row.date && !row.isWorkday
-            ? 'bg-zinc-900/85 text-zinc-100 hover:bg-zinc-900 dark:bg-zinc-900/80 dark:text-zinc-100'
+            ? 'bg-zinc-900/85 text-zinc-100 hover:bg-zinc-900 has-aria-expanded:bg-zinc-900 dark:bg-zinc-900/80 dark:text-zinc-100'
             : 'hover:bg-muted/50',
     [],
   );
@@ -967,7 +945,12 @@ const RilDataTable: React.FC<{ controller: RilController }> = ({ controller }) =
 
 const RilDataRow: React.FC<{ controller: RilController; row: RilRow }> = ({ controller, row }) => (
   <TableRow className={controller.getRowClassName(row)}>
-    <TableCell className="w-8 min-w-8 py-1 pr-1 pl-2 text-xs font-normal text-muted-foreground">
+    <TableCell
+      className={cn(
+        'w-8 min-w-8 py-1 pr-1 pl-2 text-xs font-normal',
+        row.isWorkday && 'text-muted-foreground',
+      )}
+    >
       {row.weekday || '-'}
     </TableCell>
     <TableCell className="w-8 min-w-8 py-1 pr-2 pl-1 text-right font-medium tabular-nums">

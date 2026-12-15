@@ -7,6 +7,7 @@ import enAuth from './locales/en/auth.json';
 import enCommon from './locales/en/common.json';
 import enCrm from './locales/en/crm.json';
 import enHr from './locales/en/hr.json';
+import enInventory from './locales/en/inventory.json';
 import enLayout from './locales/en/layout.json';
 import enNotifications from './locales/en/notifications.json';
 import enProjects from './locales/en/projects.json';
@@ -21,6 +22,7 @@ import itAuth from './locales/it/auth.json';
 import itCommon from './locales/it/common.json';
 import itCrm from './locales/it/crm.json';
 import itHr from './locales/it/hr.json';
+import itInventory from './locales/it/inventory.json';
 import itLayout from './locales/it/layout.json';
 import itNotifications from './locales/it/notifications.json';
 import itProjects from './locales/it/projects.json';
@@ -43,6 +45,7 @@ const resources = {
     auth: enAuth,
     timesheets: enTimesheets,
     crm: enCrm,
+    inventory: enInventory,
     hr: enHr,
     projects: enProjects,
     suppliers: enSuppliers,
@@ -60,6 +63,7 @@ const resources = {
     auth: itAuth,
     timesheets: itTimesheets,
     crm: itCrm,
+    inventory: itInventory,
     hr: itHr,
     projects: itProjects,
     suppliers: itSuppliers,
@@ -71,6 +75,12 @@ const resources = {
     reports: itReports,
   },
 };
+
+i18n.on('languageChanged', () => {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = i18n.resolvedLanguage ?? 'en';
+  }
+});
 
 i18n
   .use(LanguageDetector)
@@ -86,6 +96,7 @@ i18n
       'timesheets',
       'crm',
       'hr',
+      'inventory',
       'projects',
       'suppliers',
       'settings',

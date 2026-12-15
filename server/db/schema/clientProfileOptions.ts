@@ -20,8 +20,7 @@ export const clientProfileOptions = pgTable(
     updatedAt: timestamp('updated_at').default(sql`CURRENT_TIMESTAMP`),
   },
   (table) => [
-    // Functional unique index: dedup is case-insensitive on `value`. Matches the
-    // existing `idx_client_profile_options_category_value_unique` in schema.sql.
+    // Values are unique within a category, ignoring case.
     uniqueIndex('idx_client_profile_options_category_value_unique').on(
       table.category,
       sql`LOWER(${table.value})`,
