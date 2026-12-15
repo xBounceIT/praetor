@@ -1,0 +1,61 @@
+---
+title: Inventario
+description: Assegnazioni, cessioni, flag personali, garanzie e costi delle sottoscrizioni.
+---
+
+Usa i filtri nelle intestazioni della tabella per cercare e selezionare i valori su tutte le pagine. **Avvisi** raggruppa le scadenze di garanzie e sottoscrizioni. La colonna **Flag** apre tutte le selezioni della persona. Sui piccoli schermi scorri orizzontalmente nella tabella e apri **Configurazione** (icona delle impostazioni) per i cataloghi. Tocca un testo abbreviato o selezionalo con la tastiera per leggerlo per intero.
+
+## Asset utenti
+
+Da **Inventario → Asset utenti** scegli **Nuovo asset** e assegna un ID univoco. PC, telefoni, SIM, monitor e licenze Office sono tipi dello stesso registro. Con **Configurazione → Tipi di asset** puoi aggiungerne altri. Per ritrovare una dotazione cerca ID, modello o seriale oppure filtra per tipo, assegnatario e fine garanzia.
+
+Seleziona un account Praetor abilitato tra quelli visibili o lascia **Disponibile**. Per consegnare, riassegnare o ritirare il bene, modifica l’assegnatario, verifica la data del movimento e salva. **Storico** riporta il passaggio precedente e quello nuovo, la data effettiva e chi lo ha registrato. Se un utente esce dal tuo ambito, il suo nome rimane nascosto. L’eliminazione di un account libera automaticamente le dotazioni.
+
+Puoi annotare le licenze SO e Office fornite con un computer. Per seguire singolarmente una licenza Office assegnata, registrala come asset. Non inserire chiavi di prodotto nelle note o negli altri campi.
+
+### Flag per utente
+
+Usa **Configurazione → Catalogo flag** per creare o rinominare le voci. Da **Flag per utente** scegli una persona e attiva o disattiva ogni voce separatamente, anche senza asset assegnati. Puoi anche selezionare il nome nell’elenco. Disattivare una voce del catalogo blocca le modifiche e conserva le selezioni esistenti fino alla riattivazione. Un flag non genera una sottoscrizione o un costo.
+
+## Asset interni
+
+Scegli **Uso interno** e compila l’ubicazione per un apparato condiviso. Per la cessione, crea un destinatario da **Configurazione → Destinatari**, modifica il bene, scegli **Ceduto** e seleziona l’organizzazione. Lo storico conserva il nome al momento della cessione anche dopo una rinomina o disattivazione.
+
+Puoi passare da una vista all’altra cambiando la destinazione dello stesso asset. ID e storico restano invariati. Non occorrono clienti, commesse o utenti fittizi.
+
+## Sottoscrizioni
+
+Inserisci prodotto, fornitore e cadenza. Una licenza **Perpetua** ha un costo una tantum e nessuna scadenza. Per **A scadenza** indica una data. Per **Rinnovo automatico** puoi indicare la prossima data nota. Gli estremi di acquisto e l’importo sono facoltativi. Aggiorna manualmente la data dopo un rinnovo o disattiva il servizio cessato.
+
+La vista mostra inizialmente le sottoscrizioni attive. I totali includono gli importi registrati per tutte le voci attive, separati per cadenza e indipendenti dai filtri. Un trattino indica un valore non registrato. Una data passata non disattiva un servizio. Le scadenze precedenti a oggi sono scadute, quelle da oggi a 30 giorni inclusi sono in arrivo. Questi filtri valgono anche per le garanzie. Non vengono generati movimenti contabili o notifiche.
+
+## Accesso
+
+I ruoli Manager e Top Manager ricevono i permessi iniziali. In **Amministrazione → Ruoli** puoi distinguere lettura, creazione e modifica di asset e sottoscrizioni. La modifica degli asset abilita anche i flag personali. La gestione di tipi, destinatari e definizioni dei flag richiede l’aggiornamento del catalogo e la lettura degli asset. La visibilità delle persone segue quella della rubrica utenti.
+
+### Accesso personale in sola lettura
+
+In **Amministrazione → Ruoli → Modifica permessi → Inventario** abilita la sola lettura di **Solo asset assegnati a sé e flag personali** (`inventory.own_assets.view`). Assegna il ruolo agli interessati. Il permesso è facoltativo e non viene aggiunto automaticamente ai ruoli. Verifica il ruolo attivo nella sessione o associato al token. Se include anche la lettura di **Asset e flag utenti** (`inventory.assets.view`), mantiene la visualizzazione gestionale. Le sottoscrizioni hanno permessi separati.
+
+Con il solo accesso personale apri **Inventario → I miei asset** per leggere i tuoi flag e le dotazioni attualmente assegnate. I flag disattivati rimangono contrassegnati. La pagina non mostra altre persone, disponibilità, storico, note, acquisti o costi. Dopo una riassegnazione il bene passa al nuovo assegnatario. La pagina si aggiorna anche quando torni alla finestra.
+
+Le API dedicate sono `GET /api/inventory/me/assets` e `GET /api/inventory/me/assets/{id}`. La lista include i flag assegnati, anche senza asset, e restituisce fino a 50 beni per pagina. Usa `nextOffset` come `offset` per continuare. L’identità proviene dalla sessione o dal token. Un filtro per persona può solo restringere il risultato.
+
+## Inventario via MCP
+
+Con il solo accesso personale usa `praetor_list_assets` e `praetor_get_asset` per le tue dotazioni e `praetor_inventory_directory` con `kind: "flag"` per i tuoi flag. Anche un token con accesso completo rispetta questi limiti. Storico, altri cataloghi e modifiche richiedono i permessi gestionali.
+
+Gli strumenti su `/api/mcp` usano il ruolo corrente associato al token e gli stessi permessi e limiti di visibilità della UI. Un token in sola lettura consente solo consultazioni. Gli importi d’acquisto seguono il permesso di lettura del relativo registro. La rubrica non espone retribuzioni o costi orari.
+
+| Operazione | Strumenti |
+| --- | --- |
+| Cercare asset, leggerne la scheda e lo storico | `praetor_list_assets`, `praetor_get_asset`, `praetor_asset_history` |
+| Inserire o sostituire una scheda, registrare un movimento | `praetor_save_asset`, `praetor_move_asset` |
+| Cercare per prodotto o fornitore, leggere o salvare una sottoscrizione | `praetor_list_subscriptions`, `praetor_save_subscription` |
+| Consultare utenti e cataloghi, salvare una voce, modificare un flag personale | `praetor_inventory_directory`, `praetor_save_inventory_option`, `praetor_set_user_flag` |
+
+Negli elenchi usa `search` o `id`. Le pagine contengono 25 elementi per impostazione predefinita, fino a 50 con `limit`. Passa `nextOffset` come `offset` finché vale un numero. Per garanzie e sottoscrizioni usa `expiry` con `expired`, `soon`, `later` o `none`. Per le sole sottoscrizioni attive imposta `active` a `true`. Gli asset accettano anche `placement`, `type`, `userId`, `recipientId` e `available` per distinguere le dotazioni personali disponibili da quelle assegnate.
+
+Recupera gli ID dalla rubrica scegliendo `kind` tra `people`, `type`, `flag` e `recipient`. Per creare ometti `target`. Per sostituire invia `target` con `id` e `version` correnti e la scheda completa. I campi facoltativi omessi vengono svuotati. In caso di conflitto rileggi la versione prima di procedere.
+
+Per spostare un asset senza modificare altri dati usa `praetor_move_asset` con `target`, `effectiveOn` in formato `AAAA-MM-GG` e `placement`. Usa `personal` con `userId` per assegnare, ometti la persona per disassegnare, scegli `internal` con eventuale `destination` per l’uso interno oppure `transferred` con `recipientId` per la cessione. Per un flag invia `userId`, `flagId` ed `enabled`. Le modifiche passano dalle operazioni REST con convalida, audit e storico dei movimenti.

@@ -8,6 +8,29 @@ installI18nMock();
 const CostSummaryPanel = (await import('../../../components/shared/CostSummaryPanel')).default;
 
 describe('<CostSummaryPanel />', () => {
+  test('names the global discount amount and its unit separately', () => {
+    render(
+      <CostSummaryPanel
+        currency="EUR"
+        subtotal={100}
+        total={90}
+        subtotalLabel="Subtotal"
+        totalLabel="Total"
+        globalDiscount={{
+          label: 'Sconto Globale',
+          value: 10,
+          type: 'percentage',
+          onChange: () => {},
+          onTypeChange: () => {},
+        }}
+      />,
+    );
+    expect(screen.getByRole('textbox', { name: 'Sconto Globale' })).toHaveValue('10,00');
+    expect(screen.getByRole('combobox', { name: 'labels.globalDiscountType' })).toHaveTextContent(
+      '%',
+    );
+  });
+
   test('renders fallback "0,00" for NaN subtotal/total without throwing', () => {
     const { container } = render(
       <CostSummaryPanel

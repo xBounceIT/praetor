@@ -1,0 +1,438 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { LICENSE_TYPES, PLACEMENTS } from '../db/schema/inventory.ts';
+import { RESALE_BILLING_FREQUENCIES } from '../db/schema/resales.ts';
+import { authenticateToken, requirePermission } from '../middleware/auth.ts';
+import * as inventoryRepo from '../repositories/inventoryRepo.ts';
+import { standardRateLimitedErrorResponses } from '../schemas/common.ts';
+import { getUserVisibilityScope } from '../services/userVisibility.ts';
+import { logAudit } from '../utils/audit.ts';
+import { getUniqueViolation } from '../utils/db-errors.ts';
+import { generatePrefixedId } from '../utils/order-ids.ts';
+import { numericForDb } from '../utils/parse.ts';
+import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
+import { badRequest } from '../utils/validation.ts';
+
+const text = (maxLength = 255) => ({ type: 'string', maxLength, pattern: '\\S' });
+const optional = (maxLength = 255) => ({ type: ['string', 'null'], maxLength });
+const date = { type: ['string', 'null'], format: 'date', pattern: '^(?!0000)' };
+const bool = { type: 'boolean' };
+const version = { type: 'integer', minimum: 1, maximum: 2147483646 };
+const identity = { id: text(50), version };
+const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({
+  type: 'object',
+  properties,
+  required,
+  additionalProperties: false,
+});
+const array = (items: unknown) => ({ type: 'array', items });
+const purchase = {
+  supplier: optional(),
+  purchasedOn: date,
+  invoiceNumber: optional(100),
+  notes: optional(4000),
+  amount: { type: ['number', 'null'], minimum: 0, maximum: 9999999999999.99 },
+};
+const placement = {
+  placement: { type: 'string', enum: PLACEMENTS },
+  destination: optional(),
+  effectiveOn: { ...date, type: 'string' },
+};
+const asset = {
+  ...purchase,
+  ...placement,
+  code: text(100),
+  type: text(50),
+  userId: optional(50),
+  recipientId: optional(50),
+  brand: optional(100),
+  model: optional(),
+  serial: optional(),
+  equipment: optional(2000),
+  hasOsLicense: { type: ['boolean', 'null'] },
+  hasOfficeLicense: { type: ['boolean', 'null'] },
+  warrantyUntil: date,
+};
+const ownAsset = object({
+  id: identity.id,
+  code: asset.code,
+  type: asset.type,
+  typeName: text(100),
+  brand: asset.brand,
+  model: asset.model,
+  serial: asset.serial,
+  effectiveOn: placement.effectiveOn,
+  warrantyUntil: date,
+});
+const subscription = {
+  ...purchase,
+  product: text(),
+  supplier: text(),
+  type: { type: 'string', enum: LICENSE_TYPES },
+  active: bool,
+  expiresOn: date,
+  billingFrequency: { type: 'string', enum: RESALE_BILLING_FREQUENCIES },
+};
+const option = {
+  kind: { type: 'string', enum: ['flag', 'recipient', 'type'] },
+  name: text(100),
+  active: bool,
+};
+const tags = ['inventory'];
+const response = (schema: unknown, status = 200) => ({
+  [status]: schema,
+  ...standardRateLimitedErrorResponses,
+});
+const params = object({ id: identity.id });
+const scope = (request: FastifyRequest) => {
+  if (!request.user) throw new Error('Missing authenticated account');
+  return { ...getUserVisibilityScope(request), viewerId: request.user.id };
+};
+
+type Body<T> = Omit<T, 'id' | 'amount'> & { amount?: number | null };
+type AssetInput = Body<inventoryRepo.AssetWrite>;
+type SubscriptionInput = Body<inventoryRepo.SubscriptionWrite>;
+type OptionInput = Omit<inventoryRepo.OptionWrite, 'id'>;
+type Route<T> = { Params: { id: string }; Body: T };
+
+const optionalText = (v?: string | null) => v?.trim() || null;
+const purchaseValues = (b: AssetInput | SubscriptionInput) => ({
+  supplier: optionalText(b.supplier),
+  purchasedOn: b.purchasedOn ?? null,
+  invoiceNumber: optionalText(b.invoiceNumber),
+  notes: optionalText(b.notes),
+  amount: numericForDb(b.amount ?? null),
+});
+const invalidAmount = (amount?: number | null) =>
+  amount != null && Number(amount.toFixed(2)) !== amount;
+const resultSchema = object({ id: identity.id });
+async function save(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  entityType: string,
+  id: string,
+  write: () => Promise<inventoryRepo.WriteResult>,
+  label?: string,
+) {
+  let result;
+  try {
+    result = await write();
+  } catch (error) {
+    if (getUniqueViolation(error))
+      return reply.code(409).send({ error: 'Name or code already in use', errorCode: 'duplicate' });
+    throw error;
+  }
+  if (result === 'missing') return reply.code(404).send({ error: 'Asset not found' });
+  if (result === 'stale')
+    return reply
+      .code(409)
+      .send({ error: 'Record changed, reload before saving', errorCode: 'stale' });
+  if (result === 'ineligible')
+    return reply.code(400).send({ error: 'Selection unavailable', errorCode: 'ineligible' });
+  const created = request.method === 'POST';
+  await logAudit({
+    request,
+    action: entityType + (created ? '.created' : '.updated'),
+    entityType,
+    entityId: id,
+    details: { targetLabel: label },
+  });
+  return reply.code(created ? 201 : 200).send({ id });
+}
+
+export default async function inventoryRoutes(fastify: FastifyInstance) {
+  fastify.addHook('onRequest', authenticateToken);
+  fastify.addHook('onRequest', fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT));
+  const viewAssets = 'inventory.assets.view';
+  const viewSubscriptions = 'inventory.subscriptions.view';
+  const viewOwn = requirePermission('inventory.own_assets.view');
+  fastify.get<{ Querystring: Parameters<typeof inventoryRepo.ownAssets>[1] }>(
+    '/me/assets',
+    {
+      onRequest: [viewOwn],
+      schema: {
+        tags,
+        summary: 'Current personal assignments and selected flags of the authenticated account',
+        querystring: object(
+          {
+            id: identity.id,
+            type: asset.type,
+            userId: identity.id,
+            search: text(),
+            expiry: { type: 'string', enum: ['expired', 'soon', 'later', 'none'] },
+            limit: { type: 'integer', minimum: 1, maximum: 50, default: 50 },
+            offset: { type: 'integer', minimum: 0, maximum: 2147483647, default: 0 },
+          },
+          [],
+        ),
+        response: response(
+          object({
+            assets: array(ownAsset),
+            flags: array(object({ id: identity.id, name: option.name, active: bool })),
+            nextOffset: { type: ['integer', 'null'] },
+          }),
+        ),
+      },
+    },
+    async (request, reply) => {
+      const { viewerId } = scope(request);
+      const { limit, offset } = request.query;
+      const [rows, flags] = await Promise.all([
+        inventoryRepo.ownAssets(viewerId, { ...request.query, limit: limit + 1 }),
+        inventoryRepo.ownFlags(viewerId),
+      ]);
+      return reply.header('Cache-Control', 'private, no-store').send({
+        assets: rows.slice(0, limit),
+        flags,
+        nextOffset: rows.length > limit ? offset + limit : null,
+      });
+    },
+  );
+
+  fastify.get<{ Params: { id: string } }>(
+    '/me/assets/:id',
+    {
+      onRequest: [viewOwn],
+      schema: {
+        tags,
+        params,
+        summary: 'One current assignment of the authenticated account',
+        response: response(ownAsset),
+      },
+    },
+    async (request, reply) => {
+      const [item] = await inventoryRepo.ownAssets(scope(request).viewerId, {
+        id: request.params.id,
+        limit: 1,
+        offset: 0,
+      });
+      reply.header('Cache-Control', 'private, no-store');
+      return item ?? reply.code(404).send({ error: 'Asset not found' });
+    },
+  );
+
+  fastify.get(
+    '/assets',
+    {
+      onRequest: [requirePermission(viewAssets)],
+      schema: {
+        tags,
+        summary: 'List visible assets, assignment options and personal flags',
+        response: response(
+          object({
+            assets: array(object({ ...identity, ...asset })),
+            catalog: array(object({ ...identity, ...option })),
+            people: array(
+              object({ id: identity.id, name: text(), enabled: bool, flagIds: array(identity.id) }),
+            ),
+          }),
+        ),
+      },
+    },
+    async (request) => inventoryRepo.listAssets(scope(request)),
+  );
+
+  fastify.get<{ Params: { id: string } }>(
+    '/assets/:id/history',
+    {
+      onRequest: [requirePermission(viewAssets)],
+      schema: {
+        tags,
+        params,
+        summary: 'Placement history, latest first, scoped to visible people',
+        response: response(
+          array(
+            object({
+              ...placement,
+              version,
+              recordedAt: { type: 'string', format: 'date-time' },
+              assigned: bool,
+              userName: optional(),
+              actorName: optional(),
+              automatic: bool,
+            }),
+          ),
+        ),
+      },
+    },
+    async (request, reply) =>
+      (await inventoryRepo.history(scope(request), request.params.id)) ??
+      reply.code(404).send({ error: 'Asset not found' }),
+  );
+
+  fastify.get(
+    '/subscriptions',
+    {
+      onRequest: [requirePermission(viewSubscriptions)],
+      schema: {
+        tags,
+        summary: 'List internal subscriptions and perpetual licenses',
+        response: response(array(object({ ...identity, ...subscription }))),
+      },
+    },
+    async () => inventoryRepo.listSubscriptions(),
+  );
+
+  for (const editing of [false, true]) {
+    const method = editing ? 'PUT' : 'POST';
+    const action = editing ? 'update' : 'create';
+    const suffix = editing ? '/:id' : '';
+    const schema = (
+      name: string,
+      fields: Record<string, unknown>,
+      required = Object.keys(fields),
+    ) => ({
+      tags,
+      summary: (editing ? 'Replace ' : 'Create ') + name,
+      description: editing
+        ? 'Send the current version and the complete record. A stale version returns HTTP 409.'
+        : '',
+      ...(editing ? { params } : {}),
+      body: editing
+        ? object({ ...fields, version }, [...required, 'version'])
+        : object(fields, required),
+      response: response(resultSchema, editing ? 200 : 201),
+    });
+    fastify.route<Route<AssetInput>>({
+      method,
+      url: '/assets' + suffix,
+      onRequest: [requirePermission(viewAssets, `inventory.assets.${action}`)],
+      schema: schema('internal asset', asset, ['code', 'type', 'placement', 'effectiveOn']),
+      handler: async (request, reply) => {
+        const b = request.body;
+        const userId = optionalText(b.userId);
+        const recipientId = optionalText(b.recipientId);
+        if (
+          invalidAmount(b.amount) ||
+          (userId && b.placement !== 'personal') ||
+          (b.placement === 'transferred') !== Boolean(recipientId) ||
+          (b.placement === 'personal' && optionalText(b.destination))
+        )
+          return badRequest(reply, 'Invalid asset placement or amount');
+        const id = editing ? request.params.id : generatePrefixedId('ast');
+        return save(
+          request,
+          reply,
+          'internal_asset',
+          id,
+          () =>
+            inventoryRepo.saveAsset(scope(request), {
+              ...purchaseValues(b),
+              id,
+              version: editing ? b.version : undefined,
+              code: b.code.trim(),
+              type: b.type,
+              placement: b.placement,
+              userId,
+              recipientId,
+              effectiveOn: b.effectiveOn,
+              destination: b.placement === 'internal' ? optionalText(b.destination) : null,
+              brand: optionalText(b.brand),
+              model: optionalText(b.model),
+              serial: optionalText(b.serial),
+              equipment: optionalText(b.equipment),
+              hasOsLicense: b.hasOsLicense ?? null,
+              hasOfficeLicense: b.hasOfficeLicense ?? null,
+              warrantyUntil: b.warrantyUntil ?? null,
+            }),
+          b.code.trim(),
+        );
+      },
+    });
+    fastify.route<Route<OptionInput>>({
+      method,
+      url: '/options' + suffix,
+      onRequest: [requirePermission(viewAssets, 'inventory.catalog.update')],
+      schema: schema('asset type, user flag or transfer recipient', option),
+      handler: async (request, reply) => {
+        const { name, kind, active, version } = request.body;
+        const id = editing ? request.params.id : generatePrefixedId('opt');
+        return save(
+          request,
+          reply,
+          'inventory_option',
+          id,
+          () =>
+            inventoryRepo.saveOption({
+              id,
+              version: editing ? version : undefined,
+              kind,
+              active,
+              name: name.trim(),
+            }),
+          name.trim(),
+        );
+      },
+    });
+    fastify.route<Route<SubscriptionInput>>({
+      method,
+      url: '/subscriptions' + suffix,
+      onRequest: [requirePermission(viewSubscriptions, `inventory.subscriptions.${action}`)],
+      schema: schema('internal subscription', subscription, [
+        'product',
+        'supplier',
+        'type',
+        'active',
+        'billingFrequency',
+      ]),
+      handler: async (request, reply) => {
+        const b = request.body;
+        if (
+          invalidAmount(b.amount) ||
+          (b.type === 'perpetual' && (b.expiresOn || b.billingFrequency !== 'one_time')) ||
+          (b.type === 'ongoing' && b.billingFrequency === 'one_time') ||
+          (b.type === 'term' && !b.expiresOn) ||
+          (b.expiresOn && b.purchasedOn && b.expiresOn < b.purchasedOn)
+        )
+          return badRequest(reply, 'Invalid term, dates or amount');
+        const id = editing ? request.params.id : generatePrefixedId('sub');
+        return save(
+          request,
+          reply,
+          'internal_subscription',
+          id,
+          () =>
+            inventoryRepo.saveSubscription({
+              ...purchaseValues(b),
+              id,
+              version: editing ? b.version : undefined,
+              product: b.product.trim(),
+              supplier: b.supplier.trim(),
+              type: b.type,
+              active: b.active,
+              expiresOn: b.expiresOn ?? null,
+              billingFrequency: b.billingFrequency,
+            }),
+          b.product.trim(),
+        );
+      },
+    });
+  }
+
+  fastify.put<{ Params: { userId: string; flagId: string }; Body: { enabled: boolean } }>(
+    '/people/:userId/flags/:flagId',
+    {
+      onRequest: [requirePermission(viewAssets, 'inventory.assets.update')],
+      schema: {
+        tags,
+        summary: 'Toggle an active flag for a visible account',
+        params: object({ userId: identity.id, flagId: identity.id }),
+        body: object({ enabled: bool }),
+        response: response(object({ enabled: bool })),
+      },
+    },
+    async (request, reply) => {
+      const { userId, flagId } = request.params;
+      const { enabled } = request.body;
+      if ((await inventoryRepo.setFlag(scope(request), userId, flagId, enabled)) !== 'saved')
+        return reply.code(400).send({ error: 'Selection unavailable', errorCode: 'ineligible' });
+      await logAudit({
+        request,
+        action: enabled ? 'inventory_flag.assigned' : 'inventory_flag.removed',
+        entityType: 'inventory_flag',
+        entityId: flagId,
+        details: { targetLabel: userId },
+      });
+      return { enabled };
+    },
+  );
+}

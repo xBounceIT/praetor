@@ -444,14 +444,37 @@ describe('applyRilDraftToRows / extractRilDraftRows', () => {
     });
   });
 
-  test('clears time/hours/transfer and unsets worked for an absence draft', () => {
+  test('round-trips P2 with actual worked time, lunch overlap and rounded PICAP', () => {
+    const saved = {
+      entrance: '10:00',
+      exit: '15:10',
+      notes: 'P2',
+      transfer: 'In office',
+      code: 'TR',
+    };
+    const rows = applyRilDraftToRows(baseRows(), { '4': saved }, 60);
+
+    expect(rows.find((row) => row.day === 4)).toMatchObject({
+      ...saved,
+      hours: '4:10',
+      picap: 4.25,
+      worked: true,
+    });
+    expect(extractRilDraftRows(rows)['4']).toEqual(saved);
+    const totals = calculateRilTotals(rows);
+    expect(totals.workedDays).toBe(20);
+    expect(totals.totalHours).toBeCloseTo(156 + 10 / 60);
+    expect(totals.totalPicap).toBe(156.25);
+  });
+
+  test.each(['P', 'M', 'F', 'P20'])('clears work fields for weekday absence %s', (notes) => {
     const rows = baseRows();
     const draft = {
       // Absence note on a valid Monday workday.
       '4': {
         entrance: '09:00',
         exit: '18:00',
-        notes: 'P',
+        notes,
         transfer: 'Remote working',
         code: '',
       },
@@ -461,7 +484,7 @@ describe('applyRilDraftToRows / extractRilDraftRows', () => {
     const day4 = applied.find((row) => row.day === 4);
 
     expect(day4).toMatchObject({
-      notes: 'P',
+      notes,
       entrance: '',
       exit: '',
       hours: '',

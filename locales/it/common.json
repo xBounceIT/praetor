@@ -69,6 +69,7 @@
     "cost": "Costo",
     "margin": "Margine",
     "discount": "Sconto",
+    "globalDiscountType": "Tipo di sconto globale",
     "totalDiscount": "Totale sconti",
     "tax": "Tassa",
     "paid": "Pagato",

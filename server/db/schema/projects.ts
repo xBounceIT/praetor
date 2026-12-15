@@ -28,10 +28,7 @@ export const projects = pgTable(
     description: text('description'),
     isDisabled: boolean('is_disabled').default(false),
     createdAt: timestamp('created_at').default(sql`CURRENT_TIMESTAMP`),
-    // `order_id` → `sales.id` FK. Historical schema.sql created it auto-named as
-    // `projects_order_id_fkey`; the Drizzle migration renames it to the canonical
-    // `projects_order_id_sales_id_fk`. `projectsRepo` translates both names into a
-    // ForeignKeyError('Linked order') so installations mid-migration stay covered.
+    // projectsRepo recognizes both the legacy and current names of the order FK.
     // `onUpdate: cascade` matches the rest of the `sales.id` FK chain (sale_items,
     // invoices, order_versions) so renaming an order ID via PUT /api/clients-orders/:id
     // doesn't fail when a project is linked.

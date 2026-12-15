@@ -44,7 +44,7 @@ const mapRow = (row: typeof notifications.$inferSelect): Notification => ({
   message: row.message ?? '',
   data: row.data,
   isRead: row.isRead,
-  // `created_at` is nullable in the schema (mirrors `schema.sql`) but has
+  // `created_at` is nullable in the schema but has
   // DEFAULT CURRENT_TIMESTAMP, so the runtime invariant is that it always has a value;
   // `?? 0` is a TS-strict appeasement for the unreachable branch.
   createdAt: row.createdAt?.getTime() ?? 0,

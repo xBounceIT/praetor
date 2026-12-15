@@ -1,9 +1,37 @@
 # Database initialization
 
-The active schema is defined in `db/schema/`. Drizzle Kit generates the initial schema and subsequent schema changes in `db/initial/`. This baseline is for an empty PostgreSQL database. The backend applies it automatically before listening. The migration runner refuses databases initialized by a different baseline or populated databases without a Praetor migration ledger.
+The next deployment starts on a **new, empty PostgreSQL database**. The application has no
+upgrade path from earlier migration histories. Keep the previous database, uploads, secrets
+and a verified backup together. For Compose, choose a new project name to obtain separate
+volumes. Never clear the ledger or reuse an older data volume to force initialization.
 
-Use `bun run db:migrate` to initialize a database separately, `bun run db:ready` to verify the ledger and tables, and `bun run db:check` to verify the Drizzle files. Generate schema or reference-data changes with `bun run db:generate` or `bun run db:generate:custom`. Preserve the hash of each published SQL file.
+## First startup and restart
 
-The active baseline seeds built-in roles and business defaults. On first startup, Praetor also creates one administrator using `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`. A PostgreSQL transaction and a permanent bootstrap record make startup safe to repeat across replicas. Demo refresh is optional and available in development for disposable databases.
+1. Configure the database and administrator credentials as described in the
+   [deployment guide](../../deploy/README.md). Ensure the application role can create a schema
+   and objects in `public`. Leave demo seeding off in production.
+2. Start the new image. Before listening, the backend takes a PostgreSQL advisory lock and
+   applies `initial/0000_praetor_baseline.sql`. A transaction creates the Drizzle ledger,
+   schema, functions, triggers, roles, grants and business defaults. The backend verifies
+   the ledger and probes the tables. A separate transactional bootstrap creates the first
+   administrator once, even when multiple replicas start.
+3. Check `bun run db:ready` in the server directory, `/api/health` and administrator sign-in
+   before switching traffic. Remove both bootstrap variables after successful initialization.
+   Restarts reuse the same database and skip recorded SQL by hash.
 
-The source files under `db/migrations/`, the historical `db/schema.sql`, and the old scripts are retained as historical artifacts for business-data migration tests. Application startup only reads `db/initial/`.
+A populated database without a matching baseline stops startup. Check the connection target
+and image version. Nothing resets the database or imports earlier data. If initial SQL fails,
+fix the cause and retry. If administrator creation fails after schema initialization, correct
+the credentials and restart. For rollback, stop writes, preserve any new data for reconciliation
+and return traffic to the previous image with its original database and matching files and secrets.
+
+## Schema changes
+
+`db/schema/` contains the Drizzle ORM definitions. From `server/`, use `bun run db:generate --name <name>`
+for the next schema change or `bun run db:generate:custom --name <name>` for data, functions or triggers.
+Commit new SQL, snapshots and journal entries under `db/initial/` with tests. Published SQL is
+hash-tracked. Always append a migration and keep the baseline unchanged.
+
+Use `bun run db:check` to check Drizzle metadata and `bun run db:migrate` for a standalone
+migration run. Test both fresh initialization and incremental changes on disposable databases.
+See [testing](../../docs/testing.md) for PostgreSQL, HTTP and demo data checks.

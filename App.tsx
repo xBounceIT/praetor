@@ -46,6 +46,7 @@ import NotFound from './components/NotFound';
 const ProjectDetailView = lazy(() => import('./components/projects/ProjectDetailView'));
 const ApiDocsView = lazy(() => import('./components/docs/ApiDocsView'));
 
+import InventoryView from './components/inventory/InventoryView';
 import ProjectsView, { type ProjectsViewTab } from './components/projects/ProjectsView';
 import ResalesView from './components/projects/ResalesView';
 import AiReportingView from './components/reports/AiReportingView';
@@ -336,6 +337,9 @@ const VALID_INITIAL_VIEWS: readonly View[] = [
   'hr/internal',
   'hr/external',
   'hr/work-units',
+  'inventory/personal',
+  'inventory/internal',
+  'inventory/subscriptions',
   'reports/ai-reporting',
   'reports/time-report',
   'docs',
@@ -522,6 +526,7 @@ const getModuleFromView = (view: View | '404'): string | null => {
   if (view.startsWith('crm/')) return 'crm';
   if (view.startsWith('sales/')) return 'sales';
   if (view.startsWith('catalog/')) return 'catalog';
+  if (view.startsWith('inventory/')) return 'inventory';
   if (view.startsWith('hr/')) return 'hr';
   if (view.startsWith('projects/')) return 'projects';
   if (view.startsWith('accounting/')) return 'accounting';
@@ -1493,6 +1498,9 @@ const useAppContentController = () => {
       'hr/internal',
       'hr/external',
       'hr/work-units',
+      'inventory/personal',
+      'inventory/internal',
+      'inventory/subscriptions',
       // Reports module
       'reports/ai-reporting',
       'reports/time-report',
@@ -2887,6 +2895,7 @@ const useAppContentController = () => {
             );
             break;
           }
+          case 'inventory':
           case 'reports': {
             // Reports pages fetch their own data as needed, but they still depend on global settings
             // (e.g. AI Reporting enablement).
@@ -3810,6 +3819,21 @@ const AuthenticatedRouteContent: React.FC<{
       <SalesRoutes controller={controller} />
       <AccountingRoutes controller={controller} />
       <HrRoutes controller={controller} />
+      {(activeView === 'inventory/personal' ||
+        activeView === 'inventory/internal' ||
+        activeView === 'inventory/subscriptions') && (
+        <InventoryView
+          key={[
+            activeView,
+            controller.currentUser.id,
+            controller.currentUser.role,
+            ...(controller.currentUser.permissions ?? []),
+          ].join(':')}
+          view={activeView}
+          permissions={controller.currentUser.permissions ?? []}
+          currency={controller.generalSettings.currency}
+        />
+      )}
       <ProjectRoutes controller={controller} />
       <AdministrationRoutes controller={controller} />
       <ReportsRoutes controller={controller} />

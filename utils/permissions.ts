@@ -49,6 +49,12 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   // Catalog
   { id: 'catalog.internal_listing', actions: CRUD, module: 'catalog' },
 
+  // Inventory
+  { id: 'inventory.own_assets', actions: VIEW_ONLY, module: 'inventory' },
+  { id: 'inventory.assets', actions: ['view', 'create', 'update'], module: 'inventory' },
+  { id: 'inventory.catalog', actions: ['update'], module: 'inventory' },
+  { id: 'inventory.subscriptions', actions: ['view', 'create', 'update'], module: 'inventory' },
+
   // Accounting
   { id: 'accounting.clients_orders', actions: CRUD, module: 'accounting' },
   { id: 'accounting.clients_invoices', actions: CRUD, module: 'accounting' },
@@ -192,6 +198,9 @@ export const VIEW_PERMISSION_MAP: Record<View, Permission> = {
   'sales/client-quotes': buildPermission('sales.client_quotes', 'view'),
   'sales/client-offers': buildPermission('sales.client_offers', 'view'),
   'sales/supplier-quotes': buildPermission('sales.supplier_quotes', 'view'),
+  'inventory/personal': 'inventory.assets.view',
+  'inventory/internal': 'inventory.assets.view',
+  'inventory/subscriptions': 'inventory.subscriptions.view',
   'catalog/internal-listing': buildPermission('catalog.internal_listing', 'view'),
   'accounting/clients-orders': buildPermission('accounting.clients_orders', 'view'),
   'accounting/clients-invoices': buildPermission('accounting.clients_invoices', 'view'),
@@ -216,7 +225,9 @@ const VIEW_PERMISSION_OPTIONS: Record<View, Permission[]> = Object.fromEntries(
       PermissionResource,
       PermissionAction,
     ];
-    return [view, equivalentPermissionsFor(resource, action)];
+    const options = equivalentPermissionsFor(resource, action);
+    if (view === 'inventory/personal') options.push('inventory.own_assets.view');
+    return [view, options];
   }),
 ) as Record<View, Permission[]>;
 

@@ -1,20 +1,15 @@
-import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { GeneralSettings, Project, TimeEntry, User } from '../../../types';
-import type { RilWorkbookInput } from '../../../utils/rilExport';
+import * as rilExport from '../../../utils/rilExport';
 import { installApiMock } from '../../helpers/api';
 import { installI18nMock } from '../../helpers/i18n';
 import { render } from '../../helpers/render';
 
 installI18nMock();
 const api = installApiMock();
-const downloadRilWorkbookMock = mock(
-  async (_input: RilWorkbookInput) => 'RIL_2026_05_User_Name.xlsx',
-);
-
-mock.module('../../../utils/rilExport', () => ({
-  downloadRilWorkbook: downloadRilWorkbookMock,
-}));
+const mockDownload = () =>
+  spyOn(rilExport, 'downloadRilWorkbook').mockResolvedValue('RIL_2026_05_User_Name.xlsx');
 
 const RilView = (await import('../../../components/timesheet/RilView')).default;
 
@@ -86,6 +81,8 @@ const mockProjectList = (value: Project[]) => {
 };
 
 describe('<RilView />', () => {
+  let downloadRilWorkbookMock: ReturnType<typeof mockDownload>;
+
   beforeEach(() => {
     setSystemTime(new Date('2026-05-15T12:00:00Z'));
     api.entries.listPage.mockReset();
@@ -93,10 +90,11 @@ describe('<RilView />', () => {
     mockProjectList(projects);
     api.entries.create.mockReset();
     api.entries.update.mockReset();
-    downloadRilWorkbookMock.mockClear();
+    downloadRilWorkbookMock = mockDownload();
   });
 
   afterEach(() => {
+    downloadRilWorkbookMock.mockRestore();
     cleanup();
     setSystemTime();
   });
@@ -361,9 +359,17 @@ describe('<RilView />', () => {
 
     renderRilView();
 
-    const weekendNotesSelect = await screen.findByLabelText('ril.columns.notes 2');
-    expect(weekendNotesSelect).not.toBeDisabled();
-    expect(weekendNotesSelect.closest('tr')?.className).toContain('bg-zinc-900');
+    for (const day of [2, 3]) {
+      const notes = await screen.findByLabelText(`ril.columns.notes ${day}`);
+      expect(notes).not.toBeDisabled();
+      const row = notes.closest('tr');
+      expect(row?.className).toContain('bg-zinc-900');
+      expect(row).toHaveClass('text-zinc-100', 'has-aria-expanded:bg-zinc-900');
+      expect(row?.cells[0]).not.toHaveClass('text-muted-foreground');
+    }
+    expect(screen.getByLabelText('ril.columns.notes 4').closest('tr')?.cells[0]).toHaveClass(
+      'text-muted-foreground',
+    );
   });
 
   test('keeps non-month placeholder rows read-only', async () => {
@@ -477,6 +483,32 @@ describe('<RilView />', () => {
     expect(downloadRilWorkbookMock).not.toHaveBeenCalled();
   });
 
+  test('requires times and transfer again when switching from full-day leave to P2', async () => {
+    api.entries.listPage.mockResolvedValue({
+      entries: entriesForAllMay2026ValidWeekdays(),
+      nextCursor: null,
+    });
+    renderRilView();
+
+    const notes = await screen.findByLabelText('ril.columns.notes 4');
+    fireEvent.click(notes);
+    fireEvent.click(screen.getByRole('option', { name: 'P - Ferie' }));
+    fireEvent.click(notes);
+    fireEvent.click(screen.getByRole('option', { name: 'P2 - Permesso' }));
+    expect(screen.getByLabelText('ril.columns.transfer 4')).not.toBeDisabled();
+    const exportButton = screen.getByRole('button', { name: /ril.exportExcel/ });
+    fireEvent.click(exportButton);
+    expect(await screen.findByText('ril.missingTimes')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('ril.columns.entrance 4'), {
+      target: { value: '09:00' },
+    });
+    fireEvent.change(screen.getByLabelText('ril.columns.exit 4'), { target: { value: '13:00' } });
+    fireEvent.click(exportButton);
+    expect(await screen.findByText('ril.missingTransfer')).toBeInTheDocument();
+    expect(downloadRilWorkbookMock).not.toHaveBeenCalled();
+  });
+
   test('allows absence-note weekdays to export without times or transfer', async () => {
     api.entries.listPage.mockResolvedValue({
       entries: entriesForAllMay2026ValidWeekdays(),
@@ -494,6 +526,9 @@ describe('<RilView />', () => {
     expect(screen.getByLabelText('ril.columns.hours 4')).toHaveTextContent('-');
     expect(screen.getByLabelText('ril.columns.picap 4')).toHaveTextContent('-');
     expect(screen.getByLabelText('ril.columns.transfer 4')).toHaveTextContent('-');
+    expect(screen.getByLabelText('ril.columns.entrance 4')).toBeDisabled();
+    expect(screen.getByLabelText('ril.columns.exit 4')).toBeDisabled();
+    expect(screen.getByLabelText('ril.columns.transfer 4')).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: /ril.exportExcel/ }));
 
@@ -552,6 +587,107 @@ describe('<RilView />', () => {
       api.rilDrafts.remove.mockClear();
       api.rilDrafts.get.mockResolvedValue(emptyDraft);
       api.rilDrafts.save.mockResolvedValue(emptyDraft);
+    });
+
+    const renderWithMissingTransfer = () => {
+      api.entries.listPage.mockResolvedValue({
+        entries: entriesForAllMay2026ValidWeekdays().filter((row) => row.date !== '2026-05-04'),
+        nextCursor: null,
+      });
+      renderRilView();
+    };
+
+    test('clears a missing transfer after saving the correction and exports the corrected row', async () => {
+      renderWithMissingTransfer();
+
+      const transfer = await screen.findByLabelText('ril.columns.transfer 4');
+      const exportButton = screen.getByRole('button', { name: /ril.exportExcel/ });
+      expect(screen.queryAllByText('ril.missingTransfer').length).toBe(0);
+      fireEvent.click(exportButton);
+      expect(screen.getByText('ril.missingTransfer')).toBeInTheDocument();
+      expect(downloadRilWorkbookMock).not.toHaveBeenCalled();
+
+      fireEvent.click(transfer);
+      fireEvent.click(screen.getByRole('option', { name: 'In office' }));
+      expect(screen.getByText('ril.draft.saving')).toBeInTheDocument();
+      expect(screen.getByText('ril.missingTransfer')).toBeInTheDocument();
+      await screen.findByText('ril.draft.saved', {}, { timeout: 3000 });
+      expect(screen.queryAllByText('ril.missingTransfer').length).toBe(0);
+
+      fireEvent.click(exportButton);
+      await waitFor(() => expect(downloadRilWorkbookMock).toHaveBeenCalledTimes(1));
+      expect(downloadRilWorkbookMock.mock.calls[0]?.[0].rows).toContainEqual(
+        expect.objectContaining({ day: 4, transfer: 'In office' }),
+      );
+    });
+
+    test('keeps a transfer correction pending when an earlier save fails', async () => {
+      let rejectEarlierSave!: (error: Error) => void;
+      api.rilDrafts.save.mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectEarlierSave = reject;
+          }),
+      );
+      renderWithMissingTransfer();
+
+      const entrance = await screen.findByLabelText('ril.columns.entrance 4');
+      fireEvent.change(entrance, { target: { value: '09:15' } });
+      await waitFor(() => expect(api.rilDrafts.save).toHaveBeenCalled(), { timeout: 3000 });
+      fireEvent.click(screen.getByRole('button', { name: /ril.exportExcel/ }));
+      fireEvent.click(screen.getByLabelText('ril.columns.transfer 4'));
+      fireEvent.click(screen.getByRole('option', { name: 'In office' }));
+
+      await act(async () => rejectEarlierSave(new Error('Earlier save failed')));
+      expect(screen.queryAllByText('ril.draft.saveError').length).toBe(0);
+      expect(screen.getByText('ril.draft.saving')).toBeInTheDocument();
+      expect(screen.getByText('ril.missingTransfer')).toBeInTheDocument();
+      await screen.findByText('ril.draft.saved', {}, { timeout: 3000 });
+      expect(screen.queryAllByText('ril.missingTransfer').length).toBe(0);
+    });
+
+    test('reports a failed save of the current transfer correction', async () => {
+      api.rilDrafts.save.mockRejectedValueOnce(new Error('Save failed'));
+      renderWithMissingTransfer();
+
+      const transfer = await screen.findByLabelText('ril.columns.transfer 4');
+      fireEvent.click(screen.getByRole('button', { name: /ril.exportExcel/ }));
+      fireEvent.click(transfer);
+      fireEvent.click(screen.getByRole('option', { name: 'In office' }));
+
+      await screen.findByText('ril.draft.saveError', {}, { timeout: 3000 });
+      expect(screen.queryAllByText('ril.draft.saved').length).toBe(0);
+    });
+
+    test('shows the remaining missing transfer after saving corrected times', async () => {
+      renderWithMissingTransfer();
+
+      const entrance = await screen.findByLabelText('ril.columns.entrance 5');
+      fireEvent.change(entrance, { target: { value: '' } });
+      fireEvent.click(screen.getByRole('button', { name: /ril.exportExcel/ }));
+      expect(screen.getByText('ril.missingTimes')).toBeInTheDocument();
+
+      fireEvent.change(entrance, { target: { value: '09:00' } });
+      await screen.findByText('ril.draft.saved', {}, { timeout: 3000 });
+      expect(screen.queryAllByText('ril.missingTimes').length).toBe(0);
+      expect(screen.getByText('ril.missingTransfer')).toBeInTheDocument();
+      expect(downloadRilWorkbookMock).not.toHaveBeenCalled();
+    });
+
+    test('keeps a workbook download error when a draft edit is saved', async () => {
+      api.entries.listPage.mockResolvedValue({
+        entries: entriesForAllMay2026ValidWeekdays(),
+        nextCursor: null,
+      });
+      downloadRilWorkbookMock.mockRejectedValueOnce(new Error('Workbook unavailable'));
+      renderRilView();
+
+      const entrance = await screen.findByLabelText('ril.columns.entrance 4');
+      fireEvent.click(screen.getByRole('button', { name: /ril.exportExcel/ }));
+      await screen.findByText('Workbook unavailable');
+      fireEvent.change(entrance, { target: { value: '09:30' } });
+      await screen.findByText('ril.draft.saved', {}, { timeout: 3000 });
+      expect(screen.getByText('Workbook unavailable')).toBeInTheDocument();
     });
 
     test('hydrates editable cells from a persisted draft', async () => {
@@ -623,6 +759,39 @@ describe('<RilView />', () => {
       await waitFor(() => expect(api.rilDrafts.save).toHaveBeenCalled(), { timeout: 3000 });
       expect(api.rilDrafts.save.mock.calls.at(-1)?.[3]).toEqual([4]);
       await waitFor(() => expect(screen.getByText('ril.draft.saved')).toBeInTheDocument());
+    });
+
+    test('keeps a worked shift when selecting P2 and saves the edited hours and transfer', async () => {
+      api.entries.listPage.mockResolvedValue({
+        entries: entriesForAllMay2026ValidWeekdays(),
+        nextCursor: null,
+      });
+      renderRilView();
+
+      const exit = await screen.findByLabelText('ril.columns.exit 4');
+      fireEvent.change(exit, { target: { value: '13:00' } });
+      fireEvent.click(screen.getByLabelText('ril.columns.notes 4'));
+      fireEvent.click(screen.getByRole('option', { name: 'P2 - Permesso' }));
+      expect(exit).toHaveValue('13:00');
+      expect(screen.getByLabelText('ril.columns.transfer 4')).toHaveTextContent('Remote working');
+      fireEvent.change(screen.getByLabelText('ril.columns.entrance 4'), {
+        target: { value: '08:30' },
+      });
+      fireEvent.click(screen.getByLabelText('ril.columns.transfer 4'));
+      fireEvent.click(screen.getByRole('option', { name: 'In office' }));
+
+      expect(screen.getByLabelText('ril.columns.hours 4')).toHaveTextContent('4:30');
+      expect(screen.getByLabelText('ril.summary.workedDays')).toHaveTextContent('20');
+      expect(screen.getByLabelText('ril.summary.totalHours')).toHaveTextContent('156,5');
+      expect(screen.getByLabelText('ril.summary.totalPicap')).toHaveTextContent('156,50');
+      await screen.findByText('ril.draft.saved', {}, { timeout: 3000 });
+      expect(api.rilDrafts.save.mock.calls.at(-1)?.[1]['4']).toEqual({
+        entrance: '08:30',
+        exit: '13:00',
+        notes: 'P2',
+        transfer: 'In office',
+        code: '',
+      });
     });
 
     test('autosaves editable holiday rows with changedDays', async () => {
@@ -807,6 +976,9 @@ describe('<RilView />', () => {
       // Resolving the first PUT lets the serialized second PUT run — never overlapping.
       resolvers[0]();
       await waitFor(() => expect(api.rilDrafts.save).toHaveBeenCalledTimes(2), { timeout: 3000 });
+      expect(screen.getByText('ril.draft.saving')).toBeInTheDocument();
+      resolvers[1]();
+      await screen.findByText('ril.draft.saved');
     }, 10000);
 
     test('keeps changedDays when the same day is edited again before debounce fires', async () => {

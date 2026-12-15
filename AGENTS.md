@@ -49,14 +49,14 @@ bun run db:ready     # Verify applied migrations and schema readiness
 
 - PostgreSQL uses Drizzle ORM. `server/db/schema/*.ts` is the live schema source; repositories use `server/db/drizzle.ts` and return camelCase domain data from snake_case rows.
 - Generate every schema/data change through Drizzle Kit (`bun run db:generate` or `bun run db:generate:custom` in `server/`). Commit the schema and generated changes under `server/db/initial/` with tests. This branch initializes an empty database. Backend startup applies the baseline and refuses to serve on failure.
-- Never edit a merged migration because applied SQL is hash-tracked. The legacy `server/db/add_*.ts` scripts and `server/db/schema.sql` are frozen; see `server/db/README.md`.
-- Production upgrades start with real data from the previous release. Review database and persisted data, API/webhook contracts, permissions/reference data, files, jobs, integrations, and configuration. Fresh-install-only behavior is incomplete.
+- Never edit a merged migration because applied SQL is hash-tracked. The next deployment starts from `0000_praetor_baseline.sql` on a new, empty database. Append future migrations under `server/db/initial/`. See `server/db/README.md`.
+- Subsequent production upgrades from this baseline start with real data from the previous release. Review database and persisted data, API/webhook contracts, permissions/reference data, files, jobs, integrations, and configuration. Fresh-install-only behavior is incomplete.
 - Use expand/migrate/contract for incompatible changes: add the replacement, keep old and new versions compatible, backfill, switch usage, then remove the old shape in a later release. Backfill invalid/null/duplicate rows before tightening constraints; never silently discard data.
 - Migrations and backfills must be retry-safe and production-scale: avoid long locks, unbounded rewrites, and one-shot in-memory work; use set-based SQL or resumable batches as appropriate.
 - Preserve compatibility for routes, fields, permission IDs, persisted snapshots, config, and encrypted values. Required config needs a safe default or documented pre-deploy step; key/format changes need dual-read or rotation support.
 - Seed/reference-data changes, including roles and permissions, require an idempotent production migration. Fresh-install seeds do not upgrade production.
 - Every DB schema change must keep demo seeding current. Update `server/db/seed.sql`, `server/db/demoSeed.ts`, `server/db/demoSeedManifest.ts`, and relevant seed fixtures/tests wherever affected. Run the seed-related tests and `bun run seed:demo` against a migrated database; the schema change is incomplete if the canonical demo refresh fails. Add drift coverage under `server/test/db/` for changed seeded columns or relationships.
-- Migration/backfill tests under `server/test/db/` must start from legacy data and prove the upgraded result. Verify `db:migrate`, `db:ready`, and `db:check` against PostgreSQL.
+- Test baseline behavior on a fresh database. For subsequent migrations and backfills, start tests under `server/test/db/` from prior data and prove the upgraded result. Verify `db:migrate`, `db:ready`, and `db:check` against PostgreSQL.
 - PRs with upgrade impact must document deployment order, compatibility window, backfill, checks, risks, and rollback/roll-forward. If the previous image cannot run after migration, require an explicit backup/restoration plan.
 
 ### Authentication
