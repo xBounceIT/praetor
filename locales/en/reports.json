@@ -69,6 +69,8 @@
     "results": {
       "title": "Results",
       "entries": "entries",
+      "entries_one": "entry",
+      "entries_other": "entries",
       "empty": "No time entries match the selected filters.",
       "truncatedTitle": "Partial result",
       "truncated": "The table shows the first structured rows; counts and totals include all {{count}} entries.",

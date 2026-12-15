@@ -890,7 +890,7 @@ function TimeReportResults({
         data={result.rows}
         columns={tableColumns}
         totalCount={result.matchedEntryCount}
-        totalLabel={t('timeReport.results.entries')}
+        totalLabel={t('timeReport.results.entries', { count: result.matchedEntryCount })}
         showConfigurationControls={false}
         suppressSavedView
         allowColumnHiding={false}

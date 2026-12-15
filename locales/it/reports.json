@@ -69,6 +69,8 @@
     "results": {
       "title": "Risultati",
       "entries": "registrazioni",
+      "entries_one": "registrazione",
+      "entries_other": "registrazioni",
       "empty": "Nessuna registrazione corrisponde ai filtri selezionati.",
       "truncatedTitle": "Risultato parziale",
       "truncated": "La tabella mostra le prime righe strutturate; conteggi e totale includono tutte le {{count}} registrazioni.",
