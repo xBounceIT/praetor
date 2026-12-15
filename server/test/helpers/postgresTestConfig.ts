@@ -1,6 +1,6 @@
 import { createDbPoolConfig } from '../../db/config.ts';
 
-// The fixtures write data and some migration fixtures create and drop schemas.
+// The fixtures write synthetic data to the migrated schema.
 // Require an explicit local disposable target before any connection is made.
 export function getPostgresTestConfig() {
   const config = createDbPoolConfig();

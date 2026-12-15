@@ -44,7 +44,7 @@ Each existing entry occupies its own row. The "New entry" row at the top is for 
 
 ## RIL
 
-The **RIL** page in Timesheets generates a monthly attendance statement from the selected user's time entries. It is available to users with **timesheets.ril.view**; the migration automatically grants that permission to roles that already had Time Tracker access. You can choose the month and year and, for managed users, the collaborator to review.
+The **RIL** page in Timesheets generates a monthly attendance statement from the selected user's time entries. It is available to users with **timesheets.ril.view**. You can choose the month and year and, for managed users, the collaborator to review.
 
 Praetor retrieves entries with `GET /api/entries?purpose=ril` using inclusive `fromDate` and `toDate` filters for the full month, then builds an editable draft. Editing the RIL draft does not change the underlying time entries.
 

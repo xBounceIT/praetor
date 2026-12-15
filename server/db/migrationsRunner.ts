@@ -1,14 +1,10 @@
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { type MigrationMeta, readMigrationFiles } from 'drizzle-orm/migrator';
+import type { MigrationMeta } from 'drizzle-orm/migrator';
 import pg, { type PoolClient } from 'pg';
 import { createChildLogger, serializeError } from '../utils/logger.ts';
 import { createDbPoolConfig, getDbConnectionLabel } from './config.ts';
+import { getPendingMigrations, migrationsFolder, readMigrations } from './migrationLedger.ts';
 
 const logger = createChildLogger({ module: 'db-migrations' });
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-const migrationsFolder = join(__dirname, 'initial');
 const MIGRATION_LOCK_KEY = 'praetor:drizzle-migrations';
 const MIGRATION_LOCK_SQL = 'SELECT pg_try_advisory_lock(hashtextextended($1, 0::bigint)) AS locked';
 const MIGRATION_UNLOCK_SQL = 'SELECT pg_advisory_unlock(hashtextextended($1, 0::bigint))';
@@ -44,57 +40,6 @@ type AppliedMigrationHashRow = {
 
 type RunDrizzleMigrationsOptions = {
   migrationsDir?: string;
-};
-
-const countHashes = (hashes: Iterable<string>): Map<string, number> => {
-  const counts = new Map<string, number>();
-
-  for (const hash of hashes) {
-    counts.set(hash, (counts.get(hash) ?? 0) + 1);
-  }
-
-  return counts;
-};
-
-const validateAppliedMigrationHashes = (
-  migrations: readonly MigrationMeta[],
-  appliedHashCounts: ReadonlyMap<string, number>,
-) => {
-  const expectedHashCounts = countHashes(migrations.map((migration) => migration.hash));
-
-  for (const [hash, appliedCount] of appliedHashCounts) {
-    const expectedCount = expectedHashCounts.get(hash) ?? 0;
-    if (appliedCount <= expectedCount) continue;
-
-    throw new Error(
-      [
-        'Drizzle migration ledger contains applied migration hashes that do not match the current migration files.',
-        `Hash ${hash.slice(0, 12)} is present ${appliedCount} time(s) in the database ledger but ${expectedCount} time(s) in the migration journal.`,
-        'This usually means an already-applied migration file was edited; refusing to infer pending migrations automatically.',
-      ].join(' '),
-    );
-  }
-};
-
-const getPendingMigrations = (
-  migrations: readonly MigrationMeta[],
-  appliedHashCounts: ReadonlyMap<string, number>,
-): MigrationMeta[] => {
-  const remainingAppliedHashCounts = new Map(appliedHashCounts);
-  const pendingMigrations: MigrationMeta[] = [];
-
-  for (const migration of migrations) {
-    const remainingAppliedCount = remainingAppliedHashCounts.get(migration.hash) ?? 0;
-
-    if (remainingAppliedCount > 0) {
-      remainingAppliedHashCounts.set(migration.hash, remainingAppliedCount - 1);
-      continue;
-    }
-
-    pendingMigrations.push(migration);
-  }
-
-  return pendingMigrations;
 };
 
 const hasOutOfOrderMigrationTimestamps = (migrations: readonly MigrationMeta[]): boolean =>
@@ -139,34 +84,28 @@ export const runDrizzleMigrationsWithClient = async (
   options: RunDrizzleMigrationsOptions = {},
 ): Promise<void> => {
   const migrationsDir = options.migrationsDir ?? migrationsFolder;
-  const migrations = readMigrationFiles({ migrationsFolder: migrationsDir });
+  const migrations = readMigrations(migrationsDir);
 
-  if (migrationsDir === migrationsFolder) {
-    const { rows } = await client.query<{ ledger: boolean; populated: boolean }>(`
-      SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS ledger,
-        EXISTS (
-          SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-        ) AS populated
-    `);
-    if (rows[0]?.populated && !rows[0].ledger) {
-      throw new Error(
-        'Praetor Better Auth requires an empty database or its own initialized schema',
-      );
-    }
+  // Schema dependencies include tables, sequences, functions and types, even outside public.
+  // Inspect before any DDL so an unrelated database is left untouched.
+  const {
+    rows: [state],
+  } = await client.query<{ ledger: boolean; populated: boolean }>(`
+    SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS ledger,
+      EXISTS (
+        SELECT 1 FROM pg_depend d JOIN pg_namespace n ON n.oid = d.refobjid
+        WHERE d.refclassid = 'pg_namespace'::regclass
+          AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'
+      ) AS populated
+  `);
+  const applied = state.ledger
+    ? (await client.query<AppliedMigrationHashRow>(SELECT_APPLIED_MIGRATION_HASHES_SQL)).rows
+    : [];
+  if (!applied.length && (state.ledger || state.populated)) {
+    throw new Error('Praetor requires an empty database or its own initialized schema');
   }
 
-  await client.query(CREATE_MIGRATIONS_SCHEMA_SQL);
-  await client.query(CREATE_MIGRATIONS_TABLE_SQL);
-
-  const appliedMigrationRows = await client.query<AppliedMigrationHashRow>(
-    SELECT_APPLIED_MIGRATION_HASHES_SQL,
-  );
-  const appliedHashCounts = countHashes(appliedMigrationRows.rows.map((row) => row.hash));
-
-  validateAppliedMigrationHashes(migrations, appliedHashCounts);
-
-  const pendingMigrations = getPendingMigrations(migrations, appliedHashCounts);
+  const pendingMigrations = getPendingMigrations(migrations, applied);
   if (pendingMigrations.length === 0) {
     return;
   }
@@ -194,6 +133,13 @@ export const runDrizzleMigrationsWithClient = async (
   };
 
   try {
+    if (!state.ledger) {
+      // Roll back the ledger along with the baseline if first startup fails.
+      await beginTransaction();
+      await client.query(CREATE_MIGRATIONS_SCHEMA_SQL);
+      await client.query(CREATE_MIGRATIONS_TABLE_SQL);
+    }
+
     for (const migration of pendingMigrations) {
       let usedAutocommit = false;
 

@@ -1,19 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readMigrationFile, readSchemaFile } from '../helpers/schemaFiles.ts';
-
-// Regression: B1. The clients/suppliers → financial-doc FKs must be ON DELETE RESTRICT, not
-// CASCADE, so deleting a counterparty cannot silently destroy financial documents. We assert
-// this at two levels:
-//
-//   1. The generated migration SQL (the migration is what the live DB actually runs).
-//   2. The committed schema definition file (so a future schema edit reverting back to
-//      `onDelete: 'cascade'` fails CI before it ever lands in a fresh migration).
-//
-// We deliberately read the migration text rather than connect to PG. The route-level tests
-// (server/test/routes/clients.test.ts and suppliers.test.ts) cover the runtime 409 path with
-// a faked 23503 from the FK.
-
-const MIGRATION = readMigrationFile('0033_restrict_financial_doc_client_supplier_fks.sql');
+import { readSchemaFile } from '../helpers/schemaFiles.ts';
 
 const CLIENT_TABLES = [
   { schemaFile: 'invoices.ts', dbTable: 'invoices' },
@@ -28,40 +14,7 @@ const SUPPLIER_TABLES = [
   { schemaFile: 'supplierSales.ts', dbTable: 'supplier_sales' },
 ];
 
-describe('migration 0033: financial-doc FKs use ON DELETE RESTRICT', () => {
-  test.each(CLIENT_TABLES)(
-    'migration installs RESTRICT on $dbTable.client_id → clients(id)',
-    ({ dbTable }) => {
-      const constraint = `${dbTable}_client_id_clients_id_fk`;
-      expect(MIGRATION).toContain(constraint);
-      // Confirm the ADD CONSTRAINT clause for this FK is RESTRICT (not CASCADE / SET NULL).
-      const addPattern = new RegExp(
-        `ADD CONSTRAINT "${constraint}"[\\s\\S]*?FOREIGN KEY \\("client_id"\\)[\\s\\S]*?ON DELETE RESTRICT`,
-        'i',
-      );
-      expect(MIGRATION).toMatch(addPattern);
-      // And we drop the old (cascade) form before adding the new one.
-      expect(MIGRATION).toContain(
-        `ALTER TABLE "${dbTable}" DROP CONSTRAINT IF EXISTS "${constraint}"`,
-      );
-    },
-  );
-
-  test.each(SUPPLIER_TABLES)(
-    'migration installs RESTRICT on $dbTable.supplier_id → suppliers(id)',
-    ({ dbTable }) => {
-      const constraint = `${dbTable}_supplier_id_suppliers_id_fk`;
-      expect(MIGRATION).toContain(constraint);
-      const addPattern = new RegExp(
-        `ADD CONSTRAINT "${constraint}"[\\s\\S]*?FOREIGN KEY \\("supplier_id"\\)[\\s\\S]*?ON DELETE RESTRICT`,
-        'i',
-      );
-      expect(MIGRATION).toMatch(addPattern);
-    },
-  );
-});
-
-describe('schema definitions match the migration intent', () => {
+describe('financial documents restrict counterparty deletion', () => {
   test.each(CLIENT_TABLES)(
     "$schemaFile declares clientId FK with onDelete: 'restrict'",
     ({ schemaFile }) => {

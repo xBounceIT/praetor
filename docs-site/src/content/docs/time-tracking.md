@@ -44,7 +44,7 @@ Ogni registrazione esistente occupa una propria riga. La riga "Nuova voce" in al
 
 ## RIL
 
-La pagina **RIL** nel modulo Presenze genera un prospetto mensile partendo dalle registrazioni dell'utente selezionato. È disponibile agli utenti con il permesso **timesheets.ril.view**; la migrazione assegna automaticamente questo permesso ai ruoli che già avevano accesso alla vista Time Tracker. È possibile scegliere mese e anno e, per gli utenti gestiti, anche il collaboratore da consultare.
+La pagina **RIL** nel modulo Presenze genera un prospetto mensile partendo dalle registrazioni dell'utente selezionato. È disponibile agli utenti con il permesso **timesheets.ril.view**. È possibile scegliere mese e anno e, per gli utenti gestiti, anche il collaboratore da consultare.
 
 Praetor recupera le registrazioni con `GET /api/entries?purpose=ril` usando i filtri inclusivi `fromDate` e `toDate` sul mese intero, quindi costruisce una bozza modificabile. Le modifiche al prospetto non aggiornano le registrazioni originali.
 

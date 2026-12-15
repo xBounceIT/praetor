@@ -21,9 +21,9 @@ Rivedi sconti, tipo di sconto, unità di misura, quantità e prezzo unitario. Se
 
 Effettua di nuovo l'accesso. Le sessioni scadono per proteggere i dati quando l'applicazione resta inattiva.
 
-## Un aggiornamento si ferma durante le migrazioni
+## L'inizializzazione del database si interrompe
 
-Il backend applica le migrazioni del database prima di accettare traffico. Se un deploy viene interrotto a metà, rilancia lo stesso comando di upgrade: le migrazioni già registrate vengono saltate e quelle mancanti vengono riconosciute tramite hash. Se l'avvio continua a fallire, controlla i log del backend prima di fare rollback.
+Per questa versione serve un database PostgreSQL vuoto. Il primo avvio crea lo schema e l'amministratore. Ai riavvii Praetor verifica il registro e salta le migrazioni già applicate. Se il database contiene dati di una versione precedente, conserva i dati e i volumi e configura un nuovo database. Non cancellare il registro. Se l'avvio è stato interrotto, controlla i log, correggi la causa e riavvia la stessa versione.
 
 ## La documentazione tecnica è ancora disponibile?
 

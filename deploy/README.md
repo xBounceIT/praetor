@@ -4,6 +4,11 @@ Praetor runs as one Bun application that serves the SPA, documentation, and API 
 `8080` in the container. Compose also starts PostgreSQL 18. Use a fresh PostgreSQL database.
 Praetor initializes the schema and bootstrap account before accepting HTTP requests.
 
+**The next deployment requires a new, empty database.** Keep the previous database and
+volumes intact. Use a new Compose project name and a free host port when running alongside
+an older stack. The backend refuses older migration histories. See the
+[initialization and rollback procedure](../server/db/README.md) before switching traffic.
+
 1. Copy `deploy/.env.customer.example` to an operator-controlled environment file. Set
    `PRAETOR_VERSION` to the approved version of `ghcr.io/xbounceit/praetor` and set the database values.
 2. Set `BETTER_AUTH_URL` to the public HTTPS origin. Generate independent random values for

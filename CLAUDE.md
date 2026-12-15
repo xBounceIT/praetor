@@ -43,7 +43,7 @@ bun run start        # Serve the production SPA, docs, and API with Bun (port 80
 
 ### Database migrations
 - New schema changes go through Drizzle Kit (`bun run db:generate` or `bun run db:generate:custom` from `server/`, then `bun run db:migrate`).
-- The legacy `server/db/add_*.ts` scripts and `server/db/schema.sql` are frozen historical artifacts — see `server/db/README.md` for the full workflow.
+- The next deployment uses an empty database. Append future migrations after `server/db/initial/0000_praetor_baseline.sql`. See `server/db/README.md` for the workflow.
 
 ### Authentication
 - Better Auth handles interactive email sign-in, optional OIDC or SAML, and browser sessions. Identity providers manage MFA for SSO.
