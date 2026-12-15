@@ -13,7 +13,8 @@
     "administration": "Amministrazione",
     "settings": "Impostazioni",
     "docs": "Documentazione",
-    "notifications": "Notifiche"
+    "notifications": "Notifiche",
+    "inventory": "Inventario"
   },
   "routes": {
     "timeTracker": "Time Tracker",
@@ -54,7 +55,11 @@
     "aiReporting": "AI Reporting",
     "docs": "Documentazione",
     "logs": "Log",
-    "webhooks": "Webhook"
+    "webhooks": "Webhook",
+    "ownAssets": "I miei asset",
+    "personal": "Asset utenti",
+    "internal": "Asset interni",
+    "subscriptions": "Sottoscrizioni"
   },
   "menu": {
     "settings": "Impostazioni",

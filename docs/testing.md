@@ -16,7 +16,7 @@ formatting and import ordering, or `bun run format:check` to check them.
 | `bun run test:rules` | Fast iteration on backend and frontend utility contracts: pricing, date/range rules, permissions, recurrence, normalization and similar deterministic logic. This is a subset, not a release gate. | None |
 | `bun run test` | Full offline gate, including routes with controlled dependencies, repositories with fake SQL executors, UI interactions, production bundle verifier fixtures, and deployment configuration contracts. | None |
 | `bun run test:ci` | Runs both offline CI test groups locally in parallel. GitHub Actions runs `test:frontend:shared` and `test:ci:server-and-isolated` on separate runners and reports their combined result in **Tests**. | None |
-| `bun run test:postgres` | Clean Better Auth schema and Fastify HTTP contracts for stored credentials, roles, browser sessions, assignments, tracker entries and cost data. Historical business-only migration fixtures also run in private schemas. | A freshly migrated disposable PostgreSQL database |
+| `bun run test:postgres` | Clean Better Auth schema and Fastify HTTP contracts for stored credentials, roles, browser sessions, assignments, tracker entries and cost data. Baseline checks exercise constraints, default grants and triggers on the installed schema. | A freshly migrated disposable PostgreSQL database |
 | `bun run build` | Build user docs and production frontend and run the bundle boot smoke. | None after dependencies are installed |
 
 Frontend and backend are run in different Bun processes because their preloads differ. The full
@@ -46,15 +46,13 @@ bun run --cwd server db:ready
 bun run test:postgres
 ```
 
-The command runs every `*.postgres.test.ts` migration spec, then the application scenarios
-in a separate process so no repository mocks can leak into the live HTTP tests. The migration
-fixtures prove behavior with old data, including duplicate-key reconciliation without ledger
-loss, case-insensitive names, new statuses and revision fields, and permission/token backfills.
-The concurrent time-entry index fixtures use private schemas and leave the migrated public
-indexes alone. The application test covers login/session/audit, persisted tracker entries,
-access to other users' entries, visibility of cost fields, role-based writes, and optimistic
-locking. Tests remove their own synthetic rows and schemas; the database itself remains
-disposable.
+The command runs every `*.postgres.test.ts` database spec, then application scenarios in
+a separate process so repository mocks cannot leak into the live HTTP tests.
+The baseline specs exercise the actual schema, including case-insensitive uniqueness,
+duplicate time entries, quote candidates, cost periods, project rule versioning, inventory
+history and permissions. They roll back synthetic writes. The application test covers
+login, sessions, audit events, tracker entries, access to other users' entries, visibility
+of cost fields, role-based writes and optimistic locking. Keep the database disposable.
 
 CI also checks Drizzle file drift and demo-seed readiness, and builds and smoke-tests the Praetor image in **Docker Stack Deploy &
 Health**. If branch protection still requires the old standalone **Frontend Build** check,
@@ -63,6 +61,6 @@ replace it with **Docker Stack Deploy & Health** before merging the CI change.
 When removing a regression test, name the stronger check that still proves the contract.
 For example, the employee assignment behavior test checks independent pagination, selection
 preservation and search resets without asserting a React reducer or JSX class string. The
-revision-title PostgreSQL fixture checks column type, size, nullability and preserved legacy
-snapshots through the real migration rather than reading SQL strings. Retain intentional
-configuration guardrails (such as pinned action SHAs) that cannot be proved by a unit run.
+revision-title PostgreSQL check reads the installed column types, lengths and nullability.
+Retain intentional configuration guardrails (such as pinned action SHAs) that cannot be
+proved by a unit run.

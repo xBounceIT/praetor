@@ -65,6 +65,10 @@ mock.module('../../services/api/clientQuotes', () => ({
   },
 }));
 
+mock.module('../../services/api/documentCodeTemplates', () => ({
+  documentCodeTemplatesApi: { preview: async () => ({ preview: 'Q-PREVIEW' }) },
+}));
+
 // The quotes table is server-backed (viewKey); stub saved-views so it doesn't hit
 // the network during the test.
 mock.module('../../services/api/views', () => ({
@@ -192,6 +196,39 @@ afterEach(() => {
   getRevisionMock.mockRejectedValue(new Error('not used'));
   restoreRevisionMock.mockReset();
   restoreRevisionMock.mockRejectedValue(new Error('not used'));
+});
+
+describe('<ClientQuotesView /> keyboard focus', () => {
+  const closeWithEscape = async (
+    user: ReturnType<typeof userEvent.setup>,
+    trigger: HTMLElement,
+  ) => {
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    await user.keyboard('{Escape}');
+    expect(dialog).not.toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement === trigger).toBe(true));
+  };
+
+  test('Escape returns focus to the create button', async () => {
+    const user = userEvent.setup();
+    render(<ClientQuotesView {...baseProps} quotes={[]} />);
+
+    const create = screen.getByRole('button', { name: 'sales:clientQuotes.createNewQuote' });
+    create.focus();
+    await user.keyboard('{Enter}');
+    await closeWithEscape(user, create);
+  });
+
+  test('Escape returns focus to the row menu after opening a quote from it', async () => {
+    const user = userEvent.setup();
+    render(<ClientQuotesView {...baseProps} quotes={[buildQuote({})]} />);
+
+    const actions = screen.getByRole('button', { name: 'table.rowActions' });
+    await openItemActions();
+    await user.click(screen.getByRole('menuitem', { name: 'sales:clientQuotes.editQuote' }));
+    await closeWithEscape(user, actions);
+  });
 });
 
 describe('<ClientQuotesView /> revision creation', () => {

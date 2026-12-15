@@ -57,6 +57,7 @@ import {
 } from '../utils/quote-status.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { normalizeUnitType } from '../utils/unit-type.ts';
+import { registerInventoryTools } from './inventory-mcp.ts';
 import { PERIOD_PRESETS, REPORT_FIELDS, REPORT_GROUPS } from './time-reports.ts';
 
 const mcpLogger = createChildLogger({ module: 'mcp' });
@@ -657,6 +658,23 @@ const buildServer = (fastify: FastifyInstance) => {
         'Use Praetor tools to inspect and update ERP data. Tool results are scoped to the authenticated MCP token user and their current Praetor role permissions. Use dedicated file tools for supplier quote attachments and the company logo, and praetor_time_report for time reports. Use praetor_list_api_operations to discover additional REST capabilities, praetor_retrieve for GET operations, and praetor_mutate only for explicitly requested writes.',
     },
   );
+
+  registerInventoryTools(server, {
+    readOnly: (ctx) => requireMcpAuth(ctx).tokenScope === 'read_only',
+    requireUser,
+    jsonResult,
+    toolError,
+    mutate: async (ctx, method, path, body) => {
+      const { rawToken, clientIp, tokenScope } = requireMcpAuth(ctx);
+      if (tokenScope === 'read_only') return toolError('MCP token is read-only');
+      const { response } = await runApiRequest(fastify, rawToken, clientIp, {
+        method,
+        path: '/api/inventory/' + path,
+        body,
+      });
+      return domainResult(response);
+    },
+  });
 
   server.registerTool(
     'praetor_get_current_user',

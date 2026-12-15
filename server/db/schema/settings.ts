@@ -44,8 +44,8 @@ export const settings = pgTable(
       .$type<StoredRilWeekdayTransferDefaults>()
       .notNull()
       .default(sql`'{}'::jsonb`),
-    defaultTableRowsPerPage: integer('default_table_rows_per_page').$type<TablePageSize>(),
     updatedAt: timestamp('updated_at').default(sql`CURRENT_TIMESTAMP`),
+    defaultTableRowsPerPage: integer('default_table_rows_per_page').$type<TablePageSize>(),
   },
   (table) => [
     check('settings_language_check', sql`${table.language} IN ('en', 'it', 'auto')`),

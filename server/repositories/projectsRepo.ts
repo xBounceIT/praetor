@@ -386,9 +386,7 @@ export type NewProject = {
   status?: ProjectStatus;
 };
 
-// Legacy auto-generated name from schema.sql, plus the canonical Drizzle name produced by
-// `.references(() => sales.id)`. The migration renames the constraint to the latter, but old
-// DBs that haven't been migrated yet still surface the former at runtime.
+// Recognize both the former auto-generated constraint name and the Drizzle name.
 const PROJECT_ORDER_FK_CONSTRAINTS = new Set<string | undefined>([
   'projects_order_id_fkey',
   'projects_order_id_sales_id_fk',

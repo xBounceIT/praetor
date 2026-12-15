@@ -66,7 +66,7 @@ const removeMigrationsDir = (dir: string) => {
 
 const makeClient = (
   appliedHashes: readonly string[] = [],
-  options: { failOnSql?: string } = {},
+  options: { failOnSql?: string; ledger?: boolean; populated?: boolean } = {},
 ): FakeClient => {
   const calls: QueryCall[] = [];
 
@@ -82,6 +82,15 @@ const makeClient = (
         throw new Error(`query failed: ${options.failOnSql}`);
       }
 
+      if (text.includes('to_regclass')) {
+        return makeQueryResult([
+          {
+            ledger: options.ledger ?? appliedHashes.length > 0,
+            populated: options.populated ?? appliedHashes.length > 0,
+          } as unknown as T,
+        ]);
+      }
+
       if (text.includes('SELECT hash') && text.includes('__drizzle_migrations')) {
         return makeQueryResult(appliedHashes.map((hash) => ({ hash }) as unknown as T));
       }
@@ -92,6 +101,17 @@ const makeClient = (
 };
 
 describe('runDrizzleMigrationsWithClient', () => {
+  test.each([false, true])(
+    'refuses a populated database without a baseline (ledger present: %p)',
+    async (ledger) => {
+      const client = makeClient([], { ledger, populated: true });
+      await expect(runDrizzleMigrationsWithClient(client as unknown as PoolClient)).rejects.toThrow(
+        'empty database',
+      );
+      expect(client.calls.every(({ text }) => text.trimStart().startsWith('SELECT'))).toBe(true);
+    },
+  );
+
   test('applies a missing migration even when its journal timestamp is older than the latest ledger row', async () => {
     const firstSql = 'SELECT 1 AS first;';
     const secondSql = 'SELECT 2 AS second;';

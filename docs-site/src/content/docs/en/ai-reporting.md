@@ -115,7 +115,7 @@ Creating and revoking MCP tokens requires an active interactive session: sign in
 
 > Upgrade note: the release that introduces cryptographic key separation (issue #416) changes the HMAC key used for MCP-token hashes. After the upgrade, existing MCP tokens stop working and must be regenerated from Settings > MCP.
 
-MCP tools always respect the permissions of the active role used to create the token. In addition to dedicated tools for the current user, users and hierarchy, clients, suppliers, projects, tasks, quotes, offers, orders, invoices, time entries, and notifications, the REST gateway makes other token-authorized API operations available through MCP.
+MCP tools always respect the permissions of the active role used to create the token. In addition to dedicated tools for the current user, users and hierarchy, clients, suppliers, projects, tasks, quotes, offers, orders, invoices, inventory, time entries, and notifications, the REST gateway makes other token-authorized API operations available through MCP.
 
 The role is recorded when the token is created and its name, including custom role names, is shown on the same line as last use in the token list. Praetor reloads that role's current permissions on every call and verifies that the user still holds it; removing the role from the user immediately invalidates the token. Tokens created before the role-binding upgrade are migrated to the user's current primary role. Recreate them from a session using the intended role if they must run as a secondary role such as Top Manager.
 

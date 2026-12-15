@@ -115,7 +115,7 @@ La creazione e la revoca dei token MCP richiedono una sessione interattiva attiv
 
 > Nota di aggiornamento: la release che introduce la separazione delle chiavi crittografiche (issue #416) cambia la chiave HMAC usata per gli hash dei token MCP. Dopo l'aggiornamento i token MCP esistenti smettono di funzionare e vanno rigenerati da Impostazioni > MCP.
 
-Gli strumenti MCP rispettano sempre i permessi del ruolo attivo con cui il token è stato creato. Oltre agli strumenti dedicati per utente corrente, utenti e gerarchie, clienti, fornitori, progetti, attività, preventivi, offerte, ordini, fatture, consuntivi e notifiche, il gateway REST consente di usare tramite MCP le altre operazioni API autorizzate al token.
+Gli strumenti MCP rispettano sempre i permessi del ruolo attivo con cui il token è stato creato. Oltre agli strumenti dedicati per utente corrente, utenti e gerarchie, clienti, fornitori, progetti, attività, preventivi, offerte, ordini, fatture, inventario, consuntivi e notifiche, il gateway REST consente di usare tramite MCP le altre operazioni API autorizzate al token.
 
 Il ruolo viene registrato nel token alla creazione e il suo nome, compresi i nomi dei ruoli personalizzati, viene mostrato sulla stessa riga dell'ultimo utilizzo nell'elenco dei token. Praetor rilegge i permessi aggiornati di quel ruolo a ogni chiamata e verifica che l'utente ne faccia ancora parte; se il ruolo viene rimosso dall'utente, il token smette immediatamente di funzionare. I token creati prima dell'aggiornamento che introduce il ruolo associato vengono migrati sul ruolo primario corrente dell'utente: ricreali da una sessione con il ruolo desiderato se devono usare un ruolo secondario come Top Manager.
 

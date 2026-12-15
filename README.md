@@ -51,6 +51,11 @@ Praetor is a modern, AI-enhanced ERP application inspired by the simplicity of t
 
 ## Deployment
 
+The next deployment requires an **empty database**. Keep older databases and volumes intact.
+The new baseline cannot upgrade earlier installations. Use a new Compose project name (for
+example, set `COMPOSE_PROJECT_NAME` in the environment file) for a separate stack.
+See [database initialization and rollback](server/db/README.md).
+
 ### Developer Compose (builds from source)
 
 Build and run Praetor from source on loopback with a fresh PostgreSQL 18 database.

@@ -397,6 +397,8 @@ const isCandidatePromotable = (candidate: QuoteCandidate) =>
 const isQuoteCodeConflictError = (err: unknown) =>
   err instanceof ApiError && err.status === 409 && err.message === 'Quote ID already exists';
 
+const quoteRowId = (id: string) => `client-quote-row-${id}`;
+
 interface PendingClientChange {
   clientId: string;
   clientName: string;
@@ -698,6 +700,17 @@ const useClientQuotesController = ({
     [quotePricingMap],
   );
 
+  const createQuoteButton = useRef<HTMLButtonElement>(null);
+  const sourceRowId = useRef<string | null>(null);
+  const restoreQuoteFocus = (event: Event) => {
+    if (document.activeElement !== document.body || !createQuoteButton.current) return;
+    // The menu item is gone by the time the dialog closes. Return to its row's menu button.
+    const row = sourceRowId.current ? document.getElementById(sourceRowId.current) : null;
+    const actions = row?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+    event.preventDefault();
+    (actions ?? createQuoteButton.current).focus({ preventScroll: true });
+  };
+
   const closeModal = useCallback(() => {
     dispatch({ type: 'closeModal' });
     setDuplicatePrimaryCandidateId(null);
@@ -707,6 +720,7 @@ const useClientQuotesController = ({
   }, []);
 
   const openAddModal = () => {
+    sourceRowId.current = null;
     dispatch({ type: 'openAddModal' });
     const defaults = {
       ...getDefaultFormData(),
@@ -750,6 +764,7 @@ const useClientQuotesController = ({
 
   const openEditModal = useCallback(
     (quote: Quote) => {
+      sourceRowId.current = quoteRowId(quote.id);
       dispatch({ type: 'openEditModal', quote });
       // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- Modal event handler calls a form helper, not a functional state updater.
       applyQuoteToCandidateForm(quote);
@@ -759,6 +774,7 @@ const useClientQuotesController = ({
   );
 
   const openDuplicateModal = useCallback((quote: Quote) => {
+    sourceRowId.current = quoteRowId(quote.id);
     const duplicate = buildDuplicatedClientQuoteDraft(quote);
     dispatch({ type: 'openAddModal' });
     setCandidateDrafts(duplicate.candidates);
@@ -2415,6 +2431,8 @@ const useClientQuotesController = ({
     readOnlyStatus,
     formTotals,
     closeModal,
+    createQuoteButton,
+    restoreQuoteFocus,
     openAddModal,
     openEditModal,
     handleVersionPreview,
@@ -2515,7 +2533,11 @@ const ClientQuoteFormModal: React.FC<{ controller: ClientQuotesController }> = (
   }, [closeModal, setVersionsDialogOpen]);
 
   return (
-    <Modal isOpen={isModalOpen} onClose={dismissModal}>
+    <Modal
+      isOpen={isModalOpen}
+      onClose={dismissModal}
+      onCloseAutoFocus={controller.restoreQuoteFocus}
+    >
       <ModalContent size="full" className="max-h-[90vh]">
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <ClientQuoteModalHeader controller={{ ...controller, closeModal: dismissModal }} />
@@ -4300,7 +4322,7 @@ const ClientQuotesHeader: React.FC<{ controller: ClientQuotesController }> = ({ 
       title={t('sales:clientQuotes.quotesTitle')}
       subtitle={t('sales:clientQuotes.quotesSubtitle')}
       primaryAction={
-        <HeaderAddButton onClick={openAddModal}>
+        <HeaderAddButton ref={controller.createQuoteButton} onClick={openAddModal}>
           {t('sales:clientQuotes.createNewQuote')}
         </HeaderAddButton>
       }
@@ -4324,6 +4346,7 @@ const ClientQuotesTable: React.FC<{ controller: ClientQuotesController }> = ({ c
     <StandardTable<Quote>
       title={t('sales:clientQuotes.activeQuotes')}
       viewKey="sales.client_quotes"
+      getRowProps={(quote) => ({ id: quoteRowId(quote.id) })}
       data={quotes}
       columns={columns}
       defaultRowsPerPage={5}

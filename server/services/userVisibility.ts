@@ -1,4 +1,3 @@
-import type { FastifyRequest } from 'fastify';
 import type { EmployeeType, ManagerScopeOptions, UserListRow } from '../repositories/usersRepo.ts';
 import {
   requestHasPermission as hasPermission,
@@ -52,7 +51,9 @@ export const canViewUserEmailWithPermissions = (
   permissionListHas(permissions, 'administration.user_management.view') ||
   permissionListHas(permissions, HR_VIEW_PERMISSION_BY_EMPLOYEE_TYPE[employeeType]);
 
-export const getUserVisibilityScope = (request: FastifyRequest): UserVisibilityScope => ({
+export const getUserVisibilityScope = (request: {
+  user?: { permissions?: string[] };
+}): UserVisibilityScope => ({
   canViewAllUsers: canViewAllUsersWithPermissions(request.user?.permissions),
   canViewManagedUsers:
     hasPermission(request, 'timesheets.tracker.view') ||

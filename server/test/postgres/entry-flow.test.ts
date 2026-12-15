@@ -11,6 +11,10 @@ import { ensureBootstrapAdmin } from '../../db/bootstrapAdmin.ts';
 import { db, withDbTransaction } from '../../db/drizzle.ts';
 import pool from '../../db/index.ts';
 import {
+  internalAssets,
+  internalSubscriptions,
+  inventoryOptions,
+  inventoryUserFlags,
   auditLogs,
   authAccount,
   authBootstrap,
@@ -34,6 +38,7 @@ import {
   users,
   userTasks,
 } from '../../db/schema/index.ts';
+import { formatLocalDateOnly } from '../../utils/date.ts';
 import { getPostgresTestConfig } from '../helpers/postgresTestConfig.ts';
 
 type EntryResponse = { id: string; version: number };
@@ -344,6 +349,16 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       expect(discovery.status).toBe(200);
       expect(discovery.body.result.tools.map((tool) => tool.name)).toEqual(
         expect.arrayContaining([
+          'praetor_list_assets',
+          'praetor_get_asset',
+          'praetor_asset_history',
+          'praetor_save_asset',
+          'praetor_move_asset',
+          'praetor_list_subscriptions',
+          'praetor_save_subscription',
+          'praetor_inventory_directory',
+          'praetor_save_inventory_option',
+          'praetor_set_user_flag',
           'praetor_retrieve',
           'praetor_mutate',
           'praetor_time_report',
@@ -352,6 +367,494 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           'praetor_upload_branding_logo',
         ]),
       );
+    });
+
+    test('personal inventory isolates current assignments and flags across HTTP and MCP', async () => {
+      const own = 'inventory.own_assets.view';
+      const path = '/api/inventory';
+      const other = await signIn(reviewerId);
+      const get = (suffix: string, headers = member) => request(path + suffix, { headers });
+      const assets = '/me/assets';
+      const grant = async (roleId: string, ...permissions: string[]) =>
+        db
+          .insert(rolePermissions)
+          .values(permissions.map((permission) => ({ roleId, permission })));
+      const revoke = async (roleId: string, ...permissions: string[]) =>
+        db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, roleId),
+              inArray(rolePermissions.permission, permissions),
+            ),
+          );
+      const id = (suffix: string) => prefix + '-own-' + suffix;
+      const effectiveOn = '2026-01-05';
+      const record = {
+        type: 'pc',
+        placement: 'personal' as const,
+        effectiveOn,
+        supplier: 'Private supplier',
+        amount: '590.00',
+        notes: 'Private notes',
+        invoiceNumber: 'Private invoice',
+      };
+      const ids = ['A', 'B', 'C', 'D', 'E'].map(id);
+      const flags = ['X', 'Y', 'Z'].map(id);
+      const mcp = async (token: string, tool: string, args: Record<string, unknown> = {}) => {
+        const result = (await callTool<Record<string, unknown>>(token, tool, args)).body.result;
+        expect(result.isError).not.toBe(true);
+        return result.structuredContent;
+      };
+      const list = (args: Record<string, unknown> = {}, token = reader) =>
+        mcp(token, 'praetor_list_assets', args);
+      const asset = (code: string) => ({
+        id: id(code),
+        code: id(code),
+        type: 'pc',
+        typeName: 'PC',
+        brand: null,
+        model: null,
+        serial: null,
+        effectiveOn,
+        warrantyUntil: null,
+      });
+      const flag = (key: string) => ({ id: id(key), name: id(key), active: key !== 'Y' });
+      const ownFlags = [flag('X'), flag('Y')];
+      const view = 'inventory.assets.view';
+      const edit = 'inventory.assets.update';
+      const subscriptions = 'inventory.subscriptions.view';
+      const catalog = 'inventory.catalog.update';
+      try {
+        expect((await get(assets)).status).toBe(403);
+        expect((await callTool(reader, 'praetor_list_assets')).body.result.isError).toBe(true);
+        await db.insert(internalAssets).values(
+          ids.map((key, i) => ({
+            ...record,
+            id: key,
+            code: key,
+            userId: [ownerId, ownerId, reviewerId, null, null][i],
+            placement: i === 4 ? ('internal' as const) : ('personal' as const),
+          })),
+        );
+        await db
+          .insert(inventoryOptions)
+          .values(
+            flags.map((key, i) => ({ id: key, name: key, kind: 'flag' as const, active: i !== 1 })),
+          );
+        await db
+          .insert(inventoryUserFlags)
+          .values(flags.map((flagId, i) => ({ flagId, userId: i === 2 ? reviewerId : ownerId })));
+        await grant(memberRole, own);
+        await grant(reviewerRole, own);
+        const page = await get(assets + '?limit=1');
+        expect(page.status).toBe(200);
+        expect(page.body).toEqual({ assets: [asset('A')], flags: ownFlags, nextOffset: 1 });
+        expect((await get(assets + '?limit=1&offset=1')).body).toEqual({
+          assets: [asset('B')],
+          flags: ownFlags,
+          nextOffset: null,
+        });
+        expect((await get(assets + '?search=' + id('C'))).body).toMatchObject({
+          assets: [],
+          nextOffset: null,
+        });
+        expect((await get(assets + '?userId=' + reviewerId)).body).toMatchObject({ assets: [] });
+        expect((await get(assets + '?expiry=expired')).body).toMatchObject({ assets: [] });
+        expect((await get(assets + '?limit=51')).status).toBe(400);
+        expect((await get(assets, other)).body).toEqual({
+          assets: [asset('C')],
+          flags: [flag('Z')],
+          nextOffset: null,
+        });
+        expect((await get(assets + '/' + id('A'))).body).toEqual(asset('A'));
+        const hidden = await get(assets + '/' + id('C'));
+        expect(hidden.status).toBe(404);
+        expect(hidden.body).toEqual((await get(assets + '/' + id('missing'))).body);
+        for (const suffix of [
+          '/assets',
+          '/subscriptions',
+          '/assets/' + id('A') + '/history',
+          '/assets/' + id('C') + '/history',
+        ]) {
+          expect((await get(suffix)).status).toBe(403);
+        }
+        const readFlags = (token: string) =>
+          mcp(token, 'praetor_inventory_directory', { kind: 'flag' });
+        expect((await readFlags(reader)).items).toEqual(ownFlags);
+        expect((await readFlags(denied)).items).toEqual([flag('Z')]);
+        expect(await list({ limit: 1 })).toMatchObject({ items: [asset('A')], nextOffset: 1 });
+        expect(await list({ limit: 1, offset: 1 })).toMatchObject({
+          items: [asset('B')],
+          nextOffset: null,
+        });
+        expect((await list({}, denied)).items).toEqual([asset('C')]);
+        for (const filter of [
+          { id: id('C') },
+          { search: id('D') },
+          { userId: reviewerId },
+          { available: true },
+          { placement: 'internal' },
+          { type: 'sim' },
+          { expiry: 'soon' },
+        ]) {
+          expect(await list(filter)).toMatchObject({ items: [], nextOffset: null });
+        }
+        const detail = (key: string, token = reader) =>
+          callTool<{ asset: unknown }>(token, 'praetor_get_asset', { id: id(key) });
+        expect((await detail('A')).body.result.structuredContent).toEqual({ asset: asset('A') });
+        expect((await detail('C')).body.result.isError).toBe(true);
+        expect((await detail('C')).body.result.content).toEqual(
+          (await detail('missing')).body.result.content,
+        );
+        const target = { id: id('C'), version: 1 };
+        const update = {
+          placement: 'personal',
+          effectiveOn,
+          userId: ownerId,
+          code: id('C'),
+          type: 'pc',
+        };
+        const setFlag = { userId: reviewerId, flagId: id('X'), enabled: true };
+        const option = { kind: 'flag', name: id('F'), active: true };
+        for (const [tool, args] of [
+          ['praetor_inventory_directory', { kind: 'people' }],
+          ['praetor_inventory_directory', { kind: 'type' }],
+          ['praetor_inventory_directory', { kind: 'recipient' }],
+          ['praetor_asset_history', { id: id('A') }],
+          ['praetor_list_subscriptions', {}],
+          ['praetor_move_asset', { target, placement: 'personal', effectiveOn, userId: ownerId }],
+          ['praetor_save_asset', { target, asset: update }],
+          ['praetor_set_user_flag', setFlag],
+          ['praetor_save_inventory_option', option],
+        ] as const) {
+          expect((await callTool(writer, tool, args)).body.result.isError, tool).toBe(true);
+        }
+        await grant(memberRole, catalog, edit);
+        for (const [url, method, payload] of [
+          ['/assets', 'POST', update],
+          ['/assets/' + id('C'), 'PUT', { ...update, version: 1 }],
+          ['/options', 'POST', option],
+          ['/people/' + reviewerId + '/flags/' + id('X'), 'PUT', { enabled: true }],
+        ] as const) {
+          expect((await request(path + url, { headers: member, method, payload })).status).toBe(
+            403,
+          );
+        }
+        expect(
+          (await callTool(writer, 'praetor_save_inventory_option', option)).body.result.isError,
+        ).toBe(true);
+        await grant(memberRole, subscriptions);
+        expect((await get('/subscriptions')).status).toBe(200);
+        expect((await get('/assets')).status).toBe(403);
+        expect((await mcp(reader, 'praetor_list_subscriptions')).items).toBeArray();
+        await revoke(memberRole, subscriptions, catalog, edit);
+        await grant(reviewerRole, view);
+        expect((await get('/assets', other)).body).toMatchObject({
+          assets: expect.arrayContaining([expect.objectContaining({ id: id('A'), amount: 590 })]),
+        });
+        expect((await list({ id: id('A') }, denied)).items).toMatchObject([
+          { id: id('A'), amount: 590 },
+        ]);
+        const move = (version: number, userId: string | null) =>
+          request(path + '/assets/' + id('A'), {
+            method: 'PUT',
+            headers: other,
+            payload: { ...update, code: id('A'), version, userId },
+          });
+        expect((await move(1, reviewerId)).status).toBe(403);
+        await grant(reviewerRole, edit);
+        expect((await move(1, reviewerId)).status).toBe(200);
+        await revoke(reviewerRole, edit, view);
+        expect((await get(assets + '/' + id('A'))).status).toBe(404);
+        expect((await detail('A')).body.result.isError).toBe(true);
+        expect((await list()).items).toEqual([asset('B')]);
+        expect((await get(assets, other)).body).toEqual({
+          assets: [asset('A'), asset('C')],
+          flags: [flag('Z')],
+          nextOffset: null,
+        });
+        expect((await detail('A', denied)).body.result.structuredContent).toEqual({
+          asset: asset('A'),
+        });
+        expect((await get('/assets/' + id('A') + '/history', other)).status).toBe(403);
+        expect(
+          (await callTool(denied, 'praetor_asset_history', { id: id('A') })).body.result.isError,
+        ).toBe(true);
+        await grant(reviewerRole, view, edit);
+        expect((await move(2, null)).status).toBe(200);
+        await revoke(reviewerRole, edit, view);
+        expect((await get(assets + '/' + id('A'), other)).status).toBe(404);
+        expect((await detail('A', denied)).body.result.isError).toBe(true);
+        await revoke(memberRole, own);
+        expect((await get(assets)).status).toBe(403);
+        expect((await get(assets + '/' + id('B'))).status).toBe(403);
+        expect((await callTool(reader, 'praetor_list_assets')).body.result.isError).toBe(true);
+        expect((await detail('B')).body.result.isError).toBe(true);
+        expect(
+          (await callTool(writer, 'praetor_inventory_directory', { kind: 'flag' })).body.result
+            .isError,
+        ).toBe(true);
+      } finally {
+        await revoke(memberRole, own, subscriptions, catalog, edit);
+        await revoke(reviewerRole, own, view, edit);
+        await db.delete(internalAssets).where(inArray(internalAssets.id, ids));
+        await db.delete(inventoryUserFlags).where(inArray(inventoryUserFlags.flagId, flags));
+        await db
+          .delete(inventoryOptions)
+          .where(inArray(inventoryOptions.name, [...flags, id('F')]));
+      }
+    });
+
+    test('MCP inventory enforces live permissions, user visibility and audited transitions', async () => {
+      const grants = [
+        'inventory.assets.view',
+        'inventory.assets.create',
+        'inventory.assets.update',
+        'inventory.catalog.update',
+        'inventory.subscriptions.view',
+        'inventory.subscriptions.create',
+        'inventory.subscriptions.update',
+      ];
+      const assetCode = prefix + '-mcp';
+      const effectiveOn = '2026-04-15';
+      const names = ['type', 'flag', 'recipient', 'renamed'].map((kind) => assetCode + '-' + kind);
+      const list = async (tool: string, args: Record<string, unknown> = {}) => {
+        const response = await callTool<{
+          items: Record<string, unknown>[];
+          nextOffset: number | null;
+        }>(reader, tool, args);
+        expect(response.body.result.isError).not.toBe(true);
+        return response.body.result.structuredContent;
+      };
+      const change = async (
+        tool: string,
+        args: Record<string, unknown>,
+        status: number,
+        token = writer,
+      ) => {
+        const response = await callTool<{ status: number; body: { id: string } }>(
+          token,
+          tool,
+          args,
+        );
+        expect(response.body.result.structuredContent.status).toBe(status);
+        expect(Boolean(response.body.result.isError)).toBe(status >= 400);
+        return response.body.result.structuredContent.body.id;
+      };
+      const grant = async (roleId: string, permissions: string[]) =>
+        db
+          .insert(rolePermissions)
+          .values(permissions.map((permission) => ({ roleId, permission })));
+      const option = (kind: string, name: string) =>
+        change('praetor_save_inventory_option', { kind, name, active: true }, 201);
+      try {
+        expect((await callTool(reader, 'praetor_list_assets')).body.result.isError).toBe(true);
+        await grant(memberRole, grants.slice(0, 1));
+        const base = {
+          code: assetCode,
+          type: 'pc',
+          placement: 'personal',
+          effectiveOn,
+          warrantyUntil: '2000-12-31',
+          amount: 812.54,
+        };
+        await change('praetor_save_asset', { asset: base }, 403);
+        await change(
+          'praetor_save_inventory_option',
+          { kind: 'flag', name: names[1], active: true },
+          403,
+        );
+        expect(
+          (await callTool(reader, 'praetor_list_assets', { limit: 51 })).body.result.isError,
+        ).toBe(true);
+        expect((await callTool(reader, 'praetor_list_subscriptions')).body.result.isError).toBe(
+          true,
+        );
+        await grant(memberRole, grants.slice(1));
+        const type = await option('type', names[0]);
+        const flagId = await option('flag', names[1]);
+        const recipientId = await option('recipient', names[2]);
+        const flags = { userId: ownerId, flagId, enabled: true };
+        await change('praetor_set_user_flag', { ...flags, userId: reviewerId }, 400);
+        await change('praetor_set_user_flag', flags, 200);
+        await change('praetor_set_user_flag', { ...flags, enabled: false }, 200);
+        await change('praetor_set_user_flag', flags, 200);
+        await change(
+          'praetor_save_inventory_option',
+          { target: { id: flagId, version: 1 }, kind: 'flag', active: false, name: names[1] },
+          200,
+        );
+        const directory = await list('praetor_inventory_directory', { kind: 'people' });
+        expect(directory.items).toMatchObject([{ id: ownerId, flagIds: [flagId] }]);
+        expect(
+          (await list('praetor_inventory_directory', { kind: 'type', search: assetCode })).items,
+        ).toMatchObject([{ id: type }]);
+        const asset = { ...base, type };
+        const id = await change('praetor_save_asset', { asset }, 201);
+        const second = { ...asset, code: assetCode + '-2' };
+        await change('praetor_save_asset', { asset: second }, 201);
+        const filters = { type, available: true, expiry: 'expired', limit: 1 };
+        const first = await list('praetor_list_assets', filters);
+        expect(first.items).toMatchObject([{ id }]);
+        expect(first.nextOffset).toBe(1);
+        expect((await list('praetor_list_assets', { ...filters, offset: 1 })).items).toMatchObject([
+          second,
+        ]);
+        const move = (version: number, userId?: string) => ({
+          target: { id, version },
+          placement: 'personal',
+          effectiveOn,
+          userId,
+        });
+        for (const [tool, args] of [
+          ['praetor_save_asset', { asset }],
+          ['praetor_move_asset', move(1, ownerId)],
+          ['praetor_save_inventory_option', { kind: 'type', name: names[0], active: true }],
+          ['praetor_set_user_flag', flags],
+        ] as const) {
+          const result = await callTool(reader, tool, args);
+          expect(result.body.result.isError).toBe(true);
+          expect(result.body.result.content[0].text).toContain('read-only');
+        }
+        await change(
+          'praetor_save_asset',
+          { target: { id, version: 1 }, asset: { ...asset, model: 'Studio' } },
+          200,
+        );
+        await change('praetor_move_asset', move(1, ownerId), 409);
+        await change('praetor_move_asset', move(2, reviewerId), 400);
+        await change('praetor_move_asset', move(2, ownerId), 200);
+        expect((await list('praetor_list_assets', { type, available: false })).items).toMatchObject(
+          [{ id }],
+        );
+        expect(
+          (await list('praetor_list_assets', { userId: ownerId, search: 'studio' })).items,
+        ).toMatchObject([{ id }]);
+        const inaccessible = await callTool(denied, 'praetor_get_asset', { id });
+        expect(inaccessible.body.result.isError).toBe(true);
+        expect(JSON.stringify(inaccessible.body)).not.toContain('812.54');
+        await grant(reviewerRole, grants.slice(0, 3));
+        await change('praetor_move_asset', move(3, reviewerId), 200, denied);
+        expect((await callTool(reader, 'praetor_get_asset', { id })).body.result.isError).toBe(
+          true,
+        );
+        expect((await list('praetor_list_assets', { id })).items).toEqual([]);
+        expect((await list('praetor_asset_history', { id })).items).toEqual([]);
+        await change('praetor_move_asset', move(4), 200, denied);
+        await change(
+          'praetor_move_asset',
+          { target: { id, version: 5 }, effectiveOn, placement: 'transferred', recipientId },
+          200,
+        );
+        await change(
+          'praetor_save_inventory_option',
+          {
+            target: { id: recipientId, version: 1 },
+            kind: 'recipient',
+            active: false,
+            name: names[3],
+          },
+          200,
+        );
+        const detail = await callTool(reader, 'praetor_get_asset', { id });
+        expect(detail.body.result.structuredContent).toMatchObject({
+          asset: { id, version: 6, amount: 812.54, model: 'Studio', destination: names[2] },
+        });
+        const history = await list('praetor_asset_history', { id });
+        expect(history.items).toHaveLength(5);
+        expect(history.items[0]).toMatchObject({ placement: 'transferred', destination: names[2] });
+        expect(history.items[2]).toMatchObject({ assigned: true, userName: null, actorName: null });
+        expect(JSON.stringify(history)).not.toContain(reviewerId);
+        const subscription = {
+          product: assetCode,
+          supplier: 'Example',
+          type: 'term',
+          billingFrequency: 'annual',
+          expiresOn: '2000-12-31',
+          amount: 973.45,
+          active: true,
+        };
+        expect(
+          (await callTool(reader, 'praetor_save_subscription', { subscription })).body.result
+            .content[0].text,
+        ).toContain('read-only');
+        await change(
+          'praetor_save_subscription',
+          { subscription: { ...subscription, type: 'perpetual' } },
+          400,
+        );
+        const serviceId = await change('praetor_save_subscription', { subscription }, 201);
+        const hidden = await callTool(denied, 'praetor_list_subscriptions', { id: serviceId });
+        expect(hidden.body.result.isError).toBe(true);
+        expect(JSON.stringify(hidden.body)).not.toContain('973.45');
+        expect(
+          (
+            await list('praetor_list_subscriptions', {
+              search: assetCode,
+              active: true,
+              expiry: 'expired',
+            })
+          ).items,
+        ).toMatchObject([subscription]);
+        await change(
+          'praetor_save_subscription',
+          {
+            target: { id: serviceId, version: 1 },
+            subscription: { ...subscription, active: false },
+          },
+          200,
+        );
+        expect(
+          (await list('praetor_list_subscriptions', { id: serviceId, active: true })).items,
+        ).toEqual([]);
+        let version = 2;
+        for (const [days, expiry] of [
+          [0, 'soon'],
+          [30, 'soon'],
+          [31, 'later'],
+          [null, 'none'],
+        ] as const) {
+          const date = new Date();
+          if (days !== null) date.setDate(date.getDate() + days);
+          const expiresOn = days === null ? null : formatLocalDateOnly(date);
+          await change(
+            'praetor_save_subscription',
+            {
+              target: { id: serviceId, version: version++ },
+              subscription: { ...subscription, type: 'ongoing', expiresOn },
+            },
+            200,
+          );
+          expect(
+            (await list('praetor_list_subscriptions', { id: serviceId, expiry })).items,
+          ).toMatchObject([{ id: serviceId, expiresOn }]);
+        }
+        const events = await db.select().from(auditLogs).where(eq(auditLogs.userId, ownerId));
+        for (const [entityId, action] of [
+          [id, 'internal_asset.updated'],
+          [flagId, 'inventory_flag.assigned'],
+          [recipientId, 'inventory_option.updated'],
+          [serviceId, 'internal_subscription.updated'],
+        ]) {
+          expect(events).toContainEqual(expect.objectContaining({ entityId, action }));
+        }
+      } finally {
+        await db
+          .delete(internalAssets)
+          .where(inArray(internalAssets.code, [assetCode, assetCode + '-2']));
+        await db.delete(internalSubscriptions).where(eq(internalSubscriptions.product, assetCode));
+        await db.delete(inventoryUserFlags).where(eq(inventoryUserFlags.userId, ownerId));
+        await db.delete(inventoryOptions).where(inArray(inventoryOptions.name, names));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              inArray(rolePermissions.roleId, [memberRole, reviewerRole]),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
     });
 
     test('MCP read-only time reports match browser JSON and CSV, role permissions and record scope', async () => {
@@ -584,6 +1087,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       });
       expect(revoked.status).toBe(204);
       expect((await callTool(issued.body.rawToken, 'praetor_get_current_user')).status).toBe(403);
+      expect((await callTool(issued.body.rawToken, 'praetor_list_assets')).status).toBe(403);
     });
 
     test('MCP logo upload follows live role changes and REST file validation', async () => {
@@ -823,6 +1327,195 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     );
     const audit = await db.select().from(auditLogs).where(eq(auditLogs.userId, ownerId));
     expect(audit).toContainEqual(expect.objectContaining({ action: 'user.login' }));
+  });
+
+  test('inventory enforces per-action permissions and user scope for reads, changes, flags and history', async () => {
+    const member = await signIn(ownerId);
+    const reviewer = await signIn(reviewerId);
+    const path = '/api/inventory';
+    const asset = {
+      code: prefix,
+      type: 'pc',
+      placement: 'personal',
+      effectiveOn: '2026-06-01',
+      userId: ownerId,
+    };
+    const post = (url: string, payload: object, headers = member) =>
+      request<{ id: string }>(path + url, { method: 'POST', headers, payload });
+    const put = (url: string, payload: object, headers = member) =>
+      request(path + url, { method: 'PUT', headers, payload });
+    const grants = [
+      'inventory.assets.view',
+      'inventory.assets.create',
+      'inventory.assets.update',
+      'inventory.catalog.update',
+      'inventory.subscriptions.view',
+      'inventory.subscriptions.create',
+      'inventory.subscriptions.update',
+    ];
+    const grant = async (roleId: string, permissions: string[]) =>
+      db.insert(rolePermissions).values(permissions.map((permission) => ({ roleId, permission })));
+    const list = () =>
+      request<{
+        assets: { id: string; userId: string | null }[];
+        people: { id: string; flagIds: string[] }[];
+      }>(path + '/assets', { headers: member });
+    const sub = {
+      product: prefix,
+      supplier: 'Test',
+      type: 'term',
+      billingFrequency: 'monthly',
+      active: true,
+      amount: 19.75,
+      expiresOn: '2026-07-01',
+    };
+    expect((await request(path + '/assets')).status).toBe(401);
+    expect((await list()).status).toBe(403);
+    expect((await post('/assets', asset)).status).toBe(403);
+    expect((await post('/subscriptions', sub)).status).toBe(403);
+    try {
+      await grant(memberRole, [grants[0]]);
+      expect((await list()).body.people.map((p) => p.id)).toEqual([ownerId]);
+      expect((await post('/assets', asset)).status).toBe(403);
+      expect((await post('/options', { kind: 'flag', name: prefix, active: true })).status).toBe(
+        403,
+      );
+      expect((await put('/people/' + ownerId + '/flags/example', { enabled: true })).status).toBe(
+        403,
+      );
+      await grant(memberRole, grants.slice(1, 4));
+      await grant(reviewerRole, grants);
+      expect((await request(path + '/subscriptions', { headers: member })).status).toBe(403);
+      expect((await post('/assets', { ...asset, userId: reviewerId })).status).toBe(400);
+      expect((await post('/assets', { ...asset, type: 'nonexistent' })).status).toBe(400);
+      expect((await post('/assets', { ...asset, placement: 'internal' })).status).toBe(400);
+      expect(
+        (await post('/assets', { ...asset, userId: null, placement: 'transferred' })).status,
+      ).toBe(400);
+      await db.update(users).set({ isDisabled: true }).where(eq(users.id, ownerId));
+      try {
+        expect((await post('/assets', asset, reviewer)).status).toBe(400);
+      } finally {
+        await db.update(users).set({ isDisabled: false }).where(eq(users.id, ownerId));
+      }
+      const created = await post('/assets', asset);
+      expect(created.status).toBe(201);
+      const url = '/assets/' + created.body.id;
+      expect((await post('/assets', { ...asset, code: prefix.toUpperCase() })).status).toBe(409);
+      expect((await put(url, { ...asset, userId: reviewerId, version: 1 })).status).toBe(400);
+      expect((await put(url, { ...asset, userId: reviewerId, version: 1 }, reviewer)).status).toBe(
+        200,
+      );
+      expect((await list()).body.assets.some((row) => row.id === created.body.id)).toBe(false);
+      expect((await request(path + url + '/history', { headers: member })).status).toBe(404);
+      expect((await put(url, { ...asset, version: 2 })).status).toBe(404);
+      expect((await put(url, { ...asset, userId: null, version: 2 }, reviewer)).status).toBe(200);
+      expect((await put(url, { ...asset, version: 2 })).status).toBe(409);
+      const history = await request<object[]>(path + url + '/history', { headers: member });
+      expect(history.body).toHaveLength(3);
+      expect(history.body[1]).toMatchObject({ assigned: true, userName: null, actorName: null });
+      expect(JSON.stringify(history.body)).not.toContain(reviewerId);
+      const flag = { kind: 'flag', name: prefix, active: true };
+      const {
+        body: { id: flagId },
+      } = await post('/options', flag);
+      const toggle = '/people/' + ownerId + '/flags/' + flagId;
+      expect(
+        (await put('/people/' + reviewerId + '/flags/' + flagId, { enabled: true })).status,
+      ).toBe(400);
+      expect((await put(toggle, { enabled: true })).status).toBe(200);
+      expect(
+        (
+          await put('/options/' + flagId, {
+            ...flag,
+            name: prefix + ' renamed',
+            version: 1,
+            active: false,
+          })
+        ).status,
+      ).toBe(200);
+      expect((await put(toggle, { enabled: false })).status).toBe(400);
+      expect((await list()).body.people[0].flagIds).toContain(flagId);
+      const recipient = { kind: 'recipient', name: prefix + ' original', active: true };
+      const {
+        body: { id: recipientId },
+      } = await post('/options', recipient);
+      const transfer = {
+        ...asset,
+        userId: null,
+        placement: 'transferred',
+        recipientId,
+        version: 3,
+      };
+      expect((await put(url, { ...transfer, recipientId: flagId })).status).toBe(400);
+      expect((await put(url, transfer)).status).toBe(200);
+      expect(
+        (
+          await put('/options/' + recipientId, {
+            ...recipient,
+            name: prefix + ' changed',
+            active: false,
+            version: 1,
+          })
+        ).status,
+      ).toBe(200);
+      expect((await put(url, { ...transfer, version: 4, model: 'updated' })).status).toBe(200);
+      const transferred = await request<object[]>(path + url + '/history', { headers: member });
+      expect(transferred.body).toHaveLength(4);
+      expect(transferred.body[0]).toMatchObject({
+        destination: recipient.name,
+        actorName: 'Test member',
+      });
+      expect((await post('/subscriptions', { ...sub, type: 'perpetual' }, reviewer)).status).toBe(
+        400,
+      );
+      expect((await post('/subscriptions', { ...sub, amount: 12.345 }, reviewer)).status).toBe(400);
+      expect(
+        (await post('/subscriptions', { ...sub, expiresOn: '2026-02-30' }, reviewer)).status,
+      ).toBe(400);
+      expect(
+        (
+          await post(
+            '/subscriptions',
+            { ...sub, type: 'ongoing', billingFrequency: 'one_time' },
+            reviewer,
+          )
+        ).status,
+      ).toBe(400);
+      expect((await post('/subscriptions', { ...sub, expiresOn: null }, reviewer)).status).toBe(
+        400,
+      );
+      const subscription = await post('/subscriptions', sub, reviewer);
+      expect(subscription.status).toBe(201);
+      expect(
+        (await put('/subscriptions/' + subscription.body.id, { ...sub, version: 1 })).status,
+      ).toBe(403);
+      expect((await request(path + '/subscriptions', { headers: reviewer })).body).toContainEqual(
+        expect.objectContaining(sub),
+      );
+    } finally {
+      await db.delete(internalAssets).where(eq(internalAssets.code, prefix));
+      await db.delete(internalSubscriptions).where(eq(internalSubscriptions.product, prefix));
+      await db.delete(inventoryUserFlags).where(eq(inventoryUserFlags.userId, ownerId));
+      await db
+        .delete(inventoryOptions)
+        .where(
+          inArray(inventoryOptions.name, [
+            prefix,
+            prefix + ' renamed',
+            prefix + ' original',
+            prefix + ' changed',
+          ]),
+        );
+      await db
+        .delete(rolePermissions)
+        .where(
+          and(
+            inArray(rolePermissions.roleId, [memberRole, reviewerRole]),
+            inArray(rolePermissions.permission, grants),
+          ),
+        );
+    }
   });
 
   test('lists direct project links per order according to project detail and assignment access', async () => {
