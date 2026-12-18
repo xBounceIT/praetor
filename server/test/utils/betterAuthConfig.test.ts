@@ -54,7 +54,7 @@ test('the sample bootstrap password is restricted to explicit development on loo
   ).toBe(false);
 });
 
-test('uses one configured browser origin and requires secure cookies outside loopback', () => {
+test('requires an HTTPS browser origin and secure cookies in production', () => {
   expect(readAuthConfig(production)).toMatchObject({
     origin: 'https://praetor.example.test',
     secureCookies: true,
@@ -70,6 +70,46 @@ test('uses one configured browser origin and requires secure cookies outside loo
     'BETTER_AUTH_SECRET',
   );
   expect(isValidPassword('change-me-strong-admin-password')).toBe(false);
+});
+
+const developmentHttp = {
+  ...production,
+  NODE_ENV: 'development',
+  BETTER_AUTH_URL: 'http://praetor.example.test:3000',
+};
+
+test('development accepts one explicit HTTP origin without enabling the sample password', () => {
+  expect(
+    readAuthConfig({ ...developmentHttp, BETTER_AUTH_URL: ' http://Praetor.example.test:3000/ ' }),
+  ).toMatchObject({ origin: developmentHttp.BETTER_AUTH_URL, secureCookies: false });
+  expect(allowsLocalBootstrapPassword({ ...developmentHttp, LISTEN_HOST: '127.0.0.1' })).toBe(
+    false,
+  );
+  expect(readAuthConfig({ ...production, NODE_ENV: 'development' }).secureCookies).toBe(true);
+});
+
+test('only explicit development allows HTTP outside loopback', () => {
+  for (const NODE_ENV of ['production', 'test', 'staging', 'Development', '', undefined]) {
+    expect(() => readAuthConfig({ ...developmentHttp, NODE_ENV })).toThrow('BETTER_AUTH_URL');
+  }
+  const loopback = 'http://127.0.0.1:3000';
+  expect(readAuthConfig({ NODE_ENV: 'test', BETTER_AUTH_URL: loopback })).toMatchObject({
+    origin: loopback,
+    secureCookies: false,
+  });
+});
+
+test.each([
+  'ftp://praetor.example.test',
+  'http:invalid',
+  'http://user:pass@praetor.example.test',
+  'http://praetor.example.test/path',
+  'http://praetor.example.test?query',
+  'http://praetor.example.test#fragment',
+  'http://*.example.test',
+  'http://%2A.example.test',
+])('development rejects non-origin or wildcard BETTER_AUTH_URL %s', (BETTER_AUTH_URL) => {
+  expect(() => readAuthConfig({ ...developmentHttp, BETTER_AUTH_URL })).toThrow('BETTER_AUTH_URL');
 });
 
 test('accepts fixed OIDC and SAML configurations and rejects inconsistent provider input', () => {
@@ -110,6 +150,12 @@ test('accepts fixed OIDC and SAML configurations and rejects inconsistent provid
   expect(() =>
     readProviders([{ ...oidc, tokenEndpoint: 'http://auth.example.test/token' }]),
   ).toThrow('HTTPS');
+  expect(() =>
+    readAuthConfig({
+      ...developmentHttp,
+      BETTER_AUTH_SSO_PROVIDERS: JSON.stringify([{ ...oidc, issuer: 'http://auth.example.test' }]),
+    }),
+  ).toThrow('BETTER_AUTH_SSO_PROVIDERS requires HTTPS');
   expect(() => readProviders([{ ...saml, callbackUrl: 'https://other.example.test' }])).toThrow(
     'invalid',
   );

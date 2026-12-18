@@ -11,7 +11,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "__Secure-praetor.session_token",
-        "description": "Praetor browser session. Loopback HTTP uses praetor.session_token."
+        "description": "Praetor browser session. HTTP in development or on loopback in tests uses praetor.session_token."
       },
       "bearerAuth": {
         "type": "http",

@@ -273,6 +273,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       payload: { email: id === 'u1' ? adminEmail : loginEmail(id), password, rememberMe: false },
     });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(response.headers.get('access-control-allow-origin')).toBe(authConfiguration().origin);
     expect(response.headers.get('x-ratelimit-limit')).toBe('30');
     expect(response.body).not.toHaveProperty('token');
     expect(response.cookies.some((header) => header.includes('HttpOnly'))).toBe(true);
@@ -2056,6 +2057,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       payload,
     });
     expect(deniedOrigin.status).toBe(403);
+    expect(deniedOrigin.headers.has('access-control-allow-origin')).toBe(false);
 
     expect(
       (await request('/api/auth/sso/register', { method: 'POST', headers: admin, payload: {} }))

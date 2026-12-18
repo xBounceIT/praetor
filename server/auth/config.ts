@@ -29,16 +29,13 @@ export const isValidLoginEmail = (value: string) =>
 const isLoopback = (hostname: string) =>
   ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(hostname);
 
-const parseWebUrl = (value: string, allowLoopback: boolean): URL | undefined => {
+const parseWebUrl = (value: string, http: 'deny' | 'loopback' | 'allow'): URL | undefined => {
   try {
     const url = new URL(value);
     if (url.username || url.password || url.hash) return;
-    if (
-      url.protocol === 'https:' ||
-      (allowLoopback && url.protocol === 'http:' && isLoopback(url.hostname))
-    ) {
-      return url;
-    }
+    if (url.protocol === 'https:') return url;
+    if (url.protocol !== 'http:' || http === 'deny') return;
+    if (http === 'allow' || isLoopback(url.hostname)) return url;
   } catch {
     return;
   }
@@ -49,7 +46,7 @@ export const allowsLocalBootstrapPassword = (env: NodeJS.ProcessEnv = process.en
   // Compose supplies its published host address. Standalone Bun uses the listener address.
   const bindAddress = env.PRAETOR_COMPOSE_BIND_ADDRESS ?? env.LISTEN_HOST;
   if (!bindAddress || !isLoopback(bindAddress)) return false;
-  const url = parseWebUrl(env.BETTER_AUTH_URL?.trim() || DEFAULT_LOCAL_AUTH_ORIGIN, true);
+  const url = parseWebUrl(env.BETTER_AUTH_URL?.trim() || DEFAULT_LOCAL_AUTH_ORIGIN, 'loopback');
   return !!url && isLoopback(url.hostname);
 };
 
@@ -92,13 +89,16 @@ const providerList = z
 export const readAuthConfig = (env: NodeJS.ProcessEnv = process.env) => {
   const development = env.NODE_ENV === 'development';
   const local = development || env.NODE_ENV === 'test';
+  const localHttp = local ? 'loopback' : 'deny';
   const configuredOrigin = development
     ? env.BETTER_AUTH_URL?.trim() || undefined
     : env.BETTER_AUTH_URL;
-  const baseURL = parseWebUrl(configuredOrigin ?? (local ? DEFAULT_LOCAL_AUTH_ORIGIN : ''), local);
-  if (baseURL?.pathname !== '/' || baseURL.search) {
+  const origin = configuredOrigin ?? (local ? DEFAULT_LOCAL_AUTH_ORIGIN : '');
+  const baseURL = parseWebUrl(origin, development ? 'allow' : localHttp);
+  // URL normalizes malformed inputs and decodes wildcards that Better Auth treats as patterns.
+  if (!baseURL || !/^https?:\/\/[^/\\@?#\s]+\/?$/i.test(origin) || baseURL.hostname.includes('*')) {
     throw new Error(
-      'BETTER_AUTH_URL must be an HTTPS origin, or an HTTP loopback origin in development or tests',
+      'BETTER_AUTH_URL must be an HTTPS origin, or an HTTP origin in development or on loopback in tests',
     );
   }
   let secret =
@@ -143,7 +143,7 @@ export const readAuthConfig = (env: NodeJS.ProcessEnv = process.env) => {
             ...(provider.userInfoEndpoint ? [provider.userInfoEndpoint] : []),
           ]
         : [provider.entryPoint];
-    if (urls.some((value) => !parseWebUrl(value, local))) {
+    if (urls.some((value) => !parseWebUrl(value, localHttp))) {
       throw new Error(
         'BETTER_AUTH_SSO_PROVIDERS requires HTTPS endpoints (HTTP loopback is allowed in development or tests)',
       );

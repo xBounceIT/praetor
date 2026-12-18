@@ -4,6 +4,7 @@ import swagger from '@fastify/swagger';
 import dotenv from 'dotenv';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import rateLimit, { type errorResponseBuilderContext } from 'fastify-rate-limit';
+import { authConfiguration } from './auth/betterAuth.ts';
 import { AUTH_COOKIE_PREFIX } from './auth/config.ts';
 import aiRoutes from './routes/ai.ts';
 import authRoutes from './routes/auth.ts';
@@ -110,8 +111,7 @@ export const buildApp = async ({ staticRoot }: { staticRoot?: string } = {}) => 
   });
 
   fastify.register(cors, {
-    // Use the configured browser origin, with localhost as the development default.
-    origin: process.env.BETTER_AUTH_URL || 'http://localhost:3000',
+    origin: (origin, done) => done(null, origin === authConfiguration().origin),
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   });
@@ -146,7 +146,7 @@ export const buildApp = async ({ staticRoot }: { staticRoot?: string } = {}) => 
             type: 'apiKey',
             in: 'cookie',
             name: `__Secure-${AUTH_COOKIE_PREFIX}.session_token`,
-            description: `Praetor browser session. Loopback HTTP uses ${AUTH_COOKIE_PREFIX}.session_token.`,
+            description: `Praetor browser session. HTTP in development or on loopback in tests uses ${AUTH_COOKIE_PREFIX}.session_token.`,
           },
           bearerAuth: {
             type: 'http',
