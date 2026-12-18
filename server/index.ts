@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import buildApp from './app.ts';
 import { authConfiguration } from './auth/betterAuth.ts';
-import { ensureBootstrapAdmin } from './db/bootstrapAdmin.ts';
+import { ensureBootstrapAdmin, readBootstrapConfig } from './db/bootstrapAdmin.ts';
 import { runDemoSeedRefresh } from './db/demoSeed.ts';
 import { query } from './db/index.ts';
 import { prepareDatabaseForStartup } from './db/startup.ts';
@@ -39,6 +39,9 @@ export const startServer = async (fastify: FastifyInstance, port: number) => {
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
   try {
+    // Reject invalid supplied credentials before generating secrets or migrating the database.
+    // Only the database can tell us whether omitted credentials are required.
+    readBootstrapConfig(process.env);
     assertStartupEncryptionKey();
     authConfiguration();
 

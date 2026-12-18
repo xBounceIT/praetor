@@ -234,7 +234,7 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
           ) {
             throw new APIError('BAD_REQUEST', {
               code: 'INVALID_NEW_PASSWORD',
-              message: 'Choose a different password of at least 12 characters',
+              message: `Choose a different, nonblank password of up to ${MAX_PASSWORD_LENGTH} characters. Avoid published defaults.`,
             });
           }
           return { context: { body: { ...ctx.body, revokeOtherSessions: true } } };

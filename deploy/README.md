@@ -15,7 +15,8 @@ an older stack. The backend refuses older migration histories. See the
    `BETTER_AUTH_SECRET` and `ENCRYPTION_KEY`. Keep both stable across restarts and use the same
    values on each replica.
 3. Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` for first startup. Use a unique
-   password of 12 to 128 characters. Remove both values after successful bootstrap.
+   password of up to 128 characters. Generate one with `openssl rand -base64 24` in a private
+   terminal. Blank values and published defaults are rejected. Remove both values after successful bootstrap.
 4. Configure your TLS ingress and start the stack.
 
 ```sh

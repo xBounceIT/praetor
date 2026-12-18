@@ -76,7 +76,6 @@
     "passwordUpdated": "Password Updated",
     "updating": "Updating...",
     "passwordsDoNotMatch": "New passwords do not match",
-    "passwordMinLength": "New password must be at least 12 characters long",
     "sameAsCurrent": "New password must be different from the current password",
     "incorrectPassword": "Incorrect current password",
     "lockedBanner": "Your password is managed by {{provider}}. Change it there."

@@ -676,8 +676,8 @@ const useUserSettingsController = ({
       return;
     }
 
-    if (newPassword.length < 12 || newPassword.length > 128) {
-      setPasswordError(t('password.passwordMinLength'));
+    if (!newPassword.trim() || newPassword.length > 128) {
+      setPasswordError(t('common:validation.passwordLength'));
       return;
     }
 

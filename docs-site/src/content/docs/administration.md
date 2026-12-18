@@ -37,9 +37,13 @@ Quando modifichi un ruolo, considera l'impatto su tutti gli utenti assegnati. Pr
 
 Praetor esegue Better Auth sul proprio server. Gli account con password accedono con **email di accesso** e password. Crea ogni account in **Amministrazione → Gestione utenti**, seleziona il ruolo Praetor e comunica la password iniziale in modo sicuro. L'email di accesso è distinta dall'indirizzo di contatto in **Impostazioni → Profilo**. Lo username rimane visibile nell'elenco e nei log.
 
+Per gli account locali usa una password univoca di massimo 128 caratteri. Praetor rifiuta i valori vuoti, quelli composti solo da spazi e le password predefinite pubblicate. Per cambiare la password, apri **Impostazioni → Sicurezza** e scegli un valore diverso da quello attuale.
+
 In produzione, termina HTTPS sull’ingress esterno e imposta `BETTER_AUTH_URL` sull’origine HTTPS pubblica. Per usare l’indirizzo IP inoltrato del client, imposta `TRUST_PROXY` sugli indirizzi IP o sui CIDR dell’ingress così come li vede Praetor.
 
-Su una rete di sviluppo isolata e fidata, con `NODE_ENV=development` puoi impostare `BETTER_AUTH_URL` sull’origine HTTP esatta di app e API, per esempio `http://praetor.example.test:3000`. HTTP trasmette password e cookie di sessione in chiaro. Usa una password iniziale univoca. La password di esempio e l’uso di HTTP nei test restano limitati al loopback.
+Su una rete di sviluppo isolata e fidata, con `NODE_ENV=development` puoi impostare `BETTER_AUTH_URL` sull’origine HTTP esatta di app e API, per esempio `http://praetor.example.test:3000`. HTTP trasmette password e cookie di sessione in chiaro. La password di esempio e l’uso di HTTP nei test restano limitati al loopback.
+
+Se usi Compose con un database vuoto fuori dal loopback, esegui `openssl rand -base64 24` in un terminale privato e imposta `BOOTSTRAP_ADMIN_PASSWORD` in `.env` con il risultato prima dell’avvio. Se l’account esiste già con la password di esempio, cambiala prima in loopback. Dopo la configurazione svuota entrambe le variabili di bootstrap. Modificarle non reimposta la password di un account esistente.
 
 ### Provider di identità
 

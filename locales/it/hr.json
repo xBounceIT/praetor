@@ -113,7 +113,6 @@
       "loginEmail": "Email di accesso",
       "subject": "Identificativo utente del provider",
       "subjectRequired": "Inserisci l’identificativo utente del provider.",
-      "passwordLength": "Usa da 12 a 128 caratteri.",
       "roleRequired": "Seleziona un ruolo."
     }
   },

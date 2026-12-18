@@ -932,7 +932,8 @@
                   },
                   "password": {
                     "type": "string",
-                    "maxLength": 128
+                    "maxLength": 128,
+                    "description": "Required for local accounts. Blank passwords and published defaults are rejected."
                   },
                   "authProviderId": {
                     "type": "string",

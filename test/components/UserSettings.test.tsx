@@ -312,6 +312,23 @@ describe('<UserSettings /> Security tab', () => {
     }
   });
 
+  test('accepts a short new password and rejects whitespace and oversized values', async () => {
+    renderSettings();
+    fireEvent.click(screen.getByText('security.title'));
+    const fill = (name: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(`password.${name}`, { exact: false }), {
+        target: { value },
+      });
+    fill('currentPassword', 'old');
+    for (const value of ['   ', 'x'.repeat(129), 'x']) {
+      fill('newPassword', value);
+      fill('confirmNewPassword', value);
+      fireEvent.click(screen.getByRole('button', { name: /password.updatePassword/ }));
+    }
+    await waitFor(() => expect(onUpdatePassword).toHaveBeenCalledTimes(1));
+    expect(onUpdatePassword).toHaveBeenCalledWith('old', 'x');
+  });
+
   test('rejects a new password identical to the current password without calling the API', async () => {
     renderSettings();
     fireEvent.click(screen.getByText('security.title'));

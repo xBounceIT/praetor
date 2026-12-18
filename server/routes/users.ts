@@ -1,7 +1,12 @@
 import { APIError } from 'better-auth/api';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { authConfiguration, provisionAuthUser } from '../auth/betterAuth.ts';
-import { isValidLoginEmail, isValidPassword, normalizeLoginEmail } from '../auth/config.ts';
+import {
+  isValidLoginEmail,
+  isValidPassword,
+  MAX_PASSWORD_LENGTH,
+  normalizeLoginEmail,
+} from '../auth/config.ts';
 import { withDbTransaction } from '../db/drizzle.ts';
 import {
   authenticateToken,
@@ -167,7 +172,12 @@ const userCreateBodySchema = {
   properties: {
     name: { type: 'string' },
     username: { type: 'string' },
-    password: { type: 'string', maxLength: 128 },
+    password: {
+      type: 'string',
+      maxLength: MAX_PASSWORD_LENGTH,
+      description:
+        'Required for local accounts. Blank passwords and published defaults are rejected.',
+    },
     authProviderId: { type: 'string', maxLength: 63 },
     authSubject: { type: 'string', maxLength: 255 },
     role: { type: 'string' },
@@ -981,7 +991,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           authMethod = provider.protocol;
           authIssuer = provider.issuer;
         } else if (typeof password !== 'string' || !isValidPassword(password)) {
-          return badRequest(reply, 'Password must be between 12 and 128 characters');
+          return badRequest(
+            reply,
+            `Choose a nonblank password of up to ${MAX_PASSWORD_LENGTH} characters. Avoid published defaults.`,
+          );
         }
 
         const roleResult = requireNonEmptyString(role, 'role');
