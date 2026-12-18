@@ -113,7 +113,6 @@
       "loginEmail": "Sign-in email",
       "subject": "Identity provider subject",
       "subjectRequired": "Enter the identity provider subject.",
-      "passwordLength": "Use 12 to 128 characters.",
       "roleRequired": "Choose a role."
     }
   },

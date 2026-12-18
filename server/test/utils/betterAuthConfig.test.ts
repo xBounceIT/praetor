@@ -54,6 +54,22 @@ test('the sample bootstrap password is restricted to explicit development on loo
   ).toBe(false);
 });
 
+test('local passwords can be short but must be nonblank, within the limit and non-default', () => {
+  for (const password of ['x', 'a'.repeat(11), 'a'.repeat(128)]) {
+    expect(isValidPassword(password)).toBe(true);
+  }
+  for (const password of [
+    undefined,
+    '',
+    '   ',
+    'a'.repeat(129),
+    'password',
+    'change-me-strong-admin-password',
+  ]) {
+    expect(isValidPassword(password)).toBe(false);
+  }
+});
+
 test('requires an HTTPS browser origin and secure cookies in production', () => {
   expect(readAuthConfig(production)).toMatchObject({
     origin: 'https://praetor.example.test',

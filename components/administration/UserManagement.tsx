@@ -382,8 +382,8 @@ const useUserManagementController = ({
     if (newProviderId && !newProviderSubject.trim()) {
       newErrors.general = t('hr:workforce.authMethod.subjectRequired');
     }
-    if (!newProviderId && newPassword.length < 12) {
-      newErrors.password = t('hr:workforce.authMethod.passwordLength');
+    if (!newProviderId && (!newPassword.trim() || newPassword.length > 128)) {
+      newErrors.password = t('common:validation.passwordLength');
     }
 
     if (Object.keys(newErrors).length > 0) {

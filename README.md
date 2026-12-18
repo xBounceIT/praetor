@@ -74,12 +74,31 @@ bootstrap. To change an existing administrator password, use Praetor's password-
 The source template binds the app to `127.0.0.1` and supplies a local `POSTGRES_PASSWORD`.
 If you change the port, update `APP_PORT` and `BETTER_AUTH_URL` together.
 
-For a trusted, isolated development network, set `NODE_ENV=development` and
-`BETTER_AUTH_URL` to the exact browser origin, for example `http://praetor.example.test:3000`.
-Serve the app and API on that same origin. Use a unique bootstrap password on a fresh database.
-If you already use the sample password, change it on loopback and clear both bootstrap
-variables before switching hosts. HTTP exposes passwords and session cookies in transit.
-Production requires HTTPS. Tests allow HTTP only on loopback.
+#### Development on another host
+
+Use HTTP only on a trusted, isolated network. Passwords and session cookies travel in clear
+text. Production requires HTTPS. Tests allow HTTP only on loopback.
+
+For a **fresh database**, copy `.env.example` to `.env` and make these changes **before**
+starting Compose. If the sample password already stopped startup, edit the existing `.env`
+and keep the same volumes.
+
+1. Keep `NODE_ENV=development`. Set `BETTER_AUTH_URL` to the exact browser origin serving
+   both app and API, for example `http://praetor.example.test:3000`. Keep the loopback bind
+   for a local proxy or set `APP_BIND_ADDRESS` to the host's private development IP for direct access.
+2. Run `openssl rand -base64 24` in a private terminal. Save the result securely and replace
+   the value of `BOOTSTRAP_ADMIN_PASSWORD` in `.env`. Keep `BOOTSTRAP_ADMIN_EMAIL=admin@praetor.test`
+   or set your own sign-in email.
+3. Run `docker compose up -d --build --wait`. Open the configured origin and sign in with
+   that email and the generated password. Clear both bootstrap values in `.env` and run
+   `docker compose up -d --force-recreate --wait app` to remove them from the container.
+
+For an **existing administrator**, changing `.env` never resets the password. If you still
+use the sample, sign in on loopback and change it under **Settings → Security** first.
+Clear both bootstrap values, update the origin and bind address, then recreate the app
+with the command above.
+
+#### Development secrets and demo data
 
 In development, Praetor generates `BETTER_AUTH_SECRET` if the supplied value is blank or
 fails its secret policy. It generates `ENCRYPTION_KEY` if the value is blank or a shipped
@@ -155,7 +174,7 @@ container smoke checks.
 
 ## First startup
 
-Use a new empty PostgreSQL database. Set `BETTER_AUTH_URL` to the origin that serves the application and its API, and generate independent random values for `BETTER_AUTH_SECRET` and `ENCRYPTION_KEY`. Set `BOOTSTRAP_ADMIN_EMAIL` and a unique `BOOTSTRAP_ADMIN_PASSWORD` of 12 to 128 characters before starting the backend. After the first successful startup, both bootstrap values can be unset. Restarting cannot recreate, promote or change the administrator.
+Use a new empty PostgreSQL database. Set `BETTER_AUTH_URL` to the origin that serves the application and its API, and generate independent random values for `BETTER_AUTH_SECRET` and `ENCRYPTION_KEY`. Set `BOOTSTRAP_ADMIN_EMAIL` and a unique, nonblank `BOOTSTRAP_ADMIN_PASSWORD` of up to 128 characters before starting the backend. After the first successful startup, both bootstrap values can be unset. Restarting cannot recreate, promote or change the administrator.
 
 For local development, set `NODE_ENV=development` and use the Vite `/api` proxy at the loopback origin configured in `BETTER_AUTH_URL` (defaults to `http://localhost:3000`). Set `DB_PASSWORD` to match your local database. The backend stores any generated development secrets in `server/.development-secrets/`. Preserve that directory with the corresponding database. See [the deployment guide](deploy/README.md) for deployment configuration.
 

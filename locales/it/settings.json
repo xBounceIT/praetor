@@ -76,7 +76,6 @@
     "passwordUpdated": "Password Aggiornata",
     "updating": "Aggiornamento...",
     "passwordsDoNotMatch": "Le nuove password non corrispondono",
-    "passwordMinLength": "La nuova password deve avere almeno 12 caratteri",
     "sameAsCurrent": "La nuova password deve essere diversa da quella attuale",
     "incorrectPassword": "Password attuale non corretta",
     "lockedBanner": "La tua password è gestita da {{provider}}. Modificala lì."

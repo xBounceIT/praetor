@@ -53,7 +53,7 @@ const clientId = `${prefix}-client`;
 const projectId = `${prefix}-project`;
 const taskId = `${prefix}-task`;
 const orderIds = [`${prefix}-order-zero`, `${prefix}-order-one`, `${prefix}-order-many`];
-const password = 'Fixture password for disposable database only';
+const password = randomUUID().slice(0, 7);
 const adminEmail = 'admin@auth-contract.test';
 const bootstrapEnv = { BOOTSTRAP_ADMIN_EMAIL: adminEmail, BOOTSTRAP_ADMIN_PASSWORD: password };
 const privateProviderDefaults = {
@@ -105,8 +105,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     process.env.BETTER_AUTH_SSO_PROVIDERS = JSON.stringify(fixtureProviders);
     await expect(ensureBootstrapAdmin({})).rejects.toThrow('required');
     await expect(ensureBootstrapAdmin({ BOOTSTRAP_ADMIN_EMAIL: adminEmail })).rejects.toThrow(
-      'must both',
+      'BOOTSTRAP_ADMIN_PASSWORD',
     );
+    await expect(
+      ensureBootstrapAdmin({ ...bootstrapEnv, BOOTSTRAP_ADMIN_EMAIL: 'invalid' }),
+    ).rejects.toThrow('BOOTSTRAP_ADMIN_EMAIL');
     bootstrapResults = await Promise.all([
       ensureBootstrapAdmin(bootstrapEnv),
       ensureBootstrapAdmin(bootstrapEnv),
@@ -1959,7 +1962,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         payload: { roleId: reviewerRole },
       });
       expect(switched.status).toBe(200);
-      const newPassword = `${password} updated`;
+      const newPassword = randomUUID().slice(0, 5);
       const changed = await request('/api/auth/change-password', {
         method: 'POST',
         headers: current,

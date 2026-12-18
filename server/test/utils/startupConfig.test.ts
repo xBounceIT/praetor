@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { LOCAL_BOOTSTRAP_ADMIN_PASSWORD } from '../../utils/runtimeConfig.ts';
 
 const serverDirectory = join(import.meta.dir, '..', '..');
 const defaultEncryptionKey = 'change-me-long-random-encryption-key';
@@ -16,15 +17,16 @@ afterEach(() => {
   rmSync(join(secretsDirectory, '..'), { recursive: true, force: true });
 });
 
-const runStartupChecks = async (env: Record<string, string>) => {
-  // Exercise the same validators as startup in a fresh process without loading the full API.
+const runStartupChecks = async (env: Record<string, string>, startApp = false) => {
+  // Use the dev entry point for startup ordering. Keep the validator matrix lightweight.
   const checks = `
     import { assertStartupEncryptionKey } from ${JSON.stringify(join(serverDirectory, 'utils/crypto.ts'))};
     import { readAuthConfig } from ${JSON.stringify(join(serverDirectory, 'auth/config.ts'))};
     assertStartupEncryptionKey();
     readAuthConfig();
   `;
-  const child = Bun.spawn([process.execPath, '--no-env-file', '--eval', checks], {
+  const args = startApp ? [join(serverDirectory, 'dev.ts')] : ['--eval', checks];
+  const child = Bun.spawn([process.execPath, '--no-env-file', ...args], {
     cwd: join(secretsDirectory, '..'),
     env: {
       BETTER_AUTH_SSO_PROVIDERS: 'invalid-json', // Sentinel after checking the origin and secrets.
@@ -42,6 +44,27 @@ const runStartupChecks = async (env: Record<string, string>) => {
   expect(code).toBe(1);
   return stdout + stderr;
 };
+
+test('startup rejects the sample on a network origin before writing secrets or connecting', async () => {
+  const output = await runStartupChecks(
+    {
+      NODE_ENV: 'development',
+      LOG_PRETTY: 'false',
+      DB_PASSWORD: 'synthetic-only',
+      PRAETOR_COMPOSE_BIND_ADDRESS: '127.0.0.1',
+      BETTER_AUTH_URL: 'http://praetor.example.test:3000',
+      BOOTSTRAP_ADMIN_EMAIL: 'admin@praetor.test',
+      BOOTSTRAP_ADMIN_PASSWORD: LOCAL_BOOTSTRAP_ADMIN_PASSWORD,
+    },
+    true,
+  );
+  expect(output).toContain('BOOTSTRAP_ADMIN_PASSWORD');
+  expect(output).toContain('loopback');
+  expect(output).toContain('openssl rand -base64 24');
+  expect(output).not.toContain(LOCAL_BOOTSTRAP_ADMIN_PASSWORD);
+  expect(output).not.toContain('PostgreSQL');
+  expect(existsSync(secretsDirectory)).toBe(false);
+}, 15_000);
 
 test('development accepts omitted or placeholder config and reuses generated secrets', async () => {
   const development = { NODE_ENV: 'development' };

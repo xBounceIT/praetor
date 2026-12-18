@@ -108,7 +108,7 @@
     "minValue": "Minimum value is {{min}}",
     "maxValue": "Maximum value is {{max}}",
     "passwordMismatch": "Passwords do not match",
-    "passwordMinLength": "Password must be at least 8 characters long",
+    "passwordLength": "Enter a nonblank password of up to 128 characters.",
     "invalidUrl": "Please enter a valid URL",
     "selectOption": "Please select an option",
     "nameRequired": "Name is required",

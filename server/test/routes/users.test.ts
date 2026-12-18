@@ -711,7 +711,7 @@ describe('GET /api/users/responsible-options', () => {
 // =========================================================================
 
 describe('POST /api/users', () => {
-  test('201 creates app_user', async () => {
+  test('201 creates app_user with a short password', async () => {
     rolesFindByIdMock.mockResolvedValue({
       id: 'user',
       name: 'User',
@@ -728,7 +728,7 @@ describe('POST /api/users', () => {
       payload: {
         name: 'New User',
         username: 'newuser',
-        password: 'strong fixture password',
+        password: 'x',
         role: 'user',
         email: 'new@example.com',
       },

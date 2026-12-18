@@ -8,7 +8,8 @@ import {
 
 export const AUTH_BASE_PATH = '/api/auth';
 export const AUTH_COOKIE_PREFIX = 'praetor';
-export const MIN_PASSWORD_LENGTH = 12;
+// Better Auth falls back to eight when given zero. Require only a nonempty value.
+export const MIN_PASSWORD_LENGTH = 1;
 export const MAX_PASSWORD_LENGTH = 128;
 
 // Better Auth's built-in default otherwise meets the length and character checks below.

@@ -430,13 +430,13 @@ describe('<UserManagement />', () => {
 
   const openCreateUserModal = async () => {
     const user = userEvent.setup();
-    renderUserManagement({
+    const { onAddUser } = renderUserManagement({
       permissions: [updatePermission, deletePermission, createPermission],
     });
     await user.click(screen.getByText('hr:workforce.addUser'));
     const firstNameInput = await screen.findByPlaceholderText('e.g. Alice');
     const usernameInput = screen.getByPlaceholderText('e.g. alice.smith') as HTMLInputElement;
-    return { user, firstNameInput, usernameInput };
+    return { user, firstNameInput, usernameInput, onAddUser };
   };
 
   test('strips accents and special characters when auto-generating username', async () => {
@@ -455,6 +455,29 @@ describe('<UserManagement />', () => {
     await user.type(firstNameInput, 'Anna-Maria');
 
     expect(usernameInput.value).toBe('annamaria');
+  });
+
+  test('creates a local user with a short password after correcting blank and oversized values', async () => {
+    const { firstNameInput, onAddUser } = await openCreateUserModal();
+    fireEvent.change(firstNameInput, { target: { value: 'Alex' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. Smith'), { target: { value: 'Smith' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. alice.smith@example.com'), {
+      target: { value: 'alex@example.test' },
+    });
+    const input = document.getElementById('create-user-password') as HTMLInputElement;
+    for (const value of ['  ', 'x'.repeat(129), 'x']) {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: 'common:buttons.add' }));
+    }
+    await waitFor(() => expect(onAddUser).toHaveBeenCalledTimes(1));
+    expect(onAddUser).toHaveBeenCalledWith(
+      'Alex Smith',
+      'alex.smith',
+      'x',
+      'user',
+      'alex@example.test',
+      undefined,
+    );
   });
 
   test('password field is masked by default and the eye toggle reveals it', async () => {

@@ -37,9 +37,13 @@ When changing a role, consider the impact on every assigned user. Praetor blocks
 
 Praetor runs Better Auth on its own server. Password accounts sign in with their **sign-in email** and password. Add each account from **Administration → User Management**, select its Praetor role, and share the initial password securely. The sign-in email is independent of the contact email in **Settings → Profile**. The username remains a directory and audit label.
 
+For local accounts, use a unique password of up to 128 characters. Empty and whitespace-only passwords and published defaults are rejected. To change your password, open **Settings → Security** and choose a different value.
+
 In production, terminate HTTPS at your external ingress and set `BETTER_AUTH_URL` to the public HTTPS origin. To use the forwarded client IP, set `TRUST_PROXY` to the ingress peer IP addresses or CIDRs seen by Praetor.
 
-On a trusted, isolated development network, set `NODE_ENV=development` and set `BETTER_AUTH_URL` to the exact HTTP origin of the app and API, for example `http://praetor.example.test:3000`. HTTP sends passwords and session cookies in clear text. Use a unique bootstrap password. The sample password and HTTP in tests remain restricted to loopback.
+On a trusted, isolated development network, set `NODE_ENV=development` and set `BETTER_AUTH_URL` to the exact HTTP origin of the app and API, for example `http://praetor.example.test:3000`. HTTP sends passwords and session cookies in clear text. The sample password and HTTP in tests remain restricted to loopback.
+
+For a fresh Compose database outside loopback, run `openssl rand -base64 24` in a private terminal and set `BOOTSTRAP_ADMIN_PASSWORD` in `.env` to the result before startup. For an existing sample account, change the password on loopback first. Clear both bootstrap variables after setup. Editing them cannot reset an existing password.
 
 ### Identity providers
 
