@@ -74,6 +74,13 @@ bootstrap. To change an existing administrator password, use Praetor's password-
 The source template binds the app to `127.0.0.1` and supplies a local `POSTGRES_PASSWORD`.
 If you change the port, update `APP_PORT` and `BETTER_AUTH_URL` together.
 
+For a trusted, isolated development network, set `NODE_ENV=development` and
+`BETTER_AUTH_URL` to the exact browser origin, for example `http://praetor.example.test:3000`.
+Serve the app and API on that same origin. Use a unique bootstrap password on a fresh database.
+If you already use the sample password, change it on loopback and clear both bootstrap
+variables before switching hosts. HTTP exposes passwords and session cookies in transit.
+Production requires HTTPS. Tests allow HTTP only on loopback.
+
 In development, Praetor generates `BETTER_AUTH_SECRET` if the supplied value is blank or
 fails its secret policy. It generates `ENCRYPTION_KEY` if the value is blank or a shipped
 placeholder. The `development_secrets` volume preserves these values when Compose recreates
