@@ -47,7 +47,7 @@ function UserIdentityBlock({ user, roleLabel, context = 'sidebar' }: UserIdentit
 
   return (
     <>
-      <Avatar className="size-8 rounded-lg">
+      <Avatar aria-hidden="true" className="size-8 rounded-lg">
         <AvatarFallback className="rounded-lg bg-sidebar-accent text-sm leading-[var(--text-sm--line-height)] font-semibold text-sidebar-foreground">
           {user.avatarInitials}
         </AvatarFallback>
@@ -102,9 +102,8 @@ export function NavUser({
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
               ref={accountTriggerRef}
-              aria-label={`${user.name}, ${roleLabel}`}
               size="lg"
-              className="group/menu-button text-sidebar-foreground focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground [&>svg]:text-sidebar-foreground/70 data-[state=open]:[&>svg]:text-sidebar-accent-foreground/70"
+              className="group/menu-button text-sidebar-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground [&>svg]:text-sidebar-foreground/70 data-[state=open]:[&>svg]:text-sidebar-accent-foreground/70"
             >
               <UserIdentityBlock user={user} roleLabel={roleLabel} />
               <ChevronsUpDown className="ml-auto size-4" />

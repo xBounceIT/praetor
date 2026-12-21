@@ -17,7 +17,7 @@ The source Compose template comes with a sample administrator for local developm
 
 ## Navigation
 
-The page title sits above the scrollable content area. The date and notifications sit at the top right. Look for the main action at the right edge of the first row in the content area, alongside the tabs on pages with tabs.
+The top bar shows the current section and page, for example **Timesheets › Time Tracker**. It also shows the date and notifications. Look for the main action at the right edge of the first row in the content area, alongside the tabs on pages with tabs.
 
 The sidebar groups the main modules. Available items depend on your role:
 
@@ -51,7 +51,9 @@ Shared views are backed by the `GET/POST/PUT/DELETE /api/views/*` endpoints docu
 
 ## Personal settings
 
-Open the menu with your name and role at the bottom of the sidebar to access settings, read the documentation, switch roles if you have multiple profiles, or sign out. Use the button at the top of the sidebar to collapse or expand it. Use the avatar when the sidebar is collapsed. On a small screen, open the sidebar with the button at the top left.
+Open the menu with your name and role at the bottom of the sidebar to access settings, read the documentation, switch roles if you have multiple profiles, or sign out. On a small screen, open the sidebar with the button at the top left.
+
+On desktop, use the button beside the breadcrumb, the right edge of the sidebar, or **Ctrl+B** (**⌘+B** on Mac) to collapse or expand it. When the sidebar is collapsed, the icons identify sections. Expand it to access individual pages. You can still open the account menu from your avatar.
 
 Choose **Settings** to open the dialog over your current page. Use **Search settings** above the section list to find a section or a preference such as theme, language, or table page size. Choose a result to open its section. Close the dialog with **Close settings** or **Escape** to return to the page.
 

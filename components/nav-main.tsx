@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
   SidebarGroup,
+  SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -33,23 +34,28 @@ export interface SidebarModuleItem {
 }
 
 interface NavMainProps {
+  label: string;
   items: SidebarModuleItem[];
   onViewChange: (view: View) => void;
 }
 
-export function NavMain({ items, onViewChange }: NavMainProps) {
-  const { isMobile, setOpenMobile } = useSidebar();
+export function NavMain({ label, items, onViewChange }: NavMainProps) {
+  const { isMobile, setOpenMobile, state } = useSidebar();
+  const compact = !isMobile && state === 'collapsed';
   const [openOverrides, setOpenOverrides] = useState(() => new Map<string, boolean>());
 
   return (
-    <SidebarGroup className="pt-0">
+    <SidebarGroup>
+      <SidebarGroupLabel>{label}</SidebarGroupLabel>
       <SidebarMenu>
         {items.map((item) => (
           <Collapsible
             key={item.id}
             asChild
-            open={openOverrides.get(item.id) ?? item.isActive}
+            open={!compact && (openOverrides.get(item.id) ?? item.isActive)}
             onOpenChange={(isOpen) => {
+              // The icon rail identifies sections only. Keep expanded choices intact.
+              if (compact) return;
               setOpenOverrides((current) => {
                 const next = new Map(current);
                 if (isOpen || item.isActive) {
@@ -67,21 +73,22 @@ export function NavMain({ items, onViewChange }: NavMainProps) {
                 <SidebarMenuButton
                   tooltip={item.title}
                   isActive={item.isActive}
-                  className="font-normal! text-sidebar-foreground hover:text-sidebar-accent-foreground data-[active=true]:font-normal! data-[active=true]:text-sidebar-accent-foreground [&_span]:font-normal! [&>svg]:text-sidebar-foreground/70"
+                  aria-disabled={compact || undefined}
+                  className="text-sidebar-foreground aria-disabled:pointer-events-auto aria-disabled:cursor-default aria-disabled:opacity-100"
                 >
                   <item.icon />
                   <span>{item.title}</span>
-                  <ChevronRight className="ml-auto transition-transform duration-150 group-data-[state=open]/collapsible:rotate-90" />
+                  <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90 motion-reduce:transition-none" />
                 </SidebarMenuButton>
               </CollapsibleTrigger>
-              <CollapsibleContent className="sidebar-entry-content">
-                <SidebarMenuSub className="py-1">
+              <CollapsibleContent>
+                <SidebarMenuSub>
                   {item.items.map((subItem) => {
                     const routeButton = (
                       <SidebarMenuSubButton
                         asChild
                         isActive={subItem.isActive}
-                        className="font-normal! text-sidebar-foreground hover:text-sidebar-accent-foreground data-[active=true]:font-normal! data-[active=true]:text-sidebar-accent-foreground [&_span]:font-normal! [&>svg]:text-sidebar-foreground/70"
+                        aria-current={subItem.isActive ? 'page' : undefined}
                       >
                         <button
                           type="button"

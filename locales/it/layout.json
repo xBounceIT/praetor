@@ -73,6 +73,7 @@
     "title": "Documentazione"
   },
   "header": {
+    "breadcrumb": "Percorso di navigazione",
     "welcome": "Benvenuto, {{name}}",
     "viewProfile": "Visualizza Profilo",
     "editProfile": "Modifica Profilo",
