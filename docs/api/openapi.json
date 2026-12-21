@@ -28,6 +28,7 @@
         "tags": [
           "auth"
         ],
+        "description": "Returns id, name and protocol. Only the provider selected for automatic sign-in includes autoRedirect: true. This preference grants no access.",
         "security": [],
         "responses": {
           "200": {

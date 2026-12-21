@@ -31,11 +31,19 @@ const authSchema = {
 export const authConfiguration = () => (config ??= readAuthConfig());
 let config: ReturnType<typeof readAuthConfig> | undefined;
 
-export const publicSsoProviders = () =>
-  authConfiguration().providers.map(({ id, name, protocol }) => ({ id, name, protocol }));
+export const publicSsoProviders = () => {
+  const { providers, autoRedirectProviderId } = authConfiguration();
+  return providers.map(({ id, name, protocol }) => ({
+    id,
+    name,
+    protocol,
+    ...(id === autoRedirectProviderId && { autoRedirect: true }),
+  }));
+};
 
 const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
-  const { origin, providers, secret, secureCookies, sessionMaxSeconds } = authConfiguration();
+  const { origin, providers, secret, secureCookies, sessionMaxSeconds, autoRedirectProviderId } =
+    authConfiguration();
   const defaultSSO: NonNullable<SSOOptions['defaultSSO']> = providers.map((provider) => {
     const common = { providerId: provider.id, domain: provider.domain };
     if (provider.protocol === 'oidc') {
@@ -76,6 +84,8 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
     basePath: AUTH_BASE_PATH,
     secret,
     trustedOrigins: [origin],
+    // Invalid/expired OAuth state may have no errorCallbackURL to return to.
+    onAPIError: autoRedirectProviderId ? { errorURL: `${origin}/?ssoError=1` } : undefined,
     database: drizzleAdapter(exec, {
       provider: 'pg',
       schema: authSchema,

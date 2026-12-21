@@ -103,6 +103,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
   beforeAll(async () => {
     getPostgresTestConfig();
     process.env.BETTER_AUTH_SSO_PROVIDERS = JSON.stringify(fixtureProviders);
+    process.env.BETTER_AUTH_SSO_AUTO_REDIRECT = 'true';
+    process.env.BETTER_AUTH_SSO_AUTO_REDIRECT_PROVIDER_ID = fixtureProvider.id;
     await expect(ensureBootstrapAdmin({})).rejects.toThrow('required');
     await expect(ensureBootstrapAdmin({ BOOTSTRAP_ADMIN_EMAIL: adminEmail })).rejects.toThrow(
       'BOOTSTRAP_ADMIN_PASSWORD',
@@ -2010,6 +2012,18 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     expect(authorization.searchParams.get('code_challenge_method')).toBe('S256');
   });
 
+  test('returns an invalid OIDC state to manual sign-in on the configured origin', async () => {
+    const callback = await fetch(
+      `${origin}/api/auth/sso/callback/${fixtureProvider.id}?state=invalid&code=invalid`,
+      { redirect: 'manual' },
+    );
+    expect(callback.status).toBe(302);
+    const location = new URL(callback.headers.get('location') ?? '', authConfiguration().origin);
+    expect(location.origin).toBe(authConfiguration().origin);
+    expect(location.pathname).toBe('/');
+    expect(location.searchParams.get('ssoError')).toBe('1');
+  });
+
   test.each(privateProvidersWithoutTrust)(
     'keeps private endpoint restrictions for $id even when another provider uses the same endpoints',
     async ({ id }) => {
@@ -2036,9 +2050,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
 
   test('publishes only configured provider labels and protects administration and sign-out', async () => {
     const providers = await request('/api/auth/providers');
-    expect(providers.body).toEqual(
-      fixtureProviders.map(({ id, name, protocol }) => ({ id, name, protocol })),
-    );
+    expect(providers.headers.get('cache-control')).toBe('no-store');
+    expect(providers.body).toEqual([
+      { id: fixtureProvider.id, name: fixtureProvider.name, protocol: 'oidc', autoRedirect: true },
+      ...privateProvidersWithoutTrust.map(({ id, name, protocol }) => ({ id, name, protocol })),
+    ]);
     const payload = {
       name: 'Fixture SSO user',
       username: `${prefix}-sso`,

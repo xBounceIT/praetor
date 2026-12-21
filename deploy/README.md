@@ -24,7 +24,11 @@ docker compose --env-file .env -f deploy/docker-compose.customer.yml up -d --wai
 ```
 
 Check `/api/health` through the public origin and sign in as the bootstrap administrator.
-You can configure SSO using `BETTER_AUTH_SSO_PROVIDERS`. See the
+Configure SSO using `BETTER_AUTH_SSO_PROVIDERS`. To start SSO on anonymous visits, set
+`BETTER_AUTH_SSO_AUTO_REDIRECT=true` and `BETTER_AUTH_SSO_AUTO_REDIRECT_PROVIDER_ID` to an
+existing provider ID. Recreate the app container after changing the environment. Leave the switch
+off (default) or clear the ID to restore manual sign-in. Test local admin access at `/#/login`.
+See the
 [administration guide](../docs-site/src/content/docs/en/administration.md#identity-providers).
 For an external PostgreSQL service, use `DB_SSL=verify-full` with `DB_SSL_CA` or `DB_SSL_CA_FILE`.
 

@@ -621,6 +621,7 @@ export type TimeEntryDraft = Omit<
 };
 
 export interface PublicSsoProvider {
+  autoRedirect?: boolean;
   id: string;
   name: string;
   protocol: 'oidc' | 'saml';

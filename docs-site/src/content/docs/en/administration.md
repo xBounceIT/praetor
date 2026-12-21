@@ -52,6 +52,17 @@ Set `BETTER_AUTH_SSO_PROVIDERS` to a JSON array in the Praetor app environment, 
 - OIDC uses `issuer`, `authorizationEndpoint`, `tokenEndpoint`, `jwksEndpoint`, `clientId`, and `clientSecret`. Set `userInfoEndpoint` when profile claims come from UserInfo, and `tokenEndpointAuthentication` if the provider requires a particular client secret method. Register the callback `/api/auth/sso/callback/<id>` on the Praetor origin. Better Auth uses PKCE and resolves the identity by the verified issuer and subject. For a private IdP, set `trustPrivateEndpoints` to `true` for that provider and make its configured token, JWKS, and optional UserInfo URLs reachable from the Praetor backend. The setting is off by default and applies only to those exact URLs for that provider.
 - SAML uses the IdP entity ID in `issuer`, its sign-in URL in `entryPoint`, its PEM signing certificate in `certificate`, and its email attribute name in `emailAttribute`. Register the SP metadata at `/api/auth/sso/saml2/sp/metadata?providerId=<id>` and the ACS at `/api/auth/sso/saml2/sp/acs/<id>`. Use SP-initiated sign-in and signed assertions with timestamp conditions.
 
+Automatic sign-in is off by default. To send visitors without a session to a specific provider, set both variables and recreate the app container. For example, if you configured a provider with `id` equal to `entra`, use the following settings.
+
+```dotenv
+BETTER_AUTH_SSO_AUTO_REDIRECT=true
+BETTER_AUTH_SSO_AUTO_REDIRECT_PROVIDER_ID=entra
+```
+
+The ID must match exactly. An empty or unknown ID, a URL, or an empty provider list leaves the manual sign-in page available. Invalid or duplicate entries in `BETTER_AUTH_SSO_PROVIDERS` still prevent startup. Set the switch to `false` to disable automatic sign-in.
+
+Open `/#/login` to select a provider or use an existing local administrator account. After sign-out, cancellation or failure, Praetor offers manual sign-in without automatically retrying. Active sessions are preserved. Praetor keeps the requested view and any `filterId` in the same tab during sign-in. If the browser blocks tab storage, use manual sign-in. Account bindings and view permissions still apply.
+
 To provision an SSO user, choose the configured provider and enter the IdP subject (OIDC `sub` or SAML NameID) when creating the app user. The binding requires user-creation permission and **Authentication → Update**. The email you enter identifies the Praetor account. Role assignments come from Praetor. A directory can connect through your configured IdP.
 
 The identity provider manages any multi-factor authentication required during SSO.
