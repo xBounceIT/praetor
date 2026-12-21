@@ -69,6 +69,8 @@ jobs:
         with:
           context: .
           push: true
+          build-args: |
+            RELEASE_TAG=${{ steps.meta.outputs.version }}
           tags: |
             ghcr.io/${{ steps.meta.outputs.owner }}/praetor:${{ steps.meta.outputs.version }}
             ghcr.io/${{ steps.meta.outputs.owner }}/praetor:latest

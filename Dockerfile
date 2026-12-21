@@ -22,14 +22,16 @@ RUN --mount=type=bind,from=frontend-deps,source=/temp/node_modules,target=/app/n
 FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS builder
 WORKDIR /app
 COPY --exclude=docs-site --exclude=server --exclude=docker-compose.yml . .
+COPY server/package.json ./server/package.json
 
+ARG RELEASE_TAG
 ENV VITE_API_URL=/api
 ENV NODE_ENV=production
 # Vite writes its bundled config and build lock to these temporary directories.
 RUN --mount=type=bind,from=frontend-deps,source=/temp/node_modules,target=/app/node_modules \
     --mount=type=tmpfs,target=/app/node_modules/.vite \
     --mount=type=tmpfs,target=/app/node_modules/.vite-temp \
-    bun run vite build && bun scripts/verify-production-build.mjs dist
+    bun scripts/stamp-release-version.mjs && bun run vite build && bun scripts/verify-production-build.mjs dist
 
 # Install the API dependencies independently of the SPA and docs.
 FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS server-deps
@@ -48,7 +50,8 @@ RUN mkdir -p /app/uploads && chown bun:bun /app/uploads \
 
 COPY --link --from=server-deps /temp/node_modules node_modules
 # Server sources and Vite's public assets can retain the checkout's restrictive modes.
-COPY --link --chmod=u=rwX,go=rX server/ ./
+COPY --link --exclude=package.json --chmod=u=rwX,go=rX server/ ./
+COPY --link --from=builder --chmod=644 /app/server/package.json ./
 COPY --link --from=builder --chmod=u=rwX,go=rX /app/dist/ /app/dist/
 COPY --link --from=docs-builder /app/docs-site/dist/ /app/dist/docs/
 
