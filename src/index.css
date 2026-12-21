@@ -483,44 +483,6 @@ tr[data-standard-table-font-size] [data-slot="button"][data-size="icon-sm"] {
   --color-chart-5: var(--chart-5);
 }
 
-@keyframes sidebar-entry-down {
-  from {
-    height: 0;
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    height: var(--radix-collapsible-content-height);
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes sidebar-entry-up {
-  from {
-    height: var(--radix-collapsible-content-height);
-    opacity: 1;
-    transform: translateY(0);
-  }
-  to {
-    height: 0;
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
-
-.sidebar-entry-content {
-  overflow: hidden;
-}
-
-.sidebar-entry-content[data-state="open"] {
-  animation: sidebar-entry-down 120ms ease-out;
-}
-
-.sidebar-entry-content[data-state="closed"] {
-  animation: sidebar-entry-up 100ms ease-in;
-}
-
 .standard-table-value-cell
   :where(
     :not(

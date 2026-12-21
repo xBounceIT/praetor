@@ -39,7 +39,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppSidebar } from '@/components/app-sidebar';
 import type { SidebarModuleItem, SidebarRouteItem } from '@/components/nav-main';
-import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
+import { Separator } from '@/components/ui/separator';
+import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { getShadcnThemeClassName, useResolvedShadcnTheme } from '@/components/ui/use-shadcn-theme';
 import { PageHeaderOutletContext } from '@/contexts/PageHeaderOutletContext';
 import { cn } from '@/lib/utils';
@@ -143,11 +144,18 @@ const LayoutHeader: React.FC<LayoutHeaderProps> = ({
   onDeleteNotification,
   onOpenRilPreferences,
 }) => {
-  const { isMobile } = useSidebar();
+  const { t } = useTranslation('layout');
 
   return (
-    <header className="relative z-40 grid min-h-22 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-3 md:flex md:gap-x-5 md:px-8">
-      {isMobile && <SidebarTrigger className="size-9 text-sidebar-foreground" />}
+    <header className="relative z-40 grid min-h-22 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-3 md:flex md:pr-8">
+      <SidebarTrigger
+        aria-label={t('sidebar.toggle')}
+        className="size-9 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground md:-ml-1 md:size-7"
+      />
+      <Separator
+        orientation="vertical"
+        className="hidden bg-sidebar-border data-[orientation=vertical]:h-4 md:block"
+      />
       <div className="col-span-2 row-start-2 min-w-0 md:flex-1">
         <div ref={setPageHeaderOutlet} className="peer empty:hidden" />
         <h1 className="hidden text-xl font-semibold capitalize wrap-anywhere peer-empty:block md:text-2xl">
@@ -490,10 +498,7 @@ const Layout: React.FC<LayoutProps> = ({
   const todayLabel = useMemo(() => formatTodayLabel(i18n.language), [i18n.language]);
 
   return (
-    <SidebarProvider
-      {...themeScope}
-      className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] bg-sidebar md:grid-cols-[auto_minmax(0,1fr)]"
-    >
+    <SidebarProvider {...themeScope} className="h-dvh bg-sidebar">
       <AppSidebar
         {...themeScope}
         navItems={navItems}
@@ -512,12 +517,12 @@ const Layout: React.FC<LayoutProps> = ({
         onOpenUserSettings={onOpenUserSettings}
         onLogout={onLogout}
         onSwitchRole={onSwitchRole}
-        className={cn('z-50 border-none', shadcnThemeClassName)}
+        className={cn('border-none', shadcnThemeClassName)}
       />
       <SidebarInset
         {...themeScope}
         className={cn(
-          'shadcn-theme-bridge col-start-1 row-span-2 row-start-1 grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-subgrid bg-transparent text-sidebar-foreground md:col-start-2',
+          'shadcn-theme-bridge grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] bg-transparent text-sidebar-foreground',
           shadcnThemeClassName,
         )}
       >

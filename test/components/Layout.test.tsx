@@ -283,7 +283,7 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     const { container } = renderLayout();
 
-    const trigger = screen.getByRole('button', { name: 'Test User, hr:roles.manager' });
+    const trigger = screen.getByRole('button', { name: 'Test User hr:roles.manager' });
     await user.click(trigger);
     await screen.findByRole('menu');
 
@@ -306,7 +306,7 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     renderLayout();
 
-    const trigger = screen.getByRole('button', { name: 'Test User, hr:roles.manager' });
+    const trigger = screen.getByRole('button', { name: 'Test User hr:roles.manager' });
     await user.click(trigger);
     await screen.findByRole('menu');
 
@@ -330,7 +330,8 @@ describe('<Layout />', () => {
 
     expect(sidebar).not.toBeNull();
     expect(trigger).not.toBeNull();
-    expect(sidebar.contains(trigger)).toBe(true);
+    expect(trigger.closest('[data-slot="sidebar-inset"] header')).not.toBeNull();
+    expect(sidebar.contains(trigger)).toBe(false);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(sidebar.getAttribute('data-state')).toBe('expanded');
 
@@ -341,6 +342,54 @@ describe('<Layout />', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(trigger);
     expect(sidebar.getAttribute('data-state')).toBe('expanded');
+  });
+
+  test('keeps branding static and the version directly above the account menu', () => {
+    const { container } = renderLayout();
+    const header = container.querySelector('[data-sidebar="header"]') as HTMLElement;
+    expect(within(header).getAllByText('PRAETOR')).toHaveLength(2);
+    expect(
+      header.querySelector('button, a, select, [role="combobox"], [aria-haspopup]'),
+    ).toBeNull();
+    const footer = container.querySelector('[data-sidebar="footer"]') as HTMLElement;
+    const version = within(footer).getByText(/^Praetor v/);
+    expect(version.nextElementSibling).toContainElement(within(footer).getByRole('button'));
+    expect(screen.getByRole('button', { name: 'routes.timeTracker' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  test('compact icons never open hidden routes or change the expanded groups', async () => {
+    const user = userEvent.setup();
+    const onViewChange = mock(() => {});
+    renderLayout({ onViewChange });
+    const crm = () => screen.getByRole('button', { name: 'modules.crm' });
+    const timesheets = () => screen.getByRole('button', { name: 'modules.timesheets' });
+    await user.click(crm());
+    await user.click(timesheets());
+    await user.click(screen.getByRole('button', { name: 'sidebar.collapse' }));
+    expect(crm()).toHaveAttribute('aria-expanded', 'false');
+    expect(crm()).toHaveAttribute('aria-disabled', 'true');
+    await user.click(crm());
+    act(() => timesheets().focus());
+    await user.keyboard('{Enter}');
+    expect(screen.queryByText('routes.clients')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'routes.timeTracker' })).toBeNull();
+    expect(onViewChange).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'sidebar.expand' }));
+    expect(crm()).toHaveAttribute('aria-expanded', 'true');
+    expect(timesheets()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('collapsing by shortcut keeps focus out of the hidden submenu', async () => {
+    renderLayout();
+    const user = userEvent.setup();
+    const route = screen.getByRole('button', { name: 'routes.timeTracker' });
+    act(() => route.focus());
+    await user.keyboard('{Control>}b{/Control}');
+    expect(screen.getByRole('button', { name: 'sidebar.toggle' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'routes.timeTracker' })).toBeNull();
   });
 
   test('page title for projects/detail uses titles.projectDetail, not the CSS-capitalized URL slug', () => {
@@ -549,7 +598,7 @@ describe('<Layout />', () => {
     const onViewChange = mock(() => {});
     renderLayout({ onViewChange });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'sidebar.toggle' }));
     expect(screen.getByRole('dialog')).toBeDefined();
 
     fireEvent.click(screen.getByRole('button', { name: 'routes.recurringTasks' }));
@@ -565,11 +614,11 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     renderLayout({ onViewChange, onOpenUserSettings });
 
-    const sidebar = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    const sidebar = screen.getByRole('button', { name: 'sidebar.toggle' });
     fireEvent.click(sidebar);
     expect(screen.getByRole('dialog')).toBeDefined();
 
-    await user.click(screen.getByRole('button', { name: 'Test User, hr:roles.manager' }));
+    await user.click(screen.getByRole('button', { name: 'Test User hr:roles.manager' }));
     await user.click(await screen.findByRole('menuitem', { name: 'menu.settings' }));
 
     expect(onOpenUserSettings).toHaveBeenCalledWith(sidebar);
@@ -582,7 +631,7 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     renderLayout({ onViewChange });
 
-    await user.click(screen.getByRole('button', { name: 'Test User, hr:roles.manager' }));
+    await user.click(screen.getByRole('button', { name: 'Test User hr:roles.manager' }));
     await user.click(await screen.findByRole('menuitem', { name: 'menu.documentation' }));
 
     expect(onViewChange).toHaveBeenCalledWith('docs');
@@ -607,7 +656,7 @@ describe('<Layout />', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'menu.logout' }));
     expect(onLogout).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
+    await user.click(screen.getByRole('button', { name: 'sidebar.toggle' }));
     await user.click(account);
     expect(await screen.findByRole('menuitem', { name: 'menu.logout' })).toBeVisible();
     await user.click(await screen.findByRole('menuitem', { name: 'menu.settings' }));
@@ -620,13 +669,15 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     renderLayout({ onOpenUserSettings });
 
-    await user.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
+    await user.click(screen.getByRole('button', { name: 'sidebar.toggle' }));
     act(() => setMobileViewport(true));
-    const trigger = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    const trigger = screen.getByRole('button', { name: 'sidebar.toggle' });
     await user.click(trigger);
     expect(screen.getByRole('dialog')).toHaveAttribute('data-shadcn-theme', 'dark');
 
-    const dialog = within(screen.getByRole('dialog'));
+    const dialog = within(screen.getByRole('dialog', { name: 'workspace' }));
+    expect(dialog.getByText(/^Praetor v/)).toBeDefined();
+    expect(dialog.getByRole('button', { name: 'routes.timeTracker' })).toBeDefined();
     expect(dialog.queryByRole('button', { name: 'menu.settings' })).toBeNull();
     expect(dialog.queryByRole('button', { name: 'menu.logout' })).toBeNull();
     await user.click(dialog.getByRole('button', { name: /Test User/ }));
@@ -641,11 +692,11 @@ describe('<Layout />', () => {
     setMobileViewport(true);
     const user = userEvent.setup();
     renderLayout();
-    const trigger = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    const trigger = screen.getByRole('button', { name: 'sidebar.toggle' });
     act(() => trigger.focus());
     await user.keyboard('{Enter}');
     const drawer = within(screen.getByRole('dialog'));
-    await user.click(drawer.getByRole('button', { name: 'Close' }));
+    await user.click(drawer.getByRole('button', { name: 'common:buttons.close' }));
     await waitFor(() => expect(document.activeElement === trigger).toBe(true));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
@@ -655,11 +706,12 @@ describe('<Layout />', () => {
     setMobileViewport(true);
     const user = userEvent.setup();
     renderLayout();
-    const trigger = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    const trigger = screen.getByRole('button', { name: 'sidebar.toggle' });
     await user.click(trigger);
     const drawer = screen.getByRole('dialog');
     const module = within(drawer).getByRole('button', { name: 'modules.crm' });
     await waitFor(() => expect(module).toHaveFocus());
+    expect(module).not.toHaveAttribute('aria-describedby');
 
     await user.keyboard('{Escape}');
 

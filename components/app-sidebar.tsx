@@ -1,5 +1,6 @@
 import type React from 'react';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { NavMain, type SidebarModuleItem } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
@@ -7,12 +8,11 @@ import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarTrigger,
+  SidebarRail,
   useSidebar,
 } from '@/components/ui/sidebar';
 import praetorFaviconUrl from '@/praetor-favicon.png';
@@ -63,19 +63,28 @@ export function AppSidebar({
   // automatically and a failing favicon can't loop.
   const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
   const resolvedLogoUrl = logoUrl && logoUrl !== failedLogoUrl ? logoUrl : praetorFaviconUrl;
-  const { isMobile } = useSidebar();
+  const { t } = useTranslation(['layout', 'common']);
+  const { isMobile, open } = useSidebar();
+  const railLabel = open ? t('sidebar.collapse') : t('sidebar.expand');
+
+  // Adapted from shadcn/ui sidebar-07. Branding is static and the account owns role switching.
   return (
-    <Sidebar placement="grid" collapsible="icon" {...props}>
-      <SidebarHeader className={isMobile ? 'pr-12' : 'justify-center'}>
-        <SidebarMenu className="flex-row items-center group-data-[collapsible=icon]:flex-col">
-          <SidebarMenuItem className="min-w-0 flex-1">
+    <Sidebar
+      collapsible="icon"
+      mobileTitle={navigationLabel}
+      mobileCloseLabel={t('common:buttons.close')}
+      {...props}
+    >
+      <SidebarHeader className={isMobile ? 'pr-12' : 'h-22 shrink-0 justify-center'}>
+        <SidebarMenu>
+          <SidebarMenuItem>
             <SidebarMenuButton
               asChild
               size="lg"
               className="cursor-default text-sidebar-foreground hover:bg-transparent hover:text-sidebar-foreground"
             >
               <div>
-                <div className="flex aspect-square size-8 items-center justify-center rounded-lg border border-sidebar-border bg-background text-sidebar-foreground">
+                <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-sidebar-border bg-background text-sidebar-foreground">
                   <img
                     src={resolvedLogoUrl}
                     alt=""
@@ -86,7 +95,7 @@ export function AppSidebar({
                     }}
                   />
                 </div>
-                <div className="grid flex-1 text-left text-sm leading-[var(--text-sm--line-height)] text-sidebar-foreground">
+                <div className="grid min-w-0 flex-1 text-left text-sm leading-[var(--text-sm--line-height)] text-sidebar-foreground">
                   <span className="truncate font-semibold italic">PRAETOR</span>
                   <span className="truncate text-sm leading-[var(--text-sm--line-height)] text-sidebar-foreground/80">
                     {companyName || 'PRAETOR'}
@@ -95,41 +104,38 @@ export function AppSidebar({
               </div>
             </SidebarMenuButton>
           </SidebarMenuItem>
-          {!isMobile && (
-            <SidebarMenuItem className="shrink-0">
-              <SidebarTrigger className="size-8 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
-            </SidebarMenuItem>
-          )}
         </SidebarMenu>
       </SidebarHeader>
-      <div className="flex min-h-0 flex-1 flex-col">
-        <SidebarGroupLabel className="mx-2 group-data-[collapsible=icon]:hidden">
-          {navigationLabel}
-        </SidebarGroupLabel>
-        <SidebarContent>
-          <nav aria-label={navigationLabel}>
-            <NavMain items={navItems} onViewChange={onViewChange} />
-          </nav>
-        </SidebarContent>
-        <SidebarFooter className="shrink-0 px-3 pb-3 group-data-[collapsible=icon]:px-2">
-          <div className="px-2 text-sm leading-[var(--text-sm--line-height)] text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
-            Praetor v{version}
-          </div>
-          <NavUser
-            user={currentUser}
-            roleLabel={roleLabel}
-            roles={roles}
-            settingsLabel={settingsLabel}
-            documentationLabel={documentationLabel}
-            logoutLabel={logoutLabel}
-            switchRoleLabel={switchRoleLabel}
-            onSettings={onOpenUserSettings}
-            onDocumentation={() => onViewChange('docs')}
-            onLogout={onLogout}
-            onSwitchRole={onSwitchRole}
-          />
-        </SidebarFooter>
-      </div>
+      <SidebarContent className="group-data-[collapsible=icon]:overflow-y-auto">
+        <nav aria-label={navigationLabel}>
+          <NavMain label={navigationLabel} items={navItems} onViewChange={onViewChange} />
+        </nav>
+      </SidebarContent>
+      <SidebarFooter className="shrink-0 px-3 pb-3 group-data-[collapsible=icon]:px-2">
+        <div className="px-2 text-sm leading-[var(--text-sm--line-height)] text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
+          Praetor v{version}
+        </div>
+        <NavUser
+          user={currentUser}
+          roleLabel={roleLabel}
+          roles={roles}
+          settingsLabel={settingsLabel}
+          documentationLabel={documentationLabel}
+          logoutLabel={logoutLabel}
+          switchRoleLabel={switchRoleLabel}
+          onSettings={onOpenUserSettings}
+          onDocumentation={() => onViewChange('docs')}
+          onLogout={onLogout}
+          onSwitchRole={onSwitchRole}
+        />
+      </SidebarFooter>
+      {!isMobile && (
+        <SidebarRail
+          aria-label={railLabel}
+          title={railLabel}
+          className="after:w-px after:bg-sidebar-border hover:after:bg-sidebar-foreground/30"
+        />
+      )}
     </Sidebar>
   );
 }
