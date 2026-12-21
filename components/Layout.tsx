@@ -39,7 +39,15 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppSidebar } from '@/components/app-sidebar';
 import type { SidebarModuleItem, SidebarRouteItem } from '@/components/nav-main';
-import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/breadcrumb';
+import { Separator } from '@/components/ui/separator';
+import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { getShadcnThemeClassName, useResolvedShadcnTheme } from '@/components/ui/use-shadcn-theme';
 import { PageHeaderOutletContext } from '@/contexts/PageHeaderOutletContext';
 import { cn } from '@/lib/utils';
@@ -63,12 +71,6 @@ interface RouteConfig {
   activeViews?: Partial<Record<View, true>>;
 }
 
-const fallbackRouteTitleKey = (view: View) =>
-  `routes.${view
-    .split('/')
-    .pop()
-    ?.replace(/-([a-z])/g, (match) => match[1].toUpperCase())}`;
-
 const EMPTY_NOTIFICATIONS: Notification[] = [];
 
 const formatTodayLabel = (language: string) =>
@@ -77,10 +79,6 @@ const formatTodayLabel = (language: string) =>
     month: 'long',
     day: 'numeric',
   });
-
-const SUB_PAGE_TITLE_KEY: Partial<Record<View, string>> = {
-  'projects/detail': 'titles.projectDetail',
-};
 
 const getModuleFromRoute = (route: View): string => {
   if (route === 'docs' || route.startsWith('docs/')) return 'docs';
@@ -119,7 +117,9 @@ export interface LayoutProps {
 }
 
 interface LayoutHeaderProps {
+  sectionLabel?: string;
   pageTitle: string;
+  setPageTitleOutlet: (outlet: HTMLSpanElement | null) => void;
   setPageHeaderOutlet: (outlet: HTMLDivElement | null) => void;
   todayLabel: string;
   canViewNotifications: boolean;
@@ -132,7 +132,9 @@ interface LayoutHeaderProps {
 }
 
 const LayoutHeader: React.FC<LayoutHeaderProps> = ({
+  sectionLabel,
   pageTitle,
+  setPageTitleOutlet,
   setPageHeaderOutlet,
   todayLabel,
   canViewNotifications,
@@ -143,21 +145,40 @@ const LayoutHeader: React.FC<LayoutHeaderProps> = ({
   onDeleteNotification,
   onOpenRilPreferences,
 }) => {
-  const { isMobile } = useSidebar();
+  const { t } = useTranslation('layout');
 
   return (
-    <header className="relative z-40 grid min-h-22 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-3 md:flex md:gap-x-5 md:px-8">
-      {isMobile && <SidebarTrigger className="size-9 text-sidebar-foreground" />}
-      <div className="col-span-2 row-start-2 min-w-0 md:flex-1">
-        <div ref={setPageHeaderOutlet} className="peer empty:hidden" />
-        <h1 className="hidden text-xl font-semibold capitalize wrap-anywhere peer-empty:block md:text-2xl">
-          {pageTitle}
-        </h1>
-      </div>
-      <div className="col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-3 md:shrink-0">
-        <span className="text-right text-sm font-medium text-sidebar-foreground/80">
-          {todayLabel}
-        </span>
+    <header className="relative z-40 flex min-h-22 flex-col justify-center px-4 py-3 md:pr-8">
+      <div className="flex items-center gap-2 md:gap-3">
+        <SidebarTrigger
+          aria-label={t('sidebar.toggle')}
+          className="size-9 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground md:-ml-1 md:size-7"
+        />
+        <Separator
+          orientation="vertical"
+          className="bg-sidebar-border data-[orientation=vertical]:h-4"
+        />
+        <div className="grid min-w-0 flex-1 items-center gap-x-3 gap-y-0.5 md:grid-cols-[minmax(0,1fr)_auto]">
+          <Breadcrumb aria-label={t('header.breadcrumb')} className="min-w-0">
+            <BreadcrumbList className="flex-nowrap text-sidebar-foreground/75">
+              {sectionLabel && sectionLabel !== pageTitle && (
+                <>
+                  <BreadcrumbItem className="min-w-0 wrap-anywhere">{sectionLabel}</BreadcrumbItem>
+                  <BreadcrumbSeparator />
+                </>
+              )}
+              <BreadcrumbItem className="min-w-0">
+                <BreadcrumbPage className="wrap-anywhere text-sidebar-foreground">
+                  <span ref={setPageTitleOutlet} className="peer empty:hidden" />
+                  <span className="hidden peer-empty:inline">{pageTitle}</span>
+                </BreadcrumbPage>
+              </BreadcrumbItem>
+            </BreadcrumbList>
+          </Breadcrumb>
+          <span className="text-xs text-sidebar-foreground/80 md:text-right md:text-sm md:font-medium">
+            {todayLabel}
+          </span>
+        </div>
         {canViewNotifications &&
           onMarkNotificationAsRead &&
           onMarkAllNotificationsAsRead &&
@@ -172,6 +193,7 @@ const LayoutHeader: React.FC<LayoutHeaderProps> = ({
             />
           )}
       </div>
+      <div ref={setPageHeaderOutlet} className="mt-1 empty:hidden md:ml-12" />
     </header>
   );
 };
@@ -207,7 +229,7 @@ const useSidebarNavigation = (
   activeView: View,
   isAiReportingEnabled: boolean,
 ) => {
-  const { t } = useTranslation('layout');
+  const { t } = useTranslation(['layout', 'reports']);
   const modules: Module[] = useMemo(() => {
     const commissionsView: View = hasViewAccess(permissions, 'projects/manage')
       ? 'projects/manage'
@@ -343,7 +365,12 @@ const useSidebarNavigation = (
         name: t('modules.reports'),
         icon: BarChart3,
         routes: [
-          { view: 'reports/time-report', label: t('routes.timeReport'), icon: FileText },
+          {
+            view: 'reports/time-report',
+            label: t('routes.timeReport'),
+            title: t('reports:timeReport.title'),
+            icon: FileText,
+          },
           { view: 'reports/ai-reporting', label: t('routes.aiReporting'), icon: Sparkles },
         ],
       },
@@ -396,7 +423,8 @@ const useSidebarNavigation = (
   const activeModuleId = getModuleFromRoute(activeView);
 
   return useMemo(() => {
-    let matchedRoute: RouteConfig | undefined;
+    let activeRoute: RouteConfig | undefined;
+    let sectionLabel: string | undefined;
     const items: SidebarModuleItem[] = [];
 
     for (const module of modules) {
@@ -404,11 +432,15 @@ const useSidebarNavigation = (
 
       for (const route of module.routes) {
         const isRouteActive = route.view === activeView || route.activeViews?.[activeView] === true;
-        if (isRouteActive) matchedRoute = route;
 
         if (!hasViewAccess(permissions, route.view)) continue;
         const isDisabledAiReporting =
           route.view === 'reports/ai-reporting' && !isAiReportingEnabled;
+
+        if (isRouteActive && !isDisabledAiReporting && hasViewAccess(permissions, activeView)) {
+          activeRoute = route;
+          sectionLabel = module.name;
+        }
 
         routes.push({
           title: route.label,
@@ -431,7 +463,7 @@ const useSidebarNavigation = (
       }
     }
 
-    return { activeRoute: matchedRoute, navItems: items };
+    return { activeRoute, sectionLabel, navItems: items };
   }, [activeModuleId, activeView, permissions, isAiReportingEnabled, modules, t]);
 };
 
@@ -457,7 +489,12 @@ const Layout: React.FC<LayoutProps> = ({
 }) => {
   const { t, i18n } = useTranslation(['layout', 'hr']);
   const { themeScope, shadcnThemeClassName } = useLayoutTheme();
-  const [pageHeaderOutlet, setPageHeaderOutlet] = useState<HTMLDivElement | null>(null);
+  const [titleOutlet, setPageTitleOutlet] = useState<HTMLSpanElement | null>(null);
+  const [detailsOutlet, setPageHeaderOutlet] = useState<HTMLDivElement | null>(null);
+  const pageHeaderOutlet = useMemo(
+    () => ({ title: titleOutlet, details: detailsOutlet }),
+    [titleOutlet, detailsOutlet],
+  );
   const canvasScrollRef = useRef<HTMLDivElement>(null);
 
   // Changing routes resets the dedicated page scroller.
@@ -465,7 +502,7 @@ const Layout: React.FC<LayoutProps> = ({
     canvasScrollRef.current?.scrollTo(0, 0);
   }, [activeView, isNotFound]);
 
-  const { activeRoute, navItems } = useSidebarNavigation(
+  const { activeRoute, sectionLabel, navItems } = useSidebarNavigation(
     currentUser.permissions,
     activeView,
     isAiReportingEnabled,
@@ -477,23 +514,20 @@ const Layout: React.FC<LayoutProps> = ({
     buildPermission('notifications', 'view'),
   );
 
-  const subPageTitleKeyForView = SUB_PAGE_TITLE_KEY[activeView as View];
-  const pageTitle = isNotFound
-    ? t('notFound')
-    : subPageTitleKeyForView
-      ? t(subPageTitleKeyForView)
-      : (activeRoute?.title ??
-        activeRoute?.label ??
-        t(fallbackRouteTitleKey(activeView), {
-          defaultValue: activeView.split('/').pop()?.replace('-', ' ') || activeView,
-        }));
+  let pageTitle = t('notFound');
+  if (!isNotFound) {
+    if (activeView === 'docs') pageTitle = t('docsHub.title');
+    else if (activeRoute) {
+      pageTitle =
+        activeView === 'projects/detail'
+          ? t('titles.projectDetail')
+          : (activeRoute.title ?? activeRoute.label);
+    }
+  }
   const todayLabel = useMemo(() => formatTodayLabel(i18n.language), [i18n.language]);
 
   return (
-    <SidebarProvider
-      {...themeScope}
-      className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] bg-sidebar md:grid-cols-[auto_minmax(0,1fr)]"
-    >
+    <SidebarProvider {...themeScope} className="h-dvh bg-sidebar">
       <AppSidebar
         {...themeScope}
         navItems={navItems}
@@ -512,17 +546,19 @@ const Layout: React.FC<LayoutProps> = ({
         onOpenUserSettings={onOpenUserSettings}
         onLogout={onLogout}
         onSwitchRole={onSwitchRole}
-        className={cn('z-50 border-none', shadcnThemeClassName)}
+        className={cn('border-none', shadcnThemeClassName)}
       />
       <SidebarInset
         {...themeScope}
         className={cn(
-          'shadcn-theme-bridge col-start-1 row-span-2 row-start-1 grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-subgrid bg-transparent text-sidebar-foreground md:col-start-2',
+          'shadcn-theme-bridge grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] bg-transparent text-sidebar-foreground',
           shadcnThemeClassName,
         )}
       >
         <LayoutHeader
+          sectionLabel={isNotFound ? undefined : sectionLabel}
           pageTitle={pageTitle}
+          setPageTitleOutlet={setPageTitleOutlet}
           setPageHeaderOutlet={setPageHeaderOutlet}
           todayLabel={todayLabel}
           canViewNotifications={canViewNotifications}
@@ -535,7 +571,7 @@ const Layout: React.FC<LayoutProps> = ({
         />
         <div
           data-slot="page-canvas"
-          className="isolate min-h-0 overflow-clip rounded-tl-2xl bg-background text-foreground"
+          className="isolate min-h-0 overflow-clip bg-background text-foreground"
         >
           <div
             ref={canvasScrollRef}

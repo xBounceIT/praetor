@@ -61,25 +61,27 @@ const baseProps = {
 };
 
 const openDropdown = () =>
-  fireEvent.click(screen.getByRole('button', { name: 'notifications.title' }));
+  fireEvent.click(screen.getByRole('button', { name: /^notifications\.title\b/ }));
 
 describe('<NotificationBell />', () => {
   test('renders the bell button and the unread count badge when unread > 0', () => {
     render(<NotificationBell {...baseProps} unreadCount={3} />);
 
-    const bell = screen.getByRole('button', { name: 'notifications.title' });
-    expect(bell).toBeInTheDocument();
+    const bell = screen.getByRole('button', { name: /^notifications\.title\b/ });
+    expect(bell).toHaveAccessibleName('notifications.title 3');
     expect(bell.querySelector('i.fa-bell')).not.toBeNull();
     expect(screen.getByText('3')).toHaveClass('bg-destructive', 'text-background');
   });
 
   test('hides the unread badge when count is zero', () => {
     render(<NotificationBell {...baseProps} notifications={[]} unreadCount={0} />);
+    expect(screen.getByRole('button')).toHaveAccessibleName('notifications.title');
     expect(screen.queryByText('0')).not.toBeInTheDocument();
   });
 
   test('caps the badge at "99+" when unread count exceeds 99', () => {
     render(<NotificationBell {...baseProps} notifications={[]} unreadCount={150} />);
+    expect(screen.getByRole('button')).toHaveAccessibleName('notifications.title 99+');
     expect(screen.getByText('99+')).toBeInTheDocument();
   });
 
@@ -213,7 +215,7 @@ describe('<NotificationBell />', () => {
       />,
     );
 
-    const bell = screen.getByRole('button', { name: 'notifications.title' });
+    const bell = screen.getByRole('button', { name: /^notifications\.title\b/ });
     fireEvent.click(bell);
     expect(screen.getByText('notifications.rilPreferencesTipTitle')).toBeInTheDocument();
     expect(screen.getByText('notifications.rilPreferencesTipMessage')).toBeInTheDocument();
@@ -334,7 +336,7 @@ describe('<NotificationBell />', () => {
 
   test('clicking the bell again closes the dropdown', () => {
     render(<NotificationBell {...baseProps} />);
-    const bell = screen.getByRole('button', { name: 'notifications.title' });
+    const bell = screen.getByRole('button', { name: /^notifications\.title\b/ });
 
     fireEvent.click(bell);
     expect(screen.getByText('A generic notification')).toBeInTheDocument();

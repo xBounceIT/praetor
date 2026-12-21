@@ -102,12 +102,51 @@ describe('<Layout />', () => {
     document.documentElement.classList.remove('dark');
   });
 
+  test('shows the current module and page next to the toggle without a separate title', async () => {
+    const { container } = renderLayout();
+    const header = container.querySelector('main > header') as HTMLElement;
+    const path = within(header).getByRole('navigation', { name: 'header.breadcrumb' });
+    const current = within(path).getByRole('heading', { level: 1 });
+    expect(within(path).getByText('modules.timesheets')).toBeVisible();
+    expect(current).toHaveAttribute('aria-current', 'page');
+    expect(current).toHaveAccessibleName('routes.timeTracker');
+    expect(within(header).getAllByRole('heading')).toHaveLength(1);
+    expect(path.querySelector('a,button')).toBeNull();
+    expect(container.querySelector('[data-slot="page-canvas"]')?.className).not.toContain(
+      'rounded',
+    );
+    expect(container.querySelector('[data-slot="sidebar-inset"]')?.className).not.toContain(
+      'rounded',
+    );
+
+    await userEvent.setup().click(within(header).getByRole('button', { name: 'sidebar.toggle' }));
+    expect(within(path).getByText('modules.timesheets')).toBeVisible();
+    expect(current).toHaveAccessibleName('routes.timeTracker');
+    act(() => setMobileViewport(true));
+    expect(path).toBeVisible();
+  });
+
+  test.each([
+    { activeView: 'timesheets/tracker', isNotFound: true },
+    { activeView: 'administration/roles', isNotFound: false },
+  ] as const)(
+    'omits the module and private route on an unavailable page ($activeView)',
+    (props) => {
+      renderLayout(props);
+      const path = screen.getByRole('navigation', { name: 'header.breadcrumb' });
+      expect(path.textContent).toBe('notFound');
+      expect(path.querySelector('[data-slot="breadcrumb-separator"]')).toBeNull();
+    },
+  );
+
   test('renders the Docs heading outside the page canvas with the links inside', () => {
     const { container } = renderLayout({ activeView: 'docs', children: <DocsHubView /> });
     const header = container.querySelector('header') as HTMLElement;
     const canvas = container.querySelector('[data-slot="page-canvas"]') as HTMLElement;
 
-    expect(within(header).getByRole('heading', { level: 1, name: 'docsHub.title' })).toBeVisible();
+    const path = within(header).getByRole('navigation', { name: 'header.breadcrumb' });
+    expect(within(path).getByRole('heading', { level: 1 })).toHaveTextContent('docsHub.title');
+    expect(path.querySelector('[data-slot="breadcrumb-separator"]')).toBeNull();
     expect(within(canvas).queryByRole('heading', { level: 1 })).toBeNull();
     expect(within(canvas).getAllByRole('link')).toHaveLength(2);
     expect(within(canvas).getByRole('link', { name: 'Backend' })).toHaveAttribute(
@@ -135,6 +174,7 @@ describe('<Layout />', () => {
         <PageHeader
           title="Clients"
           subtitle="Manage clients"
+          actions={<button type="button">Filter clients</button>}
           primaryAction={
             <button type="button" onClick={onCreate}>
               Add Client
@@ -149,7 +189,11 @@ describe('<Layout />', () => {
     const scrollTo = mock(() => {});
     scroll.scrollTo = scrollTo;
 
-    expect(header.getByRole('heading', { name: 'Clients', level: 1 })).toBeVisible();
+    const path = header.getByRole('navigation', { name: 'header.breadcrumb' });
+    expect(within(path).getByText('modules.crm')).toBeVisible();
+    expect(within(path).getByRole('heading', { level: 1 })).toHaveTextContent('Clients');
+    expect(header.getByRole('button', { name: 'Filter clients' })).toBeVisible();
+    expect(within(path).queryByRole('button')).toBeNull();
     expect(header.getByText('Manage clients')).toBeVisible();
     expect(header.queryByRole('button', { name: 'Add Client' })).toBeNull();
     expect(within(scroll).queryByRole('tablist')).toBeNull();
@@ -165,7 +209,9 @@ describe('<Layout />', () => {
       </Layout>,
     );
 
-    expect(header.getByRole('heading', { name: 'docsHub.title', level: 1 })).toBeVisible();
+    expect(header.getByRole('heading', { level: 1 })).toHaveTextContent('docsHub.title');
+    expect(header.queryByText('modules.crm')).toBeNull();
+    expect(header.queryByRole('button', { name: 'Filter clients' })).toBeNull();
     expect(scroll.querySelector('[data-slot="page-action-row"]')).toBeNull();
     expect(scrollTo).toHaveBeenCalledTimes(1);
     expect(scrollTo).toHaveBeenCalledWith(0, 0);
@@ -283,7 +329,7 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     const { container } = renderLayout();
 
-    const trigger = screen.getByRole('button', { name: 'Test User, hr:roles.manager' });
+    const trigger = screen.getByRole('button', { name: 'Test User hr:roles.manager' });
     await user.click(trigger);
     await screen.findByRole('menu');
 
@@ -306,7 +352,7 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     renderLayout();
 
-    const trigger = screen.getByRole('button', { name: 'Test User, hr:roles.manager' });
+    const trigger = screen.getByRole('button', { name: 'Test User hr:roles.manager' });
     await user.click(trigger);
     await screen.findByRole('menu');
 
@@ -330,7 +376,8 @@ describe('<Layout />', () => {
 
     expect(sidebar).not.toBeNull();
     expect(trigger).not.toBeNull();
-    expect(sidebar.contains(trigger)).toBe(true);
+    expect(trigger.closest('[data-slot="sidebar-inset"] header')).not.toBeNull();
+    expect(sidebar.contains(trigger)).toBe(false);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(sidebar.getAttribute('data-state')).toBe('expanded');
 
@@ -343,27 +390,67 @@ describe('<Layout />', () => {
     expect(sidebar.getAttribute('data-state')).toBe('expanded');
   });
 
-  test('page title for projects/detail uses titles.projectDetail, not the CSS-capitalized URL slug', () => {
-    // Sub-pages with no sidebar route entry (`projects/detail` is opened from
-    // ProjectsView, not from the sidebar) would otherwise fall through to
-    // `fallbackRouteTitleKey` → `routes.detail` and ultimately render the bare
-    // "Detail" defaultValue capitalized via CSS — shipping an untranslated header.
+  test('keeps branding static and the version directly above the account menu', () => {
+    const { container } = renderLayout();
+    const header = container.querySelector('[data-sidebar="header"]') as HTMLElement;
+    expect(within(header).getAllByText('PRAETOR')).toHaveLength(2);
+    expect(
+      header.querySelector('button, a, select, [role="combobox"], [aria-haspopup]'),
+    ).toBeNull();
+    const footer = container.querySelector('[data-sidebar="footer"]') as HTMLElement;
+    const version = within(footer).getByText(/^Praetor v/);
+    expect(version.nextElementSibling).toContainElement(within(footer).getByRole('button'));
+    expect(screen.getByRole('button', { name: 'routes.timeTracker' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  test('compact icons never open hidden routes or change the expanded groups', async () => {
+    const user = userEvent.setup();
+    const onViewChange = mock(() => {});
+    renderLayout({ onViewChange });
+    const crm = () => screen.getByRole('button', { name: 'modules.crm' });
+    const timesheets = () => screen.getByRole('button', { name: 'modules.timesheets' });
+    await user.click(crm());
+    await user.click(timesheets());
+    await user.click(screen.getByRole('button', { name: 'sidebar.collapse' }));
+    expect(crm()).toHaveAttribute('aria-expanded', 'false');
+    expect(crm()).toHaveAttribute('aria-disabled', 'true');
+    await user.click(crm());
+    act(() => timesheets().focus());
+    await user.keyboard('{Enter}');
+    expect(screen.queryByText('routes.clients')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'routes.timeTracker' })).toBeNull();
+    expect(onViewChange).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'sidebar.expand' }));
+    expect(crm()).toHaveAttribute('aria-expanded', 'true');
+    expect(timesheets()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('collapsing by shortcut keeps focus out of the hidden submenu', async () => {
+    renderLayout();
+    const user = userEvent.setup();
+    const route = screen.getByRole('button', { name: 'routes.timeTracker' });
+    act(() => route.focus());
+    await user.keyboard('{Control>}b{/Control}');
+    expect(screen.getByRole('button', { name: 'sidebar.toggle' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'routes.timeTracker' })).toBeNull();
+  });
+
+  test('uses the localized detail label while the project is loading', () => {
     renderLayout({
       activeView: 'projects/detail',
       currentUser: {
         ...mockUser,
-        permissions: ['projects.manage.view'],
+        permissions: ['projects.manage.view', 'projects.details.view'],
       },
     });
-
-    const header = document.querySelector('header h1');
-    expect(header).not.toBeNull();
-    expect(header?.textContent).toBe('titles.projectDetail');
-    // Guard against re-introducing the slug fallback: the old behaviour produced
-    // either 'routes.detail' (mocked i18n returns the key) or the bare 'detail'
-    // defaultValue. Neither should appear.
-    expect(header?.textContent).not.toBe('routes.detail');
-    expect(header?.textContent).not.toBe('detail');
+    const path = screen.getByRole('navigation', { name: 'header.breadcrumb' });
+    expect(within(path).getByText('modules.projects')).toBeVisible();
+    expect(
+      within(path).getByRole('heading', { level: 1, name: 'titles.projectDetail' }),
+    ).toBeVisible();
   });
 
   test('projects sidebar exposes Commesse/Jobs and keeps tasks as an internal tab route', async () => {
@@ -378,7 +465,7 @@ describe('<Layout />', () => {
       },
     });
 
-    expect(screen.getByText('modules.projects')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'modules.projects' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'routes.commissions' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'routes.resales' })).toBeDefined();
     expect(screen.queryByRole('button', { name: 'routes.tasks' })).toBeNull();
@@ -391,8 +478,8 @@ describe('<Layout />', () => {
   test('permission-filtered modules hide inaccessible routes', () => {
     renderLayout();
 
-    expect(screen.getByText('modules.timesheets')).toBeDefined();
-    expect(screen.getByText('modules.crm')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'modules.timesheets' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'modules.crm' })).toBeDefined();
     expect(screen.getAllByText('routes.timeTracker').length).toBeGreaterThan(0);
     expect(screen.queryByText('routes.suppliers')).toBeNull();
     expect(screen.queryByText('modules.accounting')).toBeNull();
@@ -436,7 +523,7 @@ describe('<Layout />', () => {
       },
     });
 
-    expect(screen.getByText('modules.crm')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'modules.crm' })).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'modules.crm' }));
     expect(screen.getByRole('button', { name: 'routes.clients' })).toBeDefined();
     expect(screen.queryByText('routes.suppliers')).toBeNull();
@@ -455,7 +542,7 @@ describe('<Layout />', () => {
       },
     });
 
-    expect(screen.getByText('modules.reports')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'modules.reports' })).toBeDefined();
 
     fireEvent.click(screen.getByRole('button', { name: 'modules.reports' }));
     const aiReportingButton = screen.getByRole('button', { name: 'routes.aiReporting' });
@@ -549,7 +636,7 @@ describe('<Layout />', () => {
     const onViewChange = mock(() => {});
     renderLayout({ onViewChange });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'sidebar.toggle' }));
     expect(screen.getByRole('dialog')).toBeDefined();
 
     fireEvent.click(screen.getByRole('button', { name: 'routes.recurringTasks' }));
@@ -565,11 +652,11 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     renderLayout({ onViewChange, onOpenUserSettings });
 
-    const sidebar = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    const sidebar = screen.getByRole('button', { name: 'sidebar.toggle' });
     fireEvent.click(sidebar);
     expect(screen.getByRole('dialog')).toBeDefined();
 
-    await user.click(screen.getByRole('button', { name: 'Test User, hr:roles.manager' }));
+    await user.click(screen.getByRole('button', { name: 'Test User hr:roles.manager' }));
     await user.click(await screen.findByRole('menuitem', { name: 'menu.settings' }));
 
     expect(onOpenUserSettings).toHaveBeenCalledWith(sidebar);
@@ -582,7 +669,7 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     renderLayout({ onViewChange });
 
-    await user.click(screen.getByRole('button', { name: 'Test User, hr:roles.manager' }));
+    await user.click(screen.getByRole('button', { name: 'Test User hr:roles.manager' }));
     await user.click(await screen.findByRole('menuitem', { name: 'menu.documentation' }));
 
     expect(onViewChange).toHaveBeenCalledWith('docs');
@@ -607,7 +694,7 @@ describe('<Layout />', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'menu.logout' }));
     expect(onLogout).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
+    await user.click(screen.getByRole('button', { name: 'sidebar.toggle' }));
     await user.click(account);
     expect(await screen.findByRole('menuitem', { name: 'menu.logout' })).toBeVisible();
     await user.click(await screen.findByRole('menuitem', { name: 'menu.settings' }));
@@ -620,13 +707,15 @@ describe('<Layout />', () => {
     const user = userEvent.setup();
     renderLayout({ onOpenUserSettings });
 
-    await user.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
+    await user.click(screen.getByRole('button', { name: 'sidebar.toggle' }));
     act(() => setMobileViewport(true));
-    const trigger = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    const trigger = screen.getByRole('button', { name: 'sidebar.toggle' });
     await user.click(trigger);
     expect(screen.getByRole('dialog')).toHaveAttribute('data-shadcn-theme', 'dark');
 
-    const dialog = within(screen.getByRole('dialog'));
+    const dialog = within(screen.getByRole('dialog', { name: 'workspace' }));
+    expect(dialog.getByText(/^Praetor v/)).toBeDefined();
+    expect(dialog.getByRole('button', { name: 'routes.timeTracker' })).toBeDefined();
     expect(dialog.queryByRole('button', { name: 'menu.settings' })).toBeNull();
     expect(dialog.queryByRole('button', { name: 'menu.logout' })).toBeNull();
     await user.click(dialog.getByRole('button', { name: /Test User/ }));
@@ -641,11 +730,11 @@ describe('<Layout />', () => {
     setMobileViewport(true);
     const user = userEvent.setup();
     renderLayout();
-    const trigger = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    const trigger = screen.getByRole('button', { name: 'sidebar.toggle' });
     act(() => trigger.focus());
     await user.keyboard('{Enter}');
     const drawer = within(screen.getByRole('dialog'));
-    await user.click(drawer.getByRole('button', { name: 'Close' }));
+    await user.click(drawer.getByRole('button', { name: 'common:buttons.close' }));
     await waitFor(() => expect(document.activeElement === trigger).toBe(true));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
@@ -655,11 +744,12 @@ describe('<Layout />', () => {
     setMobileViewport(true);
     const user = userEvent.setup();
     renderLayout();
-    const trigger = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    const trigger = screen.getByRole('button', { name: 'sidebar.toggle' });
     await user.click(trigger);
     const drawer = screen.getByRole('dialog');
     const module = within(drawer).getByRole('button', { name: 'modules.crm' });
     await waitFor(() => expect(module).toHaveFocus());
+    expect(module).not.toHaveAttribute('aria-describedby');
 
     await user.keyboard('{Escape}');
 

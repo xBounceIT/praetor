@@ -73,6 +73,7 @@
     "title": "Documentation"
   },
   "header": {
+    "breadcrumb": "Breadcrumb",
     "welcome": "Welcome, {{name}}",
     "viewProfile": "View Profile",
     "editProfile": "Edit Profile",
