@@ -690,20 +690,30 @@ describe('<RilView />', () => {
       expect(screen.getByText('Workbook unavailable')).toBeInTheDocument();
     });
 
-    test('hydrates editable cells from a persisted draft', async () => {
+    test('hydrates a draft without shrinking localized time controls below their content', async () => {
       api.entries.listPage.mockResolvedValue({ entries: [], nextCursor: null });
       api.rilDrafts.get.mockResolvedValue({
         monthKey: '2026-05',
         rows: {
-          '4': { entrance: '08:30', exit: '17:30', notes: '', transfer: 'In office', code: '' },
+          '4': { entrance: '07:30', exit: '19:30', notes: '', transfer: 'In office', code: '' },
+          '5': { entrance: '00:00', exit: '07:30', notes: '', transfer: 'In office', code: '' },
         },
         updatedAt: '2026-05-10T00:00:00Z',
       });
 
       renderRilView();
 
-      expect(await screen.findByLabelText('ril.columns.entrance 4')).toHaveValue('08:30');
-      expect(screen.getByLabelText('ril.columns.exit 4')).toHaveValue('17:30');
+      const entrance = await screen.findByLabelText('ril.columns.entrance 4');
+      const exit = screen.getByLabelText('ril.columns.exit 4');
+      expect(entrance).toHaveValue('07:30');
+      expect(exit).toHaveValue('19:30');
+      expect(screen.getByLabelText('ril.columns.entrance 5')).toHaveValue('00:00');
+      // The DOM value stays correct even if the native AM/PM segment is clipped.
+      expect(entrance.closest('table')).not.toHaveClass('table-fixed');
+      for (const input of [entrance, exit]) {
+        expect(input).toHaveAttribute('type', 'time');
+        expect(input).toHaveClass('min-w-max');
+      }
       expect(screen.getByLabelText('ril.columns.transfer 4')).toHaveTextContent('In office');
       expect(api.rilDrafts.get).toHaveBeenCalledWith('2026-05', 'u1');
       // A persisted draft (updatedAt present) surfaces the "saved" status.

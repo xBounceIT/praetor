@@ -97,7 +97,7 @@ const RilEditableInput: React.FC<{
     value={String(row[field] ?? '')}
     disabled={!canEditRilField(row, field)}
     onChange={(event) => onUpdate(row.day, field, event.target.value)}
-    className="h-7 w-full min-w-0 px-2 text-xs tabular-nums disabled:cursor-not-allowed"
+    className="h-7 w-full min-w-max px-1.5 text-xs tabular-nums disabled:cursor-not-allowed md:text-xs"
   />
 );
 
@@ -135,7 +135,7 @@ const RilSelectControl: React.FC<{
     >
       <SelectTrigger
         aria-label={`${label} ${row.day}`}
-        className="h-7 w-full min-w-0 px-2 text-xs disabled:cursor-not-allowed [&>svg]:size-3"
+        className="h-7 w-full min-w-0 px-2 text-xs [contain:inline-size] disabled:cursor-not-allowed [&>svg]:size-3"
       >
         <SelectValue placeholder="-" />
       </SelectTrigger>
@@ -702,8 +702,8 @@ const useRilController = ({
   const tableHeaders = [
     { key: 'entrance', label: t('ril.columns.entrance'), className: 'w-24 min-w-24' },
     { key: 'exit', label: t('ril.columns.exit'), className: 'w-24 min-w-24' },
-    { key: 'hours', label: t('ril.columns.hours'), className: 'w-20 min-w-20 text-right' },
-    { key: 'picap', label: t('ril.columns.picap'), className: 'w-20 min-w-20 text-right' },
+    { key: 'hours', label: t('ril.columns.hours'), className: 'w-16 min-w-16 text-right' },
+    { key: 'picap', label: t('ril.columns.picap'), className: 'w-16 min-w-16 text-right' },
     { key: 'notes', label: t('ril.columns.notes'), className: 'w-32 min-w-32' },
     { key: 'transfer', label: t('ril.columns.transfer'), className: 'w-40 min-w-40' },
     { key: 'code', label: t('ril.columns.code'), className: 'w-32 min-w-32' },
@@ -921,7 +921,8 @@ const RilErrorMessage: React.FC<{ message: string }> = ({ message }) => (
 
 const RilDataTable: React.FC<{ controller: RilController }> = ({ controller }) => (
   <div className="overflow-x-auto rounded-md border border-border">
-    <Table className="min-w-[49rem] table-fixed text-xs">
+    {/* Size columns around native time fields (including AM/PM), independent of select labels. */}
+    <Table className="min-w-[49rem] text-xs">
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           <TableHead colSpan={2} className="h-8 w-16 min-w-16 px-2 text-center">
@@ -972,10 +973,10 @@ const RilDataRow: React.FC<{ controller: RilController; row: RilRow }> = ({ cont
         onUpdate={controller.updateRow}
       />
     </TableCell>
-    <TableCell className="w-20 min-w-20 px-2 py-1">
+    <TableCell className="w-16 min-w-16 px-2 py-1">
       <RilComputedValue row={row} label={controller.t('ril.columns.hours')} value={row.hours} />
     </TableCell>
-    <TableCell className="w-20 min-w-20 px-2 py-1">
+    <TableCell className="w-16 min-w-16 px-2 py-1">
       <RilComputedValue
         row={row}
         label={controller.t('ril.columns.picap')}
