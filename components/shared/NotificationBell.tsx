@@ -133,6 +133,9 @@ const NotificationBell: React.FC<NotificationBellProps> = ({
     return notification.title;
   };
 
+  const label = t('notifications.title', 'Notifications');
+  const badge = unreadCount > 99 ? '99+' : unreadCount;
+
   return (
     <div className="relative" ref={dropdownRef}>
       <button
@@ -140,12 +143,12 @@ const NotificationBell: React.FC<NotificationBellProps> = ({
         type="button"
         onClick={handleToggleDropdown}
         className="relative rounded-full p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        aria-label={t('notifications.title', 'Notifications')}
+        aria-label={unreadCount > 0 ? `${label} ${badge}` : label}
       >
         <i className="fa-solid fa-bell text-lg"></i>
         {unreadCount > 0 && (
           <span className="absolute -top-0.5 -right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[10px] font-bold text-background shadow-sm">
-            {unreadCount > 99 ? '99+' : unreadCount}
+            {badge}
           </span>
         )}
       </button>
@@ -154,9 +157,7 @@ const NotificationBell: React.FC<NotificationBellProps> = ({
         <div className="absolute right-0 z-50 mt-3 w-[min(20rem,calc(100vw-2rem))] origin-top-right overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl animate-in fade-in zoom-in-95 animation-duration-200">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-border bg-popover px-4 py-3">
-            <h3 className="text-sm font-semibold text-popover-foreground">
-              {t('notifications.title', 'Notifications')}
-            </h3>
+            <h3 className="text-sm font-semibold text-popover-foreground">{label}</h3>
             {unreadCount > 0 && (
               <button
                 type="button"

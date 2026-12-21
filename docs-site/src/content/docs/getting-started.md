@@ -17,7 +17,7 @@ Il modello Compose per l'avvio dai sorgenti include un amministratore di esempio
 
 ## Navigazione
 
-Il titolo della pagina si trova sopra l'area dei contenuti scorrevole. La data e le notifiche sono in alto a destra. L'azione principale, quando disponibile, si trova a destra nella prima riga dell'area dei contenuti, accanto alle tab nelle pagine che le prevedono.
+La barra superiore mostra il percorso della pagina corrente, per esempio **Presenze › Time Tracker**. Qui trovi anche la data e le notifiche. L'azione principale, quando disponibile, si trova a destra nella prima riga dell'area dei contenuti, accanto alle tab nelle pagine che le prevedono.
 
 La barra laterale raggruppa i moduli principali. Le voci disponibili dipendono dal ruolo assegnato:
 
@@ -57,7 +57,7 @@ All’aggiornamento, Praetor ripristina la paginazione delle tabelle per cui il 
 
 Apri il menu con il tuo nome e ruolo in fondo alla barra laterale per accedere alle impostazioni, consultare la documentazione, cambiare ruolo se hai più profili o uscire. Su uno schermo piccolo, apri la barra laterale dal pulsante in alto a sinistra.
 
-Su desktop, usa il pulsante accanto al titolo della pagina, il bordo destro della barra o la scorciatoia **Ctrl+B** (**⌘+B** su Mac) per comprimerla o espanderla. Quando la barra è compressa, le icone indicano le sezioni. Espandila per accedere alle singole voci. Il menu personale resta disponibile dall’avatar.
+Su desktop, usa il pulsante accanto al percorso, il bordo destro della barra o la scorciatoia **Ctrl+B** (**⌘+B** su Mac) per comprimerla o espanderla. Quando la barra è compressa, le icone indicano le sezioni. Espandila per accedere alle singole voci. Il menu personale resta disponibile dall’avatar.
 
 Scegli **Impostazioni** per aprire la finestra sopra la pagina corrente. Usa **Cerca nelle impostazioni**, sopra l’elenco delle sezioni, per trovare una sezione o una preferenza come tema, lingua o righe per pagina. Seleziona un risultato per aprire la sezione. Premi **Chiudi impostazioni** o **Esc** per tornare alla pagina.
 

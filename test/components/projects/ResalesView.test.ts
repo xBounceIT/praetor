@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'bun:test';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -141,6 +141,18 @@ describe('ResalesView wiring', () => {
     expect(source).toContain('resales.initialActivitiesTitle');
     expect(source).toContain('resales.validation.activitiesRequired');
     expect(source).toContain('activities: activityInputs');
+  });
+
+  test('returns focus to the category action when its dialog closes', async () => {
+    const user = userEvent.setup();
+    renderResalesView([], ['projects.resales.view', 'projects.resales.create']);
+    const trigger = screen.getByRole('button', { name: 'resales.manageCategories' });
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   test('manages resale categories from the header action', async () => {

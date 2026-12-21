@@ -1,6 +1,6 @@
 import { ArrowLeft, ListChecks, Pencil, Plus, Settings2, ShoppingCart, Trash2 } from 'lucide-react';
 import type React from 'react';
-import { useCallback, useMemo, useReducer } from 'react';
+import { useCallback, useMemo, useReducer, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTabsBar } from '@/components/shared/PageTabsBar';
@@ -301,6 +301,7 @@ const useResalesController = ({
     (update: StateUpdate<boolean>) => dispatchUiState({ type: 'setIsActivityModalOpen', update }),
     [],
   );
+  const categoryTriggerRef = useRef<HTMLButtonElement>(null);
   const setIsCategoryModalOpen = useCallback(
     (update: StateUpdate<boolean>) => dispatchUiState({ type: 'setIsCategoryModalOpen', update }),
     [],
@@ -1118,6 +1119,7 @@ const useResalesController = ({
     draftResaleCost,
     handleTabChange,
     clearSelectedResale,
+    categoryTriggerRef,
     openCategoryModal,
     openCreateResale,
     openCreateActivity,
@@ -1204,6 +1206,7 @@ const ResalesArchiveTab: React.FC<{ controller: ResalesController }> = ({ contro
         <Button
           type="button"
           variant="outline"
+          ref={controller.categoryTriggerRef}
           onClick={controller.openCategoryModal}
           disabled={!controller.canCreate && !controller.canUpdate && !controller.canDelete}
         >
@@ -1658,7 +1661,15 @@ const ActivityMoneyInput: React.FC<{
 );
 
 const ResaleCategoryModal: React.FC<{ controller: ResalesController }> = ({ controller }) => (
-  <Modal isOpen={controller.isCategoryModalOpen} onClose={controller.closeCategoryModal}>
+  <Modal
+    isOpen={controller.isCategoryModalOpen}
+    onClose={controller.closeCategoryModal}
+    onCloseAutoFocus={(event) => {
+      if (!controller.categoryTriggerRef.current) return;
+      event.preventDefault();
+      controller.categoryTriggerRef.current.focus();
+    }}
+  >
     {controller.isCategoryModalOpen && (
       <ModalContent size="2xl">
         <ModalHeader>

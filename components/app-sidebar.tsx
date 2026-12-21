@@ -112,7 +112,10 @@ export function AppSidebar({
         </nav>
       </SidebarContent>
       <SidebarFooter className="shrink-0 px-3 pb-3 group-data-[collapsible=icon]:px-2">
-        <div className="px-2 text-sm leading-[var(--text-sm--line-height)] text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
+        <div
+          title={`Praetor v${version}`}
+          className="truncate px-2 text-sm leading-[var(--text-sm--line-height)] text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden"
+        >
           Praetor v{version}
         </div>
         <NavUser
