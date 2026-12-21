@@ -65,6 +65,7 @@ test('restores a browser session by asking for the current Praetor user', async 
   const { result } = renderHook(() => useAuth());
   await waitFor(() => expect(result.current.isLoading).toBe(false));
   expect(result.current.currentUser).toEqual(user);
+  expect(result.current.allowAutoSso).toBe(false);
   expect(getSettings).toHaveBeenCalledTimes(1);
 });
 
@@ -75,6 +76,24 @@ test('shows sign-in for an unauthenticated browser', async () => {
   expect(result.current.currentUser).toBeNull();
   expect(result.current.serverUnreachable).toBe(false);
   expect(getSettings).not.toHaveBeenCalled();
+  expect(result.current.allowAutoSso).toBe(true);
+  await act(() => result.current.login(user));
+  act(() => result.current.logout());
+  await waitFor(() => expect(result.current.currentUser).toBeNull());
+  expect(result.current.allowAutoSso).toBe(false);
+});
+
+test.each([
+  new ApiErrorStub('Expired', 401, false, 'session_expired'),
+  new ApiErrorStub('Revoked', 401, false, 'session_revoked'),
+  new ApiErrorStub('Disabled', 403, false, 'account_disabled'),
+  new ApiErrorStub('Forbidden', 403),
+  new ApiErrorStub('Unavailable', 503),
+])('never starts automatic SSO for a failed or rejected session check: %s', async (failure) => {
+  me.mockRejectedValue(failure);
+  const { result } = renderHook(() => useAuth({ retryDelaysMs: [] }));
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  expect(result.current.allowAutoSso).toBe(false);
 });
 
 test('retries a transient session check and restores the user', async () => {

@@ -1,5 +1,7 @@
-import { beforeEach, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
+import type { PublicSsoProvider } from '../../types';
 import { ApiErrorStub } from '../helpers/apiErrorStub';
 import { installI18nMock } from '../helpers/i18n';
 
@@ -8,9 +10,7 @@ installI18nMock();
 const user = { id: 'u1', name: 'Test User' };
 const login = mock(async (_email: string, _password: string) => ({}));
 const me = mock(async () => user);
-const providers = mock(
-  async (): Promise<Array<{ id: string; protocol: 'oidc' | 'saml'; name: string }>> => [],
-);
+const providers = mock(async (): Promise<PublicSsoProvider[]> => []);
 const sso = mock(async (_providerId: string) => {});
 
 mock.module('../../services/api', () => ({
@@ -70,4 +70,60 @@ test('shows credential errors without setting the active user', async () => {
   submit();
   await screen.findByText('Invalid email or password');
   expect(onLogin).not.toHaveBeenCalled();
+});
+
+const configured: PublicSsoProvider[] = [
+  { id: 'one', name: 'First', protocol: 'oidc' },
+  { id: 'two', name: 'Second', protocol: 'saml', autoRedirect: true },
+];
+
+afterEach(() => {
+  window.sessionStorage.removeItem('praetor.ssoReturnHash');
+  window.history.replaceState(null, '', '/');
+});
+
+test('automatically starts exactly the selected provider once in Strict Mode', async () => {
+  providers.mockResolvedValue(configured);
+  render(
+    <StrictMode>
+      <Login onLogin={() => {}} allowAutoSso ssoReturnHash="#/crm/clients" />
+    </StrictMode>,
+  );
+  await waitFor(() => expect(sso).toHaveBeenCalledWith('two'));
+  expect(sso).toHaveBeenCalledTimes(1);
+  expect(window.sessionStorage.getItem('praetor.ssoReturnHash')).toBe('#/crm/clients');
+});
+
+test('keeps the normal sign-in controls when automatic sign-in is suppressed', async () => {
+  providers.mockResolvedValue(configured);
+  render(<Login onLogin={() => {}} />);
+  await screen.findByRole('button', { name: 'Second' });
+  expect(sso).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'First' }));
+  expect(sso).toHaveBeenCalledWith('one');
+});
+
+test('a cancelled callback shows a generic error without restarting sign-in', async () => {
+  window.history.replaceState(null, '', '/?ssoError=1&error=denied&error_description=private');
+  providers.mockResolvedValue(configured);
+  render(
+    <StrictMode>
+      <Login onLogin={() => {}} allowAutoSso />
+    </StrictMode>,
+  );
+  await screen.findByRole('button', { name: 'Second' });
+  await screen.findByText('auth:admin.sso.loginErrors.generic');
+  expect(window.location.search).toBe('');
+  expect(sso).not.toHaveBeenCalled();
+});
+
+test('failed automatic sign-in permits a manual retry', async () => {
+  providers.mockResolvedValue(configured);
+  sso.mockRejectedValueOnce(new Error('private'));
+  render(<Login onLogin={() => {}} allowAutoSso />);
+  await screen.findByText('auth:admin.sso.loginErrors.generic');
+  expect(sso).toHaveBeenCalledTimes(1);
+  expect(window.sessionStorage.getItem('praetor.ssoReturnHash')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'First' }));
+  expect(sso).toHaveBeenLastCalledWith('one');
 });

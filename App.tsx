@@ -169,6 +169,7 @@ import {
   normalizeRilNoteOptions,
   normalizeRilTransferOptions,
 } from './utils/ril';
+import { clearSsoEntry, readSsoEntry } from './utils/ssoEntry';
 import { sourcesSupplierQuote } from './utils/supplierLineSync';
 import { applyBrowserTheme, applyTheme, getTheme } from './utils/theme';
 import {
@@ -1515,10 +1516,12 @@ const useAppContentController = () => {
   // state below so the target page renders pre-filtered with no 404 flash. The
   // hash-sync effect later normalizes the query out of the address bar.
 
+  const [entry] = useState(() => readSsoEntry(VALID_INITIAL_VIEWS));
+  useEffect(() => clearSsoEntry(), []);
   const [navigationState, dispatchNavigation] = useReducer(
     appNavigationReducer,
-    window.location.hash,
-    (hash) => createInitialNavigationState(parseViewHash(hash)),
+    entry.view,
+    createInitialNavigationState,
   );
   const {
     activeView,
@@ -1702,6 +1705,7 @@ const useAppContentController = () => {
   const {
     currentUser,
     isAuthenticated,
+    allowAutoSso,
     isLoading,
     logoutReason,
     clearLogoutReason,
@@ -3490,6 +3494,8 @@ const useAppContentController = () => {
     initialProjectOrder,
     setInitialProjectOrder,
     currentUser,
+    allowAutoSso: allowAutoSso && entry.allowAutoSso,
+    ssoReturnHash: allowAutoSso ? entry.returnHash : '',
     isLoading,
     logoutReason,
     clearLogoutReason,
@@ -3680,6 +3686,8 @@ const LoginRoute: React.FC<{ controller: AppContentController }> = ({ controller
   return (
     <Login
       onLogin={handleLogin}
+      allowAutoSso={controller.allowAutoSso}
+      ssoReturnHash={controller.ssoReturnHash}
       logoutReason={logoutReason}
       onClearLogoutReason={clearLogoutReason}
       serverUnreachable={serverUnreachable}

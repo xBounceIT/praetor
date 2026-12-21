@@ -13,7 +13,7 @@ const DEFAULT_SETTINGS: Settings = {
 
 export const AUTH_CHECK_RETRY_DELAYS_MS = RETRY_DELAYS_MS;
 
-const isAuthRejection = (err: unknown): boolean =>
+const isAuthRejection = (err: unknown): err is ApiError =>
   err instanceof ApiError && (err.status === 401 || err.status === 403);
 
 export type UseAuthOptions = {
@@ -25,6 +25,7 @@ export type UseAuthOptions = {
 export function useAuth(opts: UseAuthOptions = {}) {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [allowAutoSso, setAllowAutoSso] = useState(false);
   const [logoutReason, setLogoutReason] = useState<LogoutNotice | null>(null);
   const [userSettings, setUserSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [loadingSettingsSession, setLoadingSettingsSession] = useState<number | null>(null);
@@ -98,6 +99,8 @@ export function useAuth(opts: UseAuthOptions = {}) {
       } catch (err) {
         if (signal.aborted) return;
         if (isAuthRejection(err)) {
+          // A bare 401 means no cookie. Expired, revoked and disabled sessions stay manual.
+          setAllowAutoSso(err.status === 401 && !err.errorCode);
           setServerUnreachable(false);
         } else {
           console.error('Initial auth check failed:', err);
@@ -120,6 +123,7 @@ export function useAuth(opts: UseAuthOptions = {}) {
       // a stale warning after the user has already established a new session.
       logoutAttemptRef.current += 1;
       logoutStartedRef.current = false;
+      setAllowAutoSso(false);
       setLogoutReason(null);
       const accountChanged = currentUser?.id !== user.id;
       if (accountChanged) resetUserSettings();
@@ -192,6 +196,7 @@ export function useAuth(opts: UseAuthOptions = {}) {
     currentUser,
     setCurrentUser,
     isAuthenticated: currentUser !== null,
+    allowAutoSso,
     isLoading,
     logoutReason,
     clearLogoutReason,

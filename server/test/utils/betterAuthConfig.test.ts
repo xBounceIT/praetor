@@ -151,6 +151,25 @@ test('accepts fixed OIDC and SAML configurations and rejects inconsistent provid
     certificate: '-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----',
     emailAttribute: 'email',
   };
+  const redirectId = (enabled?: string, id?: string, providers: unknown[] = [oidc, saml]) =>
+    readAuthConfig({
+      ...production,
+      BETTER_AUTH_SSO_PROVIDERS: JSON.stringify(providers),
+      BETTER_AUTH_SSO_AUTO_REDIRECT: enabled,
+      BETTER_AUTH_SSO_AUTO_REDIRECT_PROVIDER_ID: id,
+    }).autoRedirectProviderId;
+  expect(redirectId()).toBeUndefined();
+  expect(redirectId(undefined, oidc.id)).toBeUndefined();
+  expect(redirectId('false', oidc.id)).toBeUndefined();
+  expect(redirectId('yes', saml.id)).toBeUndefined();
+  expect(redirectId('true', oidc.id)).toBe(oidc.id);
+  expect(redirectId('true', saml.id)).toBe(saml.id);
+  expect(redirectId('true', oidc.id, [])).toBeUndefined();
+  for (const id of [undefined, '', 'missing', 'Corporate', 'https://other.example.test']) {
+    expect(redirectId('true', id)).toBeUndefined();
+  }
+  expect(() => redirectId('true', oidc.id, [oidc, oidc])).toThrow('duplicate provider');
+
   const readProviders = (providers: unknown[]) =>
     readAuthConfig({
       ...production,

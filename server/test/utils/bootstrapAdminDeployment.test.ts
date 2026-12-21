@@ -132,6 +132,12 @@ describe('deployment password configuration', () => {
       expect(source).toContain(`LOG_LEVEL: \${LOG_LEVEL:-info}`);
       expect(source).toMatch(/LOG_PRETTY:\s+'\$\{LOG_PRETTY:-\}'/);
       expect(source).toContain(`BETTER_AUTH_SSO_PROVIDERS: \${BETTER_AUTH_SSO_PROVIDERS:-}`);
+      expect(source).toContain(
+        `BETTER_AUTH_SSO_AUTO_REDIRECT: '\${BETTER_AUTH_SSO_AUTO_REDIRECT:-false}'`,
+      );
+      expect(source).toContain(
+        `BETTER_AUTH_SSO_AUTO_REDIRECT_PROVIDER_ID: \${BETTER_AUTH_SSO_AUTO_REDIRECT_PROVIDER_ID:-}`,
+      );
       expect(source).toMatch(/DB_SSL:\s+'\$\{DB_SSL:-\}'/);
       expect(source).toMatch(/DB_SSL_CA:\s+'\$\{DB_SSL_CA:-\}'/);
       expect(source).toMatch(/DB_SSL_CA_FILE:\s+'\$\{DB_SSL_CA_FILE:-\}'/);

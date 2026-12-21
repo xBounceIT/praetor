@@ -81,8 +81,17 @@ export default async function (fastify: FastifyInstance) {
 
   fastify.get(
     '/providers',
-    { schema: publicDocumentation('List configured SSO providers') },
-    async () => publicSsoProviders(),
+    {
+      schema: {
+        ...publicDocumentation('List configured SSO providers'),
+        description:
+          'Returns id, name and protocol. Only the provider selected for automatic sign-in includes autoRedirect: true. This preference grants no access.',
+      },
+    },
+    async (_request, reply) => {
+      reply.header('cache-control', 'no-store');
+      return publicSsoProviders();
+    },
   );
 
   fastify.get(

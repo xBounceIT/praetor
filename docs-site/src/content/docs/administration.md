@@ -52,6 +52,17 @@ Imposta `BETTER_AUTH_SSO_PROVIDERS` come array JSON nell'ambiente del container 
 - OIDC usa i campi `issuer`, `authorizationEndpoint`, `tokenEndpoint`, `jwksEndpoint`, `clientId` e `clientSecret`. Imposta `userInfoEndpoint` quando il profilo arriva da UserInfo e `tokenEndpointAuthentication` se il provider richiede un metodo specifico. Registra il callback `/api/auth/sso/callback/<id>` sull'origine Praetor. Better Auth usa PKCE e identifica l'utente con issuer e subject verificati. Per un IdP privato, imposta `trustPrivateEndpoints` a `true` per il provider e assicurati che il backend di Praetor possa raggiungere gli URL configurati per i token, JWKS e, se presente, UserInfo. L’opzione è disattivata per impostazione predefinita e si applica solo a questi URL esatti per quel provider.
 - SAML usa l'entity ID dell'IdP in `issuer`, l'URL di accesso in `entryPoint`, il certificato PEM di firma in `certificate` e l'attributo email in `emailAttribute`. Registra i metadati SP in `/api/auth/sso/saml2/sp/metadata?providerId=<id>` e l'ACS in `/api/auth/sso/saml2/sp/acs/<id>`. Configura l'accesso avviato dal servizio e le asserzioni firmate con condizioni temporali.
 
+L’accesso automatico è disattivato per impostazione predefinita. Per indirizzare chi apre Praetor senza una sessione a un provider specifico, imposta entrambe le variabili e ricrea il container dell’app. Per esempio, se hai configurato un provider con `id` uguale a `entra`, usa queste impostazioni.
+
+```dotenv
+BETTER_AUTH_SSO_AUTO_REDIRECT=true
+BETTER_AUTH_SSO_AUTO_REDIRECT_PROVIDER_ID=entra
+```
+
+L’ID deve corrispondere esattamente. Se è vuoto, sconosciuto o contiene un URL, oppure se l’elenco dei provider è vuoto, Praetor mostra l’accesso manuale. Come prima, un provider non valido o duplicato in `BETTER_AUTH_SSO_PROVIDERS` impedisce l’avvio. Imposta l’interruttore su `false` per disattivare l’accesso automatico.
+
+Apri `/#/login` per scegliere un provider o usare un account amministrativo locale esistente. Dopo la disconnessione, un annullamento o un errore, Praetor offre l’accesso manuale senza riprovare automaticamente. Le sessioni attive restano valide. Durante l’accesso Praetor conserva nella stessa scheda la vista richiesta e l’eventuale `filterId`. Se il browser blocca il salvataggio dei dati nella scheda, usa l’accesso manuale. Restano validi i vincoli sulle identità associate e i permessi delle singole viste.
+
 Quando crei un utente SSO, seleziona il provider e inserisci l'identificativo dell'IdP (OIDC `sub` o SAML NameID). L'operazione richiede i permessi di creazione utente e modifica dell'autenticazione. L'indirizzo email identifica l'account Praetor. I ruoli si assegnano in Praetor. Una directory aziendale può integrarsi tramite l'IdP configurato.
 
 L'eventuale autenticazione a più fattori per l'accesso SSO è gestita dal provider di identità.

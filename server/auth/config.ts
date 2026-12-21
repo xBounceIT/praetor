@@ -162,5 +162,9 @@ export const readAuthConfig = (env: NodeJS.ProcessEnv = process.env) => {
       ),
     ),
     providers: providers.data,
+    autoRedirectProviderId:
+      env.BETTER_AUTH_SSO_AUTO_REDIRECT === 'true'
+        ? providers.data.find(({ id }) => id === env.BETTER_AUTH_SSO_AUTO_REDIRECT_PROVIDER_ID)?.id
+        : undefined,
   };
 };

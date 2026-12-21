@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type React from 'react';
-import { useEffect, useMemo, useReducer } from 'react';
+import { useEffect, useEffectEvent, useMemo, useReducer, useRef } from 'react';
 import { Controller, type UseFormReturn, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -23,6 +23,7 @@ import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { getShadcnThemeClassName, useBrowserTheme } from '@/components/ui/use-shadcn-theme';
 import { cn } from '@/lib/utils';
+import { clearSsoEntry, rememberSsoEntry } from '@/utils/ssoEntry';
 import type { ResolvedTheme } from '@/utils/theme';
 import api from '../services/api';
 import type { LogoutNotice, PublicSsoProvider, User } from '../types';
@@ -30,6 +31,8 @@ import { initialLoginUiState, loginUiReducer } from './loginUiReducer';
 
 export interface LoginProps {
   onLogin: (user: User) => void;
+  allowAutoSso?: boolean;
+  ssoReturnHash?: string;
   logoutReason?: LogoutNotice | null;
   onClearLogoutReason?: () => void;
   serverUnreachable?: boolean;
@@ -68,6 +71,8 @@ const gridOverlayStyle: React.CSSProperties = {
 
 const Login: React.FC<LoginProps> = ({
   onLogin,
+  allowAutoSso = false,
+  ssoReturnHash = '',
   logoutReason,
   onClearLogoutReason,
   serverUnreachable,
@@ -107,21 +112,49 @@ const Login: React.FC<LoginProps> = ({
 
   const busy = isLoading || form.formState.isSubmitting;
 
+  const skipAutoSso = useRef(false);
+
+  const handleSsoLogin = async (provider: PublicSsoProvider, automatic = false) => {
+    skipAutoSso.current = true;
+    if (automatic || ssoProviders.some((item) => item.autoRedirect)) {
+      const saved = rememberSsoEntry(ssoReturnHash);
+      if (automatic && !saved) return;
+    }
+
+    dispatchLoginUi({ type: 'setError', error: '' });
+    dispatchLoginUi({ type: 'setLoading', isLoading: true });
+    try {
+      await api.auth.signInWithSso(provider.id);
+    } catch {
+      clearSsoEntry();
+      dispatchLoginUi({ type: 'setError', error: t('auth:admin.sso.loginErrors.generic') });
+    } finally {
+      dispatchLoginUi({ type: 'setLoading', isLoading: false });
+    }
+  };
+
+  const onProvidersLoaded = useEffectEvent((providers: PublicSsoProvider[]) => {
+    dispatchLoginUi({ type: 'setSsoProviders', providers });
+    const selected = providers.find((provider) => provider.autoRedirect === true);
+    if (selected && allowAutoSso && !skipAutoSso.current) void handleSsoLogin(selected, true);
+  });
+
   useEffect(() => {
     let cancelled = false;
     const url = new URL(window.location.href);
     if (url.searchParams.has('ssoError')) {
+      skipAutoSso.current = true;
       dispatchLoginUi({ type: 'setError', error: t('auth:admin.sso.loginErrors.generic') });
       url.searchParams.delete('ssoError');
       url.searchParams.delete('error');
       url.searchParams.delete('error_description');
-      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      window.history.replaceState({}, '', url);
     }
 
     void api.auth
       .listProviders()
       .then((providers) => {
-        if (!cancelled) dispatchLoginUi({ type: 'setSsoProviders', providers });
+        if (!cancelled) onProvidersLoaded(providers);
       })
       .catch(() => undefined);
     return () => {
@@ -144,19 +177,8 @@ const Login: React.FC<LoginProps> = ({
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     dispatchLoginUi({ type: 'setError', error: '' });
+    skipAutoSso.current = true;
     void submitLogin(e);
-  };
-
-  const handleSsoLogin = async (provider: PublicSsoProvider) => {
-    dispatchLoginUi({ type: 'setError', error: '' });
-    dispatchLoginUi({ type: 'setLoading', isLoading: true });
-    try {
-      await api.auth.signInWithSso(provider.id);
-    } catch {
-      dispatchLoginUi({ type: 'setError', error: t('auth:admin.sso.loginErrors.generic') });
-    } finally {
-      dispatchLoginUi({ type: 'setLoading', isLoading: false });
-    }
   };
 
   return (
