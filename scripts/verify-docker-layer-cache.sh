@@ -10,6 +10,7 @@ backend=server/app.ts
 docs=docs-site/src/content/docs/faq.md
 cp -p "$frontend" "$scratch/frontend"
 cp -p "$backend" "$scratch/backend"
+cp -p server/package.json "$scratch/backend-manifest"
 cp -p "$docs" "$scratch/docs"
 cp -p bun.lock "$scratch/frontend-lock"
 cp -p server/bun.lock "$scratch/backend-lock"
@@ -17,6 +18,7 @@ cp -p server/bun.lock "$scratch/backend-lock"
 restore() {
   cp -p "$scratch/frontend" "$frontend"
   cp -p "$scratch/backend" "$backend"
+  cp -p "$scratch/backend-manifest" server/package.json
   cp -p "$scratch/docs" "$docs"
   cp -p "$scratch/frontend-lock" bun.lock
   cp -p "$scratch/backend-lock" server/bun.lock
@@ -60,7 +62,7 @@ check_frontend() {
 check_backend() {
   local log=$1 source_result=$2
   assert_step "$log" 'release' 'mkdir -p /app/uploads' CACHED
-  assert_step "$log" 'release' 'COPY --link server/ ./' "$source_result"
+  assert_step "$log" 'release' 'server/ ./' "$source_result"
 }
 
 printf '\n<!-- Temporary frontend cache probe: %s -->\n' "$probe_id" >> "$frontend"
@@ -92,5 +94,13 @@ assert_step "$scratch/lockfiles.log" 'frontend-deps' 'bun install --frozen-lockf
 assert_step "$scratch/lockfiles.log" 'server-deps' 'bun install --frozen-lockfile' DONE
 restore
 
-# Leave the normal image loaded for the subsequent Compose startup smoke.
+# Exercise the Compose startup smoke with server files from a restrictive checkout.
+chmod 600 server/package.json "$backend"
 build restored
+docker compose run --rm --no-deps -T app sh -ec '
+  test "$(id -u)" -ne 0
+  for file in package.json app.ts; do
+    test -r "$file"
+    test ! -w "$file"
+  done
+'
