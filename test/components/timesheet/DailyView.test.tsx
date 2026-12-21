@@ -51,6 +51,24 @@ const defaultModalProps = {
   currency: '$',
 };
 
+test('names the location selector independently of the selected location', () => {
+  render(
+    <DailyView
+      {...defaultModalProps}
+      {...alphaCatalog}
+      onAdd={mock(() => {})}
+      selectedDate="2026-05-11"
+      permissions={[]}
+      dailyGoal={8}
+      currentDayTotal={0}
+    />,
+  );
+
+  expect(screen.getByRole('combobox', { name: 'entry.location' })).toHaveTextContent(
+    'entry.locationTypes.remote',
+  );
+});
+
 describe('<DailyView /> RBAC catalog sync', () => {
   test('rerendering with another scoped catalog replaces stale selections', async () => {
     const props = {

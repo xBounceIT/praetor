@@ -592,6 +592,7 @@ const TimeReportView = ({
         </CardHeader>
         <CardContent className="grid gap-4 p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           <SelectControl
+            id="time-report-favorite"
             options={favorites.map((favorite) => ({ id: favorite.id, name: favorite.name }))}
             value={selectedFavoriteId}
             onChange={(value) => !Array.isArray(value) && applyFavorite(value)}
@@ -649,6 +650,7 @@ const TimeReportView = ({
         <CardContent className="space-y-6 p-6">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <SelectControl
+              id="time-report-period"
               options={PERIOD_ORDER.map((preset) => ({
                 id: preset,
                 name: t(`timeReport.periods.${preset}`),
@@ -781,6 +783,9 @@ const TimeReportView = ({
             {[0, 1, 2].map((index) => (
               <SelectControl
                 key={index}
+                id={`time-report-group-${index + 1}`}
+                label={t('timeReport.groups.level', { level: index + 1 })}
+                labelClassName="sr-only"
                 options={[
                   { id: '', name: t('timeReport.groups.none') },
                   ...GROUP_ORDER.map((group) => ({

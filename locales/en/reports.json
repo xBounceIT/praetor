@@ -49,6 +49,7 @@
     "fields": { "title": "Fields to show" },
     "groups": {
       "title": "Group by",
+      "level": "Grouping level {{level}}",
       "none": "Do not group",
       "totalsOnly": "Totals only"
     },

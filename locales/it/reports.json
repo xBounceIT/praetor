@@ -49,6 +49,7 @@
     "fields": { "title": "Campi da mostrare" },
     "groups": {
       "title": "Raggruppa per",
+      "level": "Livello di raggruppamento {{level}}",
       "none": "Non raggruppare",
       "totalsOnly": "Solo totali"
     },

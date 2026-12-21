@@ -1,4 +1,5 @@
 import type React from 'react';
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import type { Client, Project, ProjectTask, TimeEntryLocation } from '../../types';
@@ -52,6 +53,7 @@ const EntryCatalogSelector: React.FC<EntryCatalogSelectorProps> = ({
   extraTrailing,
 }) => {
   const { t } = useTranslation('timesheets');
+  const locationId = useId();
 
   const clientOptions = clients.map((c) => ({ id: c.id, name: c.name }));
   const projectOptions = filteredProjects.map((p) => ({
@@ -137,6 +139,7 @@ const EntryCatalogSelector: React.FC<EntryCatalogSelectorProps> = ({
       {showLocation && (
         <div className="min-w-0">
           <SelectControl
+            id={locationId}
             label={t('entry.location')}
             options={[
               { id: 'office', name: t('entry.locationTypes.office') },
