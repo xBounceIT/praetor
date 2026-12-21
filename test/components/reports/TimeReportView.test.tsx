@@ -100,6 +100,26 @@ describe('TimeReportView', () => {
     ['it', itReports, ['0 registrazioni', '1 registrazione', '2 registrazioni']],
     ['en', enReports, ['0 entries', '1 entry', '2 entries']],
   ] as const) {
+    test(`names the favorite, period and each grouping level in ${lng}`, async () => {
+      const i18n = createInstance();
+      const t = await i18n.init({ lng, resources: { [lng]: { translation: reports } } });
+      mock.module('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
+      try {
+        renderView(['reports.time_report.view']);
+        const { favorites, filters, groups, periods } = reports.timeReport;
+        await screen.findByText(filters.title);
+        const selector = (name: string) => screen.getByRole('combobox', { name });
+        expect(selector(favorites.select)).toHaveTextContent(favorites.none);
+        expect(selector(filters.period)).toHaveTextContent(periods.this_month);
+        const groupLabel = lng === 'it' ? 'Livello di raggruppamento' : 'Grouping level';
+        for (const level of [1, 2, 3]) {
+          expect(selector(`${groupLabel} ${level}`)).toHaveTextContent(groups.none);
+        }
+      } finally {
+        installI18nMock();
+      }
+    });
+
     for (const [count, label] of labels.entries()) {
       test(`shows “${label}” for the matched entries in ${lng}`, async () => {
         const i18n = createInstance();
