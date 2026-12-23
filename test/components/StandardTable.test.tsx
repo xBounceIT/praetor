@@ -2797,6 +2797,172 @@ describe('<StandardTable />', () => {
     expect(screen.queryByText(/3\s+things/)).not.toBeInTheDocument();
   });
 
+  test('AutoFit toggles from the keyboard without overwriting manual sizes, views or exports', async () => {
+    const user = userEvent.setup();
+    const key = 'praetor_table_colwidths_people';
+    const widths = JSON.stringify({ name: 372 });
+    localStorage.setItem(key, widths);
+    const { container } = render(
+      <StandardTable<Row> title="People" data={sampleRows} columns={sampleColumns} />,
+    );
+    const toggle = screen.getByRole('button', { name: 'table.autoFitColumns', pressed: false });
+    expect(toggle.textContent).toBe('');
+    expect(toggle.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    const header = screen.getByText('Name').closest('th');
+    const cell = screen.getByText('Alice').closest('td');
+    expect(header?.style.width).toBe('372px');
+    act(() => toggle.focus());
+    await user.keyboard('{Enter}');
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(toggle).toHaveFocus();
+    expect(cell?.className).not.toContain('text-ellipsis');
+    expect(header?.style.width).toBe('');
+    expect(container.querySelector('[data-column-resize-handle]')).toBeNull();
+    await user.tab();
+    expect(screen.getByLabelText('table.decreaseFont')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(cell?.closest('tr')).toHaveAttribute('data-standard-table-font-size', 'xs');
+    clickSortHeader('Age');
+    await user.click(screen.getByLabelText('table.exportToCsv'));
+    expect(downloadCsvSpy.mock.calls[0]?.[0]).toEqual([
+      ['Name', 'Age'],
+      ['Charlie', '35'],
+      ['Alice', '30'],
+      ['Bob', '25'],
+    ]);
+    act(() => toggle.focus());
+    await user.keyboard(' ');
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(header?.style.width).toBe('372px');
+    expect(cell?.className).toContain('text-ellipsis');
+    expect(header?.querySelector('[data-column-resize-handle]')).toBeInTheDocument();
+    expect(localStorage.getItem(key)).toBe(widths);
+    expect(screen.queryByLabelText('table.saveColumnOrderTip')).toBeNull();
+  });
+
+  test('AutoFit measures rendered labels across local filters and pages, skipping hidden and action cells', async () => {
+    const rows = Array.from({ length: 500 }, (_, i) => ({ id: String(i), name: 'N' + i, age: i }));
+    const hidden = mock(() => 'restricted');
+    const action = mock(({ row }: { row: Row }) => <button type="button">{row.name}</button>);
+    const columns = [
+      {
+        header: 'Name',
+        accessorKey: 'name' as const,
+        cell: ({ row }: { row: Row }) =>
+          row.age === 490 ? (
+            <StatusBadge type="active" label="Badge on another page" />
+          ) : (
+            <span>{row.name}</span>
+          ),
+      },
+      sampleColumns[1],
+      { header: 'Secret', id: 'secret', hidden: true, accessorFn: hidden, cell: hidden },
+      { header: 'Optional', id: 'optional', defaultHidden: true, accessorFn: hidden, cell: hidden },
+      { header: 'Actions', id: 'actions', cell: action },
+    ];
+    const { container, rerender } = render(
+      <StandardTable
+        title="Sample"
+        data={rows}
+        columns={columns}
+        defaultRowsPerPage={5}
+        initialFilterState={{ age: ['0'] }}
+      />,
+    );
+    const toggle = screen.getByLabelText('table.autoFitColumns');
+    const col = container.querySelector('col');
+    const width = spyOn(HTMLTableCellElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLTableCellElement) {
+        const badge = this.querySelector('[data-status-badge]');
+        return new DOMRect(0, 0, badge?.textContent === 'Badge on another page' ? 510.25 : 120, 25);
+      },
+    );
+    try {
+      act(() => fireEvent.click(toggle));
+      expect(container.querySelector('[inert]')).toHaveAttribute('aria-hidden', 'true');
+      await waitFor(() => expect(col?.style.width).toBe('511px'));
+      expect(container.querySelector('[inert]')).toBeNull();
+      expect(hidden).not.toHaveBeenCalled();
+      expect(action.mock.calls.every(([{ row }]) => row.id === '0')).toBe(true);
+      expect(width.mock.calls.length).toBeLessThan(30);
+      expect(screen.queryByText('Badge on another page')).toBeNull();
+      act(() => fireEvent.click(screen.getByLabelText('table.clearFilters')));
+      act(() => fireEvent.click(screen.getByText('buttons.next')));
+      expect(screen.getByText('N5')).toBeInTheDocument();
+      expect(col?.style.width).toBe('511px');
+      expect(col?.closest('table')).toHaveClass('w-max', 'min-w-full');
+      rerender(
+        <StandardTable title="Sample" data={sampleRows} columns={columns} totalCount={9000} />,
+      );
+      expect(col?.style.width).not.toBe('511px');
+      expect(screen.getByText('Alice')).toBeInTheDocument();
+      expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      expect(container.querySelector('[inert]')).toBeNull();
+    } finally {
+      width.mockRestore();
+    }
+  });
+
+  test('AutoFit cancels pending measurements on replacement and does not grant export access', async () => {
+    const rows = Array.from({ length: 2000 }, (_, i) => ({
+      id: String(i),
+      name: 'Large ' + i,
+      age: i,
+    }));
+    const { container, rerender } = renderWithoutActions(
+      <StandardTable title="Limited" data={rows} columns={sampleColumns} />,
+    );
+    const toggle = screen.getByLabelText('table.autoFitColumns');
+    act(() => fireEvent.click(toggle));
+    expect(container.querySelector('fieldset[inert]')).toBeDisabled();
+    rerender(
+      <StandardTable title="Limited" data={sampleRows} columns={sampleColumns} totalCount={2000} />,
+    );
+    await act(async () => {
+      await settleComponentTasks();
+    });
+    expect(container.querySelector('[inert]')).toBeNull();
+    expect(screen.queryByLabelText('table.exportToCsv')).toBeNull();
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Alice')).toBeInTheDocument();
+    rerender(<StandardTable title="Limited" data={[]} columns={sampleColumns} />);
+    expect(screen.getByText('table.noResults')).toBeInTheDocument();
+    expect(container.querySelector('[inert]')).toBeNull();
+  });
+
+  test('AutoFit follows a saved layout, reorders with the keyboard and exits on reset', async () => {
+    localStorage.setItem(
+      'praetor_table_customviews_people',
+      JSON.stringify([
+        {
+          id: 'v',
+          name: 'Ages',
+          hiddenColIds: ['name'],
+          columnOrder: ['age', 'name'],
+          sortState: null,
+          filterState: {},
+        },
+      ]),
+    );
+    localStorage.setItem('praetor_table_activeview_people', 'v');
+    render(<StandardTable<Row> title="People" data={sampleRows} columns={sampleColumns} />);
+    const toggle = screen.getByLabelText('table.autoFitColumns');
+    act(() => fireEvent.click(toggle));
+    expect(getRenderedColumnIds()).toEqual(['age']);
+    const user = await openColumnSettings();
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Name' }));
+    await user.keyboard('{Escape}');
+    expect(getRenderedColumnIds()).toEqual(['age', 'name']);
+    const handle = screen.getByLabelText('table.reorderColumnHandle: Name');
+    act(() => fireEvent.keyDown(handle, { key: 'ArrowLeft' }));
+    expect(getRenderedColumnIds()).toEqual(['name', 'age']);
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await openColumnSettings();
+    await user.click(screen.getByText('table.resetColumns'));
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(getRenderedColumnIds()).toEqual(['name', 'age']);
+  });
+
   test('font size buttons disable at min and max', () => {
     render(<StandardTable<Row> title="Fonts" data={sampleRows} columns={sampleColumns} />);
     const decrease = screen.getByLabelText('table.decreaseFont');

@@ -33,6 +33,7 @@ import {
   Funnel,
   GripVertical,
   Lightbulb,
+  MoveHorizontal,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -91,6 +92,7 @@ import { Input } from '../ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
 import { Textarea } from '../ui/textarea';
+import AutoFitMeasure, { type AutoFitSample } from './AutoFitMeasure';
 import {
   type CustomView,
   computeViewApplication,
@@ -414,6 +416,7 @@ const StandardTableToolbarButton = ({
   onClick,
   disabled = false,
   active = false,
+  pressed,
   buttonRef,
   tooltipDisabled = false,
   text,
@@ -424,6 +427,7 @@ const StandardTableToolbarButton = ({
   onClick: () => void;
   disabled?: boolean;
   active?: boolean;
+  pressed?: boolean;
   buttonRef?: Ref<HTMLButtonElement>;
   tooltipDisabled?: boolean;
   text?: string;
@@ -435,9 +439,10 @@ const StandardTableToolbarButton = ({
           type="button"
           ref={buttonRef}
           aria-label={label}
-          variant={active ? 'secondary' : 'outline'}
+          aria-pressed={pressed}
+          variant={active || pressed ? 'secondary' : 'outline'}
           size="sm"
-          className={TABLE_CONTROL_BUTTON_CLASSNAME}
+          className={`${TABLE_CONTROL_BUTTON_CLASSNAME} aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary`}
           onClick={(e) => {
             e.stopPropagation();
             onClick();
@@ -712,17 +717,15 @@ const tableViewReducer = (state: TableViewState, action: TableViewAction): Table
   }
 };
 
+type ColumnValue<T> = T[keyof T] | string | number | boolean | null | undefined;
+
 export type Column<T> = {
   header: string;
   /** Minimum rendered column width, including the table cell's horizontal padding. */
   minWidth?: number;
   accessorKey?: keyof T;
   accessorFn?: (row: T) => string | number | boolean | null | undefined;
-  cell?: (info: {
-    getValue: () => T[keyof T] | string | number | boolean | null | undefined;
-    row: T;
-    value: T[keyof T] | string | number | boolean | null | undefined;
-  }) => ReactNode;
+  cell?: (info: { getValue: () => ColumnValue<T>; row: T; value: ColumnValue<T> }) => ReactNode;
   id?: string; // Unique ID for the column, required if accessorKey is missing
   className?: string;
   headerClassName?: string;
@@ -732,7 +735,7 @@ export type Column<T> = {
   filterParents?: readonly string[];
   /** Persist stable keys when filter labels can be renamed. CSV uses the label. */
   filterKeys?: ReadonlyMap<string, string>;
-  filterFormat?: (value: T[keyof T] | string | number | boolean | null | undefined) => string;
+  filterFormat?: (value: ColumnValue<T>) => string;
   align?: 'left' | 'center' | 'right';
   hidden?: boolean;
   /** Starts hidden in the default layout and can be shown from the column menu. */
@@ -754,6 +757,9 @@ export type Column<T> = {
   inlineActions?: boolean;
   onCellDoubleClick?: (row: T) => void; // Cell-level double click handler
 };
+
+const renderColumnValue = <T,>(col: Column<T>, row: T, value: ColumnValue<T>) =>
+  col.cell ? col.cell({ getValue: () => value, row, value }) : (value as ReactNode);
 
 const getColumnId = <T,>(col: Column<T>) =>
   col.id || (col.accessorKey ? String(col.accessorKey) : undefined) || col.header;
@@ -947,6 +953,7 @@ type StandardTableUiState = {
   openContextMenuRowId: string | null;
   rowsPerPageOverride: { key: string; value: TablePageSize } | null;
   fontSize: FontSize;
+  autoFit: boolean;
   columnSizing: ColumnSizingState;
   customViews: CustomView[];
   serverViewMeta: Map<string, ServerViewMeta>;
@@ -993,6 +1000,7 @@ const createInitialStandardTableUiState = ({
   openContextMenuRowId: null,
   rowsPerPageOverride: null,
   fontSize: readInitialFontSize(title),
+  autoFit: false,
   columnSizing: readInitialColumnSizing(title),
   customViews: readInitialCustomViews(title, isServerBacked),
   serverViewMeta: new Map(),
@@ -1247,6 +1255,7 @@ const useStandardTableController = <T extends object>({
     openContextMenuRowId,
     rowsPerPageOverride,
     fontSize,
+    autoFit,
     columnSizing,
     customViews,
     serverViewMeta,
@@ -1942,13 +1951,10 @@ const useStandardTableController = <T extends object>({
 
   // Empty raw values collapse to a single sentinel so the filter list shows
   // one "N/A" entry instead of "", "null", "undefined" duplicates.
-  const formatForFilter = useCallback(
-    (rawVal: T[keyof T] | string | number | boolean | null | undefined, col: Column<T>): string => {
-      if (rawVal === null || rawVal === undefined || rawVal === '') return '';
-      return col.filterFormat ? col.filterFormat(rawVal) : String(rawVal);
-    },
-    [],
-  );
+  const formatForFilter = useCallback((rawVal: ColumnValue<T>, col: Column<T>): string => {
+    if (rawVal === null || rawVal === undefined || rawVal === '') return '';
+    return col.filterFormat ? col.filterFormat(rawVal) : String(rawVal);
+  }, []);
 
   const colsById = useMemo(() => {
     const m = new Map<string, Column<T>>();
@@ -2020,16 +2026,8 @@ const useStandardTableController = <T extends object>({
           header: col.header,
           cell: (info) => {
             const row = info.row.original;
-            const value = info.getValue() as
-              | T[keyof T]
-              | string
-              | number
-              | boolean
-              | null
-              | undefined;
-            return col.cell
-              ? col.cell({ getValue: () => value, row, value })
-              : (value as ReactNode);
+            const value = info.getValue() as ColumnValue<T>;
+            return renderColumnValue(col, row, value);
           },
           size: Math.max(clampedColumnSizing[colId] ?? defaultSize, minSize),
           minSize,
@@ -2301,9 +2299,11 @@ const useStandardTableController = <T extends object>({
     },
   });
 
-  const visibleColumns = table
-    .getVisibleLeafColumns()
-    .flatMap((column) => colsById.get(column.id) ?? []);
+  const visibleLeaves = table.getVisibleLeafColumns();
+  const visibleColumns = useMemo(
+    () => visibleLeaves.flatMap((column) => colsById.get(column.id) ?? []),
+    [visibleLeaves, colsById],
+  );
   const { processedRows, paginatedRows, totalItems, totalPages } = getTablePagination(
     table,
     shouldRenderTable,
@@ -2345,7 +2345,12 @@ const useStandardTableController = <T extends object>({
     const m = new Map<string, string[]>();
     if (!shouldRenderTable || !data || !columns) return m;
     for (const col of columns) {
-      if (col.disableFiltering || col.filterParents?.length) continue;
+      if (
+        columnVisibility[getColId(col)] === false ||
+        col.disableFiltering ||
+        col.filterParents?.length
+      )
+        continue;
       const values = new Set<string>();
       for (const row of data) {
         values.add(formatForFilter(getValue(row, col), col));
@@ -2353,12 +2358,13 @@ const useStandardTableController = <T extends object>({
       m.set(getColId(col), Array.from(values).sort());
     }
     return m;
-  }, [shouldRenderTable, data, columns, getValue, formatForFilter, getColId]);
+  }, [shouldRenderTable, data, columns, columnVisibility, getValue, formatForFilter, getColId]);
 
   const dependentFilterOptions = useMemo(() => {
     const options = new Map<string, string[]>();
     if (!shouldRenderTable) return options;
     for (const col of filterDependents) {
+      if (columnVisibility[getColId(col)] === false) continue;
       const values = new Set(
         rowsMatchingParents(col, filterState).map((row) =>
           formatForFilter(getValue(row, col), col),
@@ -2369,6 +2375,7 @@ const useStandardTableController = <T extends object>({
     return options;
   }, [
     shouldRenderTable,
+    columnVisibility,
     filterDependents,
     filterState,
     rowsMatchingParents,
@@ -2630,6 +2637,7 @@ const useStandardTableController = <T extends object>({
   }, []);
 
   const resetColumnVisibility = () => {
+    setTableUiField('autoFit', false);
     table.setColumnVisibility(
       Object.fromEntries(getDefaultHiddenColumnIds(columns).map((id) => [id, false])),
     );
@@ -3008,6 +3016,10 @@ const useStandardTableController = <T extends object>({
     showSaveColumnLayoutTip,
     isViewCreationDisabled,
     stepFontSize,
+    autoFit,
+    toggleAutoFit: () => setTableUiField('autoFit', (active) => !active),
+    visibleColumns,
+    getValue,
     fontSize,
     gearOpen,
     handleGearOpenChange,
@@ -3111,7 +3123,7 @@ const StandardTableLayout = <T extends object>({
 }: {
   controller: StandardTableController<T>;
 }) => (
-  <div className={`w-full space-y-3 ${controller.containerClassName ?? ''}`.trim()}>
+  <div className={`w-full min-w-0 space-y-3 ${controller.containerClassName ?? ''}`.trim()}>
     <StandardTableHeader controller={controller} />
     <StandardTableShell controller={controller} />
     <StandardTableFooter controller={controller} />
@@ -3198,6 +3210,12 @@ const StandardTableToolbar = <T extends object>({
           text={t('table.export')}
         />
       )}
+      <StandardTableToolbarButton
+        label={t('table.autoFitColumns')}
+        icon={<MoveHorizontal className="size-3.5" aria-hidden="true" />}
+        pressed={controller.autoFit}
+        onClick={controller.toggleAutoFit}
+      />
       <StandardTableToolbarButton
         label={t('table.decreaseFont')}
         icon={<ZoomOut className="size-3.5" aria-hidden="true" />}
@@ -3723,7 +3741,7 @@ const StandardTableShell = <T extends object>({
   return (
     <div
       ref={tableContainerRef}
-      className={`rounded-lg border border-border bg-background shadow-sm ${
+      className={`rounded-lg border border-border bg-background shadow-sm ${controller.autoFit ? '[contain:inline-size] overflow-x-auto' : ''} ${
         tableContainerClassName ?? 'overflow-x-auto'
       }`}
     >
@@ -3741,31 +3759,70 @@ const StandardTableGrid = <T extends object>({
 }: {
   controller: StandardTableController<T>;
 }) => {
-  const { fixedTableWidth, tableStretches } = controller;
+  const {
+    autoFit,
+    fixedTableWidth,
+    tableStretches,
+    data,
+    visibleColumns,
+    paginatedRows,
+    getValue,
+    fontSize,
+    fontSizeClass,
+  } = controller;
+  // Native table layout measures the real headers and current page. Only sample
+  // if there are additional local rows, including those excluded by a filter.
+  const needsSamples = autoFit && data && data.length > paginatedRows.length;
+  const sample = useMemo<AutoFitSample<T> | null>(() => {
+    if (!needsSamples || !data) return null;
+    const columns = visibleColumns.flatMap((col, index) => {
+      if (isTableActionColumn(col)) return [];
+      const { paddingClass } = getCellLayout(col, index, visibleColumns.length);
+      return [
+        {
+          id: getColumnId(col),
+          className: `${paddingClass} standard-table-value-cell font-normal ${col.className ?? ''}`,
+          render: (row: T) => renderColumnValue(col, row, getValue(row, col)),
+        },
+      ];
+    });
+    return columns.length ? { data, columns, fontSize, fontSizeClass } : null;
+  }, [needsSamples, data, visibleColumns, getValue, fontSize, fontSizeClass]);
+  const [measured, setMeasured] = useState<{
+    sample: AutoFitSample<T>;
+    widths: Map<string, number>;
+  } | null>(null);
+  if (measured && measured.sample !== sample) setMeasured(null);
 
   return (
-    <Table
-      className="table-fixed text-left"
-      style={
-        fixedTableWidth
-          ? {
-              width: tableStretches ? '100%' : `${fixedTableWidth}px`,
-              minWidth: tableStretches ? `${fixedTableWidth}px` : undefined,
-            }
-          : undefined
-      }
-    >
-      <StandardTableColGroup controller={controller} />
-      <StandardTableHeaderRows controller={controller} />
-      <StandardTableBodyRows controller={controller} />
-    </Table>
+    <>
+      <Table
+        className={autoFit ? 'table-auto w-max min-w-full text-left' : 'table-fixed text-left'}
+        data-auto-fit={autoFit || undefined}
+        style={
+          !autoFit && fixedTableWidth
+            ? {
+                width: tableStretches ? '100%' : `${fixedTableWidth}px`,
+                minWidth: tableStretches ? `${fixedTableWidth}px` : undefined,
+              }
+            : undefined
+        }
+      >
+        <StandardTableColGroup controller={controller} widths={measured?.widths} />
+        <StandardTableHeaderRows controller={controller} />
+        <StandardTableBodyRows controller={controller} />
+      </Table>
+      {sample && !measured && <AutoFitMeasure sample={sample} onMeasured={setMeasured} />}
+    </>
   );
 };
 
 const StandardTableColGroup = <T extends object>({
   controller,
+  widths,
 }: {
   controller: StandardTableController<T>;
+  widths?: Map<string, number>;
 }) => {
   const {
     table,
@@ -3779,7 +3836,10 @@ const StandardTableColGroup = <T extends object>({
     <colgroup>
       {table.getVisibleLeafColumns().map((column) => {
         const col = colsById.get(column.id);
-        const colWidth = column.getSize();
+        const colWidth =
+          controller.autoFit && col && !isRowActionColumn(col)
+            ? Math.max(widths?.get(column.id) ?? 0, col.minWidth ?? 1)
+            : column.getSize();
         const needsActionSpacer = shouldAnchorTrailingActionColumn && col && isRowActionColumn(col);
         return (
           <Fragment key={column.id}>
@@ -3894,7 +3954,11 @@ const StandardTableHeaderCell = <T extends object>({
         />
       )}
       <TableHead
-        style={{ width: colWidth, minWidth: minColumnWidth }}
+        style={
+          controller.autoFit && !isActionColumn
+            ? undefined
+            : { width: colWidth, minWidth: minColumnWidth }
+        }
         aria-label={isActionColumn ? col.header : undefined}
         data-column-drop-position={dropPosition ?? undefined}
         onDragOver={(event) => {
@@ -3952,15 +4016,17 @@ const StandardTableHeaderCell = <T extends object>({
             onResetPage={resetFilterPage}
           />
         )}
-        <ColumnResizeHandle
-          header={header}
-          colId={colId}
-          colIdx={colIdx}
-          headerCount={headerCount}
-          shouldAnchorTrailingActionColumn={shouldAnchorTrailingActionColumn}
-          isActionColumn={isActionColumn}
-          hasTrailingSpacer={hasTrailingSpacer}
-        />
+        {!controller.autoFit && (
+          <ColumnResizeHandle
+            header={header}
+            colId={colId}
+            colIdx={colIdx}
+            headerCount={headerCount}
+            shouldAnchorTrailingActionColumn={shouldAnchorTrailingActionColumn}
+            isActionColumn={isActionColumn}
+            hasTrailingSpacer={hasTrailingSpacer}
+          />
+        )}
       </TableHead>
     </Fragment>
   );
@@ -4168,16 +4234,10 @@ const StandardTableDataRow = <T extends object>({
     return col ? isRowActionColumn(col) : false;
   });
   const rowActionColumn = rowActionCell ? colsById.get(rowActionCell.column.id) : undefined;
-  const rowActionValue = rowActionCell?.getValue() as
-    | T[keyof T]
-    | string
-    | number
-    | boolean
-    | null
-    | undefined;
+  const rowActionValue = rowActionCell?.getValue() as ColumnValue<T>;
   const rowActionContent = rowActionCell
     ? rowActionColumn?.cell
-      ? rowActionColumn.cell({ getValue: () => rowActionValue, row, value: rowActionValue })
+      ? renderColumnValue(rowActionColumn, row, rowActionValue)
       : flexRender(rowActionCell.column.columnDef.cell, rowActionCell.getContext())
     : null;
   const hasRowActions = !rowActionColumn?.inlineActions && hasActionMenuItems(rowActionContent);
@@ -4339,14 +4399,15 @@ const StandardTableDataCell = <T extends object>({
   const { isActionColumn, isStickyRightColumn, paddingClass, alignClass, stickyBorderClass } =
     getCellLayout(col, colIdx, visibleCellCount);
   const usesActionMenu = isActionColumn && !col.inlineActions;
+  const valueClass = controller.autoFit ? '' : 'max-w-0 overflow-hidden text-ellipsis';
   const minColumnWidth = getColumnMinWidth(col);
   const colWidth = Math.max(cell.column.getSize(), minColumnWidth);
-  const rawValue = cell.getValue() as T[keyof T] | string | number | boolean | null | undefined;
+  const rawValue = cell.getValue() as ColumnValue<T>;
   const cellContent =
     isActionColumn && cell.id === rowActionCellId
       ? rowActionContent
       : col.cell
-        ? col.cell({ getValue: () => rawValue, row, value: rawValue })
+        ? renderColumnValue(col, row, rawValue)
         : flexRender(cell.column.columnDef.cell, cell.getContext());
 
   return (
@@ -4364,14 +4425,16 @@ const StandardTableDataCell = <T extends object>({
           e.stopPropagation();
           col.onCellDoubleClick?.(row);
         }}
-        style={{ width: colWidth, minWidth: minColumnWidth }}
+        style={
+          controller.autoFit && !isActionColumn
+            ? undefined
+            : { width: colWidth, minWidth: minColumnWidth }
+        }
         className={`${paddingClass} py-2 whitespace-nowrap ${
-          !isActionColumn
-            ? 'standard-table-value-cell max-w-0 overflow-hidden text-ellipsis font-normal'
-            : ''
+          isActionColumn ? '' : `standard-table-value-cell font-normal ${valueClass}`
         } ${
           usesActionMenu
-            ? 'w-auto text-center'
+            ? `w-auto text-center ${controller.autoFit ? 'px-2!' : ''}`
             : isStickyRightColumn
               ? 'w-auto text-right'
               : `align-middle ${alignClass}`

@@ -503,6 +503,36 @@ tr[data-standard-table-font-size] [data-slot="button"][data-size="icon-sm"] {
   text-transform: none !important;
 }
 
+/* Keep nested labels and chip groups on one line in the intrinsic layout. */
+table[data-auto-fit] .standard-table-value-cell,
+table[data-auto-fit]
+  .standard-table-value-cell
+  :is(
+    .truncate,
+    .text-ellipsis,
+    [class*="line-clamp-"],
+    [class*="max-w-"],
+    [class*="whitespace-"],
+    [style*="max-width"],
+    [style*="ellipsis"],
+    .flex-wrap
+  ) {
+  max-width: none !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  white-space: nowrap !important;
+  flex-wrap: nowrap !important;
+  -webkit-line-clamp: unset !important;
+}
+
+/* A full-width text input otherwise contributes only its default character count. */
+table[data-auto-fit]
+  .standard-table-value-cell
+  input.w-full:is(:not([type]), [type="text"], [type="email"], [type="tel"], [type="url"]) {
+  field-sizing: content;
+  min-width: max-content;
+}
+
 .standard-table-value-cell i {
   display: none !important;
 }
