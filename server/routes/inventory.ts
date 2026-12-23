@@ -6,6 +6,7 @@ import {
   PLACEMENTS,
 } from '../db/schema/inventory.ts';
 import { RESALE_BILLING_FREQUENCIES } from '../db/schema/resales.ts';
+import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as inventoryRepo from '../repositories/inventoryRepo.ts';
 import { standardRateLimitedErrorResponses } from '../schemas/common.ts';
@@ -272,7 +273,7 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
   fastify.delete<{ Params: { id: string }; Body: { scope: AssetScope; version: number } }>(
     '/options/:id',
     {
-      onRequest: [requirePermission(viewAssets, 'inventory.catalog.update')],
+      onRequest: [requirePermission(viewAssets, 'inventory.assets.remove_type')],
       schema: {
         tags,
         params,
@@ -315,6 +316,7 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
   fastify.get<{ Params: { id: string } }>(
     '/assets/:id/history',
     {
+      preHandler: requireAction('inventory.assets.history'),
       onRequest: [requirePermission(viewAssets)],
       schema: {
         tags,
@@ -422,7 +424,16 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
     fastify.route<Route<OptionInput>>({
       method,
       url: '/options' + suffix,
-      onRequest: [requirePermission(viewAssets, 'inventory.catalog.update')],
+      onRequest: [requirePermission(viewAssets)],
+      preHandler: async (request, reply) => {
+        const permission =
+          request.body.kind === 'type'
+            ? editing
+              ? 'inventory.assets.edit_type'
+              : 'inventory.assets.add_type'
+            : 'inventory.catalog.update';
+        return requireAction(permission)(request, reply);
+      },
       schema: {
         ...schema(
           'asset type, user flag or transfer recipient',
@@ -503,7 +514,9 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
   fastify.put<{ Params: { userId: string; flagId: string }; Body: { enabled: boolean } }>(
     '/people/:userId/flags/:flagId',
     {
-      onRequest: [requirePermission(viewAssets, 'inventory.assets.update')],
+      onRequest: [
+        requirePermission(viewAssets, 'inventory.assets.update', 'inventory.assets.flags'),
+      ],
       schema: {
         tags,
         summary: 'Toggle an active flag for a visible account',

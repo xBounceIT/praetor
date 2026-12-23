@@ -19,6 +19,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { usePageTab } from '@/contexts/PageHeaderOutletContext';
 import type { CreateResaleBody, UpsertResaleActivityBody } from '@/services/api/resales';
+import { canEditEconomics } from '../../server/utils/actionCatalog';
 import type {
   Resale,
   ResaleActivity,
@@ -28,7 +29,7 @@ import type {
 } from '../../types';
 import { formatDateOnlyForLocale } from '../../utils/date';
 import { formatDecimal } from '../../utils/numbers';
-import { buildPermission, hasPermission } from '../../utils/permissions';
+import { buildPermission, hasPermission, hasViewAccess } from '../../utils/permissions';
 import DateField from '../shared/DateField';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import HeaderAddButton from '../shared/HeaderAddButton';
@@ -257,8 +258,12 @@ const useResalesController = ({
   onDeleteCategory,
 }: ResalesViewProps) => {
   const { t, i18n } = useTranslation(['projects', 'common']);
-  const canCreate = hasPermission(permissions, buildPermission('projects.resales', 'create'));
-  const canUpdate = hasPermission(permissions, buildPermission('projects.resales', 'update'));
+  const canCreate =
+    canEditEconomics(permissions) &&
+    hasPermission(permissions, buildPermission('projects.resales', 'create'));
+  const canUpdate =
+    canEditEconomics(permissions) &&
+    hasPermission(permissions, buildPermission('projects.resales', 'update'));
   const canDelete = hasPermission(permissions, buildPermission('projects.resales', 'delete'));
 
   const [uiState, dispatchUiState] = useReducer(resalesUiReducer, undefined, createResalesUiState);
@@ -1151,7 +1156,9 @@ type ResalesController = ReturnType<typeof useResalesController>;
 const ResalesView: React.FC<ResalesViewProps> = (props) => {
   const controller = useResalesController(props);
   usePageTab(controller.t(`resales.tabs.${controller.selectedTab}`));
-  return <ResalesLayout controller={controller} />;
+  return hasViewAccess(props.permissions, 'projects/resales') ? (
+    <ResalesLayout controller={controller} />
+  ) : null;
 };
 
 const ResalesLayout: React.FC<{ controller: ResalesController }> = ({ controller }) => (

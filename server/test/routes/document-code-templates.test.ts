@@ -116,6 +116,9 @@ beforeEach(async () => {
   findAuthUserByIdMock.mockResolvedValue(HAPPY_USER);
   userHasRoleMock.mockResolvedValue(true);
   getRolePermissionsMock.mockResolvedValue([
+    'administration.general.brand',
+    'administration.general.codes',
+    'administration.general.validate',
     'administration.general.view',
     'administration.general.update',
   ]);
@@ -159,7 +162,12 @@ describe('GET /api/document-code-templates', () => {
   });
 
   test('403 without administration.general.view', async () => {
-    getRolePermissionsMock.mockResolvedValue(['administration.general.update']);
+    getRolePermissionsMock.mockResolvedValue([
+      'administration.general.brand',
+      'administration.general.codes',
+      'administration.general.validate',
+      'administration.general.update',
+    ]);
 
     const res = await testApp.inject({
       method: 'GET',
@@ -201,7 +209,13 @@ describe('GET /api/document-code-templates/preview', () => {
   });
 
   test('200 allows users with the requested module create permission', async () => {
-    getRolePermissionsMock.mockResolvedValue(['sales.client_quotes.create']);
+    getRolePermissionsMock.mockResolvedValue([
+      'sales.client_quotes.channels',
+      'sales.client_quotes.accept',
+      'sales.client_quotes.deny',
+      'sales.client_quotes.transition',
+      'sales.client_quotes.create',
+    ]);
 
     const res = await testApp.inject({
       method: 'GET',
@@ -219,7 +233,12 @@ describe('GET /api/document-code-templates/preview', () => {
   });
 
   test('403 without administration.general.view or module create permission', async () => {
-    getRolePermissionsMock.mockResolvedValue(['administration.general.update']);
+    getRolePermissionsMock.mockResolvedValue([
+      'administration.general.brand',
+      'administration.general.codes',
+      'administration.general.validate',
+      'administration.general.update',
+    ]);
 
     const res = await testApp.inject({
       method: 'GET',

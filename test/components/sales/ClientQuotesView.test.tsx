@@ -7,7 +7,13 @@ import { addMonthsToDateOnly, getLocalDateString } from '../../../utils/date';
 import { installI18nMock } from '../../helpers/i18n';
 import { LineDeleteConfirmStub } from '../../helpers/lineItemDeleteConfirm';
 import { reactTest as test } from '../../helpers/reactTest';
-import { render } from '../../helpers/render';
+import { renderWithActions } from '../../helpers/render';
+const render = renderWithActions(
+  'sales.client_quotes.deny',
+  'sales.client_quotes.history',
+  'sales.client_quotes.restore',
+  'sales.client_quotes.transition',
+);
 import { openRowDeleteButton, rowDeleteButtons } from '../../helpers/rowDeleteButtons';
 import { toastMock } from '../../helpers/toastMock';
 import {
@@ -407,6 +413,7 @@ describe('<ClientQuotesView />', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'sales:clientQuotes.updateQuote' }));
     await waitFor(() => expect(onUpdateQuote).toHaveBeenCalledTimes(1));
     expect(onUpdateQuote.mock.calls[0][1].items?.[0].discount).toBe(10);
+    expect(onUpdateQuote.mock.calls[0][1]).not.toHaveProperty('status');
   });
 
   test('submits a blank duration without persisting an empty years unit', async () => {

@@ -19,7 +19,7 @@ Nelle schede di clienti e fornitori puoi aggiungere più contatti, ciascuno con 
 
 Ogni cliente ha una sola **Classificazione**. I clienti esistenti, le nuove schede e le importazioni da Excel partono da **Lead**. Puoi cambiare la scelta nella scheda del cliente o scegliere un valore per riga nella creazione multipla. Filtra la colonna **Classificazione** per vedere i clienti di un gruppo. Il CSV riporta i nomi delle classificazioni e rispetta filtri e colonne visibili.
 
-Con i permessi di lettura e modifica dei clienti, apri **Configurazione → Classificazione** accanto a **Aggiungi Nuovo Cliente**. Cerca un valore o premi **Aggiungi**, digita il nome nella nuova riga e premi **Salva**. Una rinomina aggiorna il nome per tutti i clienti associati. La voce predefinita resta protetta anche se la rinomini. Prima di confermare l’eliminazione di un’altra voce, riassegna tutti i clienti che la usano, compresi quelli disabilitati.
+Per assegnare una classificazione in creazione, importazione o modifica serve `crm.clients.classify`. Senza il permesso i nuovi clienti ricevono la voce predefinita e le assegnazioni esistenti restano invariate. Con lettura e modifica clienti e almeno una delle azioni di aggiunta, rinomina o eliminazione delle classificazioni, apri **Configurazione → Classificazione** accanto a **Aggiungi Nuovo Cliente**. Cerca un valore o premi **Aggiungi**, digita il nome nella nuova riga e premi **Salva**. Una rinomina aggiorna il nome per tutti i clienti associati. La voce predefinita resta protetta anche se la rinomini. Prima di confermare l’eliminazione di un’altra voce, riassegna tutti i clienti che la usano, compresi quelli disabilitati.
 
 ### Creare più clienti e fornitori
 
@@ -52,6 +52,8 @@ Nel modulo di creazione o modifica di un prodotto, il pulsante **Gestisci** sopr
 Aggiorna il listino quando cambiano costi, margini o condizioni di vendita, così i nuovi documenti partono da dati affidabili.
 
 ## Commesse e attività
+
+**Dati economici** permette di vedere ricavi e margini di commesse e attività già accessibili. È disattivato per User. Per modificare gli importi occorrono anche l’azione economica di modifica e il permesso di scrittura sulla risorsa. Costi e indicatori legati al budget richiedono inoltre il permesso sui costi dei report.
 
 Le commesse collegano clienti, attività e registrazioni di tempo. Il modulo resta **Progetti**, ma le pagine operative sono **Commesse** e **Rivendite**. Dentro **Commesse**, usa le tab **Commesse** e **Attività** per passare dall'archivio commesse alla gestione attività; l'archivio mostra anche data inizio e data fine di ogni commessa. Quando il tuo ruolo consente la creazione, il pulsante per aggiungere una commessa o un'attività compare a destra sulla stessa riga delle tab.
 

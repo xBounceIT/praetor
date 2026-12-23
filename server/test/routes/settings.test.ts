@@ -183,7 +183,14 @@ beforeEach(async () => {
       ),
     ),
   );
-  getRolePermissionsMock.mockResolvedValue([]);
+  getRolePermissionsMock.mockResolvedValue([
+    'settings.update',
+    'access.mcp.view',
+    'access.mcp.write',
+    'access.mcp.issue',
+    'access.mcp.bulk',
+    'access.personal.renew',
+  ]);
   listMcpTokensForUserMock.mockResolvedValue([]);
   generateRawMcpTokenMock.mockReturnValue('praetor_mcp_raw');
   createMcpTokenForUserMock.mockResolvedValue({

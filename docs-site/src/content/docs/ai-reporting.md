@@ -5,6 +5,8 @@ sidebar:
   order: 6
 ---
 
+La cronologia è personale e separata per ruolo e permessi di lettura. Se cambiano i permessi, alcune conversazioni possono essere nascoste. Le conversazioni precedenti a questo aggiornamento richiedono anche accesso ai dettagli delle commesse, ai dati economici e ai costi dei report.
+
 ## Disponibilità
 
 Il modulo AI reporting è visibile solo se abilitato dall'amministrazione e se il tuo ruolo ha il permesso di accesso.

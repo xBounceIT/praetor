@@ -7,11 +7,12 @@ import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useBillingFrequencyOptions, useBillingTypeOptions } from '../../hooks/useBillingOptions';
+import { canEditEconomics, canReadEconomics } from '../../server/utils/actionCatalog';
 import { tasksApi } from '../../services/api/tasks';
 import type { BillingFrequency, Client, Project, ProjectTask, Role, User } from '../../types';
 import { formatInsertDate } from '../../utils/date';
 import { formatNumber } from '../../utils/numbers';
-import { hasScopedActionPermission } from '../../utils/permissions';
+import { canEditTaskAssignments, hasScopedActionPermission } from '../../utils/permissions';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import HeaderAddButton from '../shared/HeaderAddButton';
 import { optionalTextColumn } from '../shared/optionalTextColumn';
@@ -584,11 +585,7 @@ const TasksView: React.FC<TasksViewProps> = ({
   const canCreateTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'create');
   const canUpdateTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'update');
   const canDeleteTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'delete');
-  const canManageAssignments = hasScopedActionPermission(
-    permissions,
-    'projects.assignments',
-    'update',
-  );
+  const canManageAssignments = canEditTaskAssignments(permissions);
   const canViewAssignments =
     canManageAssignments ||
     canUpdateTasks ||
@@ -761,7 +758,9 @@ const TasksView: React.FC<TasksViewProps> = ({
         onClose={closeAssignments}
         users={assignableUsers}
         roles={roles}
-        loadAssignedUserIds={(signal) => tasksApi.getUsers(managingTaskId as string, signal)}
+        loadAssignedUserIds={(signal) =>
+          tasksApi.getEditableUsers(managingTaskId as string, signal)
+        }
         saveAssignedUserIds={(ids) => tasksApi.updateUsers(managingTaskId as string, ids)}
         entityLabel={t('common:labels.task')}
         entityName={managingTask?.name || ''}
@@ -778,6 +777,8 @@ const TasksView: React.FC<TasksViewProps> = ({
         currency={currency}
         permissions={{
           canCreate: canCreateTasks,
+          canEditRevenue: canEditEconomics(permissions),
+          canReadRevenue: canReadEconomics(permissions),
           canUpdate: canUpdateTasks,
           canDelete: canDeleteTasks,
         }}
@@ -809,7 +810,11 @@ const TasksView: React.FC<TasksViewProps> = ({
         title={t('tasks.tasksDirectory')}
         viewKey="tasks.list"
         data={tasks}
-        columns={columns}
+        columns={
+          canReadEconomics(permissions)
+            ? columns
+            : columns.filter((col) => col.id !== 'revenue' && col.id !== 'totalRevenue')
+        }
         defaultRowsPerPage={5}
         onRowClick={canUpdateTasks || canViewAssignments ? openEditModal : undefined}
         rowClassName={(row) => {

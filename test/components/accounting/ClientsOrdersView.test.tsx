@@ -10,7 +10,13 @@ import type {
   SupplierSaleOrder,
 } from '../../../types';
 import { LineDeleteConfirmStub } from '../../helpers/lineItemDeleteConfirm';
-import { render } from '../../helpers/render';
+import { renderWithActions } from '../../helpers/render';
+const render = renderWithActions(
+  'accounting.clients_orders.accept',
+  'accounting.clients_orders.deny',
+  'accounting.clients_orders.history',
+  'accounting.clients_orders.restore',
+);
 import { openRowDeleteButton, rowDeleteButtons } from '../../helpers/rowDeleteButtons';
 import { expectSourceContainsAll, readComponentSource } from '../modalStylingTestUtils';
 
@@ -720,6 +726,7 @@ describe('<ClientsOrdersView /> draft-from-offer editability', () => {
     expect(onUpdate.mock.calls[0][0]).toBe('dm_so_02');
     const payload = onUpdate.mock.calls[0][1];
     expect(payload.linkedOfferId).toBe('off-1');
+    expect(payload).not.toHaveProperty('status');
     expect(payload.items).toHaveLength(1);
   });
 

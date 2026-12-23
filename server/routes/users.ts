@@ -9,6 +9,7 @@ import {
 } from '../auth/config.ts';
 import { isPendingOidcSubject, pendingOidcSubject } from '../auth/oidcBinding.ts';
 import { withDbTransaction } from '../db/drizzle.ts';
+import { requireAction } from '../middleware/actionGuard.ts';
 import {
   authenticateToken,
   requireAnyPermission,
@@ -872,7 +873,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['users'],
         summary: 'Create user',
         description:
-          'For app users send either role or both roleIds and primaryRoleId. The set must be non-empty, contain distinct existing roles and include the primary role. Assigning a set or a single role other than user requires an interactive session, administration.user_management.update and administration.user_management_all.view in addition to create permission. SSO also requires an interactive session and administration.authentication.update.',
+          'For app users send either role or both roleIds and primaryRoleId. The set must be non-empty, contain distinct existing roles and include the primary role. Assigning a set or a single role other than user requires an interactive session, administration.user_management.assign, administration.user_management.update and administration.user_management_all.view in addition to create permission. SSO also requires an interactive session, administration.user_management.sso and administration.authentication.update.',
         body: userCreateBodySchema,
         response: {
           201: userSchema,
@@ -1010,6 +1011,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         if (authProviderId !== undefined || authSubject !== undefined) {
           if (
             request.auth?.source !== 'session' ||
+            !hasPermission(request, 'administration.user_management.sso') ||
             !hasPermission(request, 'administration.authentication.update')
           ) {
             return reply
@@ -1047,6 +1049,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         if (
           (hasRoleSet || (role !== undefined && role.trim() !== 'user')) &&
           (request.auth?.source !== 'session' ||
+            !hasPermission(request, 'administration.user_management.assign') ||
             !hasPermission(request, 'administration.user_management.update') ||
             !hasPermission(request, 'administration.user_management_all.view'))
         ) {
@@ -1302,7 +1305,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['users'],
         summary: 'Update user',
         description:
-          'Role changes in this payload require an interactive session. Other updates follow their field-specific permissions and scope rules.',
+          'Role changes in this payload require an interactive session and both administration.user_management.update and administration.user_management.assign. Other updates follow their field-specific permissions and scope rules.',
         params: idParamSchema,
         body: userUpdateBodySchema,
         response: {
@@ -1540,6 +1543,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             details: { secondaryLabel: 'self_role_change_forbidden' },
           });
         }
+        if (
+          !hasPermission(request, 'administration.user_management.update') ||
+          !hasPermission(request, 'administration.user_management.assign')
+        )
+          return reply.code(403).send({ error: 'User role assignment permission required' });
         const roleResult = requireNonEmptyString(role, 'role');
         if (!roleResult.ok) return badRequest(reply, roleResult.message);
         roleValue = roleResult.value;
@@ -1752,6 +1760,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/:id/roles',
     {
+      preHandler: requireAction('administration.user_management.assign'),
       onRequest: [
         authenticateToken,
         requireSessionAuth,
@@ -1761,7 +1770,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['users'],
         summary: 'Update user roles',
         description:
-          'Requires an interactive session and user-management update permission. Callers without administration.user_management_all.view may update only users they manage through a shared work unit.',
+          'Requires an interactive session and both administration.user_management.update and administration.user_management.assign. Callers without administration.user_management_all.view may update only users they manage through a shared work unit.',
         params: idParamSchema,
         body: userRolesSchema,
         response: {
@@ -2017,6 +2026,22 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             details: { secondaryLabel: 'cannot_manage_user' },
           });
         }
+      }
+
+      // The HR editor can submit any combination of the three groups. A supplied
+      // empty array is a destructive replacement and needs the same grant as adding members.
+      if (
+        (projectIds !== undefined && !hasPermission(request, 'projects.assignments.projects')) ||
+        (taskIds !== undefined && !hasPermission(request, 'projects.assignments.tasks'))
+      ) {
+        return replyError(request, reply, {
+          statusCode: 403,
+          message: 'Assignment action required',
+          action: 'user.assignments_update.denied',
+          entityType: 'user',
+          entityId: idResult.value,
+          details: { secondaryLabel: 'assignment_action_missing' },
+        });
       }
 
       const clientIdsResult = optionalArrayOfStrings(clientIds, 'clientIds');

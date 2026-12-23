@@ -17,7 +17,11 @@ In **Amministrazione → Gestione Utenti**, apri le azioni della riga dell’ute
 
 Quando salvi l’assegnazione di un progetto, l’utente ottiene anche l’accesso al relativo cliente. Rimuovere il progetto può revocare l’accesso derivato. Le assegnazioni dirette a clienti e attività si modificano separatamente. Se un altro operatore salva prima una modifica alle stesse assegnazioni, scegli **Ricarica assegnazioni** e applica di nuovo le modifiche.
 
-Le righe di permesso con ambito **All** concedono accesso trasversale a tutti i record della stessa area, ad esempio tutti i clienti, fornitori, progetti, task, consuntivi o Competence Center. L'azione **View** abilita la vista e la consultazione su tutti i record; quando selezionate, anche **Create**, **Update** e **Delete** sono permessi reali e consentono scritture su record non assegnati. I permessi senza **All** mantengono l'ambito assegnato all'utente.
+In **Ruoli** scegli il ruolo in alto oppure premi **Crea**. Seleziona una sezione o cerca tra tutte le azioni. Ogni interruttore Sì/No controlla una sola azione. Salva o annulla prima di cambiare ruolo. Se manca un requisito, abilitalo separatamente. Le notifiche personali sono sempre disponibili. Il ruolo Admin è protetto.
+
+Un'azione su tutti i record vale anche per quelli non assegnati della stessa area. L’azione con ambito più ristretto indica quando l’accesso deriva dall’ambito esteso. I costi orari propri e altrui sono separati. Per approvare un’offerta, registrare un pagamento, ripristinare una versione, modificare assegnazioni o importare in blocco servono autorizzazioni specifiche.
+
+Nella sezione di accesso e condivisione puoi gestire viste salvate, esportazioni delle tabelle e token. Un token MCP completo richiede sia lettura sia scrittura. Ogni richiesta verifica il ruolo selezionato e l’ambito del token. Un token di sola lettura resta tale anche quando cambia il ruolo.
 
 I fornitori non hanno un confine di assegnazione per utente. Per questo la directory completa richiede `crm.suppliers_all.view` e le modifiche o eliminazioni globali richiedono rispettivamente `crm.suppliers_all.update` o `crm.suppliers_all.delete`. I permessi base dei fornitori e i permessi di visualizzazione di preventivi, ordini o fatture fornitore consentono soltanto di caricare il selettore con identificativo, nome e stato; contatti, dati fiscali, indirizzo, termini di pagamento e note restano nascosti.
 
@@ -67,11 +71,11 @@ L'eventuale autenticazione a più fattori per l'accesso SSO è gestita dal provi
 
 #### Aggiungere un utente
 
-In **Amministrazione → Gestione Utenti → Aggiungi Utente**, nel menu **Metodo di autenticazione** scegli **Locale** per impostare una password o **Single sign-on** per usare l’identità aziendale. Per SSO servono una sessione interattiva e i permessi `administration.user_management.create` e `administration.authentication.update`. Se sono configurati più provider, seleziona quello dell’utente.
+In **Amministrazione → Gestione Utenti → Aggiungi Utente**, nel menu **Metodo di autenticazione** scegli **Locale** per impostare una password o **Single sign-on** per usare l’identità aziendale. Per SSO servono una sessione interattiva e i permessi `administration.user_management.sso`, `administration.user_management.create` e `administration.authentication.update`. Se sono configurati più provider, seleziona quello dell’utente.
 
 Per entrambi i metodi spunta uno o più **Ruoli assegnati** e scegli il **Ruolo principale** tra quelli selezionati. Il principale è predefinito a ogni nuovo accesso. Per rimuoverlo scegli prima un altro ruolo principale. Utente e ruoli vengono salvati insieme.
 
-Per assegnare più ruoli in creazione servono la sessione browser, la visibilità del catalogo ruoli e i permessi `administration.user_management.create`, `administration.user_management.update` e `administration.user_management_all.view`. Un nuovo utente non appartiene ancora a un Competence Center condiviso. Con il solo permesso di creazione o un token API personale puoi assegnare unicamente il ruolo base `user`. Gli altri ruoli richiedono gli stessi permessi anche se assegnati singolarmente.
+Per assegnare più ruoli in creazione servono la sessione browser, la visibilità del catalogo ruoli e i permessi `administration.user_management.create`, `administration.user_management.assign`, `administration.user_management.update` e `administration.user_management_all.view`. Un nuovo utente non appartiene ancora a un Competence Center condiviso. Con il solo permesso di creazione o un token API personale puoi assegnare unicamente il ruolo base `user`. Gli altri ruoli richiedono gli stessi permessi anche se assegnati singolarmente.
 
 Con un provider OIDC abilitato al collegamento al primo accesso, inserisci nome, cognome, email di accesso verificata, nome utente esatto del provider e ruoli. Seleziona **Aggiungi**. L’utente deve accedere tramite quel provider. Praetor non crea una password locale e conserva i ruoli scelti dall’amministratore.
 

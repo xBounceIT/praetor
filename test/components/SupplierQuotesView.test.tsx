@@ -5,7 +5,8 @@ import type { Client, Product, Supplier, SupplierQuote } from '../../types';
 import { addMonthsToDateOnly, getLocalDateString } from '../../utils/date';
 import { installI18nMock } from '../helpers/i18n';
 import { reactTest as test } from '../helpers/reactTest';
-import { render } from '../helpers/render';
+import { renderWithActions } from '../helpers/render';
+const render = renderWithActions('sales.supplier_quotes.history', 'sales.supplier_quotes.restore');
 import {
   expectSourceContainsAll,
   expectSourceOmitsAll,

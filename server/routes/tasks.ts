@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { withDbTransaction } from '../db/drizzle.ts';
+import { guardProjectFields, requireAction } from '../middleware/actionGuard.ts';
 import {
   authenticateToken,
   requireAnyPermission,
@@ -31,6 +32,7 @@ import { getForeignKeyViolation } from '../utils/db-errors.ts';
 import { ForeignKeyError } from '../utils/http-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import { requestHasPermission as hasPermission, makeAccessChecker } from '../utils/permissions.ts';
+import { projectAmounts } from '../utils/projectEconomics.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { replyError } from '../utils/replyError.ts';
 import {
@@ -179,6 +181,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['tasks'],
         summary: 'List tasks',
+        description:
+          'Revenue and totalRevenue are omitted without projects.economics.view, including for MCP callers.',
         response: {
           200: { type: 'array', items: taskSchema },
           ...standardRateLimitedErrorResponses,
@@ -188,7 +192,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       if (!assertAuthenticated(request, reply)) return;
       const canViewAll = hasPermission(request, 'projects.tasks_all.view');
-      return canViewAll ? tasksRepo.listAll() : tasksRepo.listForUser(request.user.id);
+      const tasks = await (canViewAll
+        ? tasksRepo.listAll()
+        : tasksRepo.listForUser(request.user.id));
+      return tasks.map((task) => projectAmounts(task, request.user?.permissions));
     },
   );
 
@@ -196,12 +203,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/',
     {
+      preHandler: guardProjectFields,
       onRequest: [authenticateToken, requireScopedPermission('projects.tasks', 'create')],
       schema: {
         tags: ['tasks'],
         summary: 'Create task',
         description:
-          'Requires projects.tasks.create and assignment to the parent project, or projects.tasks_all.create for creation in any project. Project-wide view permissions do not authorize task creation.',
+          'Requires projects.tasks.create and assignment to the parent project, or projects.tasks_all.create for creation in any project. Project-wide view permissions do not authorize task creation. Providing revenue also requires projects.economics.view and projects.economics.edit.',
         body: taskCreateBodySchema,
         response: {
           201: taskSchema,
@@ -375,7 +383,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             secondaryLabel: projectIdResult.value,
           },
         });
-        return reply.code(201).send(created);
+        return reply.code(201).send(projectAmounts(created, request.user?.permissions));
       } catch (err) {
         if (err instanceof ForeignKeyError) {
           return replyError(request, reply, {
@@ -512,10 +520,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/:id',
     {
+      preHandler: guardProjectFields,
       onRequest: [authenticateToken, requireScopedPermission('projects.tasks', 'update')],
       schema: {
         tags: ['tasks'],
         summary: 'Update task',
+        description:
+          'Providing revenue requires projects.economics.view and projects.economics.edit in addition to task update and scope checks.',
         params: idParamSchema,
         body: taskUpdateBodySchema,
         response: {
@@ -679,7 +690,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           secondaryLabel: updated.projectId,
         },
       });
-      return updated;
+      return projectAmounts(updated, request.user?.permissions);
     },
   );
 
@@ -755,6 +766,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['tasks'],
         summary: 'Get task user assignments',
         params: idParamSchema,
+        querystring: {
+          type: 'object',
+          properties: {
+            excludeAutomatic: {
+              type: 'boolean',
+              description:
+                'Exclude automatic top manager assignments from the manual assignment editor.',
+            },
+          },
+        },
         response: {
           200: { type: 'array', items: { type: 'string' } },
           ...standardErrorResponses,
@@ -777,13 +798,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           details: { secondaryLabel: 'task_access_denied' },
         });
       }
-      return tasksRepo.findAssignedUserIds(idResult.value);
+      const { excludeAutomatic = false } = request.query as { excludeAutomatic?: boolean };
+      return tasksRepo.findAssignedUserIds(idResult.value, excludeAutomatic);
     },
   );
 
   fastify.put(
     '/:id/users/:userId',
     {
+      preHandler: requireAction('projects.assignments.tasks'),
       onRequest: [authenticateToken, requirePermission('projects.assignments.update')],
       schema: {
         tags: ['tasks'],
@@ -859,6 +882,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/:id/users',
     {
+      preHandler: requireAction('projects.assignments.tasks'),
       onRequest: [authenticateToken, requirePermission('projects.assignments.update')],
       schema: {
         tags: ['tasks'],

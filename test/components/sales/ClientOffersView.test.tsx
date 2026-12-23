@@ -5,7 +5,14 @@ import type { Client, ClientOffer, Product, SupplierQuote } from '../../../types
 import { installI18nMock } from '../../helpers/i18n';
 import { LineDeleteConfirmStub } from '../../helpers/lineItemDeleteConfirm';
 import { reactTest as test } from '../../helpers/reactTest';
-import { render } from '../../helpers/render';
+import { renderWithActions } from '../../helpers/render';
+const render = renderWithActions(
+  'sales.client_offers.accept',
+  'sales.client_offers.deny',
+  'sales.client_offers.history',
+  'sales.client_offers.restore',
+  'sales.client_offers.transition',
+);
 import { openRowDeleteButton, rowDeleteButtons } from '../../helpers/rowDeleteButtons';
 import {
   expectSourceContainsAll,
@@ -935,6 +942,7 @@ describe('<ClientOffersView /> line discounts', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'common:buttons.update' }));
     await waitFor(() => expect(onUpdateOffer).toHaveBeenCalledTimes(1));
     expect(onUpdateOffer.mock.calls[0][1].items?.[0].discount).toBe(10);
+    expect(onUpdateOffer.mock.calls[0][1]).not.toHaveProperty('status');
   });
 
   test('keeps the line discount visible but disabled on terminal offers', async () => {

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { useAction } from '@/contexts/actionContext';
 import type {
   DurationUnit,
   Product,
@@ -202,6 +203,8 @@ const useSupplierInvoicesController = ({
   onDeleteInvoice,
   currency,
 }: SupplierInvoicesViewProps) => {
+  const canPay = useAction('accounting.supplier_invoices.payment');
+  const canTransition = useAction('accounting.supplier_invoices.transition');
   const { t } = useTranslation(['accounting', 'sales', 'common', 'crm']);
   const statusOptions = useMemo(() => getStatusOptions(t), [t]);
   const activeSuppliers = useMemo(
@@ -308,8 +311,9 @@ const useSupplierInvoicesController = ({
       const totals = calculateTotals(formData.items || []);
       await onUpdateInvoice(editingInvoice.id, {
         ...formData,
+        ...(!canTransition || (!canPay && formData.status === 'paid') ? { status: undefined } : {}),
         ...totals,
-        amountPaid: Number(formData.amountPaid ?? 0),
+        amountPaid: canPay ? Number(formData.amountPaid ?? 0) : undefined,
         items: (formData.items || []).map((item) => ({
           ...item,
           quantity: Number(item.quantity ?? 0),
@@ -322,7 +326,7 @@ const useSupplierInvoicesController = ({
 
       dispatch({ type: 'submitSuccess' });
     },
-    [editingInvoice, formData, onUpdateInvoice],
+    [canPay, canTransition, editingInvoice, formData, onUpdateInvoice],
   );
 
   const totals = useMemo(() => calculateTotals(formData.items || []), [formData.items]);
@@ -463,6 +467,8 @@ const useSupplierInvoicesController = ({
     productOptions,
     removeItem,
     statusOptions,
+    canTransition,
+    canPay,
     supplierOptions,
     suppliers,
     t,
@@ -600,7 +606,14 @@ const SupplierInvoiceDetailsSection: React.FC<{ controller: SupplierInvoicesCont
       <Field>
         <SelectControl
           id="supplier-invoice-status"
-          options={controller.statusOptions}
+          options={controller.statusOptions.filter(
+            (option) =>
+              option.id !== 'paid' || controller.canPay || controller.formData.status === 'paid',
+          )}
+          disabled={
+            !controller.canTransition ||
+            (!controller.canPay && controller.formData.status === 'paid')
+          }
           value={controller.formData.status || 'draft'}
           onChange={(value) => controller.patchForm({ status: value as SupplierInvoice['status'] })}
           label={controller.t('accounting:supplierInvoices.status')}
@@ -1026,12 +1039,16 @@ const SupplierInvoiceNotesSummarySection: React.FC<{
               }
             : undefined
         }
-        amountPaid={{
-          label: controller.t('accounting:supplierInvoices.amountPaid'),
-          value: controller.formData.amountPaid || 0,
-          onChange: (value) =>
-            controller.patchForm({ amountPaid: value === '' ? 0 : Number(value) }),
-        }}
+        amountPaid={
+          controller.canPay
+            ? {
+                label: controller.t('accounting:supplierInvoices.amountPaid'),
+                value: controller.formData.amountPaid || 0,
+                onChange: (value) =>
+                  controller.patchForm({ amountPaid: value === '' ? 0 : Number(value) }),
+              }
+            : undefined
+        }
         balanceDue={{
           label: controller.t('accounting:supplierInvoices.balanceDue'),
           amount: controller.balanceDue,

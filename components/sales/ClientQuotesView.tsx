@@ -24,6 +24,7 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAction } from '@/contexts/actionContext';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import { ApiError } from '../../services/api/client';
@@ -1190,7 +1191,8 @@ const useClientQuotesController = ({
     dispatch({ type: 'setIsSubmitting', value: true });
     try {
       if (editingQuote) {
-        await onUpdateQuote(editingQuote.id, payload);
+        const { status: _status, ...updates } = payload;
+        await onUpdateQuote(editingQuote.id, updates);
       } else {
         await onAddQuote(payload);
       }
@@ -1777,6 +1779,10 @@ const useClientQuotesController = ({
   };
 
   // Column definitions for StandardTable
+  const mayDeny = useAction('sales.client_quotes.deny');
+  const mayHistory = useAction('sales.client_quotes.history');
+  const mayRestore = useAction('sales.client_quotes.restore');
+  const mayTransition = useAction('sales.client_quotes.transition');
   const columns: Column<Quote>[] = [
     {
       header: t('sales:clientQuotes.clientColumn'),
@@ -2234,7 +2240,7 @@ const useClientQuotesController = ({
                 </TooltipContent>
               </Tooltip>
             )}
-            {row.status === 'draft' && (
+            {row.status === 'draft' && mayTransition && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span className="inline-flex">
@@ -2296,7 +2302,7 @@ const useClientQuotesController = ({
             )}
             {/* A sent family can be rejected before a candidate is promoted. Once promoted,
                 acceptance/rejection belongs to the generated offer, not to the quote family. */}
-            {row.status === 'sent' && (
+            {row.status === 'sent' && mayDeny && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span className="inline-flex">
@@ -2347,7 +2353,8 @@ const useClientQuotesController = ({
               </Tooltip>
             )}
             {(!hasOffer || row.status === 'offer') &&
-              canTransitionClientQuote(row.status, 'draft') && (
+              canTransitionClientQuote(row.status, 'draft') &&
+              mayTransition && (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span className="inline-flex">
@@ -2483,6 +2490,8 @@ const useClientQuotesController = ({
     hasOfferForQuote,
     getOfferStatusForQuote,
     columns,
+    mayHistory,
+    mayRestore,
   };
 };
 
@@ -2542,7 +2551,7 @@ const ClientQuoteFormModal: React.FC<{ controller: ClientQuotesController }> = (
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <ClientQuoteModalHeader controller={{ ...controller, closeModal: dismissModal }} />
           <ModalBody className="flex-1 space-y-5">
-            {editingQuote?.id ? (
+            {controller.mayHistory && editingQuote?.id ? (
               <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(28rem,40rem)]">
                 <div className="min-w-0 space-y-5">
                   <ClientQuoteCandidatesBar controller={controller} />
@@ -2562,7 +2571,7 @@ const ClientQuoteFormModal: React.FC<{ controller: ClientQuotesController }> = (
                   onClearPreview={handleClearPreview}
                   onRestored={handleVersionRestored}
                   canEditTitle={controller.canEditRevisionTitles}
-                  disabled={revisionRestoreDisabled}
+                  disabled={!controller.mayRestore || revisionRestoreDisabled}
                   secondaryAction={{
                     label: t('sales:clientQuotes.revisionHistory.openVersionHistory', {
                       defaultValue: 'Open full history',
@@ -2594,7 +2603,7 @@ const ClientQuoteFormModal: React.FC<{ controller: ClientQuotesController }> = (
           <ClientQuoteModalFooter controller={controller} />
         </form>
       </ModalContent>
-      {editingQuote?.id ? (
+      {controller.mayHistory && editingQuote?.id ? (
         <VersionHistoryDialog
           open={versionsDialogOpen}
           onOpenChange={handleVersionsDialogOpenChange}
@@ -2612,7 +2621,7 @@ const ClientQuoteFormModal: React.FC<{ controller: ClientQuotesController }> = (
             onPreview={bindPreview(handleVersionPreview)}
             onClearPreview={handleClearPreview}
             onRestored={handleVersionRestored}
-            disabled={baseReadOnly}
+            disabled={!controller.mayRestore || baseReadOnly}
           />
         </VersionHistoryDialog>
       ) : null}

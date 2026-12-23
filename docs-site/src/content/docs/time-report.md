@@ -5,6 +5,8 @@ sidebar:
   order: 6
 ---
 
+L’esportazione CSV richiede un permesso dedicato. Per includere i costi servono sia il permesso sui costi dei report sia la lettura dei dati economici delle commesse.
+
 La pagina **Reporting > Report** genera tabelle a partire dalle registrazioni del Time Tracker. Il periodo iniziale è il mese corrente.
 
 ## Filtri e campi

@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { withDbTransaction } from '../db/drizzle.ts';
+import { guardProjectFields, requireAction } from '../middleware/actionGuard.ts';
 import {
   authenticateToken,
   requireAnyPermission,
@@ -35,6 +36,7 @@ import {
   requestHasPermission as hasPermission,
   makeAccessChecker,
 } from '../utils/permissions.ts';
+import { projectAmounts } from '../utils/projectEconomics.ts';
 import {
   DEFAULT_PROJECT_STATUS,
   isProjectEndDateRequired,
@@ -135,7 +137,10 @@ const projectListItemSchema = {
 const projectResponseForPermissions = (
   project: projectsRepo.Project,
   permissions: string[] | undefined,
-) => (canViewProjectDetails(permissions) ? project : projectsRepo.toProjectSummary(project));
+) =>
+  canViewProjectDetails(permissions)
+    ? projectAmounts(project, permissions)
+    : projectsRepo.toProjectSummary(project);
 
 const projectOrderOptionSchema = {
   type: 'object',
@@ -261,6 +266,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['projects'],
         summary: 'List projects',
+        description:
+          'Returns projects within assignment scope. Monetary fields are omitted without projects.economics.view.',
         querystring: projectsListQuerySchema,
         response: {
           200: { type: 'array', items: projectListItemSchema },
@@ -291,7 +298,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         canViewProjectDetails(request.user.permissions) &&
         (!targetUserId || targetUserId === request.user.id || canViewAll);
       return canReturnFullDetails
-        ? visibleProjects
+        ? visibleProjects.map((project) => projectAmounts(project, request.user?.permissions))
         : visibleProjects.map(projectsRepo.toProjectSummary);
     },
   );
@@ -391,6 +398,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['projects'],
         summary: 'Get project details',
+        description:
+          'Requires project access and projects.details.view. Revenue requires projects.economics.view.',
         params: idParamSchema,
         response: {
           200: projectSchema,
@@ -426,7 +435,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           entityId: idResult.value,
         });
       }
-      return project;
+      return projectAmounts(project, request.user?.permissions);
     },
   );
 
@@ -434,10 +443,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/',
     {
+      preHandler: guardProjectFields,
       onRequest: [authenticateToken, requireScopedPermission('projects.manage', 'create')],
       schema: {
         tags: ['projects'],
         summary: 'Create project',
+        description:
+          'Non-default status and commercial links require projects.manage.transition and projects.manage.link respectively. Providing revenue also requires projects.economics.view and projects.economics.edit.',
         body: projectCreateBodySchema,
         response: {
           201: projectListItemSchema,
@@ -713,10 +725,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/:id',
     {
+      preHandler: guardProjectFields,
       onRequest: [authenticateToken, requireScopedPermission('projects.manage', 'update')],
       schema: {
         tags: ['projects'],
         summary: 'Update project',
+        description:
+          'Omit restricted fields to preserve them. Setting or clearing revenue requires projects.economics.view and projects.economics.edit. Status changes require projects.manage.transition. Commercial links require projects.manage.link.',
         params: idParamSchema,
         body: projectUpdateBodySchema,
         response: {
@@ -1147,6 +1162,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/:id/users',
     {
+      preHandler: requireAction('projects.assignments.projects'),
       onRequest: [authenticateToken, requirePermission('projects.assignments.update')],
       schema: {
         tags: ['projects'],

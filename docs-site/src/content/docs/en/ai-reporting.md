@@ -5,6 +5,8 @@ sidebar:
   order: 6
 ---
 
+History is private to the user, active role and read permissions. Changing access may hide conversations. Earlier conversations also require job detail access, financial read access and cost reporting.
+
 ## Availability
 
 AI reporting is visible only when enabled by administration and when your role has access permission.

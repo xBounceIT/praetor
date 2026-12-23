@@ -459,7 +459,7 @@ describe('<Layout />', () => {
       onViewChange,
       currentUser: {
         ...mockUser,
-        permissions: ['projects.tasks.view', 'projects.resales.view'],
+        permissions: ['projects.tasks.view', 'projects.resales.view', 'projects.economics.view'],
       },
     });
 

@@ -137,6 +137,8 @@ const HAPPY_USER = {
 };
 
 const FULL_PERMS = [
+  'accounting.clients_invoices.payment',
+  'accounting.clients_invoices.transition',
   'accounting.clients_invoices.view',
   'accounting.clients_invoices.create',
   'accounting.clients_invoices.update',

@@ -5,6 +5,8 @@ sidebar:
   order: 6
 ---
 
+CSV export requires its own permission. Including costs requires both cost reporting and financial read access to jobs.
+
 The **Reporting > Report** page builds tables from Time Tracker entries. The current month is selected by default.
 
 ## Filters and fields

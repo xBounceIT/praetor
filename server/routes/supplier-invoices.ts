@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { withDbTransaction } from '../db/drizzle.ts';
+import { guardDocumentFields } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as supplierInvoicesRepo from '../repositories/supplierInvoicesRepo.ts';
 import * as supplierOrdersRepo from '../repositories/supplierOrdersRepo.ts';
@@ -314,6 +315,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/',
     {
+      preHandler: guardDocumentFields('accounting.supplier_invoices'),
       onRequest: [requirePermission('accounting.supplier_invoices.create')],
       schema: {
         tags: ['supplier-invoices'],
@@ -586,6 +588,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/:id',
     {
+      preHandler: guardDocumentFields('accounting.supplier_invoices'),
       onRequest: [requirePermission('accounting.supplier_invoices.update')],
       schema: {
         tags: ['supplier-invoices'],

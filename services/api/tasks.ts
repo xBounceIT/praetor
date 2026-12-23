@@ -112,6 +112,9 @@ export const tasksApi = {
   getUsers: (id: string, signal?: AbortSignal): Promise<string[]> =>
     fetchApi(`/tasks/${id}/users`, { signal }),
 
+  getEditableUsers: (id: string, signal?: AbortSignal): Promise<string[]> =>
+    fetchApi(`/tasks/${encodeURIComponent(id)}/users?excludeAutomatic=true`, { signal }),
+
   addUser: (taskId: string, userId: string): Promise<void> =>
     fetchApi(`/tasks/${encodeURIComponent(taskId)}/users/${encodeURIComponent(userId)}`, {
       method: 'PUT',

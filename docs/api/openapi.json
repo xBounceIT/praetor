@@ -915,7 +915,7 @@
       },
       "post": {
         "summary": "Create user",
-        "description": "For app users send either role or both roleIds and primaryRoleId. The set must be non-empty, contain distinct existing roles and include the primary role. Assigning a set or a single role other than user requires an interactive session, administration.user_management.update and administration.user_management_all.view in addition to create permission. SSO also requires an interactive session and administration.authentication.update.",
+        "description": "For app users send either role or both roleIds and primaryRoleId. The set must be non-empty, contain distinct existing roles and include the primary role. Assigning a set or a single role other than user requires an interactive session, administration.user_management.assign, administration.user_management.update and administration.user_management_all.view in addition to create permission. SSO also requires an interactive session, administration.user_management.sso and administration.authentication.update.",
         "tags": [
           "users"
         ],
@@ -2129,7 +2129,7 @@
         "tags": [
           "users"
         ],
-        "description": "Role changes in this payload require an interactive session. Other updates follow their field-specific permissions and scope rules.",
+        "description": "Role changes in this payload require an interactive session and both administration.user_management.update and administration.user_management.assign. Other updates follow their field-specific permissions and scope rules.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2972,7 +2972,7 @@
         "tags": [
           "users"
         ],
-        "description": "Requires an interactive session and user-management update permission. Callers without administration.user_management_all.view may update only users they manage through a shared work unit.",
+        "description": "Requires an interactive session and both administration.user_management.update and administration.user_management.assign. Callers without administration.user_management_all.view may update only users they manage through a shared work unit.",
         "requestBody": {
           "required": true,
           "content": {
@@ -9020,6 +9020,7 @@
         "tags": [
           "projects"
         ],
+        "description": "Returns projects within assignment scope. Monetary fields are omitted without projects.economics.view.",
         "parameters": [
           {
             "schema": {
@@ -9307,6 +9308,7 @@
         "tags": [
           "projects"
         ],
+        "description": "Non-default status and commercial links require projects.manage.transition and projects.manage.link respectively. Providing revenue also requires projects.economics.view and projects.economics.edit.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10054,6 +10056,7 @@
         "tags": [
           "projects"
         ],
+        "description": "Requires project access and projects.details.view. Revenue requires projects.economics.view.",
         "parameters": [
           {
             "schema": {
@@ -10482,6 +10485,7 @@
         "tags": [
           "projects"
         ],
+        "description": "Omit restricted fields to preserve them. Setting or clearing revenue requires projects.economics.view and projects.economics.edit. Status changes require projects.manage.transition. Commercial links require projects.manage.link.",
         "requestBody": {
           "required": true,
           "content": {
@@ -16306,6 +16310,7 @@
         "tags": [
           "tasks"
         ],
+        "description": "Revenue and totalRevenue are omitted without projects.economics.view, including for MCP callers.",
         "responses": {
           "200": {
             "description": "Default Response",
@@ -16564,7 +16569,7 @@
         "tags": [
           "tasks"
         ],
-        "description": "Requires projects.tasks.create and assignment to the parent project, or projects.tasks_all.create for creation in any project. Project-wide view permissions do not authorize task creation.",
+        "description": "Requires projects.tasks.create and assignment to the parent project, or projects.tasks_all.create for creation in any project. Project-wide view permissions do not authorize task creation. Providing revenue also requires projects.economics.view and projects.economics.edit.",
         "requestBody": {
           "required": true,
           "content": {
@@ -17188,6 +17193,7 @@
         "tags": [
           "tasks"
         ],
+        "description": "Providing revenue requires projects.economics.view and projects.economics.edit in addition to task update and scope checks.",
         "requestBody": {
           "required": true,
           "content": {
@@ -17803,6 +17809,15 @@
           "tasks"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "excludeAutomatic",
+            "required": false,
+            "description": "Exclude automatic top manager assignments from the manual assignment editor."
+          },
           {
             "schema": {
               "type": "string"
@@ -21086,6 +21101,7 @@
         "tags": [
           "settings"
         ],
+        "description": "Requires access.mcp.issue and access.mcp.view. Full scope also requires access.mcp.write. Role grants and token scope are checked on every request.",
         "requestBody": {
           "required": true,
           "content": {
@@ -53580,6 +53596,7 @@
         "tags": [
           "roles"
         ],
+        "description": "Requires administration.roles.create and administration.roles.grant. A new role starts with only submitted permissions and the mandatory personal notification actions.",
         "requestBody": {
           "required": true,
           "content": {
@@ -54188,6 +54205,7 @@
         "tags": [
           "roles"
         ],
+        "description": "Replaces the explicit action IDs. Requires administration.roles.update and administration.roles.grant. Dependencies are not granted automatically. Unknown actions, administration grants and restricted work unit grants are rejected.",
         "requestBody": {
           "required": true,
           "content": {
@@ -56010,10 +56028,10 @@
     "/api/reports/time-report/export.csv": {
       "post": {
         "summary": "Export a complete grouped time entry report as CSV",
-        "description": "Read-only CSV export. Also accepts read-only MCP tokens with time report view permission.",
         "tags": [
           "reports"
         ],
+        "description": "Requires time report access and reports.time_report.export. Cost requires reports.cost.view and projects.economics.view. Read-only MCP tokens are supported.",
         "requestBody": {
           "required": true,
           "content": {

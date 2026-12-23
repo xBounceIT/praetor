@@ -6,7 +6,15 @@ import type { TablePageSize } from '../../utils/tablePageSize';
 import { THEME_STORAGE_KEY } from '../../utils/theme';
 import { installI18nMock } from '../helpers/i18n';
 import { settleComponentTasks, reactTest as test } from '../helpers/reactTest';
-import { render } from '../helpers/render';
+import { render as renderWithoutActions, renderWithActions } from '../helpers/render';
+const render = renderWithActions(
+  'access.tables.export',
+  'reports.time_report.export',
+  'access.views.create',
+  'access.views.update',
+  'access.views.delete',
+  'access.views.share',
+);
 
 installI18nMock();
 
@@ -515,6 +523,13 @@ describe('<StandardTable />', () => {
     expect(tooltipContent.style.zIndex).toBe('123');
   });
 
+  test('hides CSV actions without an export grant even when rows are readable', () => {
+    renderWithoutActions(
+      <StandardTable<Row> title="People" data={sampleRows} columns={sampleColumns} />,
+    );
+    expect(screen.getByText('Alice')).toBeInTheDocument();
+    expect(screen.queryByText('table.export')).toBeNull();
+  });
   test('CSV export follows the displayed column order', () => {
     render(<StandardTable<Row> title="People" data={sampleRows} columns={sampleColumns} />);
     expect(screen.getByRole('table').parentElement?.className).toContain('rounded-lg');

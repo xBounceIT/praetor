@@ -89,6 +89,13 @@ const HAPPY_USER = {
 };
 
 const FULL_PERMS = [
+  'sales.client_quotes.channels',
+  'sales.client_quotes.history',
+  'sales.client_quotes.restore',
+  'sales.client_quotes.retitle',
+  'sales.client_quotes.accept',
+  'sales.client_quotes.deny',
+  'sales.client_quotes.transition',
   'sales.client_quotes.view',
   'sales.client_quotes.create',
   'sales.client_quotes.update',

@@ -176,7 +176,9 @@ const TimeReportView = ({
 }: TimeReportViewProps) => {
   const { t, i18n } = useTranslation(['reports', 'common']);
   const canSelectUsers = hasPermission(permissions, 'reports.time_report_all.view');
-  const canViewCost = hasPermission(permissions, 'reports.cost.view');
+  const canViewCost =
+    hasPermission(permissions, 'projects.economics.view') &&
+    hasPermission(permissions, 'reports.cost.view');
 
   const [definition, setDefinition] = useReportDefinition(currentUserId, startOfWeek);
   const [generatedDefinition, setGeneratedDefinition] = useState<TimeReportDefinition | null>(null);

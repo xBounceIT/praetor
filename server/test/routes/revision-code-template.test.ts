@@ -83,6 +83,9 @@ beforeEach(async () => {
   });
   userHasRoleMock.mockResolvedValue(true);
   getRolePermissionsMock.mockResolvedValue([
+    'administration.general.brand',
+    'administration.general.codes',
+    'administration.general.validate',
     'administration.general.view',
     'administration.general.update',
   ]);

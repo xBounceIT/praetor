@@ -229,7 +229,7 @@ describe('deleteById', () => {
 describe('findAssignedUserIds', () => {
   test('maps user_id rows to a string array', async () => {
     exec.enqueue({ rows: [['u-1'], ['u-2']] });
-    expect(await tasksRepo.findAssignedUserIds('t-1', testDb)).toEqual(['u-1', 'u-2']);
+    expect(await tasksRepo.findAssignedUserIds('t-1', false, testDb)).toEqual(['u-1', 'u-2']);
   });
 });
 

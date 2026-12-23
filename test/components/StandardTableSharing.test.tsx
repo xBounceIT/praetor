@@ -9,7 +9,13 @@ import type {
 } from '../../services/api/views';
 import { installI18nMock } from '../helpers/i18n';
 import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
-import { render } from '../helpers/render';
+import { renderWithActions } from '../helpers/render';
+const render = renderWithActions(
+  'access.views.create',
+  'access.views.update',
+  'access.views.delete',
+  'access.views.share',
+);
 
 installI18nMock();
 

@@ -16,7 +16,8 @@ type UserCatalogsApi = NonNullable<TimeReportViewProps['userCatalogsApi']>;
 import { getLocalDateString } from '../../../utils/date';
 import { installI18nMock } from '../../helpers/i18n';
 import { reactTest as test } from '../../helpers/reactTest';
-import { render } from '../../helpers/render';
+import { renderWithActions } from '../../helpers/render';
+const render = renderWithActions('reports.time_report.export');
 
 installI18nMock();
 
@@ -222,7 +223,7 @@ describe('TimeReportView', () => {
     );
 
     try {
-      renderView(['reports.time_report.view']);
+      renderView(['reports.time_report.view', 'reports.time_report.export']);
       fireEvent.click(await screen.findByText('timeReport.actions.generate'));
       await waitFor(() => expect(generateMock).toHaveBeenCalledTimes(1));
 
@@ -298,7 +299,12 @@ describe('TimeReportView', () => {
   });
 
   test('shows multi-user and cost controls only with their permissions', async () => {
-    renderView(['reports.time_report.view', 'reports.time_report_all.view', 'reports.cost.view']);
+    renderView([
+      'reports.time_report.view',
+      'reports.time_report_all.view',
+      'reports.cost.view',
+      'projects.economics.view',
+    ]);
 
     await screen.findByText('timeReport.filters.title');
     expect(screen.getByText('timeReport.filters.users')).toBeTruthy();

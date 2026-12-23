@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { type DbExecutor, db, executeRows } from '../db/drizzle.ts';
 import { tasks, userTasks } from '../db/schema/tasks.ts';
@@ -244,12 +244,20 @@ export const deleteById = async (
 
 export const findAssignedUserIds = async (
   taskId: string,
+  excludeAutomatic = false,
   exec: DbExecutor = db,
 ): Promise<string[]> => {
   const rows = await exec
     .select({ userId: userTasks.userId })
     .from(userTasks)
-    .where(eq(userTasks.taskId, taskId));
+    .where(
+      and(
+        eq(userTasks.taskId, taskId),
+        excludeAutomatic
+          ? ne(userTasks.assignmentSource, TOP_MANAGER_AUTO_ASSIGNMENT_SOURCE)
+          : undefined,
+      ),
+    );
   return rows.map((r) => r.userId);
 };
 

@@ -425,7 +425,16 @@ const useClientsController = ({
   const [classifications, setClassifications] = useState<ClientConfigurationOption[] | null>();
   const [attempt, setAttempt] = useState(0);
   const canViewClientDetails = hasPermission(permissions, 'crm.clients.view');
-  const canConfigure = canUpdateClients && canViewClientDetails;
+  const canManageProfileOptions =
+    canUpdateClients && hasPermission(permissions, 'crm.clients.options');
+  const canClassify = hasPermission(permissions, 'crm.clients.classify');
+  const classificationActions = {
+    add: hasPermission(permissions, 'crm.clients.add_classification'),
+    rename: hasPermission(permissions, 'crm.clients.rename_classification'),
+    remove: hasPermission(permissions, 'crm.clients.remove_classification'),
+  };
+  const canConfigure =
+    canUpdateClients && canViewClientDetails && Object.values(classificationActions).some(Boolean);
   const needsOptions = canViewClientDetails && (canCreateClients || canUpdateClients);
   useEffect(() => {
     if (!needsOptions) return;
@@ -716,9 +725,10 @@ const useClientsController = ({
     // to NULL.
     const emptySentinel: null | undefined = editingClient ? null : undefined;
     const payload: Partial<Client> = {
-      ...(formData.classificationId !== editingClient?.classificationId && {
-        classificationId: formData.classificationId,
-      }),
+      ...(canClassify &&
+        formData.classificationId !== editingClient?.classificationId && {
+          classificationId: formData.classificationId,
+        }),
       name: trimmedName,
       type: formData.type,
       contacts: normalizedContacts,
@@ -791,12 +801,12 @@ const useClientsController = ({
   const canSubmit = editingClient ? canUpdateClients : canCreateClients;
 
   const openManageProfileOptions = (category: ClientProfileOptionCategory) => {
-    if (!canUpdateClients) return;
+    if (!canManageProfileOptions) return;
     dispatch({ type: 'openManageProfileOptions', category });
   };
 
   const handleSaveProfileOption = async () => {
-    if (!canUpdateClients) return;
+    if (!canManageProfileOptions) return;
 
     const trimmedValue = newProfileOptionValue.trim();
     if (!trimmedValue) {
@@ -834,7 +844,7 @@ const useClientsController = ({
   };
 
   const handleDeleteProfileOption = async (option: ClientProfileOption) => {
-    if (!canUpdateClients) return;
+    if (!canManageProfileOptions) return;
 
     try {
       await onDeleteClientProfileOption(option.category, option.id);
@@ -852,7 +862,7 @@ const useClientsController = ({
   };
 
   const handleEditProfileOption = (option: ClientProfileOption) => {
-    if (!canUpdateClients) return;
+    if (!canManageProfileOptions) return;
 
     dispatch({ type: 'setEditingProfileOption', value: option });
     dispatch({ type: 'setNewProfileOptionValue', value: option.value });
@@ -1264,8 +1274,12 @@ const useClientsController = ({
   };
 
   return {
+    canImport: hasPermission(permissions, 'crm.clients.import'),
     canCreateClients,
     canConfigure,
+    canManageProfileOptions,
+    canClassify,
+    classificationActions,
     canViewClientDetails,
     classifications: canViewClientDetails ? classifications : undefined,
     defaultId,
@@ -1344,6 +1358,7 @@ const ClientsLayout: React.FC<{ controller: ClientsController }> = ({ controller
         tabs={[
           {
             id: 'classification',
+            actions: controller.classificationActions,
             label: controller.t('crm:clients.classification'),
             search: controller.t('crm:clients.searchClassifications'),
             deleteTitle: controller.t('crm:clients.deleteClassification'),
@@ -1359,7 +1374,9 @@ const ClientsLayout: React.FC<{ controller: ClientsController }> = ({ controller
     )}
     {controller.isBulkCreateModalOpen && (
       <ClientBulkCreateDialog
-        classifications={controller.classifications ?? undefined}
+        classifications={
+          controller.canClassify ? (controller.classifications ?? undefined) : undefined
+        }
         profileOptions={controller.profileOptions}
         onCreateBulk={controller.onAddClientsBulk}
         onClose={() => controller.dispatch({ type: 'setIsBulkCreateModalOpen', value: false })}
@@ -1701,7 +1718,7 @@ const ClientIdentifyingSection: React.FC<{ controller: ClientsController }> = ({
           searchable={false}
         />
       </div>
-      {controller.canViewClientDetails && (
+      {controller.canViewClientDetails && controller.canClassify && (
         <div className="space-y-1.5">
           <FieldLabel
             htmlFor="client-classification"
@@ -2007,7 +2024,7 @@ const ClientProfileSelectField: React.FC<{
       >
         {label}
       </FieldLabel>
-      {controller.canUpdateClients && (
+      {controller.canManageProfileOptions && (
         <Button
           type="button"
           variant="ghost"
@@ -2080,36 +2097,38 @@ const ClientsHeader: React.FC<{ controller: ClientsController }> = ({ controller
               <HeaderAddButton onClick={controller.openAddModal}>
                 {controller.t('crm:clients.addClient')}
               </HeaderAddButton>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    size="icon"
-                    aria-label={controller.t('crm:clients.bulk.addOptions')}
-                    className="h-auto rounded-lg px-3 py-2.5"
-                  >
-                    <ChevronDown aria-hidden="true" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-64">
-                  <DropdownMenuItem
-                    onSelect={() =>
-                      controller.dispatch({ type: 'setIsBulkCreateModalOpen', value: true })
-                    }
-                  >
-                    <Rows3 aria-hidden="true" />
-                    {controller.t('crm:clients.bulk.addMultiple')}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onSelect={() =>
-                      controller.dispatch({ type: 'setIsWorkbookImportModalOpen', value: true })
-                    }
-                  >
-                    <FileSpreadsheet aria-hidden="true" />
-                    {controller.t('crm:clients.bulk.importExcel')}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              {controller.canImport && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      size="icon"
+                      aria-label={controller.t('crm:clients.bulk.addOptions')}
+                      className="h-auto rounded-lg px-3 py-2.5"
+                    >
+                      <ChevronDown aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="min-w-64">
+                    <DropdownMenuItem
+                      onSelect={() =>
+                        controller.dispatch({ type: 'setIsBulkCreateModalOpen', value: true })
+                      }
+                    >
+                      <Rows3 aria-hidden="true" />
+                      {controller.t('crm:clients.bulk.addMultiple')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() =>
+                        controller.dispatch({ type: 'setIsWorkbookImportModalOpen', value: true })
+                      }
+                    >
+                      <FileSpreadsheet aria-hidden="true" />
+                      {controller.t('crm:clients.bulk.importExcel')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </ButtonGroup>
           )}
         </div>

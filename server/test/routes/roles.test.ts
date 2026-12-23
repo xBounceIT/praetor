@@ -124,6 +124,7 @@ const USER_USER = {
 
 // Full admin permission set
 const ADMIN_PERMS = [
+  'administration.roles.grant',
   'administration.roles.view',
   'administration.roles.create',
   'administration.roles.update',

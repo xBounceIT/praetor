@@ -98,7 +98,12 @@ const HAPPY_USER = {
   sessionVersion: 1,
 };
 
-const FULL_PERMS = ['administration.logs.view', 'administration.logs.update'];
+const FULL_PERMS = [
+  'administration.logs.test',
+  'administration.logs.forward',
+  'administration.logs.view',
+  'administration.logs.update',
+];
 
 const SAMPLE_SIEM_CONFIG = {
   ...realSiemRepo.DEFAULT_SIEM_CONFIG,

@@ -8,6 +8,7 @@ import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAction } from '@/contexts/actionContext';
 import type {
   DurationUnit,
   Product,
@@ -437,8 +438,9 @@ const useSupplierOrdersController = ({
         return;
       }
 
+      const { status: _status, ...fields } = formData;
       await onUpdateOrder(editingOrder.id, {
-        ...formData,
+        ...fields,
         discount: Number(formData.discount ?? 0),
         items: (formData.items || []).map((item) => ({
           ...item,
@@ -484,6 +486,9 @@ const useSupplierOrdersController = ({
     [orderFilterId],
   );
 
+  const mayHistory = useAction('accounting.supplier_orders.history');
+  const mayRestore = useAction('accounting.supplier_orders.restore');
+  const mayTransition = useAction('accounting.supplier_orders.transition');
   const columns = useMemo(
     () => [
       {
@@ -674,7 +679,7 @@ const useSupplierOrdersController = ({
                 </TooltipContent>
               </Tooltip>
 
-              {row.status === 'draft' && (
+              {row.status === 'draft' && mayTransition && (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span className="inline-flex">
@@ -739,6 +744,7 @@ const useSupplierOrdersController = ({
       },
     ],
     [
+      mayTransition,
       confirmDelete,
       currency,
       onCreateInvoice,
@@ -756,6 +762,8 @@ const useSupplierOrdersController = ({
     closeDeleteConfirm,
     closeEditModal,
     columns,
+    mayHistory,
+    mayRestore,
     currency,
     editingOrder,
     filteredOrders,
@@ -863,7 +871,7 @@ const SupplierOrderModal: React.FC<{ controller: SupplierOrdersController }> = (
           </div>
         </ModalHeader>
         <ModalBody className="flex-1 space-y-5">
-          {controller.editingOrder?.id ? (
+          {controller.mayHistory && controller.editingOrder?.id ? (
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(28rem,40rem)]">
               <div className="min-w-0 space-y-5">
                 <SupplierOrderDetailsSection controller={controller} />
@@ -875,7 +883,7 @@ const SupplierOrderModal: React.FC<{ controller: SupplierOrdersController }> = (
                 onPreview={controller.handleVersionPreview}
                 onClearPreview={controller.handleClearPreview}
                 onRestored={controller.handleVersionRestored}
-                disabled={controller.baseReadOnly}
+                disabled={!controller.mayRestore || controller.baseReadOnly}
               />
             </div>
           ) : (

@@ -164,7 +164,12 @@ beforeEach(async () => {
   userHasRoleMock.mockResolvedValue(true);
   resetWithDbTransactionMock();
   ensureOwnCompanyClientMock.mockResolvedValue({ id: 'c-own', name: 'PRAETOR' });
-  getRolePermissionsMock.mockResolvedValue(['administration.general.update']);
+  getRolePermissionsMock.mockResolvedValue([
+    'administration.general.brand',
+    'administration.general.codes',
+    'administration.general.validate',
+    'administration.general.update',
+  ]);
   logAuditMock.mockImplementation(async () => undefined);
   testApp = await buildApp();
 });

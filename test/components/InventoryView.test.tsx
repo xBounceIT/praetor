@@ -133,6 +133,9 @@ test('personal access loads just current assignments and selected flags, even wi
           'inventory.assets.create',
           'inventory.assets.update',
           'inventory.catalog.update',
+          'inventory.assets.add_type',
+          'inventory.assets.edit_type',
+          'inventory.assets.remove_type',
         ]}
         currency="EUR"
       />,
@@ -179,6 +182,9 @@ test('a manager sees a single configuration menu and the two direct actions', as
           'inventory.own_assets.view',
           'inventory.assets.view',
           'inventory.catalog.update',
+          'inventory.assets.add_type',
+          'inventory.assets.edit_type',
+          'inventory.assets.remove_type',
           'inventory.assets.create',
         ]}
         currency="EUR"
@@ -233,7 +239,13 @@ test('internal type pages keep editing and confirmed deletion in scope and clamp
     render(
       <InventoryView
         view="inventory/internal"
-        permissions={['inventory.assets.view', 'inventory.catalog.update']}
+        permissions={[
+          'inventory.assets.view',
+          'inventory.catalog.update',
+          'inventory.assets.add_type',
+          'inventory.assets.edit_type',
+          'inventory.assets.remove_type',
+        ]}
         currency="EUR"
       />,
     );
@@ -302,7 +314,13 @@ test('live search covers every page and keeps one focused draft above filtered r
     render(
       <InventoryView
         view="inventory/personal"
-        permissions={['inventory.assets.view', 'inventory.catalog.update']}
+        permissions={[
+          'inventory.assets.view',
+          'inventory.catalog.update',
+          'inventory.assets.add_type',
+          'inventory.assets.edit_type',
+          'inventory.assets.remove_type',
+        ]}
         currency="EUR"
       />,
     );
@@ -430,7 +448,13 @@ test('an older type page cannot replace newer search results or discard a draft'
     render(
       <InventoryView
         view="inventory/internal"
-        permissions={['inventory.assets.view', 'inventory.catalog.update']}
+        permissions={[
+          'inventory.assets.view',
+          'inventory.catalog.update',
+          'inventory.assets.add_type',
+          'inventory.assets.edit_type',
+          'inventory.assets.remove_type',
+        ]}
         currency="EUR"
       />,
     );

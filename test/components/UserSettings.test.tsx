@@ -5,7 +5,13 @@ import type { PersonalAccessToken, Settings } from '../../services/api';
 import type { UserAuthMethod } from '../../types';
 import { installI18nMock } from '../helpers/i18n';
 import { settleComponentTasks, reactTest as test } from '../helpers/reactTest';
-import { render } from '../helpers/render';
+import { renderWithActions } from '../helpers/render';
+const render = renderWithActions(
+  'access.personal.renew',
+  'access.mcp.issue',
+  'access.mcp.write',
+  'access.mcp.view',
+);
 
 installI18nMock();
 
@@ -70,6 +76,7 @@ const onRenewPersonalAccessToken = mock(() =>
 
 const renderSettings = (
   overrides: {
+    grants?: Parameters<typeof renderWithActions>;
     rilTransferOptions?: string[];
     authMethod?: UserAuthMethod;
     authProviderName?: string | null;
@@ -78,7 +85,7 @@ const renderSettings = (
     onRenewPersonalAccessToken?: () => Promise<PersonalAccessToken>;
   } = {},
 ) =>
-  render(
+  (overrides.grants ? renderWithActions(...overrides.grants) : render)(
     <UserSettings
       settings={settings}
       rilTransferOptions={overrides.rilTransferOptions}
@@ -427,6 +434,14 @@ describe('<UserSettings /> MCP tokens', () => {
     ]) {
       m.mockClear();
     }
+  });
+
+  test('existing tokens remain revocable without permission to issue another', async () => {
+    renderSettings({ grants: ['access.mcp.view'] });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /mcp.title/ })));
+    expect(await screen.findByText('Agent')).toBeInTheDocument();
+    expect(screen.getByLabelText('mcp.urlLabel')).toBeInTheDocument();
+    expect(screen.queryAllByPlaceholderText('mcp.namePlaceholder')).toHaveLength(0);
   });
 
   test('loads MCP tokens when the MCP tab opens', async () => {

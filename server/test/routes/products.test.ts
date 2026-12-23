@@ -189,6 +189,11 @@ const HAPPY_USER = {
 };
 
 const ALL_PERMS = [
+  'catalog.internal_listing.classify',
+  'sales.supplier_quotes.download',
+  'sales.client_offers.history',
+  'sales.supplier_quotes.history',
+  'accounting.supplier_orders.history',
   'catalog.internal_listing.view',
   'catalog.internal_listing.create',
   'catalog.internal_listing.update',

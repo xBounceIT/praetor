@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requireAnyPermission } from '../middleware/auth.ts';
 import * as channelsRepo from '../repositories/quoteCommunicationChannelsRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
@@ -96,6 +97,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/',
     {
+      preHandler: requireAction('sales.client_quotes.channels'),
       onRequest: [requireAnyPermission(...createPermissions)],
       schema: {
         tags: ['quote-communication-channels'],
@@ -144,6 +146,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/:id',
     {
+      preHandler: requireAction('sales.client_quotes.channels'),
       onRequest: [requireAnyPermission(...updatePermissions)],
       schema: {
         tags: ['quote-communication-channels'],
@@ -231,6 +234,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.delete(
     '/:id',
     {
+      preHandler: requireAction('sales.client_quotes.channels'),
       onRequest: [requireAnyPermission(...deletePermissions)],
       schema: {
         tags: ['quote-communication-channels'],

@@ -139,6 +139,8 @@ const HAPPY_USER = {
 };
 
 const ALL_PERMS = [
+  'crm.clients.import',
+  'crm.clients.options',
   'crm.clients.view',
   'crm.clients_all.view',
   'crm.clients_all.create',
@@ -301,7 +303,11 @@ describe('GET /api/clients', () => {
   test('200 viewer with only sales.supplier_quotes.view can list clients (#759)', async () => {
     // The supplier-quotes view needs the client list for its optional Cliente select; the
     // frontend canListClients preload gate relies on this server-side authorization.
-    getRolePermissionsMock.mockResolvedValue(['sales.supplier_quotes.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'sales.supplier_quotes.download',
+      'sales.supplier_quotes.history',
+      'sales.supplier_quotes.view',
+    ]);
     listClientsMock.mockResolvedValue([SAMPLE_CLIENT]);
 
     const res = await testApp.inject({
@@ -442,7 +448,7 @@ describe('POST /api/clients', () => {
   });
 
   test('201 accepts crm.clients_all.create without base create', async () => {
-    getRolePermissionsMock.mockResolvedValue(['crm.clients_all.create']);
+    getRolePermissionsMock.mockResolvedValue(['crm.clients.import', 'crm.clients_all.create']);
     findByFiscalCodeMock.mockResolvedValue(false);
     findByClientCodeMock.mockResolvedValue(false);
     createClientMock.mockResolvedValue(SAMPLE_CLIENT);
@@ -1022,7 +1028,7 @@ describe('PUT /api/clients/:id', () => {
   });
 
   test('200 crm.clients_all.update bypasses assigned-client check', async () => {
-    getRolePermissionsMock.mockResolvedValue(['crm.clients_all.update']);
+    getRolePermissionsMock.mockResolvedValue(['crm.clients.options', 'crm.clients_all.update']);
     isClientAssignedToUserMock.mockResolvedValue(false);
     findContactsForUpdateMock.mockResolvedValue({ contacts: [] });
     updateClientMock.mockResolvedValue({ ...SAMPLE_CLIENT, name: 'Renamed' });
@@ -1184,7 +1190,11 @@ describe('PUT /api/clients/:id', () => {
   });
 
   test('403 when scoped updater is not assigned to client', async () => {
-    getRolePermissionsMock.mockResolvedValue(['crm.clients.view', 'crm.clients.update']);
+    getRolePermissionsMock.mockResolvedValue([
+      'crm.clients.options',
+      'crm.clients.view',
+      'crm.clients.update',
+    ]);
     isClientAssignedToUserMock.mockResolvedValue(false);
 
     const res = await testApp.inject({

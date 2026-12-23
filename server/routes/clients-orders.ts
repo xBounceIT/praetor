@@ -1,5 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
+import {
+  guardDocumentFields,
+  requireAction,
+  requireDocumentStatus,
+} from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as clientOffersRepo from '../repositories/clientOffersRepo.ts';
 import * as clientsOrdersRepo from '../repositories/clientsOrdersRepo.ts';
@@ -797,6 +802,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/',
     {
+      preHandler: guardDocumentFields('accounting.clients_orders'),
       onRequest: [requirePermission('accounting.clients_orders.create')],
       schema: {
         tags: ['clients-orders'],
@@ -1111,6 +1117,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/:id',
     {
+      preHandler: guardDocumentFields('accounting.clients_orders'),
       onRequest: [requirePermission('accounting.clients_orders.update')],
       schema: {
         tags: ['clients-orders'],
@@ -1843,6 +1850,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.get(
     '/:id/versions',
     {
+      preHandler: requireAction('accounting.clients_orders.history'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         requirePermission('accounting.clients_orders.view'),
@@ -1882,6 +1890,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.get(
     '/:id/versions/:versionId',
     {
+      preHandler: requireAction('accounting.clients_orders.history'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         requirePermission('accounting.clients_orders.view'),
@@ -1921,6 +1930,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/:id/versions/:versionId/restore',
     {
+      preHandler: requireAction('accounting.clients_orders.restore'),
       onRequest: [requirePermission('accounting.clients_orders.update')],
       schema: {
         tags: ['clients-orders'],
@@ -2032,6 +2042,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       };
       try {
         restored = await withDbTransaction(async (tx) => {
+          if (version.snapshot.order.status !== 'draft')
+            requireDocumentStatus(
+              request,
+              'accounting.clients_orders',
+              version.snapshot.order.status,
+            );
           await snapshotPreState(idResult.value, 'restore', request, tx);
 
           const order = await clientsOrdersRepo.restoreSnapshotOrder(

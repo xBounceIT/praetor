@@ -50,6 +50,8 @@ export type TaskFormDetails = Pick<
 >;
 
 export type TaskFormPermissions = {
+  canEditRevenue?: boolean;
+  canReadRevenue?: boolean;
   canCreate: boolean;
   canUpdate: boolean;
   canDelete: boolean;
@@ -323,10 +325,11 @@ const TaskFormFooter: React.FC<{
 };
 
 const TaskBillingFields: React.FC<{
+  permissions: TaskFormPermissions;
   formState: TaskFormState;
   currency: string;
   dispatch: React.Dispatch<TaskFormAction>;
-}> = ({ formState, currency, dispatch }) => {
+}> = ({ formState, currency, dispatch, permissions }) => {
   const { t } = useTranslation(['projects', 'common']);
   const translatedBillingTypeOptions = useBillingTypeOptions();
   const translatedBillingFrequencyOptions = useBillingFrequencyOptions();
@@ -408,30 +411,35 @@ const TaskBillingFields: React.FC<{
           {formatTaskNumber(totalEffort)}h
         </output>
       </Field>
-      <Field>
-        <FieldLabel htmlFor="task-revenue">
-          {`${t('projects:projects.taskRevenue')} (${currency})`}
-        </FieldLabel>
-        <ValidatedNumberInput
-          id="task-revenue"
-          min="0"
-          value={revenue}
-          onValueChange={(value) => dispatch({ type: 'setTextField', field: 'revenue', value })}
-          placeholder="0,00"
-        />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="task-total-revenue">
-          {`${t('projects:projects.taskTotalRevenue')} (${currency})`}
-        </FieldLabel>
-        <output
-          id="task-total-revenue"
-          className="flex h-9 w-full items-center rounded-md border border-input bg-muted/40 px-3 text-sm text-muted-foreground tabular-nums"
-        >
-          {currency}
-          {formatTaskNumber(totalRevenue, 2)}
-        </output>
-      </Field>
+      {permissions.canReadRevenue && (
+        <>
+          <Field>
+            <FieldLabel htmlFor="task-revenue">
+              {`${t('projects:projects.taskRevenue')} (${currency})`}
+            </FieldLabel>
+            <ValidatedNumberInput
+              id="task-revenue"
+              readOnly={!permissions.canEditRevenue}
+              min="0"
+              value={revenue}
+              onValueChange={(value) => dispatch({ type: 'setTextField', field: 'revenue', value })}
+              placeholder="0,00"
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="task-total-revenue">
+              {`${t('projects:projects.taskTotalRevenue')} (${currency})`}
+            </FieldLabel>
+            <output
+              id="task-total-revenue"
+              className="flex h-9 w-full items-center rounded-md border border-input bg-muted/40 px-3 text-sm text-muted-foreground tabular-nums"
+            >
+              {currency}
+              {formatTaskNumber(totalRevenue, 2)}
+            </output>
+          </Field>
+        </>
+      )}
     </div>
   );
 };
@@ -510,7 +518,7 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
       billingFrequency,
       monthlyEffort: monthlyEffort ? parseFloat(monthlyEffort) : undefined,
       duration: duration ? parseFloat(duration) : undefined,
-      revenue: revenue ? parseFloat(revenue) : undefined,
+      ...(permissions.canEditRevenue && { revenue: revenue ? parseFloat(revenue) : undefined }),
       notes: notes.trim() || undefined,
     };
     dispatch({ type: 'setSubmitting', isSubmitting: true });
@@ -631,7 +639,12 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
             />
           </Field>
 
-          <TaskBillingFields formState={formState} currency={currency} dispatch={dispatch} />
+          <TaskBillingFields
+            permissions={permissions}
+            formState={formState}
+            currency={currency}
+            dispatch={dispatch}
+          />
 
           <Field>
             <FieldLabel htmlFor="task-notes">{t('projects:projects.taskNotes')}</FieldLabel>

@@ -1111,32 +1111,34 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
               <HeaderAddButton onClick={openAddModal}>
                 {t('crm:suppliers.addSupplier')}
               </HeaderAddButton>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    size="icon"
-                    aria-label={t('crm:suppliers.bulk.addOptions')}
-                    className="h-auto rounded-lg px-3 py-2.5"
-                  >
-                    <ChevronDown aria-hidden="true" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-64">
-                  <DropdownMenuItem
-                    onSelect={() => dispatch({ type: 'setBulkCreateModalOpen', value: true })}
-                  >
-                    <Rows3 aria-hidden="true" />
-                    {t('crm:suppliers.bulk.addMultiple')}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onSelect={() => dispatch({ type: 'setWorkbookImportModalOpen', value: true })}
-                  >
-                    <FileSpreadsheet aria-hidden="true" />
-                    {t('crm:suppliers.bulk.importExcel')}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              {hasPermission(permissions, 'crm.suppliers.import') && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      size="icon"
+                      aria-label={t('crm:suppliers.bulk.addOptions')}
+                      className="h-auto rounded-lg px-3 py-2.5"
+                    >
+                      <ChevronDown aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="min-w-64">
+                    <DropdownMenuItem
+                      onSelect={() => dispatch({ type: 'setBulkCreateModalOpen', value: true })}
+                    >
+                      <Rows3 aria-hidden="true" />
+                      {t('crm:suppliers.bulk.addMultiple')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() => dispatch({ type: 'setWorkbookImportModalOpen', value: true })}
+                    >
+                      <FileSpreadsheet aria-hidden="true" />
+                      {t('crm:suppliers.bulk.importExcel')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </ButtonGroup>
           )
         }

@@ -11,7 +11,7 @@ describe('projectRuleFields', () => {
         field: 'budget_used_pct',
         operator: 'gte',
         value: '80',
-        permissions: ['projects.rules.create'],
+        permissions: ['projects.rules.create', 'projects.economics.view'],
       }),
     ).toEqual({
       ok: false,
@@ -25,7 +25,7 @@ describe('projectRuleFields', () => {
         field: 'revenue',
         operator: 'gte',
         value: '1000',
-        permissions: [],
+        permissions: ['projects.economics.view'],
       }),
     ).toEqual({ ok: true });
     expect(
@@ -45,7 +45,7 @@ describe('projectRuleFields', () => {
         operator: 'neq',
         value: 'cost_to_date',
         valueType: 'field',
-        permissions: ['reports.cost.view'],
+        permissions: ['projects.economics.view', 'reports.cost.view'],
       }),
     ).toEqual({ ok: true });
     expect(
@@ -54,7 +54,7 @@ describe('projectRuleFields', () => {
         operator: 'neq',
         value: 'cost_to_date',
         valueType: 'field',
-        permissions: [],
+        permissions: ['projects.economics.view'],
       }),
     ).toEqual({ ok: false, message: 'cost_to_date requires reports.cost.view' });
     expect(
@@ -63,7 +63,7 @@ describe('projectRuleFields', () => {
         operator: 'eq',
         value: 'revenue',
         valueType: 'field',
-        permissions: [],
+        permissions: ['projects.economics.view'],
       }),
     ).toEqual({ ok: false, message: 'value field cannot be the same as field' });
     expect(
@@ -81,7 +81,7 @@ describe('projectRuleFields', () => {
         operator: 'is_false',
         value: 'cost_to_date',
         valueType: 'field',
-        permissions: ['reports.cost.view'],
+        permissions: ['projects.economics.view', 'reports.cost.view'],
       }),
     ).toEqual({ ok: false, message: 'unary operator cannot compare another field' });
   });

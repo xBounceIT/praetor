@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { withDbTransaction } from '../db/drizzle.ts';
+import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import type { AppBrandingRecord } from '../repositories/brandingRepo.ts';
 import * as brandingRepo from '../repositories/brandingRepo.ts';
@@ -95,6 +96,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/',
     {
+      preHandler: requireAction('administration.general.brand'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         authenticateToken,
@@ -127,6 +129,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/logo',
     {
+      preHandler: requireAction('administration.general.brand'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         authenticateToken,
@@ -204,6 +207,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.delete(
     '/logo',
     {
+      preHandler: requireAction('administration.general.brand'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         authenticateToken,

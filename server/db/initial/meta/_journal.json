@@ -22,6 +22,20 @@
       "when": 1798027461190,
       "tag": "0002_client_classifications",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798034038375,
+      "tag": "0003_granular_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798034042308,
+      "tag": "0004_report_access_scope",
+      "breakpoints": true
     }
   ]
 }

@@ -166,6 +166,13 @@ const HAPPY_USER = {
 };
 
 const FULL_PERMS = [
+  'sales.client_quotes.channels',
+  'sales.supplier_quotes.upload',
+  'sales.supplier_quotes.download',
+  'sales.supplier_quotes.detach',
+  'sales.supplier_quotes.history',
+  'sales.supplier_quotes.restore',
+  'sales.supplier_quotes.retitle',
   'sales.supplier_quotes.view',
   'sales.supplier_quotes.create',
   'sales.supplier_quotes.update',
@@ -741,7 +748,11 @@ describe('POST /api/sales/supplier-quotes/:id/versions/:versionId/restore', () =
   });
 
   test('403 without update permission (view only)', async () => {
-    getRolePermissionsMock.mockResolvedValue(['sales.supplier_quotes.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'sales.supplier_quotes.download',
+      'sales.supplier_quotes.history',
+      'sales.supplier_quotes.view',
+    ]);
     const res = await testApp.inject({
       method: 'POST',
       url: '/api/sales/supplier-quotes/sq-1/versions/sqv-1/restore',

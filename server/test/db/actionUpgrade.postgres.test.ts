@@ -1,0 +1,249 @@
+import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pg from 'pg';
+import { migrationsFolder, readMigrations } from '../../db/migrationLedger.ts';
+import { runDrizzleMigrationsWithClient } from '../../db/migrationsRunner.ts';
+import { getPostgresTestConfig, skipPostgresTest } from '../helpers/postgresTestConfig.ts';
+
+// Reuse the exact release SQL and its hash ledger, including concurrent indexes.
+async function installPrevious(client: pg.PoolClient, count: number) {
+  const migrationsDir = await mkdtemp(join(tmpdir(), 'praetor-upgrade-'));
+  try {
+    const journal = await Bun.file(join(migrationsFolder, 'meta/_journal.json')).json();
+    journal.entries = journal.entries.slice(0, count);
+    await mkdir(join(migrationsDir, 'meta'));
+    await writeFile(join(migrationsDir, 'meta/_journal.json'), JSON.stringify(journal));
+    for (const entry of journal.entries) {
+      const filename = entry.tag + '.sql';
+      await copyFile(join(migrationsFolder, filename), join(migrationsDir, filename));
+    }
+    await runDrizzleMigrationsWithClient(client, { migrationsDir });
+  } finally {
+    await rm(migrationsDir, { recursive: true, force: true });
+  }
+}
+
+const secrets = {
+  BOOTSTRAP_ADMIN_PASSWORD: crypto.randomUUID(),
+  BETTER_AUTH_SECRET: crypto.randomUUID(),
+  ENCRYPTION_KEY: crypto.randomUUID(),
+};
+
+// Run the real startup path in a subprocess because failures call process.exit(1).
+function start(database: string, failure?: string) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      '-e',
+      `
+    import buildApp from './app.ts';
+    import { startServer } from './index.ts';
+    const app = await buildApp();
+    app.server.once('listening', () => console.log('LISTENING_FOR_UPGRADE_TEST'));
+    await startServer(app,0);
+    await app.close();
+    process.exit(0);
+  `,
+    ],
+    {
+      cwd: join(import.meta.dirname, '../..'),
+      encoding: 'utf8',
+      timeout: 30000,
+      env: {
+        ...process.env,
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'info',
+        LISTEN_HOST: '127.0.0.1',
+        DB_NAME: database,
+        DEMO_SEEDING: 'false',
+        BOOTSTRAP_ADMIN_EMAIL: 'admin@upgrade.example.test',
+        ...secrets,
+        BETTER_AUTH_URL: 'http://127.0.0.1:3000',
+      },
+    },
+  );
+  if (result.error) throw result.error;
+  const output = result.stdout + result.stderr;
+  if (failure) {
+    expect(output).toContain('Failed to start server');
+    expect(output).toContain(failure);
+    expect(output).not.toContain('LISTENING_FOR_UPGRADE_TEST');
+    expect(result.status).toBe(1);
+  } else {
+    expect(output).toContain('LISTENING_FOR_UPGRADE_TEST');
+    expect(result.status).toBe(0);
+  }
+}
+
+async function inDisposableDatabase(run: (db: pg.PoolClient, database: string) => Promise<void>) {
+  const config = getPostgresTestConfig();
+  const database = 'rbac_' + crypto.randomUUID().replaceAll('-', '') + '_test';
+  const owner = new pg.Client(config);
+  await owner.connect();
+  try {
+    await owner.query('CREATE DATABASE ' + database);
+    const pool = new pg.Pool({ ...config, database });
+    try {
+      const client = await pool.connect();
+      try {
+        await run(client, database);
+      } finally {
+        client.release();
+      }
+    } finally {
+      await pool.end();
+      await owner.query('DROP DATABASE ' + database);
+    }
+  } finally {
+    await owner.end();
+  }
+}
+
+describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upgrade', () => {
+  test('boots a fresh installation and refuses traffic when a readiness probe fails', async () => {
+    await inDisposableDatabase(async (db, database) => {
+      start(database);
+      expect((await db.query("SELECT id FROM users WHERE role='admin'")).rows).toEqual([
+        { id: 'u1' },
+      ]);
+      await db.query(
+        'ALTER TABLE report_chat_sessions RENAME COLUMN access_scope TO missing_scope',
+      );
+      start(database, 'Database schema probe failed');
+    });
+  }, 90000);
+
+  for (const [version, count] of [
+    ['v0.14.0', 1],
+    ['#1200', 3],
+  ] as const) {
+    test(
+      'preserves populated ' + version + ' and keeps explicit revocations on restart',
+      async () => {
+        await inDisposableDatabase(async (db, database) => {
+          await installPrevious(db, count);
+          await db.query(`
+          INSERT INTO auth_bootstrap(id) VALUES ('initial-admin');
+          INSERT INTO roles(id,name) VALUES ('scoped','Scoped'),('finance','Finance');
+          INSERT INTO role_permissions(role_id,permission) VALUES
+            ('scoped','projects.manage.update'),('finance','reports.cost.view');
+          INSERT INTO users(id,name,username,role,avatar_initials) VALUES ('local','Local','local','finance','L');
+          INSERT INTO users(id,name,username,role,avatar_initials,auth_method,auth_provider_id,auth_issuer,auth_subject)
+            VALUES ('sso','SSO','sso','scoped','S','oidc','fixture','https://id.example.test','subject');
+          INSERT INTO auth_user(id,name,email,created_at,updated_at) VALUES ('local','Local','local@example.test',now(),now());
+          INSERT INTO auth_account(id,account_id,provider_id,user_id,password,created_at,updated_at)
+            VALUES ('account','local','credential','local','synthetic-hash',now(),now());
+          INSERT INTO user_roles(user_id,role_id) VALUES ('sso','scoped'),('sso','user'),('local','finance');
+          INSERT INTO clients(id,name) VALUES ('c','Client');
+          INSERT INTO projects(id,name,client_id,revenue) VALUES ('p','Project','c',19283.10);
+          INSERT INTO tasks(id,name,project_id,revenue) VALUES ('t','Task','p',1245.75);
+          INSERT INTO report_chat_sessions(id,user_id,title) VALUES ('chat','local','Old report');
+          INSERT INTO inventory_options(id,kind,name${count === 1 ? '' : ',scope'}) VALUES ('fixture','type','Synthetic'${count === 1 ? '' : ",'personal'"});
+          INSERT INTO internal_assets(id,code,amount,type,placement,user_id,effective_on)
+            VALUES ('asset','pc',301.25,'fixture','personal','local','2026-01-02');
+        `);
+          const ledger = async () =>
+            (await db.query('SELECT hash FROM drizzle.__drizzle_migrations ORDER BY id')).rows;
+          const grants = async (role: string) =>
+            (
+              await db.query<{ permission: string }>(
+                'SELECT permission FROM role_permissions WHERE role_id=$1 ORDER BY permission',
+                [role],
+              )
+            ).rows.map((r) => r.permission);
+          const expected = readMigrations().map(({ hash }) => ({ hash }));
+          if (count === 3) {
+            const before = await ledger();
+            await db.query(`
+            INSERT INTO client_classifications(id,name) VALUES ('existing','Existing');
+            UPDATE clients SET classification_id='existing' WHERE id='c';
+            ALTER TABLE report_chat_sessions ADD COLUMN access_scope text;
+          `);
+            start(database, 'already exists');
+            expect(await ledger()).toEqual(before);
+            expect(await grants('scoped')).toEqual(['projects.manage.update']);
+            await db.query('ALTER TABLE report_chat_sessions DROP COLUMN access_scope');
+          }
+          start(database);
+          expect(await ledger()).toEqual(expected);
+          expect(await grants('scoped')).toEqual(
+            expect.arrayContaining(['projects.manage.update', 'projects.manage.transition']),
+          );
+          expect(await grants('scoped')).not.toContain('projects.manage_all.update');
+          expect(await grants('user')).not.toContain('projects.economics.view');
+          expect(await grants('finance')).toEqual(
+            expect.arrayContaining(['reports.cost.view', 'projects.economics.view']),
+          );
+          expect(
+            (
+              await db.query(
+                `SELECT u.id,u.role,u.auth_method,u.auth_subject,r.role_id FROM users u JOIN user_roles r ON u.id=r.user_id WHERE u.id IN ('local','sso') ORDER BY u.id,r.role_id`,
+              )
+            ).rows,
+          ).toEqual([
+            {
+              id: 'local',
+              role: 'finance',
+              auth_method: 'local',
+              auth_subject: null,
+              role_id: 'finance',
+            },
+            {
+              id: 'sso',
+              role: 'scoped',
+              auth_method: 'oidc',
+              auth_subject: 'subject',
+              role_id: 'scoped',
+            },
+            {
+              id: 'sso',
+              role: 'scoped',
+              auth_method: 'oidc',
+              auth_subject: 'subject',
+              role_id: 'user',
+            },
+          ]);
+          expect(
+            (
+              await db.query(
+                `SELECT classification_id,p.revenue,t.revenue AS task FROM clients c JOIN projects p ON c.id=p.client_id JOIN tasks t ON t.project_id=p.id WHERE t.id='t'`,
+              )
+            ).rows,
+          ).toEqual([
+            {
+              classification_id: count === 1 ? 'lead' : 'existing',
+              revenue: '19283.10',
+              task: '1245.75',
+            },
+          ]);
+          expect(
+            (
+              await db.query(
+                `SELECT a.user_id,a.amount,o.scope FROM internal_assets a JOIN inventory_options o ON o.id=a.type WHERE a.id='asset'`,
+              )
+            ).rows,
+          ).toEqual([{ user_id: 'local', amount: '301.25', scope: 'personal' }]);
+          expect(
+            (await db.query("SELECT title,access_scope FROM report_chat_sessions WHERE id='chat'"))
+              .rows,
+          ).toEqual([{ title: 'Old report', access_scope: null }]);
+          await db.query(
+            "DELETE FROM role_permissions WHERE role_id='finance' AND permission='projects.economics.view'",
+          );
+          const revoked = await grants('finance');
+          expect(revoked).not.toContain('projects.economics.view');
+          start(database);
+          expect(await grants('finance')).toEqual(revoked);
+          expect(
+            (await db.query("SELECT password FROM auth_account WHERE user_id='local'")).rows,
+          ).toEqual([{ password: 'synthetic-hash' }]);
+          expect(await ledger()).toEqual(expected);
+        });
+      },
+      120000,
+    );
+  }
+});

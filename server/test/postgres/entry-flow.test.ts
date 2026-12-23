@@ -124,25 +124,49 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         { id: memberRole, name: memberRole },
         { id: reviewerRole, name: reviewerRole },
       ]);
-      await tx.insert(rolePermissions).values([
-        { roleId: memberRole, permission: 'timesheets.tracker.view' },
-        { roleId: memberRole, permission: 'notifications.view' },
-        { roleId: memberRole, permission: 'reports.time_report.view' },
-        { roleId: memberRole, permission: 'timesheets.ril.view' },
-        { roleId: memberRole, permission: 'sales.supplier_quotes.view' },
-        { roleId: memberRole, permission: 'sales.supplier_quotes.update' },
-        { roleId: memberRole, permission: 'timesheets.tracker.create' },
-        { roleId: memberRole, permission: 'timesheets.tracker.update' },
-        { roleId: memberRole, permission: 'accounting.clients_orders.view' },
-        { roleId: memberRole, permission: 'projects.manage.view' },
-        { roleId: memberRole, permission: 'projects.details.view' },
-        { roleId: reviewerRole, permission: 'timesheets.tracker_all.view' },
-        { roleId: reviewerRole, permission: 'administration.user_management.view' },
-        { roleId: reviewerRole, permission: 'administration.user_management_all.view' },
-        { roleId: reviewerRole, permission: 'reports.cost.view' },
-        { roleId: reviewerRole, permission: 'accounting.clients_orders.view' },
-        { roleId: reviewerRole, permission: 'projects.manage_all.view' },
-      ]);
+      await tx
+        .insert(rolePermissions)
+        .values([
+          ...[memberRole, reviewerRole].flatMap((roleId) =>
+            [
+              'access.mcp.view',
+              'access.mcp.write',
+              'access.mcp.issue',
+              'access.mcp.bulk',
+              'inventory.assets.flags',
+              'inventory.assets.history',
+              'projects.assignments.tasks',
+              'projects.assignments.projects',
+            ].map((permission) => ({ roleId, permission })),
+          ),
+          ...[
+            'timesheets.ril.save',
+            'timesheets.ril.discard',
+            'reports.time_report.export',
+            'sales.supplier_quotes.upload',
+            'sales.supplier_quotes.download',
+            'sales.supplier_quotes.detach',
+            'administration.general.brand',
+          ].map((permission) => ({ roleId: memberRole, permission })),
+          { roleId: reviewerRole, permission: 'projects.economics.view' },
+          { roleId: memberRole, permission: 'timesheets.tracker.view' },
+          { roleId: memberRole, permission: 'notifications.view' },
+          { roleId: memberRole, permission: 'reports.time_report.view' },
+          { roleId: memberRole, permission: 'timesheets.ril.view' },
+          { roleId: memberRole, permission: 'sales.supplier_quotes.view' },
+          { roleId: memberRole, permission: 'sales.supplier_quotes.update' },
+          { roleId: memberRole, permission: 'timesheets.tracker.create' },
+          { roleId: memberRole, permission: 'timesheets.tracker.update' },
+          { roleId: memberRole, permission: 'accounting.clients_orders.view' },
+          { roleId: memberRole, permission: 'projects.manage.view' },
+          { roleId: memberRole, permission: 'projects.details.view' },
+          { roleId: reviewerRole, permission: 'timesheets.tracker_all.view' },
+          { roleId: reviewerRole, permission: 'administration.user_management.view' },
+          { roleId: reviewerRole, permission: 'administration.user_management_all.view' },
+          { roleId: reviewerRole, permission: 'reports.cost.view' },
+          { roleId: reviewerRole, permission: 'accounting.clients_orders.view' },
+          { roleId: reviewerRole, permission: 'projects.manage_all.view' },
+        ]);
       await tx.insert(users).values([
         {
           id: ownerId,
@@ -177,6 +201,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         id: projectId,
         clientId,
         name: entry.projectName,
+        revenue: '15001.23',
         status: 'in_corso',
       });
       await tx.insert(sales).values(
@@ -199,7 +224,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           isDisabled: true,
         },
       ]);
-      await tx.insert(tasks).values({ id: taskId, projectId, name: entry.task });
+      await tx.insert(tasks).values({ id: taskId, projectId, name: entry.task, revenue: '195.50' });
       await tx.insert(userClients).values({ userId: ownerId, clientId });
       await tx.insert(userProjects).values([
         { userId: ownerId, projectId },
@@ -616,7 +641,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           .delete(inventoryOptions)
           .where(inArray(inventoryOptions.name, [...flags, id('F')]));
       }
-    });
+    }, 15000);
 
     test('MCP inventory enforces live permissions, user visibility and audited transitions', async () => {
       const grants = [
@@ -627,6 +652,9 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         'inventory.subscriptions.view',
         'inventory.subscriptions.create',
         'inventory.subscriptions.update',
+        'inventory.assets.add_type',
+        'inventory.assets.edit_type',
+        'inventory.assets.remove_type',
       ];
       const assetCode = prefix + '-mcp';
       const effectiveOn = '2026-04-15';
@@ -693,7 +721,10 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect((await callTool(reader, 'praetor_list_subscriptions')).body.result.isError).toBe(
           true,
         );
-        await grant(memberRole, grants.slice(1));
+        await grant(memberRole, grants.slice(1, 7));
+        await change('praetor_save_inventory_option', internal, 403);
+        await change('praetor_delete_asset_type', remove('server', 'internal'), 403);
+        await grant(memberRole, grants.slice(7));
         const type = await option('type', names[0]);
         const unused = await change('praetor_save_inventory_option', internal, 201);
         await change('praetor_save_inventory_option', internal, 409);
@@ -987,7 +1018,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             ),
           );
       }
-    });
+    }, 15000);
 
     test('MCP read-only time reports match browser JSON and CSV, role permissions and record scope', async () => {
       const definition = {
@@ -1092,6 +1123,91 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         await db.delete(timeEntries).where(eq(timeEntries.id, created.body.id));
       }
     });
+
+    test('revoking project economics also removes report totals, entry costs and CSV from a live read token', async () => {
+      const permission = 'projects.economics.view';
+      const grant = async (permission: string) =>
+        db.insert(rolePermissions).values({ roleId: memberRole, permission });
+      const revoke = async (permission: string) =>
+        db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, permission)),
+          );
+      const definition = {
+        periodPreset: 'custom',
+        fromDate: entry.date,
+        toDate: entry.date,
+        userIds: [],
+        clientId: null,
+        projectIds: [],
+        task: null,
+        noteContains: '',
+        fields: ['duration', 'cost'],
+        groupBy: ['project'],
+        totalsOnly: true,
+      };
+      const res = await request<EntryResponse>('/api/entries', {
+        headers: member,
+        method: 'POST',
+        payload: entry,
+      });
+      expect(res.status).toBe(201);
+      const verify = async (allowed: boolean) => {
+        const status = allowed ? 200 : 403;
+        const http = await request('/api/reports/time-report/generate', {
+          headers: member,
+          method: 'POST',
+          payload: definition,
+        });
+        expect(http.status).toBe(status);
+        const csv = await fetch(origin + '/api/reports/time-report/export.csv', {
+          method: 'POST',
+          headers: {
+            ...member,
+            origin: authConfiguration().origin,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ definition, language: 'en' }),
+        });
+        expect(csv.status).toBe(status);
+        const report = await callTool(reader, 'praetor_time_report', { definition });
+        const exported = await callTool(reader, 'praetor_time_report', {
+          definition,
+          format: 'csv',
+          language: 'en',
+        });
+        for (const result of [report, exported])
+          expect(result.body.result.structuredContent.status).toBe(status);
+        const entries = await callTool<EntryListResponse>(reader, 'praetor_list_time_entries', {});
+        const row = entries.body.result.structuredContent.entries[0];
+        expect(row.id).toBe(res.body.id);
+        if (allowed) {
+          expect(http.body).toMatchObject({ totals: { duration: entry.duration, cost: 125 } });
+          expect(report.body.result.structuredContent.body).toEqual(http.body);
+          expect(await csv.text()).toContain('125.00');
+          expect(exported.body.result.structuredContent.body).toContain('125.00');
+          expect(row).toMatchObject({ hourlyCost: 50, cost: 125 });
+        } else {
+          expect(await csv.text()).not.toContain('125.00');
+          expect(row).not.toHaveProperty('cost');
+          expect(row).not.toHaveProperty('hourlyCost');
+          expect(JSON.stringify([report.body, exported.body])).not.toContain('125.00');
+        }
+      };
+      try {
+        await grant('reports.cost.view');
+        await verify(false);
+        await grant(permission);
+        await verify(true);
+        await revoke(permission);
+        await verify(false);
+      } finally {
+        await revoke(permission);
+        await revoke('reports.cost.view');
+        await db.delete(timeEntries).where(eq(timeEntries.id, res.body.id));
+      }
+    }, 15000);
 
     test('MCP supplier quote files round-trip through browser REST with the same actor, permissions and audit', async () => {
       // A legacy varchar(100) code can include a slash and supplementary Unicode characters.
@@ -1222,6 +1338,120 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       expect((await callTool(issued.body.rawToken, 'praetor_list_assets')).status).toBe(403);
     });
 
+    test('a live role can disable writes, individual routes or the entire MCP transport without reissuing tokens', async () => {
+      const without = async (permission: string, check: () => Promise<void>) => {
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, permission)),
+          );
+        try {
+          await check();
+        } finally {
+          await db.insert(rolePermissions).values({ roleId: memberRole, permission });
+        }
+      };
+      const mutation = { method: 'PUT', path: '/api/ril-drafts/2026-06', body: { rows: {} } };
+      await without('access.mcp.write', async () => {
+        expect((await callTool(writer, 'praetor_list_tasks')).status).toBe(200);
+        expect((await callTool(writer, 'praetor_mutate', mutation)).body.result.isError).toBe(true);
+      });
+      await without('timesheets.ril.save', async () => {
+        expect(
+          (await request(mutation.path, { headers: member, method: 'PUT', payload: mutation.body }))
+            .status,
+        ).toBe(403);
+        expect(
+          (await callTool(writer, 'praetor_mutate', mutation)).body.result.structuredContent.status,
+        ).toBe(403);
+      });
+      await without('access.mcp.view', async () => {
+        for (const token of [reader, writer])
+          expect((await callTool(token, 'praetor_get_current_user')).status).toBe(403);
+        expect((await request('/api/tasks', { headers: member })).status).toBe(200);
+      });
+      expect((await callTool(writer, 'praetor_get_current_user')).status).toBe(200);
+    });
+
+    test('a project editor cannot set or clear revenue without both financial grants via HTTP or MCP', async () => {
+      const path = '/api/projects/' + projectId;
+      const grants = ['projects.manage.update', 'projects.economics.edit'];
+      await db
+        .insert(rolePermissions)
+        .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+      try {
+        for (const body of [{ revenue: 0 }, { revenue: null }]) {
+          expect(
+            (await request(path, { headers: member, method: 'PUT', payload: body })).status,
+          ).toBe(403);
+          expect(
+            (await callTool(writer, 'praetor_mutate', { method: 'PUT', path, body })).body.result
+              .structuredContent.status,
+          ).toBe(403);
+        }
+      } finally {
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
+
+    test('project economics follow live role changes on HTTP, direct tools and the MCP gateway without expanding project scope', async () => {
+      const grant = 'projects.economics.view';
+      const projectPath = '/api/projects/' + projectId;
+      const hiddenPath = '/api/projects/' + prefix + '-linked-one';
+      const verify = async (visible: boolean) => {
+        const project = await request<Record<string, unknown>>(projectPath, { headers: member });
+        expect(project.status).toBe(200);
+        expect((await request(hiddenPath, { headers: member })).status).toBe(403);
+        const http = await request<Record<string, unknown>[]>('/api/tasks', { headers: member });
+        const tasks = await callTool<{ tasks: Record<string, unknown>[] }>(
+          reader,
+          'praetor_list_tasks',
+        );
+        const projects = await callTool<{ projects: Record<string, unknown>[] }>(
+          writer,
+          'praetor_list_projects',
+        );
+        const proxy = await callTool(reader, 'praetor_retrieve', { path: projectPath });
+        const projectOutputs = [
+          project.body,
+          projects.body.result.structuredContent.projects.find((row) => row.id === projectId),
+          proxy.body.result.structuredContent.body,
+        ];
+        for (const row of projectOutputs) {
+          expect(row).toMatchObject({ id: projectId });
+          if (visible) expect(row).toHaveProperty('revenue', 15001.23);
+          else expect(row).not.toHaveProperty('revenue');
+        }
+        for (const row of [http.body[0], tasks.body.result.structuredContent.tasks[0]]) {
+          expect(row).toMatchObject({ id: taskId });
+          if (visible) expect(row).toMatchObject({ revenue: 195.5, totalRevenue: 195.5 });
+          else {
+            expect(row).not.toHaveProperty('revenue');
+            expect(row).not.toHaveProperty('totalRevenue');
+          }
+        }
+      };
+      await verify(false);
+      await db.insert(rolePermissions).values({ roleId: memberRole, permission: grant });
+      try {
+        await verify(true);
+      } finally {
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, grant)),
+          );
+      }
+      await verify(false);
+    });
+
     test('MCP logo upload follows live role changes and REST file validation', async () => {
       const name = 'praetor_upload_branding_logo';
       const args = {
@@ -1263,7 +1493,16 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
 
     test('client classifications preserve IDs, client scope and permissions across HTTP and MCP', async () => {
       const path = '/api/clients/classifications';
-      const grants = ['crm.clients.view', 'crm.clients.create', 'crm.clients.update'];
+      const grants = [
+        'crm.clients.view',
+        'crm.clients.create',
+        'crm.clients.update',
+        'crm.clients.import',
+        'crm.clients.classify',
+        'crm.clients.add_classification',
+        'crm.clients.rename_classification',
+        'crm.clients.remove_classification',
+      ];
       const send = (method: 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) =>
         request<{ id: string; name: string }>(url, { method, headers: member, payload });
       const mcpList = async (classificationId?: string) =>
@@ -1298,7 +1537,25 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect((await send('PUT', current, { classificationId: 'partner' })).status).toBe(403);
         await db
           .insert(rolePermissions)
-          .values(grants.slice(1).map((permission) => ({ roleId: memberRole, permission })));
+          .values(grants.slice(1, 4).map((permission) => ({ roleId: memberRole, permission })));
+        for (const [method, url, payload] of [
+          ['POST', path, { name: optionName }],
+          ['PUT', path + '/lead', { name: optionName }],
+          ['DELETE', path + '/lead', undefined],
+          ['POST', '/api/clients', { ...row, classificationId: 'partner' }],
+          ['POST', '/api/clients/bulk', { clients: [{ ...row, classificationId: 'partner' }] }],
+          ['PUT', current, { classificationId: 'partner' }],
+        ] as const) {
+          expect((await send(method, url, payload)).status, url).toBe(403);
+          expect(
+            (await callTool(writer, 'praetor_mutate', { method, path: url, body: payload })).body
+              .result.structuredContent.status,
+            url,
+          ).toBe(403);
+        }
+        await db
+          .insert(rolePermissions)
+          .values(grants.slice(4).map((permission) => ({ roleId: memberRole, permission })));
         expect(
           (await callTool(reader, 'praetor_mutate', { method: 'DELETE', path: path + '/partner' }))
             .body.result.isError,
@@ -1415,7 +1672,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             ),
           );
       }
-    });
+    }, 15000);
 
     test('MCP business workflows persist through the same REST routes used by the UI', async () => {
       const permissions = [
@@ -1640,6 +1897,9 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       'inventory.subscriptions.view',
       'inventory.subscriptions.create',
       'inventory.subscriptions.update',
+      'inventory.assets.add_type',
+      'inventory.assets.edit_type',
+      'inventory.assets.remove_type',
     ];
     const grant = async (roleId: string, permissions: string[]) =>
       db.insert(rolePermissions).values(permissions.map((permission) => ({ roleId, permission })));
@@ -1671,7 +1931,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       expect((await put('/people/' + ownerId + '/flags/example', { enabled: true })).status).toBe(
         403,
       );
-      await grant(memberRole, grants.slice(1, 4));
+      await grant(memberRole, [...grants.slice(1, 4), ...grants.slice(7)]);
       await grant(reviewerRole, grants);
       expect((await request(path + '/subscriptions', { headers: member })).status).toBe(403);
       expect((await post('/assets', { ...asset, userId: reviewerId })).status).toBe(400);
@@ -1814,7 +2074,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           ),
         );
     }
-  });
+  }, 15000);
 
   test('lists direct project links per order according to project detail and assignment access', async () => {
     const path = '/api/clients-orders';
@@ -2072,6 +2332,16 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       expect((await request<string[]>(usersUrl, { headers: editor })).body.sort()).toEqual(
         [reviewerId, ownerId].sort(),
       );
+      const editable = await request<string[]>(usersUrl + '?excludeAutomatic=true', {
+        headers: editor,
+      });
+      expect(editable.body).toEqual([ownerId]);
+      const saved = await request(usersUrl, {
+        method: 'POST',
+        headers: editor,
+        payload: { userIds: editable.body },
+      });
+      expect(saved.status).toBe(200);
       const stored = await db.select().from(userTasks).where(eq(userTasks.taskId, activityId));
       expect(stored).toHaveLength(2);
       expect(stored).toContainEqual(

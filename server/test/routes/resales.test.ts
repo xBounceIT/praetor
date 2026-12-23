@@ -170,7 +170,11 @@ beforeEach(async () => {
   ]) {
     fn.mockReset();
   }
-  currentPermissions = ['projects.resales.create'];
+  currentPermissions = [
+    'projects.economics.view',
+    'projects.economics.edit',
+    'projects.resales.create',
+  ];
   findAuthUserByIdMock.mockResolvedValue(USER);
   userHasRoleMock.mockResolvedValue(true);
   getRolePermissionsMock.mockImplementation(async () => currentPermissions);
@@ -330,7 +334,11 @@ describe('resale routes', () => {
 
 describe('resale category routes', () => {
   test('POST creates a category', async () => {
-    currentPermissions = ['projects.resales.create'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.resales.create',
+    ];
 
     const res = await app.inject({
       method: 'POST',
@@ -348,7 +356,11 @@ describe('resale category routes', () => {
   });
 
   test('POST rejects duplicate names before insert', async () => {
-    currentPermissions = ['projects.resales.create'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.resales.create',
+    ];
     existsCategoryByNameMock.mockResolvedValue(true);
 
     const res = await app.inject({
@@ -364,7 +376,11 @@ describe('resale category routes', () => {
   });
 
   test('POST returns 400 when a concurrent case-insensitive duplicate wins the insert race', async () => {
-    currentPermissions = ['projects.resales.create'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.resales.create',
+    ];
     existsCategoryByNameMock.mockResolvedValue(false);
     createCategoryMock.mockRejectedValue(
       Object.assign(new Error('duplicate key'), {
@@ -386,7 +402,11 @@ describe('resale category routes', () => {
   });
 
   test('PUT returns 400 when a concurrent case-insensitive rename wins the update race', async () => {
-    currentPermissions = ['projects.resales.update'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.resales.update',
+    ];
     existsCategoryByNameMock.mockResolvedValue(false);
     updateCategoryMock.mockRejectedValue(
       Object.assign(new Error('duplicate key'), {
@@ -411,7 +431,7 @@ describe('resale category routes', () => {
 
 describe('DELETE /categories/:id', () => {
   test('204 deletes an unused category via the atomic repo helper', async () => {
-    currentPermissions = ['projects.resales.delete'];
+    currentPermissions = ['projects.economics.view', 'projects.resales.delete'];
     deleteCategoryIfUnusedMock.mockResolvedValue({ status: 'deleted' });
 
     const res = await app.inject({
@@ -428,7 +448,7 @@ describe('DELETE /categories/:id', () => {
   });
 
   test('409 when activities reference the category (including concurrent insert races)', async () => {
-    currentPermissions = ['projects.resales.delete'];
+    currentPermissions = ['projects.economics.view', 'projects.resales.delete'];
     deleteCategoryIfUnusedMock.mockResolvedValue({ status: 'in_use', activityCount: 1 });
 
     const res = await app.inject({
@@ -451,7 +471,7 @@ describe('DELETE /categories/:id', () => {
   });
 
   test('404 when the category does not exist', async () => {
-    currentPermissions = ['projects.resales.delete'];
+    currentPermissions = ['projects.economics.view', 'projects.resales.delete'];
     deleteCategoryIfUnusedMock.mockResolvedValue({ status: 'not_found' });
 
     const res = await app.inject({
@@ -470,7 +490,7 @@ describe('DELETE /categories/:id', () => {
   });
 
   test('403 without delete permission', async () => {
-    currentPermissions = ['projects.resales.view'];
+    currentPermissions = ['projects.economics.view', 'projects.resales.view'];
 
     const res = await app.inject({
       method: 'DELETE',

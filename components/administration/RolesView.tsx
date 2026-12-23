@@ -7,40 +7,31 @@ import {
   FileText,
   FolderTree,
   Handshake,
+  KeyRound,
+  LockKeyhole,
   type LucideIcon,
   PackageOpen,
   Pen,
+  Search,
   Settings,
   Sliders,
   Trash2,
-  Truck,
-  UserCog,
   Users,
 } from 'lucide-react';
-import type React from 'react';
-import { useMemo, useReducer } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardAction,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty';
-import { Field, FieldError, FieldLabel } from '@/components/ui/field';
+import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import {
   Table,
@@ -51,19 +42,20 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import {
+  actionIds,
+  actionArea,
+  actionResource,
+  type ActionId,
+  definitionFor,
+  missingRequirements,
+  scopeOf,
+} from '../../server/utils/actionCatalog';
 import type { Role } from '../../types';
 import {
-  ALWAYS_GRANTED_MODULES,
-  buildPermission,
-  formatPermissionLabel,
   hasPermission,
   isTopManagerOnlyPermission,
-  PERMISSION_DEFINITIONS,
-  type PermissionAction,
-  ROLE_EDITOR_EXCLUDED_MODULES,
   TOP_MANAGER_ROLE_ID,
-  toTitleCase,
 } from '../../utils/permissions';
 import { toastError } from '../../utils/toast';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
@@ -78,217 +70,232 @@ import {
   ModalHeader,
   ModalTitle,
 } from '../shared/ModalLayout';
-import { initialRolesViewState, rolesViewReducer } from './rolesViewState';
 
 export interface RolesViewProps {
   roles: Role[];
   permissions: string[];
-  onCreateRole: (name: string, permissions: string[]) => Promise<void>;
+  onCreateRole: (name: string, permissions: string[]) => Promise<string | void>;
   onRenameRole: (id: string, name: string) => Promise<void>;
   onUpdateRolePermissions: (id: string, permissions: string[]) => Promise<void>;
   onDeleteRole: (id: string) => Promise<void>;
 }
 
-const MODULE_ICONS: Record<string, LucideIcon> = {
+const icons: Record<string, LucideIcon> = {
+  projects: FolderTree,
   timesheets: Clock,
   crm: Handshake,
   sales: FileText,
   inventory: PackageOpen,
   catalog: PackageOpen,
-  projects: FolderTree,
   accounting: Calculator,
   hr: Users,
   reports: BarChart3,
   administration: Settings,
-  suppliers: Truck,
+  access: KeyRound,
   settings: Sliders,
   docs: BookOpen,
   notifications: Bell,
 };
+const hints: Record<string, string> = {
+  'projects.economics.view': 'economicInfo',
+  'projects.economics.edit': 'editInfo',
+  'projects.details.view': 'detailsInfo',
+  'projects.assignments.view': 'assignmentInfo',
+};
+// Keep stored IDs when editing an existing role without advertising obsolete grants as controls.
+const retained = new Set<string>([
+  'timesheets.recurring.update',
+  'crm.suppliers.update',
+  'crm.suppliers.delete',
+]);
+const isFixed = (id: string) =>
+  retained.has(id) ||
+  id === 'settings.view' ||
+  id.startsWith('notifications.') ||
+  id.startsWith('administration.');
 
-const ALWAYS_GRANTED_PERMISSIONS = PERMISSION_DEFINITIONS.flatMap((def) =>
-  ALWAYS_GRANTED_MODULES.includes(def.module)
-    ? def.actions.map((action) => buildPermission(def.id, action))
-    : [],
-);
-const isAdministrationPermission = (permission: string) =>
-  permission.startsWith('administration.') || permission.startsWith('configuration.');
-const isPermissionEditableForRole = (permission: string, roleId: string | null = null) =>
-  !isAdministrationPermission(permission) &&
-  (!isTopManagerOnlyPermission(permission) || roleId === TOP_MANAGER_ROLE_ID);
-const sanitizeEditableRolePermissions = (rolePermissions: string[], roleId: string | null = null) =>
-  rolePermissions.filter((permission) => isPermissionEditableForRole(permission, roleId));
-
-type PermissionDefinition = (typeof PERMISSION_DEFINITIONS)[number];
-
-interface RoleCardActionProps {
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
-  destructive?: boolean;
-}
-
-const RoleCardAction: React.FC<RoleCardActionProps> = ({
-  icon,
-  label,
-  onClick,
-  destructive = false,
-}) => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={onClick}
-        aria-label={label}
-        className={
-          destructive
-            ? 'text-destructive hover:bg-destructive/10 hover:text-destructive'
-            : undefined
-        }
-      >
-        {icon}
-      </Button>
-    </TooltipTrigger>
-    <TooltipContent>{label}</TooltipContent>
-  </Tooltip>
-);
-
-interface PermissionTabsProps {
-  activeModuleTab: string;
-  groupedPermissions: Record<string, typeof PERMISSION_DEFINITIONS>;
-  moduleOrder: string[];
-  selectedPermissionSet: ReadonlySet<string>;
-  actionLabel: (action: PermissionAction) => string;
-  onActiveModuleTabChange: (module: string) => void;
-  onTogglePermission: (permission: string) => void;
-  onToggleAllForDefinition: (definition: PermissionDefinition) => void;
-  t: ReturnType<typeof useTranslation>['t'];
-}
-
-const PermissionTabs = ({
-  activeModuleTab,
-  groupedPermissions,
-  moduleOrder,
-  selectedPermissionSet,
-  actionLabel,
-  onActiveModuleTabChange,
-  onTogglePermission,
-  onToggleAllForDefinition,
-  t,
-}: PermissionTabsProps) => (
-  <Tabs
-    value={activeModuleTab}
-    onValueChange={onActiveModuleTabChange}
-    orientation="vertical"
-    className="flex max-h-[60vh] flex-row gap-0 overflow-hidden rounded-xl border border-border bg-card"
-  >
-    <div className="flex w-56 shrink-0 flex-col border-r border-border bg-muted/40">
-      <TabsList
-        variant="line"
-        className="w-full min-h-0 flex-1 flex-col items-stretch justify-start gap-1 overflow-y-auto rounded-none bg-transparent p-2"
-      >
-        {moduleOrder.map((module) => {
-          const Icon = MODULE_ICONS[module];
-          return (
-            <TabsTrigger
-              key={module}
-              value={module}
-              className="justify-start gap-3 px-3 py-2 text-sm data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+function ActionTable({
+  role,
+  grants,
+  disabled,
+  onChange,
+}: {
+  role: Role;
+  grants: string[];
+  disabled: boolean;
+  onChange: (id: string) => void;
+}) {
+  const { t, i18n } = useTranslation(['administration', 'layout', 'common']);
+  const [query, setQuery] = useState('');
+  const [area, setArea] = useState('projects');
+  const areaName = (key: string) =>
+    key === 'access'
+      ? t('administration:roles.access')
+      : t(`layout:modules.${key}`, { defaultValue: key });
+  const resourceName = (id: string) => t(`administration:permissions.${actionResource(id)}`);
+  const label = (id: string) => t(`administration:roles.actions.${id.replaceAll('.', '_')}`);
+  const search = query.trim().toLocaleLowerCase(i18n.language);
+  const visible = actionIds.filter(
+    (id) =>
+      (!retained.has(id) || grants.includes(id)) &&
+      (role.isAdmin || !id.startsWith('administration.')) &&
+      (role.id === TOP_MANAGER_ROLE_ID || !isTopManagerOnlyPermission(id)) &&
+      (!search ||
+        [id, resourceName(id), label(id), areaName(actionArea(id))].some((text) =>
+          text.toLocaleLowerCase(i18n.language).includes(search),
+        )),
+  );
+  const areas = Object.keys(icons).filter((key) => visible.some((id) => actionArea(id) === key));
+  const current = areas.includes(area) ? area : areas[0];
+  const selected = (id: string) => id === 'settings.view' || grants.includes(id);
+  const rows = visible.filter((id) => actionArea(id) === current);
+  const hint = (id: ActionId) => {
+    const resource = actionResource(id);
+    if (retained.has(id)) return 'retained';
+    if (id === 'settings.view') return 'personal';
+    if (id === 'projects.assignments.projects' || id === 'projects.assignments.tasks')
+      return 'membership';
+    if (resource === 'hr.costs_all') return 'scopeOther';
+    if (resource.endsWith('_all')) return 'scopeAll';
+    if (resource === 'access.mcp') return 'mcpInfo';
+    if (resource === 'reports.time_report') return 'scopeReport';
+    return hints[id];
+  };
+  return (
+    <div className="overflow-hidden rounded-xl border bg-card text-card-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="text-base font-semibold">{t('administration:roles.permissions')}</h2>
+          <Badge variant="secondary">
+            {t('administration:roles.permissionCount', {
+              count: actionIds.filter(selected).length,
+            })}
+          </Badge>
+          {(role.isAdmin || role.isSystem) && (
+            <Badge variant="outline">{t('administration:roles.badges.system')}</Badge>
+          )}
+        </div>
+        <div className="relative w-full sm:w-72">
+          <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
+          <Input
+            type="search"
+            className="pl-9"
+            aria-label={t('administration:roles.search')}
+            placeholder={t('administration:roles.search')}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      </div>
+      {current ? (
+        <Tabs
+          orientation="vertical"
+          className="flex-col gap-0 md:flex-row"
+          value={current}
+          onValueChange={setArea}
+        >
+          <div className="border-b bg-muted/30 p-2 md:w-60 md:shrink-0 md:border-r md:border-b-0">
+            <TabsList
+              aria-label={t('administration:roles.area')}
+              className="hidden w-full bg-transparent md:flex"
             >
-              {Icon ? <Icon className="size-4" /> : null}
-              <span className="truncate text-left">
-                {t(`layout:modules.${module}`, { defaultValue: toTitleCase(module) })}
-              </span>
-            </TabsTrigger>
-          );
-        })}
-      </TabsList>
-    </div>
-
-    <div className="flex-1 overflow-y-auto bg-background">
-      {moduleOrder.map((module) => {
-        const currentDefinitions = groupedPermissions[module] || [];
-        const currentActions = getModuleActions(currentDefinitions);
-        if (currentDefinitions.length === 0) return null;
-        return (
-          <TabsContent key={module} value={module} className="mt-0">
-            <Table>
-              <TableHeader className="sticky top-0 z-10 bg-muted/60 backdrop-blur-sm">
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className="min-w-[200px] px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    {t('common:labels.name')}
-                  </TableHead>
-                  {currentActions.map((action) => (
-                    <TableHead
-                      key={action}
-                      className="w-20 px-2 text-center text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-                    >
-                      {actionLabel(action)}
-                    </TableHead>
+              {areas.map((key) => {
+                const Icon = icons[key];
+                const items = visible.filter((id) => actionArea(id) === key);
+                return (
+                  <TabsTrigger
+                    className="h-auto min-h-10 gap-2 px-3 py-2 text-left whitespace-normal"
+                    value={key}
+                    key={key}
+                  >
+                    <Icon />
+                    <span className="flex-1">{areaName(key)}</span>
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {items.filter(selected).length}/{items.length}
+                    </span>
+                  </TabsTrigger>
+                );
+              })}
+            </TabsList>
+            <div className="md:hidden">
+              <Select value={current} onValueChange={setArea}>
+                <SelectTrigger className="w-full" aria-label={t('administration:roles.area')}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {areas.map((key) => (
+                    <SelectItem value={key} key={key}>
+                      {areaName(key)}
+                    </SelectItem>
                   ))}
-                  <TableHead className="w-28 px-4 text-center text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    {t('common:table.selectAll')}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <TabsContent key={current} value={current} className="min-w-0">
+            <Table className="table-fixed">
+              <TableHeader>
+                <TableRow className="bg-muted/30">
+                  <TableHead className="px-4">{t('administration:roles.action')}</TableHead>
+                  <TableHead className="w-24 text-right sm:w-32 sm:px-5">
+                    {t('administration:roles.allowed')}
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {currentDefinitions.map((definition) => {
-                  const definitionLabel = t(`administration:permissions.${definition.id}`, {
-                    defaultValue: formatPermissionLabel(definition.id),
-                  });
-                  const isAllSelected = definition.actions.every((action) =>
-                    selectedPermissionSet.has(buildPermission(definition.id, action)),
-                  );
-
+                {rows.map((id) => {
+                  const checked = selected(id);
+                  const locked = disabled || isFixed(id);
+                  const missing = missingRequirements(id, grants);
+                  const description = hint(id);
                   return (
-                    <TableRow key={definition.id}>
-                      <TableCell className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-foreground">
-                            {definitionLabel}
-                          </span>
-                          {definition.isScope && (
-                            <Badge
-                              variant="secondary"
-                              className="px-1.5 py-0 text-[10px] uppercase tracking-wider"
-                            >
-                              {t('administration:roles.scope')}
-                            </Badge>
-                          )}
+                    <TableRow key={id}>
+                      <TableCell className="space-y-1 px-4 py-3 whitespace-normal">
+                        <div className="text-xs font-medium text-muted-foreground">
+                          {resourceName(id)}
                         </div>
+                        <div className="font-medium">{label(id)}</div>
+                        {description && (
+                          <p className="text-xs text-muted-foreground">
+                            {t(`administration:roles.${description}`)}
+                          </p>
+                        )}
+                        {definitionFor(id).requires?.map((group) => (
+                          <p
+                            key={group.join()}
+                            className={
+                              checked && missing.includes(group)
+                                ? 'text-xs font-medium text-destructive'
+                                : 'text-xs text-muted-foreground'
+                            }
+                          >
+                            {t('administration:roles.needs', {
+                              name: group.map(label).join(t('administration:roles.or')),
+                            })}
+                          </p>
+                        ))}
+                        {selected(scopeOf(id)) && !id.startsWith('hr.costs.') && (
+                          <p className="text-xs text-muted-foreground">
+                            {t('administration:roles.inherited')}
+                          </p>
+                        )}
                       </TableCell>
-                      {currentActions.map((action) => {
-                        const permission = buildPermission(definition.id, action);
-                        const isAvailable = definition.actions.includes(action);
-
-                        if (!isAvailable) {
-                          return (
-                            <TableCell
-                              key={action}
-                              className="px-2 py-3 text-center text-muted-foreground/40"
-                            >
-                              {t('common:table.empty')}
-                            </TableCell>
-                          );
-                        }
-
-                        return (
-                          <TableCell key={action} className="px-2 py-3 text-center">
-                            <Checkbox
-                              checked={selectedPermissionSet.has(permission)}
-                              onCheckedChange={() => onTogglePermission(permission)}
-                              aria-label={`${definitionLabel} - ${actionLabel(action)}`}
-                            />
-                          </TableCell>
-                        );
-                      })}
-                      <TableCell className="px-4 py-3 text-center">
-                        <Switch
-                          checked={isAllSelected}
-                          onCheckedChange={() => onToggleAllForDefinition(definition)}
-                          aria-label={`${definitionLabel} - ${t('common:table.selectAll')}`}
-                        />
+                      <TableCell className="sm:px-5">
+                        <div className="flex items-center justify-end gap-2">
+                          {locked && (
+                            <LockKeyhole className="hidden size-3.5 text-muted-foreground sm:block" />
+                          )}
+                          <span className="text-xs text-muted-foreground">
+                            {t(checked ? 'administration:roles.yes' : 'administration:roles.no')}
+                          </span>
+                          <Switch
+                            aria-label={label(id)}
+                            data-action={id}
+                            disabled={locked}
+                            checked={checked}
+                            onCheckedChange={() => onChange(id)}
+                          />
+                        </div>
                       </TableCell>
                     </TableRow>
                   );
@@ -296,613 +303,233 @@ const PermissionTabs = ({
               </TableBody>
             </Table>
           </TabsContent>
-        );
-      })}
-    </div>
-  </Tabs>
-);
-
-const getModuleActions = (definitions: readonly PermissionDefinition[]): PermissionAction[] => {
-  const actionsSet = new Set<PermissionAction>();
-  definitions.forEach((def) => {
-    def.actions.forEach((action) => {
-      actionsSet.add(action);
-    });
-  });
-  const canonicalOrder: PermissionAction[] = ['view', 'create', 'update', 'delete'];
-  return canonicalOrder.filter((action) => actionsSet.has(action));
-};
-
-const RolesGrid: React.FC<{
-  roles: Role[];
-  canUpdateRoles: boolean;
-  canDeleteRoles: boolean;
-  onRename: (role: Role) => void;
-  onEditPermissions: (role: Role) => void;
-  onDelete: (role: Role) => void;
-}> = ({ roles, canUpdateRoles, canDeleteRoles, onRename, onEditPermissions, onDelete }) => {
-  const { t } = useTranslation(['common', 'administration']);
-
-  if (roles.length === 0) {
-    return (
-      <Empty className="border border-dashed border-border bg-card">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <UserCog />
-          </EmptyMedia>
-          <EmptyTitle>{t('common:emptyStates.noItems')}</EmptyTitle>
-          <EmptyDescription>{t('administration:roles.subtitle')}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
-
-  return (
-    <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-      {roles.map((role) => {
-        const canRenameRole = canUpdateRoles && !role.isAdmin && !role.isSystem;
-        const canEditPermissions = canUpdateRoles && !role.isAdmin;
-        const canRemoveRole = canDeleteRoles && !role.isAdmin && !role.isSystem;
-        const hasAnyAction = canRenameRole || canEditPermissions || canRemoveRole;
-        const hasBadges = role.isSystem || role.isAdmin;
-
-        return (
-          <Card key={role.id} className="transition-shadow hover:shadow-md">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-3 text-base">
-                <UserCog aria-hidden="true" className="size-5 text-muted-foreground" />
-                {role.name}
-              </CardTitle>
-              {hasBadges && (
-                <CardDescription className="flex flex-wrap gap-1.5">
-                  {role.isSystem && (
-                    <Badge variant="secondary">{t('administration:roles.badges.system')}</Badge>
-                  )}
-                  {role.isAdmin && (
-                    <Badge variant="default">{t('administration:roles.badges.admin')}</Badge>
-                  )}
-                </CardDescription>
-              )}
-              {hasAnyAction && (
-                <CardAction className="flex gap-1">
-                  {canRenameRole && (
-                    <RoleCardAction
-                      icon={<Pen />}
-                      label={t('common:buttons.edit')}
-                      onClick={() => onRename(role)}
-                    />
-                  )}
-                  {canEditPermissions && (
-                    <RoleCardAction
-                      icon={<Pen />}
-                      label={t('administration:roles.editPermissions')}
-                      onClick={() => onEditPermissions(role)}
-                    />
-                  )}
-                  {canRemoveRole && (
-                    <RoleCardAction
-                      icon={<Trash2 />}
-                      label={t('common:buttons.delete')}
-                      onClick={() => onDelete(role)}
-                      destructive
-                    />
-                  )}
-                </CardAction>
-              )}
-            </CardHeader>
-
-            <CardFooter className="border-t text-sm text-muted-foreground">
-              {t('administration:roles.permissionCount', {
-                count: role.permissions?.length || 0,
-              })}
-            </CardFooter>
-          </Card>
-        );
-      })}
+        </Tabs>
+      ) : (
+        <p className="p-8 text-center text-sm text-muted-foreground">
+          {t('administration:roles.empty')}
+        </p>
+      )}
     </div>
   );
-};
+}
 
-type RolePermissionTabsProps = Pick<
-  PermissionTabsProps,
-  | 'activeModuleTab'
-  | 'groupedPermissions'
-  | 'moduleOrder'
-  | 'selectedPermissionSet'
-  | 'actionLabel'
-  | 'onActiveModuleTabChange'
-  | 'onTogglePermission'
-  | 'onToggleAllForDefinition'
->;
-
-const RoleCreateModal: React.FC<
-  RolePermissionTabsProps & {
-    isOpen: boolean;
-    roleName: string;
-    formErrors: Record<string, string>;
-    onClose: () => void;
-    onSubmit: (event: React.FormEvent) => void;
-    onRoleNameChange: (roleName: string) => void;
-  }
-> = ({
-  isOpen,
-  roleName,
-  formErrors,
-  activeModuleTab,
-  groupedPermissions,
-  moduleOrder,
-  selectedPermissionSet,
-  actionLabel,
-  onClose,
-  onSubmit,
-  onRoleNameChange,
-  onActiveModuleTabChange,
-  onTogglePermission,
-  onToggleAllForDefinition,
-}) => {
-  const { t } = useTranslation(['common', 'administration', 'layout']);
-
-  return (
-    <Modal isOpen={isOpen} onClose={onClose} ariaLabel={null}>
-      {() => (
-        <ModalContent size="2xl" className="max-w-5xl">
-          <form onSubmit={onSubmit} className="flex flex-1 flex-col overflow-hidden">
-            <ModalHeader>
-              <div>
-                <ModalTitle>{t('administration:roles.createRole')}</ModalTitle>
-                <ModalDescription>{t('administration:roles.createRoleSubtitle')}</ModalDescription>
-              </div>
-              <ModalCloseButton onClick={onClose} />
-            </ModalHeader>
-            <ModalBody className="flex-1 space-y-6">
-              <Field>
-                <FieldLabel htmlFor="role-create-name" required>
-                  {t('common:labels.name')}
-                </FieldLabel>
-                <Input
-                  id="role-create-name"
-                  value={roleName}
-                  onChange={(event) => onRoleNameChange(event.target.value)}
-                  placeholder={t('common:form.placeholderName')}
-                />
-                {formErrors.name && <FieldError>{formErrors.name}</FieldError>}
-              </Field>
-
-              <div className="space-y-3">
-                <h4 className="text-sm font-semibold text-foreground">
-                  {t('administration:roles.permissions')}
-                </h4>
-                <PermissionTabs
-                  activeModuleTab={activeModuleTab}
-                  groupedPermissions={groupedPermissions}
-                  moduleOrder={moduleOrder}
-                  selectedPermissionSet={selectedPermissionSet}
-                  actionLabel={actionLabel}
-                  onActiveModuleTabChange={onActiveModuleTabChange}
-                  onTogglePermission={onTogglePermission}
-                  onToggleAllForDefinition={onToggleAllForDefinition}
-                  t={t}
-                />
-              </div>
-              {formErrors.general && (
-                <p className="text-sm font-medium text-destructive">{formErrors.general}</p>
-              )}
-            </ModalBody>
-            <ModalFooter>
-              <Button type="button" variant="ghost" onClick={onClose}>
-                {t('common:buttons.cancel')}
-              </Button>
-              <Button type="submit">{t('common:buttons.create')}</Button>
-            </ModalFooter>
-          </form>
-        </ModalContent>
-      )}
-    </Modal>
-  );
-};
-
-const RoleRenameModal: React.FC<{
-  isOpen: boolean;
-  roleName: string;
-  formErrors: Record<string, string>;
-  onClose: () => void;
-  onSubmit: (event: React.FormEvent) => void;
-  onRoleNameChange: (roleName: string) => void;
-}> = ({ isOpen, roleName, formErrors, onClose, onSubmit, onRoleNameChange }) => {
-  const { t } = useTranslation(['common', 'administration']);
-
-  return (
-    <Modal isOpen={isOpen} onClose={onClose} ariaLabel={null}>
-      {() => (
-        <ModalContent size="lg">
-          <form onSubmit={onSubmit}>
-            <ModalHeader>
-              <div>
-                <ModalTitle>{t('administration:roles.renameRole')}</ModalTitle>
-                <ModalDescription>{t('administration:roles.renameRoleSubtitle')}</ModalDescription>
-              </div>
-              <ModalCloseButton onClick={onClose} />
-            </ModalHeader>
-            <ModalBody className="space-y-4">
-              <Field>
-                <FieldLabel htmlFor="role-rename-name" required>
-                  {t('common:labels.name')}
-                </FieldLabel>
-                <Input
-                  id="role-rename-name"
-                  value={roleName}
-                  onChange={(event) => onRoleNameChange(event.target.value)}
-                  placeholder={t('common:form.placeholderName')}
-                />
-                {formErrors.name && <FieldError>{formErrors.name}</FieldError>}
-              </Field>
-              {formErrors.general && (
-                <p className="text-sm font-medium text-destructive">{formErrors.general}</p>
-              )}
-            </ModalBody>
-            <ModalFooter>
-              <Button type="button" variant="ghost" onClick={onClose}>
-                {t('common:buttons.cancel')}
-              </Button>
-              <Button type="submit">{t('common:buttons.update')}</Button>
-            </ModalFooter>
-          </form>
-        </ModalContent>
-      )}
-    </Modal>
-  );
-};
-
-const RolePermissionsModal: React.FC<
-  RolePermissionTabsProps & {
-    isOpen: boolean;
-    roleName?: string;
-    formErrors: Record<string, string>;
-    onClose: () => void;
-    onSave: () => void;
-  }
-> = ({
-  isOpen,
-  roleName,
-  formErrors,
-  activeModuleTab,
-  groupedPermissions,
-  moduleOrder,
-  selectedPermissionSet,
-  actionLabel,
-  onClose,
-  onSave,
-  onActiveModuleTabChange,
-  onTogglePermission,
-  onToggleAllForDefinition,
-}) => {
-  const { t } = useTranslation(['common', 'administration', 'layout']);
-
-  return (
-    <Modal isOpen={isOpen} onClose={onClose} ariaLabel={null}>
-      {() => (
-        <ModalContent size="2xl" className="max-w-5xl">
-          <ModalHeader>
-            <div>
-              <ModalTitle>{t('administration:roles.editPermissions')}</ModalTitle>
-              <ModalDescription className="font-medium text-primary">{roleName}</ModalDescription>
-            </div>
-            <ModalCloseButton onClick={onClose} />
-          </ModalHeader>
-          <ModalBody className="flex-1 space-y-6">
-            <PermissionTabs
-              activeModuleTab={activeModuleTab}
-              groupedPermissions={groupedPermissions}
-              moduleOrder={moduleOrder}
-              selectedPermissionSet={selectedPermissionSet}
-              actionLabel={actionLabel}
-              onActiveModuleTabChange={onActiveModuleTabChange}
-              onTogglePermission={onTogglePermission}
-              onToggleAllForDefinition={onToggleAllForDefinition}
-              t={t}
-            />
-            {formErrors.general && (
-              <p className="text-sm font-medium text-destructive">{formErrors.general}</p>
-            )}
-          </ModalBody>
-          <ModalFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              {t('common:buttons.cancel')}
-            </Button>
-            <Button type="button" onClick={onSave}>
-              {t('common:buttons.save')}
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      )}
-    </Modal>
-  );
-};
-
-const RolesView: React.FC<RolesViewProps> = ({
+export default function RolesView({
   roles,
   permissions,
   onCreateRole,
   onRenameRole,
-  onUpdateRolePermissions,
   onDeleteRole,
-}) => {
-  const { t, i18n } = useTranslation(['common', 'layout', 'administration']);
-  const [state, dispatch] = useReducer(rolesViewReducer, initialRolesViewState);
-  const {
-    isCreateOpen,
-    isRenameOpen,
-    isPermissionsOpen,
-    isDeleteConfirmOpen,
-    isDeleting,
-    activeRole,
-    roleName,
-    selectedPermissions,
-    formErrors,
-    activeModuleTab,
-  } = state;
-
-  const selectedPermissionSet = useMemo(() => new Set(selectedPermissions), [selectedPermissions]);
-
-  const editableDefinitions = useMemo(() => {
-    return PERMISSION_DEFINITIONS.filter((definition) => {
-      if (ROLE_EDITOR_EXCLUDED_MODULES.includes(definition.module)) return false;
-      if (definition.id.startsWith('hr.work_units') && activeRole?.id !== TOP_MANAGER_ROLE_ID) {
-        return false;
-      }
-      return true;
-    });
-  }, [activeRole?.id]);
-
-  const { groupedPermissions, moduleOrder } = useMemo(() => {
-    const grouped: Record<string, typeof PERMISSION_DEFINITIONS> = {};
-    const order: string[] = [];
-    editableDefinitions.forEach((definition) => {
-      if (!grouped[definition.module]) {
-        grouped[definition.module] = [];
-        order.push(definition.module);
-      }
-      grouped[definition.module].push(definition);
-    });
-    const sortedOrder = order.toSorted((a, b) =>
-      t(`layout:modules.${a}`, { defaultValue: toTitleCase(a) }).localeCompare(
-        t(`layout:modules.${b}`, { defaultValue: toTitleCase(b) }),
-        i18n.language,
-      ),
-    );
-    return { groupedPermissions: grouped, moduleOrder: sortedOrder };
-  }, [editableDefinitions, t, i18n.language]);
-
-  const canCreateRoles = hasPermission(
-    permissions,
-    buildPermission('administration.roles', 'create'),
-  );
-  const canUpdateRoles = hasPermission(
-    permissions,
-    buildPermission('administration.roles', 'update'),
-  );
-  const canDeleteRoles = hasPermission(
-    permissions,
-    buildPermission('administration.roles', 'delete'),
-  );
-
-  const actionLabel = (action: PermissionAction) => {
-    switch (action) {
-      case 'create':
-        return t('common:buttons.create');
-      case 'update':
-        return t('common:buttons.update');
-      case 'delete':
-        return t('common:buttons.delete');
-      default:
-        return t('common:buttons.view');
-    }
-  };
-
-  const sortedRoles = useMemo(() => {
-    return roles.toSorted((a, b) => a.name.localeCompare(b.name));
-  }, [roles]);
-
-  const openCreateModal = () => {
-    if (!canCreateRoles) return;
-    dispatch({ type: 'openCreate', firstModule: moduleOrder[0] || '' });
-  };
-
-  const openRenameModal = (role: Role) => {
-    if (!canUpdateRoles || role.isAdmin || role.isSystem) return;
-    dispatch({ type: 'openRename', role });
-  };
-
-  const openPermissionsModal = (role: Role) => {
-    if (!canUpdateRoles || role.isAdmin) return;
-    dispatch({
-      type: 'openPermissions',
-      role,
-      permissions: sanitizeEditableRolePermissions(role.permissions || [], role.id),
-      firstModule: moduleOrder[0] || '',
-    });
-  };
-
-  const openDeleteModal = (role: Role) => {
-    if (!canDeleteRoles || role.isAdmin || role.isSystem) return;
-    dispatch({ type: 'openDelete', role });
-  };
-
-  const togglePermission = (permission: string) => {
-    dispatch({
-      type: 'setSelectedPermissions',
-      permissions: selectedPermissions.includes(permission)
-        ? selectedPermissions.filter((p) => p !== permission)
-        : [...selectedPermissions, permission],
-    });
-  };
-
-  const toggleAllForDefinition = (definition: (typeof PERMISSION_DEFINITIONS)[0]) => {
-    const allPermissions = definition.actions.map((action) =>
-      buildPermission(definition.id, action),
-    );
-    const allSelected = allPermissions.every((p) => selectedPermissionSet.has(p));
-    if (allSelected) {
-      const removeSet = new Set(allPermissions);
-      dispatch({
-        type: 'setSelectedPermissions',
-        permissions: selectedPermissions.filter((p) => !removeSet.has(p)),
-      });
-    } else {
-      dispatch({
-        type: 'setSelectedPermissions',
-        permissions: Array.from(new Set([...selectedPermissions, ...allPermissions])),
-      });
-    }
-  };
-
-  const handleCreate = async (event: React.FormEvent) => {
-    event.preventDefault();
-    dispatch({ type: 'setFormErrors', errors: {} });
-    if (!roleName.trim()) {
-      dispatch({ type: 'setFormErrors', errors: { name: t('common:validation.nameRequired') } });
-      return;
-    }
+  onUpdateRolePermissions,
+}: RolesViewProps) {
+  const { t } = useTranslation(['administration', 'common']);
+  const [selected, setSelected] = useState('');
+  const [name, setName] = useState('');
+  const [dialog, setDialog] = useState<'create' | 'rename' | 'delete' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<{ roleId: string; grants: string[] } | null>(null);
+  const sorted = roles.toSorted((a, b) => a.name.localeCompare(b.name));
+  const role =
+    roles.find((r) => r.id === selected) || roles.find((r) => r.id === 'user') || sorted[0];
+  const grants = (draft && draft.roleId === role?.id ? draft.grants : role?.permissions) ?? [];
+  const changes = actionIds.filter(
+    (id) => grants.includes(id) !== role?.permissions.includes(id),
+  ).length;
+  const canGrant = hasPermission(permissions, 'administration.roles.grant');
+  const canEdit =
+    canGrant && hasPermission(permissions, 'administration.roles.update') && !role?.isAdmin;
+  const custom = role && !role.isSystem && !role.isAdmin;
+  const run = async (task: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
     try {
-      const sanitizedPermissions = sanitizeEditableRolePermissions(selectedPermissions, null);
-      const finalPermissions = Array.from(
-        new Set([...sanitizedPermissions, ...ALWAYS_GRANTED_PERMISSIONS]),
-      );
-      await onCreateRole(roleName.trim(), finalPermissions);
-      dispatch({ type: 'createSuccess' });
-    } catch (err) {
-      console.error('Failed to create role', err);
-      dispatch({ type: 'setFormErrors', errors: { general: t('common:messages.errorOccurred') } });
-    }
-  };
-
-  const handleRename = async (event: React.FormEvent) => {
-    event.preventDefault();
-    dispatch({ type: 'setFormErrors', errors: {} });
-    if (!activeRole) return;
-    if (!roleName.trim()) {
-      dispatch({ type: 'setFormErrors', errors: { name: t('common:validation.nameRequired') } });
-      return;
-    }
-    try {
-      await onRenameRole(activeRole.id, roleName.trim());
-      dispatch({ type: 'renameSuccess' });
-    } catch (err) {
-      console.error('Failed to rename role', err);
-      dispatch({ type: 'setFormErrors', errors: { general: t('common:messages.errorOccurred') } });
-    }
-  };
-
-  const handleUpdatePermissions = async () => {
-    dispatch({ type: 'setFormErrors', errors: {} });
-    if (!activeRole) return;
-    try {
-      const sanitizedPermissions = sanitizeEditableRolePermissions(
-        selectedPermissions,
-        activeRole.id,
-      );
-      const finalPermissions = Array.from(
-        new Set([...sanitizedPermissions, ...ALWAYS_GRANTED_PERMISSIONS]),
-      );
-      await onUpdateRolePermissions(activeRole.id, finalPermissions);
-      dispatch({ type: 'permissionsSuccess' });
-    } catch (err) {
-      console.error('Failed to update role permissions', err);
-      dispatch({ type: 'setFormErrors', errors: { general: t('common:messages.errorOccurred') } });
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!activeRole || isDeleting) return;
-    dispatch({ type: 'setDeleting', isDeleting: true });
-    try {
-      await onDeleteRole(activeRole.id);
-      dispatch({ type: 'deleteSuccess' });
-    } catch (err) {
-      console.error('Failed to delete role', err);
+      await task();
+      setDialog(null);
+      setDraft(null);
+    } catch {
       toastError(t('common:messages.errorOccurred'));
     } finally {
-      dispatch({ type: 'setDeleting', isDeleting: false });
+      setBusy(false);
     }
   };
-
+  const create = dialog === 'create';
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title={t('administration:roles.title')}
-        primaryAction={
-          canCreateRoles && (
-            <HeaderAddButton actionSize="wide" onClick={openCreateModal}>
-              {t('common:buttons.create')}
-            </HeaderAddButton>
-          )
-        }
-      />
-
-      <RolesGrid
-        roles={sortedRoles}
-        canUpdateRoles={canUpdateRoles}
-        canDeleteRoles={canDeleteRoles}
-        onRename={openRenameModal}
-        onEditPermissions={openPermissionsModal}
-        onDelete={openDeleteModal}
-      />
-
-      <RoleCreateModal
-        isOpen={isCreateOpen}
-        roleName={roleName}
-        formErrors={formErrors}
-        activeModuleTab={activeModuleTab}
-        groupedPermissions={groupedPermissions}
-        moduleOrder={moduleOrder}
-        selectedPermissionSet={selectedPermissionSet}
-        actionLabel={actionLabel}
-        onClose={() => dispatch({ type: 'setCreateOpen', isOpen: false })}
-        onSubmit={handleCreate}
-        onRoleNameChange={(value) => dispatch({ type: 'setRoleName', roleName: value })}
-        onActiveModuleTabChange={(tab) => dispatch({ type: 'setActiveModuleTab', tab })}
-        onTogglePermission={togglePermission}
-        onToggleAllForDefinition={toggleAllForDefinition}
-      />
-
-      <RoleRenameModal
-        isOpen={isRenameOpen && !!activeRole}
-        roleName={roleName}
-        formErrors={formErrors}
-        onClose={() => dispatch({ type: 'setRenameOpen', isOpen: false })}
-        onSubmit={handleRename}
-        onRoleNameChange={(value) => dispatch({ type: 'setRoleName', roleName: value })}
-      />
-
-      <RolePermissionsModal
-        isOpen={isPermissionsOpen}
-        roleName={activeRole?.name}
-        formErrors={formErrors}
-        activeModuleTab={activeModuleTab}
-        groupedPermissions={groupedPermissions}
-        moduleOrder={moduleOrder}
-        selectedPermissionSet={selectedPermissionSet}
-        actionLabel={actionLabel}
-        onClose={() => dispatch({ type: 'setPermissionsOpen', isOpen: false })}
-        onSave={handleUpdatePermissions}
-        onActiveModuleTabChange={(tab) => dispatch({ type: 'setActiveModuleTab', tab })}
-        onTogglePermission={togglePermission}
-        onToggleAllForDefinition={toggleAllForDefinition}
-      />
-
+    <div className="min-w-0 space-y-4">
+      <PageHeader title={t('administration:roles.title')} />
+      <div className="flex items-center justify-between gap-3">
+        <Select
+          disabled={busy || changes > 0 || !role}
+          value={role?.id ?? ''}
+          onValueChange={(id) => {
+            setDraft(null);
+            setSelected(id);
+          }}
+        >
+          <SelectTrigger
+            className="h-10 min-w-0 flex-1 sm:max-w-xs"
+            aria-label={t('administration:roles.select')}
+          >
+            <SelectValue placeholder={t('administration:roles.select')} />
+          </SelectTrigger>
+          <SelectContent>
+            {sorted.map((r) => (
+              <SelectItem key={r.id} value={r.id}>
+                {r.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {canGrant && hasPermission(permissions, 'administration.roles.create') && (
+          <HeaderAddButton
+            disabled={busy || changes > 0}
+            onClick={() => {
+              setName('');
+              setDialog('create');
+            }}
+          >
+            {t('common:buttons.create')}
+          </HeaderAddButton>
+        )}
+      </div>
+      {role && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="min-w-0 flex-[1_1_18rem] text-sm text-muted-foreground">
+              {role.isAdmin
+                ? t('administration:roles.fixed')
+                : changes
+                  ? t('administration:roles.pending')
+                  : t('administration:roles.implicit')}
+            </p>
+            {custom && !changes && (
+              <div className="flex gap-2">
+                {hasPermission(permissions, 'administration.roles.update') && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setName(role.name);
+                      setDialog('rename');
+                    }}
+                  >
+                    <Pen />
+                    {t('administration:roles.renameRole')}
+                  </Button>
+                )}
+                {hasPermission(permissions, 'administration.roles.delete') && (
+                  <Button size="sm" variant="outline" onClick={() => setDialog('delete')}>
+                    <Trash2 />
+                    {t('administration:roles.deleteRole')}
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+          {!!changes && canEdit && (
+            <div className="sticky top-0 z-10 flex flex-wrap items-center justify-end gap-2 rounded-lg border bg-background p-2 shadow-sm">
+              <span className="mr-auto text-sm">
+                {t('administration:roles.changes', { count: changes })}
+              </span>
+              <Button disabled={busy} variant="ghost" onClick={() => setDraft(null)}>
+                {t('common:buttons.cancel')}
+              </Button>
+              <Button
+                disabled={busy}
+                onClick={() => run(() => onUpdateRolePermissions(role.id, grants))}
+              >
+                {t('common:buttons.save')}
+              </Button>
+            </div>
+          )}
+          <ActionTable
+            role={role}
+            grants={grants}
+            disabled={busy || !canEdit}
+            onChange={(id) =>
+              setDraft({
+                roleId: role.id,
+                grants: grants.includes(id) ? grants.filter((p) => p !== id) : [...grants, id],
+              })
+            }
+          />
+        </>
+      )}
+      <Modal
+        isOpen={create || dialog === 'rename'}
+        onClose={() => setDialog(null)}
+        ariaLabel={null}
+      >
+        {() => (
+          <ModalContent size="lg">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!name.trim()) return;
+                void run(async () => {
+                  if (create) {
+                    const createdId = await onCreateRole(name.trim(), [
+                      'settings.view',
+                      'settings.update',
+                      'docs.api.view',
+                      'docs.frontend.view',
+                    ]);
+                    if (createdId) setSelected(createdId);
+                  } else if (role) await onRenameRole(role.id, name.trim());
+                });
+              }}
+            >
+              <ModalHeader>
+                <div>
+                  <ModalTitle>
+                    {t(
+                      create
+                        ? 'administration:roles.createRole'
+                        : 'administration:roles.renameRole',
+                    )}
+                  </ModalTitle>
+                  <ModalDescription>
+                    {t(
+                      create
+                        ? 'administration:roles.new'
+                        : 'administration:roles.renameRoleSubtitle',
+                    )}
+                  </ModalDescription>
+                </div>
+                <ModalCloseButton onClick={() => setDialog(null)} />
+              </ModalHeader>
+              <ModalBody>
+                <Field>
+                  <FieldLabel htmlFor="role-name" required>
+                    {t('common:labels.name')}
+                  </FieldLabel>
+                  <Input
+                    id="role-name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                    maxLength={100}
+                  />
+                </Field>
+              </ModalBody>
+              <ModalFooter>
+                <Button type="button" variant="ghost" onClick={() => setDialog(null)}>
+                  {t('common:buttons.cancel')}
+                </Button>
+                <Button disabled={busy || !name.trim()} type="submit">
+                  {t(create ? 'common:buttons.create' : 'common:buttons.save')}
+                </Button>
+              </ModalFooter>
+            </form>
+          </ModalContent>
+        )}
+      </Modal>
       <DeleteConfirmModal
-        isOpen={isDeleteConfirmOpen && !!activeRole}
-        onClose={() => {
-          if (isDeleting) return;
-          dispatch({ type: 'setDeleteConfirmOpen', isOpen: false });
-        }}
-        onConfirm={handleDelete}
-        isDeleting={isDeleting}
+        isOpen={dialog === 'delete' && !!custom}
+        onClose={() => setDialog(null)}
+        onConfirm={() => run(() => onDeleteRole(role.id))}
+        isDeleting={busy}
         title={t('administration:roles.deleteRole')}
-        description={t('common:messages.deleteConfirmNamed', { name: activeRole?.name })}
+        description={t('common:messages.deleteConfirmNamed', { name: role?.name })}
       />
     </div>
   );
-};
-
-export default RolesView;
+}

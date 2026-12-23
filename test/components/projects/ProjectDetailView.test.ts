@@ -51,7 +51,7 @@ describe('ProjectDetailView wiring', () => {
 
   test('cost KPI is gated on reports.cost.view permission', async () => {
     const source = await readSource();
-    expect(source).toContain("const canViewCost = permissions.includes('reports.cost.view')");
+    expect(source).toContain('const canViewCost = canReadCosts(permissions)');
     expect(source).toMatch(/widgetPermitted\('totalCost'\) && \(\s*<DashboardItem id="totalCost"/);
     // The gate predicate maps the cost cards to the cost permission.
     expect(source).toMatch(/id === 'totalCost' \|\| id === 'budgetUsed'\) return canViewCost/);
@@ -170,7 +170,7 @@ describe('ProjectDetailView wiring', () => {
     expect(source).toContain('const activitiesRevenueSum = sumActivityRevenue(projectTasks)');
     expect(source).toMatch(/getProjectRevenue\(\s*activitiesRevenueSum,\s*revenue,?\s*\)/);
     expect(source).toMatch(
-      /if \(revenueSource === 'manual'\) \{\s*updates.revenue = persistedRevenue \?\? null;/,
+      /if \(canEditEconomics\(permissions\) && revenueSource === 'manual'\) \{\s*updates.revenue = persistedRevenue \?\? null;/,
     );
     expect(source).not.toContain('calculatePricingTotals');
     const removedOrderHint = "order: t('projects:projects.revenueFrom" + "Order')";
@@ -219,8 +219,12 @@ describe('ProjectDetailView wiring', () => {
     expect(tableSource).not.toContain('ProjectTaskActionButton');
 
     expect(source).toContain('managingTaskId: string | null');
+    expect(source).toContain(
+      'const canManageTaskAssignments = canEditTaskAssignments(permissions);',
+    );
+    expect(source).toContain('disabled={!controller.canManageTaskAssignments}');
     expect(source).toMatch(
-      /const canViewAssignments =\s*canManageAssignments \|\|\s*hasScopedActionPermission\(permissions,\s*'projects\.assignments',\s*'view'\);/,
+      /const canViewAssignments =\s*canManageTaskAssignments \|\|\s*hasScopedActionPermission\(permissions,\s*'projects\.assignments',\s*'view'\);/,
     );
     expect(source).toMatch(
       /const openTaskAssignments = useCallback\(\s*\(taskId: string\) => \{\s*if \(!canViewAssignments\) return;[\s\S]*?setIsAssignmentsOpen\(false\);[\s\S]*?setManagingTaskId\(taskId\);/,
@@ -233,7 +237,7 @@ describe('ProjectDetailView wiring', () => {
       /<ProjectTasksTable[\s\S]*?capabilities=\{\{[\s\S]*?viewAssignments: canViewAssignments,[\s\S]*?\}\}/,
     );
     expect(source).toContain('onManageMembers={(task) => openTaskAssignments(task.id)}');
-    expect(source).toMatch(/tasksApi\.getUsers\(managingTaskId as string,\s*signal\)/);
+    expect(source).toMatch(/tasksApi\.getEditableUsers\(managingTaskId as string,\s*signal\)/);
     expect(source).toMatch(/tasksApi\.updateUsers\(managingTaskId as string,\s*ids\)/);
     expect(source).toContain("entityLabel={t('common:labels.task')}");
     expect(source).toContain("entityName={managingTask?.name || ''}");

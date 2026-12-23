@@ -17,13 +17,17 @@ In **Administration → User Management**, open the user’s row actions and cho
 
 Saving a project assignment also grants access to its client. Removing a project can remove that derived access. Direct client grants and task assignments are edited separately. If another editor saves changes to the same assignments first, choose **Reload assignments** and reapply your changes.
 
-Permission rows marked **All** grant cross-record access for the same area, such as all clients, suppliers, projects, tasks, time entries, or competence centers. **View** opens the matching view and allows reading every matching record; when selected, **Create**, **Update**, and **Delete** are real write permissions and can operate on records that are not assigned to the user. Non-**All** permissions keep the user's assigned-record scope.
+In **Roles**, choose a role at the top or click **Create**. Pick an area or search across actions. Each Yes/No switch controls a single action. Save or cancel before switching role. A missing prerequisite stays off until you explicitly enable it. Personal notifications are always available. Admin is locked.
+
+An action covering all records also works on unassigned records within the same resource. This is indicated beside the narrower action. Employee costs for yourself and for others are separate. A normal write grant alone cannot approve an offer, record a payment, restore a version, change assignments or import a batch.
+
+**Access and sharing** controls saved views, table exports and tokens. A full MCP token requires both read and write grants. Access is checked on each request against the selected role and the token scope. A read-only token remains read-only even after a role change.
 
 Suppliers have no per-user assignment boundary. The complete directory therefore requires `crm.suppliers_all.view`, while global changes and deletions require `crm.suppliers_all.update` and `crm.suppliers_all.delete`, respectively. Base supplier permissions and supplier quote, order, or invoice view permissions can load only the selector containing the identifier, name, and status; contacts, tax data, address, payment terms, and notes remain hidden.
 
 Deleting a user requires the **Delete** permission for that employee type. Without `administration.user_management_all.view`, the caller may delete only users they manage through a shared competence center; **All** scope permits deletion of any otherwise eligible user except the caller's own account.
 
-Viewing and changing assigned roles follows the same scope: with **User Management - Update** but without `administration.user_management_all.view`, you may act only on users managed through a shared competence center. Role changes also require an interactive browser session, reject personal API tokens, and never allow callers to change their own roles.
+Viewing and changing assigned roles follows the same scope: with **User Management - Update** but without `administration.user_management_all.view`, you may act only on users managed through a shared competence center. Role changes also require `administration.user_management.assign` and an interactive browser session, reject personal API tokens, and never allow callers to change their own roles.
 
 The `timesheets.expired_projects.create` permission allows entries dated after a project's end date. Historical entries within the project period do not require it. The built-in **Manager** and **Top Manager** roles receive it by default; grant it to other roles only when they need logging beyond the planned project period.
 
@@ -67,11 +71,11 @@ The identity provider manages any multi-factor authentication required during SS
 
 #### Add a user
 
-In **Administration → User Management → Add User**, open the **Authentication method** dropdown and choose **Local** to set a password or **Single sign-on** to use a company identity. SSO requires an interactive session and both `administration.user_management.create` and `administration.authentication.update`. If several providers are configured, select the user’s provider.
+In **Administration → User Management → Add User**, open the **Authentication method** dropdown and choose **Local** to set a password or **Single sign-on** to use a company identity. SSO requires an interactive session and `administration.user_management.sso`, `administration.user_management.create` and `administration.authentication.update`. If several providers are configured, select the user’s provider.
 
 For either method, check one or more **Assigned Roles** and choose the **Primary Role** from the selected roles. The primary role is the default at each sign-in. To remove it, first choose a different primary role. Praetor saves the user and all roles together.
 
-To assign multiple roles during creation, use a browser session with access to the role list and the `administration.user_management.create`, `administration.user_management.update` and `administration.user_management_all.view` permissions. A new user does not yet belong to a shared competence center. Create-only operators and personal API tokens can assign only the default `user` role. All other roles require the same permissions even when assigned individually.
+To assign multiple roles during creation, use a browser session with access to the role list and the `administration.user_management.create`, `administration.user_management.assign`, `administration.user_management.update` and `administration.user_management_all.view` permissions. A new user does not yet belong to a shared competence center. Create-only operators and personal API tokens can assign only the default `user` role. All other roles require the same permissions even when assigned individually.
 
 For OIDC providers with first sign-in binding enabled, enter the first name, last name, verified sign-in email, exact provider username and roles. Select **Add**. The user signs in through that provider. Praetor creates no local password and keeps the roles selected by the administrator.
 

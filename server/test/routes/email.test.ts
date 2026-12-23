@@ -86,7 +86,11 @@ const HAPPY_USER = {
   sessionVersion: 1,
 };
 
-const FULL_PERMS = ['administration.email.view', 'administration.email.update'];
+const FULL_PERMS = [
+  'administration.email.test',
+  'administration.email.view',
+  'administration.email.update',
+];
 
 const SAMPLE_CONFIG: realEmailRepo.EmailConfig = {
   enabled: true,

@@ -14,6 +14,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAction } from '@/contexts/actionContext';
 import { cn } from '@/lib/utils';
 import type { AddBulkResult } from '../../hooks/handlers/entryHandlers';
 import type {
@@ -246,6 +247,7 @@ const useWeeklyController = ({
   dailyGoal,
 }: WeeklyViewProps) => {
   const { t } = useTranslation('timesheets');
+  const canExport = useAction('access.tables.export');
 
   const currentWeekStart = useMemo(
     () => getWeekStart(dateOnlyStringToLocalDate(selectedDate), startOfWeek),
@@ -765,6 +767,7 @@ const useWeeklyController = ({
     errors,
     formSelectionLabels,
     getCellValue,
+    canExport,
     handleExportToCsv,
     handleSubmit,
     hasPendingEdits,
@@ -896,24 +899,26 @@ const WeeklyTotalMetric: React.FC<{ label: string; value: string; isOverGoal?: b
 
 const WeeklyGridActions: React.FC<{ controller: WeeklyController }> = ({ controller }) => (
   <div className="flex items-center gap-2">
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="inline-flex">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-label={controller.t('common:table.exportToCsv')}
-            onClick={controller.handleExportToCsv}
-            className={TABLE_CONTROL_BUTTON_CLASSNAME}
-          >
-            <i className="fa-solid fa-file-export text-xs" aria-hidden="true"></i>
-            <span>{controller.t('common:table.export')}</span>
-          </Button>
-        </span>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{controller.t('common:table.exportToCsv')}</TooltipContent>
-    </Tooltip>
+    {controller.canExport && (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={controller.t('common:table.exportToCsv')}
+              onClick={controller.handleExportToCsv}
+              className={TABLE_CONTROL_BUTTON_CLASSNAME}
+            >
+              <i className="fa-solid fa-file-export text-xs" aria-hidden="true"></i>
+              <span>{controller.t('common:table.export')}</span>
+            </Button>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{controller.t('common:table.exportToCsv')}</TooltipContent>
+      </Tooltip>
+    )}
 
     <Tooltip>
       <TooltipTrigger asChild>

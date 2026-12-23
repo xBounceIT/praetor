@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { requireAction } from '../middleware/actionGuard.ts';
 import {
   authenticateToken,
   requirePermission,
@@ -97,7 +98,7 @@ export function registerClientClassifications(fastify: FastifyInstance) {
   fastify.post<{ Body: { name: string } }>(
     path,
     {
-      onRequest,
+      onRequest: [...onRequest, requireAction('crm.clients.add_classification')],
       preValidation: validateName,
       schema: {
         tags,
@@ -111,7 +112,7 @@ export function registerClientClassifications(fastify: FastifyInstance) {
   fastify.put<{ Params: { id: string }; Body: { name: string } }>(
     itemPath,
     {
-      onRequest,
+      onRequest: [...onRequest, requireAction('crm.clients.rename_classification')],
       preValidation: validateName,
       schema: {
         tags,
@@ -126,7 +127,7 @@ export function registerClientClassifications(fastify: FastifyInstance) {
   fastify.delete<{ Params: { id: string } }>(
     itemPath,
     {
-      onRequest,
+      onRequest: [...onRequest, requireAction('crm.clients.remove_classification')],
       schema: {
         tags,
         summary: 'Delete an unused, non-default client classification',

@@ -269,6 +269,16 @@ const HAPPY_USER = {
 // supplier_quotes.update rides along: the #779 forward sync requires it whenever a save pushes
 // sourced-line edits onto a supplier quote.
 const FULL_PERMS = [
+  'sales.client_quotes.channels',
+  'sales.supplier_quotes.upload',
+  'sales.supplier_quotes.detach',
+  'sales.client_offers.restore',
+  'sales.client_offers.retitle',
+  'sales.client_offers.accept',
+  'sales.client_offers.deny',
+  'sales.client_offers.transition',
+  'sales.supplier_quotes.restore',
+  'sales.supplier_quotes.retitle',
   'sales.client_offers.update',
   'sales.client_offers.create',
   'sales.supplier_quotes.update',
@@ -1968,6 +1978,13 @@ describe('DELETE /api/sales/client-offers/:id expired guard (#812 round 25)', ()
 
   test('204 deleting a candidate-linked draft offer rolls the quote family back atomically', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'sales.client_quotes.rollback',
+      'sales.client_quotes.channels',
+      'sales.client_quotes.restore',
+      'sales.client_quotes.retitle',
+      'sales.client_quotes.accept',
+      'sales.client_quotes.deny',
+      'sales.client_quotes.transition',
       'sales.client_offers.delete',
       'sales.client_quotes.update',
     ]);
@@ -2017,6 +2034,13 @@ describe('DELETE /api/sales/client-offers/:id expired guard (#812 round 25)', ()
 
   test('409 deleting an expired candidate-linked offer does not roll the family back', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'sales.client_quotes.rollback',
+      'sales.client_quotes.channels',
+      'sales.client_quotes.restore',
+      'sales.client_quotes.retitle',
+      'sales.client_quotes.accept',
+      'sales.client_quotes.deny',
+      'sales.client_quotes.transition',
       'sales.client_offers.delete',
       'sales.client_quotes.update',
     ]);
@@ -2038,6 +2062,13 @@ describe('DELETE /api/sales/client-offers/:id expired guard (#812 round 25)', ()
 
   test('409 candidate rollback rechecks linked orders after locking the offer', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'sales.client_quotes.rollback',
+      'sales.client_quotes.channels',
+      'sales.client_quotes.restore',
+      'sales.client_quotes.retitle',
+      'sales.client_quotes.accept',
+      'sales.client_quotes.deny',
+      'sales.client_quotes.transition',
       'sales.client_offers.delete',
       'sales.client_quotes.update',
     ]);
@@ -2057,6 +2088,13 @@ describe('DELETE /api/sales/client-offers/:id expired guard (#812 round 25)', ()
 
   test('204 deletes a migrated candidate-linked legacy offer without promotion rollback', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'sales.client_quotes.rollback',
+      'sales.client_quotes.channels',
+      'sales.client_quotes.restore',
+      'sales.client_quotes.retitle',
+      'sales.client_quotes.accept',
+      'sales.client_quotes.deny',
+      'sales.client_quotes.transition',
       'sales.client_offers.delete',
       'sales.client_quotes.update',
     ]);

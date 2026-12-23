@@ -22,6 +22,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { useAction } from '@/contexts/actionContext';
 import { cn } from '@/lib/utils';
 import api from '../../services/api';
 import type { GeneralSettings, RilProjectReference, TimeEntry, User } from '../../types';
@@ -259,6 +260,9 @@ const useRilController = ({
   weekdayTransferDefaults,
 }: RilViewProps) => {
   const { t, i18n } = useTranslation('timesheets');
+  const canSave = useAction('timesheets.ril.save');
+  const canDiscard = useAction('timesheets.ril.discard');
+  const canExport = useAction('access.tables.export');
   const [state, dispatch] = useReducer(rilViewReducer, undefined, () => ({
     monthKey: getCurrentRilMonthKey(),
     rows: [],
@@ -649,6 +653,7 @@ const useRilController = ({
 
   const updateRow = useCallback(
     (day: number, field: EditableRilField, value: string) => {
+      if (!canSave) return;
       dispatch({
         type: 'updateRows',
         updater: (currentRows) =>
@@ -667,7 +672,7 @@ const useRilController = ({
       }
       scheduleDraftSave();
     },
-    [getChangedDays, lunchBreakMinutes, scheduleDraftSave],
+    [canSave, getChangedDays, lunchBreakMinutes, scheduleDraftSave],
   );
 
   const handleExport = async () => {
@@ -736,6 +741,9 @@ const useRilController = ({
     effectiveUserId,
     error: error && typeof error !== 'string' ? t(error.key, { days: error.days }) : error,
     getRowClassName,
+    canSave,
+    canDiscard,
+    canExport,
     handleExport,
     handleReset,
     isExporting,
@@ -772,7 +780,9 @@ const RilViewLayout: React.FC<{ controller: RilController }> = ({ controller }) 
       <RilLoadingState controller={controller} />
     ) : (
       <section className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_15rem]">
-        <RilDataTable controller={controller} />
+        <fieldset disabled={!controller.canSave} className="min-w-0">
+          <RilDataTable controller={controller} />
+        </fieldset>
         <RilSummary controller={controller} />
       </section>
     )}
@@ -797,18 +807,20 @@ const RilHeader: React.FC<{ controller: RilController }> = ({ controller }) => (
     <PageHeader
       title={controller.t('ril.title')}
       primaryAction={
-        <Button
-          type="button"
-          onClick={controller.handleExport}
-          disabled={controller.isLoading || controller.isExporting}
-        >
-          {controller.isExporting ? (
-            <Loader2 aria-hidden="true" className="animate-spin" />
-          ) : (
-            <Download />
-          )}
-          {controller.t('ril.exportExcel')}
-        </Button>
+        controller.canExport && (
+          <Button
+            type="button"
+            onClick={controller.handleExport}
+            disabled={controller.isLoading || controller.isExporting}
+          >
+            {controller.isExporting ? (
+              <Loader2 aria-hidden="true" className="animate-spin" />
+            ) : (
+              <Download />
+            )}
+            {controller.t('ril.exportExcel')}
+          </Button>
+        )
       }
     />
     <div className="flex flex-col gap-4 border-b border-border pb-5 lg:flex-row lg:items-end lg:justify-between">
@@ -900,15 +912,17 @@ const RilHeaderControls: React.FC<{ controller: RilController }> = ({ controller
         </SelectContent>
       </Select>
     </Field>
-    <Button
-      type="button"
-      variant="outline"
-      onClick={controller.handleReset}
-      disabled={controller.isLoading}
-    >
-      <RotateCcw aria-hidden="true" />
-      {controller.t('ril.reset')}
-    </Button>
+    {controller.canDiscard && (
+      <Button
+        type="button"
+        variant="outline"
+        onClick={controller.handleReset}
+        disabled={controller.isLoading}
+      >
+        <RotateCcw aria-hidden="true" />
+        {controller.t('ril.reset')}
+      </Button>
+    )}
   </div>
 );
 

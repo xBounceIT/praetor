@@ -1,9 +1,25 @@
 # Database initialization
 
-The next deployment starts on a **new, empty PostgreSQL database**. The application has no
-upgrade path from earlier migration histories. Keep the previous database, uploads, secrets
-and a verified backup together. For Compose, choose a new project name to obtain separate
-volumes. Never clear the ledger or reuse an older data volume to force initialization.
+Databases initialized with the published v0.14.0 baseline upgrade automatically on startup.
+The same path supports installations that already applied asset type scoping and client
+classifications. Keep a verified backup of the database, uploads and secrets together.
+Never clear the ledger. An unrelated migration history is rejected.
+
+## Upgrade to granular actions
+
+1. Drain old replicas and stop writes before starting the new image. An old process would
+   still use the old permission rules. Keep demo seeding disabled.
+2. Startup takes the existing advisory lock and applies pending migrations by hash.
+   On v0.14.0 the asset type migration first creates a concurrent index and upgrades
+   register references. Classification defaults to Lead on previously unclassified clients.
+   The action expansion and nullable AI history scope then run transactionally with the ledger.
+   Existing role assignments and explicit grants are retained. See the
+   [mapping](../../docs/rbac-actions.md) for the new grants and financial visibility policy.
+   Restart skips recorded migrations, including after an administrator revokes a grant.
+3. Verify health, sign-in, the active role and project visibility before restoring traffic.
+   Roll forward on failure. A previous image rejects newer ledger hashes. For downgrade,
+   stop writes and restore the matching pre-upgrade backup, image, uploads and secrets
+   together, reconciling later writes before switching traffic.
 
 ## First startup and restart
 
@@ -11,7 +27,7 @@ volumes. Never clear the ledger or reuse an older data volume to force initializ
    [deployment guide](../../deploy/README.md). Ensure the application role can create a schema
    and objects in `public`. Leave demo seeding off in production.
 2. Start the new image. Before listening, the backend takes a PostgreSQL advisory lock and
-   applies `initial/0000_praetor_baseline.sql`. A transaction creates the Drizzle ledger,
+   applies the baseline and all subsequent migrations. A transaction creates the Drizzle ledger,
    schema, functions, triggers, roles, grants and business defaults. The backend verifies
    the ledger and probes the tables. A separate transactional bootstrap creates the first
    administrator once, even when multiple replicas start.

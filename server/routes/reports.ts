@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { type DbExecutor, schema, withDbTransaction } from '../db/drizzle.ts';
 import pool from '../db/index.ts';
+import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as generalSettingsRepo from '../repositories/generalSettingsRepo.ts';
 import * as reportsAiChatRepo from '../repositories/reportsAiChatRepo.ts';
@@ -14,6 +15,8 @@ import * as reportsRevenueRepo from '../repositories/reportsRevenueRepo.ts';
 import * as suppliersRepo from '../repositories/suppliersRepo.ts';
 import * as workUnitsRepo from '../repositories/workUnitsRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
+import { isReadAction } from '../utils/actionCatalog.ts';
+import { canReadCosts, canReadEconomics } from '../utils/actionCatalog.ts';
 import { normalizeGeminiModelPath } from '../utils/ai-models.ts';
 import {
   AI_REPORTING_MAX_OUTPUT_TOKENS,
@@ -26,6 +29,7 @@ import {
   requestHasPermission as hasPermission,
   canViewProjectDetails as hasProjectDetailsAccess,
 } from '../utils/permissions.ts';
+import { projectAmounts } from '../utils/projectEconomics.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { replyError } from '../utils/replyError.ts';
 import { badRequest, optionalNonEmptyString, requireNonEmptyString } from '../utils/validation.ts';
@@ -1688,7 +1692,7 @@ export const buildBusinessDataset = async (
       top: 50,
     };
 
-    const canViewCost = hasPermission(request, 'reports.cost.view');
+    const canViewCost = canReadCosts(request.user?.permissions);
     if (canViewCost) {
       addGrantedPermissions(request, ['reports.cost.view'], permissionsApplied);
     }
@@ -1756,7 +1760,9 @@ export const buildBusinessDataset = async (
     const canViewSupplierQuotes = hasPermission(request, 'sales.supplier_quotes.view');
     const canViewSupplierOrders = hasPermission(request, 'accounting.supplier_orders.view');
     const canViewSupplierInvoices = hasPermission(request, 'accounting.supplier_invoices.view');
-    const canViewResales = hasPermission(request, 'projects.resales.view');
+    const canViewResales =
+      canReadEconomics(request.user?.permissions) &&
+      hasPermission(request, 'projects.resales.view');
 
     if (canViewQuotes) availableSections.add('quotes');
     if (canViewOrders) availableSections.add('orders');
@@ -1865,10 +1871,12 @@ export const buildBusinessDataset = async (
       );
       // `topByCost` and the per-row `cost` on `topByHours` both reveal cost numbers, so
       // both go behind `reports.cost.view`.
+      const items = projects.items.map((row) => projectAmounts(row, request.user?.permissions));
       dataset.projects = canViewCost
-        ? projects
+        ? { ...projects, items }
         : {
             ...projects,
+            items,
             topByHours: projects.topByHours.map(({ cost: _c, ...rest }) => rest),
             topByCost: [],
           };
@@ -1895,7 +1903,7 @@ export const buildBusinessDataset = async (
       );
 
       const canViewAllTasks = hasPermission(request, 'projects.tasks_all.view');
-      dataset.tasks = await reportsHoursRepo.getTasksSection(
+      const tasks = await reportsHoursRepo.getTasksSection(
         {
           viewerId,
           fromDate,
@@ -1909,6 +1917,10 @@ export const buildBusinessDataset = async (
         },
         datasetDb,
       );
+      dataset.tasks = {
+        ...tasks,
+        items: tasks.items.map((row) => projectAmounts(row, request.user?.permissions)),
+      };
     }
 
     if (canViewQuotes && shouldIncludeDatasetSection(requestedSections, 'quotes')) {
@@ -2399,6 +2411,16 @@ const createSseStreamHandlers = (
   return { callbacks, accumulated };
 };
 
+// Existing conversations may contain free-form financial results, even in their titles.
+// Never feed a stronger role's messages back into the model in a weaker context.
+export const reportScope = (user: {
+  role: string;
+  permissions: string[];
+}): reportsAiChatRepo.ReportScope => ({
+  key: JSON.stringify([user.role, user.permissions.filter(isReadAction).toSorted()]),
+  allowLegacy: canReadCosts(user.permissions) && hasProjectDetailsAccess(user.permissions),
+});
+
 export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.addHook('onRequest', authenticateToken);
   const aiReportingAbuseControls = createAiReportingAbuseControls(fastify);
@@ -2461,7 +2483,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const userId = request.user.id;
       const cfg = await getGeneralAiConfig();
       if (!(await ensureAiEnabled(cfg, request, reply))) return;
-      return reportsAiChatRepo.listSessionsForUser(userId);
+      return reportsAiChatRepo.listSessionsForUser(userId, reportScope(request.user));
     },
   );
 
@@ -2496,7 +2518,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!(await ensureAiEnabled(cfg, request, reply))) return;
 
       const id = generatePrefixedId(reportsAiChatRepo.RPT_CHAT_ID_PREFIX);
-      await reportsAiChatRepo.createSession(id, userId, titleResult.value || '');
+      await reportsAiChatRepo.createSession(
+        id,
+        userId,
+        titleResult.value || '',
+        reportScope(request.user),
+      );
 
       return reply.send({ id });
     },
@@ -2506,6 +2533,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.patch(
     '/ai-reporting/sessions/:id',
     {
+      preHandler: requireAction('reports.ai_reporting.rename'),
       onRequest: [requirePermission('reports.ai_reporting.view')],
       schema: {
         tags: ['reports'],
@@ -2542,7 +2570,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const cfg = await getGeneralAiConfig();
       if (!(await ensureAiEnabled(cfg, request, reply))) return;
 
-      if (!(await reportsAiChatRepo.renameSession(idResult.value, userId, titleResult.value))) {
+      if (
+        !(await reportsAiChatRepo.renameSession(
+          idResult.value,
+          userId,
+          titleResult.value,
+          reportScope(request.user),
+        ))
+      ) {
         return replyError(request, reply, {
           statusCode: 404,
           message: 'Session not found',
@@ -2616,7 +2651,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const cfg = await getGeneralAiConfig();
       if (!(await ensureAiEnabled(cfg, request, reply))) return;
 
-      if (!(await reportsAiChatRepo.sessionExistsForUser(idResult.value, userId))) {
+      if (
+        !(await reportsAiChatRepo.sessionExistsForUser(
+          idResult.value,
+          userId,
+          reportScope(request.user),
+        ))
+      ) {
         return replyError(request, reply, {
           statusCode: 404,
           message: 'Session not found',
@@ -2661,6 +2702,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/ai-reporting/sessions/:id/archive',
     {
+      preHandler: requireAction('reports.ai_reporting.archive'),
       onRequest: [requirePermission('reports.ai_reporting.view')],
       schema: {
         tags: ['reports'],
@@ -2686,7 +2728,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const cfg = await getGeneralAiConfig();
       if (!(await ensureAiEnabled(cfg, request, reply))) return;
 
-      if (!(await reportsAiChatRepo.archiveSession(idResult.value, userId))) {
+      if (
+        !(await reportsAiChatRepo.archiveSession(idResult.value, userId, reportScope(request.user)))
+      ) {
         return replyError(request, reply, {
           statusCode: 404,
           message: 'Session not found',
@@ -2769,7 +2813,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       let resolvedSessionId = sessionIdResult.value || '';
       if (resolvedSessionId) {
-        const session = await reportsAiChatRepo.getActiveSessionForUser(resolvedSessionId, userId);
+        const session = await reportsAiChatRepo.getActiveSessionForUser(
+          resolvedSessionId,
+          userId,
+          reportScope(request.user),
+        );
         if (!session) {
           return replyError(request, reply, {
             statusCode: 404,
@@ -2782,7 +2830,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         shouldAutoTitle = [reportsAiChatRepo.DEFAULT_CHAT_TITLE, ''].includes(session.title.trim());
       } else {
         resolvedSessionId = generatePrefixedId(reportsAiChatRepo.RPT_CHAT_ID_PREFIX);
-        await reportsAiChatRepo.createSession(resolvedSessionId, userId, '');
+        await reportsAiChatRepo.createSession(
+          resolvedSessionId,
+          userId,
+          '',
+          reportScope(request.user),
+        );
         shouldAutoTitle = true;
       }
 
@@ -2953,6 +3006,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/ai-reporting/chat/edit-stream',
     {
+      preHandler: requireAction('reports.ai_reporting.edit'),
       onRequest: [
         requirePermission('reports.ai_reporting.create'),
         aiReportingAbuseControls.rateLimit,
@@ -3019,7 +3073,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       request.raw.once('aborted', handleClientDisconnect);
       request.raw.once('close', handleClientDisconnect);
 
-      if (!(await reportsAiChatRepo.getActiveSessionForUser(sessionIdResult.value, userId))) {
+      if (
+        !(await reportsAiChatRepo.getActiveSessionForUser(
+          sessionIdResult.value,
+          userId,
+          reportScope(request.user),
+        ))
+      ) {
         return replyError(request, reply, {
           statusCode: 404,
           message: 'Session not found',
@@ -3266,7 +3326,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       let resolvedSessionId = sessionIdResult.value || '';
       if (resolvedSessionId) {
-        const session = await reportsAiChatRepo.getActiveSessionForUser(resolvedSessionId, userId);
+        const session = await reportsAiChatRepo.getActiveSessionForUser(
+          resolvedSessionId,
+          userId,
+          reportScope(request.user),
+        );
         if (!session) {
           return replyError(request, reply, {
             statusCode: 404,
@@ -3279,7 +3343,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         shouldAutoTitle = [reportsAiChatRepo.DEFAULT_CHAT_TITLE, ''].includes(session.title.trim());
       } else {
         resolvedSessionId = generatePrefixedId(reportsAiChatRepo.RPT_CHAT_ID_PREFIX);
-        await reportsAiChatRepo.createSession(resolvedSessionId, userId, '');
+        await reportsAiChatRepo.createSession(
+          resolvedSessionId,
+          userId,
+          '',
+          reportScope(request.user),
+        );
         shouldAutoTitle = true;
       }
 

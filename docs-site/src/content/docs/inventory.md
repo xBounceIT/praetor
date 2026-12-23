@@ -39,7 +39,7 @@ La vista mostra inizialmente le sottoscrizioni attive. I totali includono gli im
 
 ## Accesso
 
-I ruoli Manager e Top Manager ricevono i permessi iniziali. In **Amministrazione → Ruoli** puoi distinguere lettura, creazione e modifica di asset e sottoscrizioni. La modifica degli asset abilita anche i flag personali. La gestione di tipi, destinatari e definizioni dei flag richiede l’aggiornamento del catalogo e la lettura degli asset. La visibilità delle persone segue quella della rubrica utenti.
+I ruoli Manager e Top Manager ricevono i permessi iniziali. In **Amministrazione → Ruoli** puoi distinguere lettura, creazione e modifica di asset e sottoscrizioni. Per cambiare i flag personali serve anche `inventory.assets.flags`. Con la lettura degli asset puoi abilitare separatamente aggiunta, modifica ed eliminazione dei tipi nei registri. L’aggiornamento del catalogo controlla destinatari e definizioni dei flag. La visibilità delle persone segue quella della rubrica utenti.
 
 ### Accesso personale in sola lettura
 

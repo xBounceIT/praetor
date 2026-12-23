@@ -125,7 +125,10 @@ beforeEach(async () => {
   }
   findAuthUserByIdMock.mockResolvedValue(USER);
   userHasRoleMock.mockResolvedValue(true);
-  getRolePermissionsMock.mockResolvedValue(['reports.time_report.view']);
+  getRolePermissionsMock.mockResolvedValue([
+    'reports.time_report.export',
+    'reports.time_report.view',
+  ]);
   listManagedUserIdsMock.mockResolvedValue([]);
   listAllNonAdminUserIdsMock.mockResolvedValue(['u1', 'u2']);
   filterNonAdminUserIdsMock.mockImplementation(async (ids: string[]) => ids);
@@ -170,6 +173,7 @@ describe('time report RBAC routes', () => {
 
   test('options expose current and managed users as editable with effective Timesheet access', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'reports.time_report.export',
       'reports.time_report.view',
       'reports.time_report_all.view',
       'timesheets.tracker.view',
@@ -189,6 +193,7 @@ describe('time report RBAC routes', () => {
 
   test('options expose every report user as editable with all-scope Timesheet update', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'reports.time_report.export',
       'reports.time_report.view',
       'reports.time_report_all.view',
       'timesheets.tracker_all.view',
@@ -208,6 +213,7 @@ describe('time report RBAC routes', () => {
 
   test('options expose no editable users without effective Timesheet update', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'reports.time_report.export',
       'reports.time_report.view',
       'timesheets.tracker.view',
     ]);
@@ -223,7 +229,10 @@ describe('time report RBAC routes', () => {
   });
 
   test('scoped permission accepts managed users and rejects IDs outside scope', async () => {
-    getRolePermissionsMock.mockResolvedValue(['reports.time_report_all.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'reports.time_report.export',
+      'reports.time_report_all.view',
+    ]);
     listManagedUserIdsMock.mockResolvedValue(['u2']);
 
     const allowed = await app.inject({
@@ -257,7 +266,10 @@ describe('time report RBAC routes', () => {
 
   test('always excludes the active admin role', async () => {
     findAuthUserByIdMock.mockResolvedValue({ ...USER, role: 'admin' });
-    getRolePermissionsMock.mockResolvedValue(['reports.time_report.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'reports.time_report.export',
+      'reports.time_report.view',
+    ]);
 
     const response = await app.inject({
       method: 'POST',
@@ -334,6 +346,7 @@ describe('time report RBAC routes', () => {
 
   test('all-scope Timesheet view allows every non-admin report user', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'reports.time_report.export',
       'reports.time_report.view',
       'reports.time_report_all.view',
       'timesheets.tracker_all.view',

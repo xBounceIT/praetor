@@ -3,7 +3,12 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Product, Supplier, SupplierSaleOrder } from '../../types';
 import { installI18nMock } from '../helpers/i18n';
 import { reactTest as test } from '../helpers/reactTest';
-import { render } from '../helpers/render';
+import { renderWithActions } from '../helpers/render';
+const render = renderWithActions(
+  'accounting.supplier_orders.history',
+  'accounting.supplier_orders.restore',
+  'accounting.supplier_orders.transition',
+);
 
 installI18nMock();
 

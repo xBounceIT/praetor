@@ -226,6 +226,13 @@ const HAPPY_USER = {
 };
 
 const FULL_PERMS = [
+  'sales.client_quotes.channels',
+  'sales.client_quotes.history',
+  'sales.client_quotes.restore',
+  'sales.client_quotes.retitle',
+  'sales.client_quotes.accept',
+  'sales.client_quotes.deny',
+  'sales.client_quotes.transition',
   'sales.client_quotes.view',
   'sales.client_quotes.create',
   'sales.client_quotes.update',
@@ -933,7 +940,10 @@ describe('POST /api/sales/client-quotes/:id/versions/:versionId/restore', () => 
   });
 
   test('403 without update permission (view only)', async () => {
-    getRolePermissionsMock.mockResolvedValue(['sales.client_quotes.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'sales.client_quotes.history',
+      'sales.client_quotes.view',
+    ]);
     const res = await testApp.inject({
       method: 'POST',
       url: '/api/sales/client-quotes/q-1/versions/qv-1/restore',

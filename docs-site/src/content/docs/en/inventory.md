@@ -39,7 +39,7 @@ The initial list shows active subscriptions. Totals include known costs for all 
 
 ## Access
 
-Manager and Top Manager receive the initial permissions. Use **Administration → Roles** to grant separate read, create and update access for assets and subscriptions. Updating assets also allows user flag changes. Managing types, recipients and flag definitions requires catalog update and asset read access. People follow the existing user directory scope.
+Manager and Top Manager receive the initial permissions. Use **Administration → Roles** to grant separate read, create and update access for assets and subscriptions. Flag changes also require `inventory.assets.flags`. With asset read access, separate actions allow adding, editing or removing types in each register. Catalog update controls recipients and flag definitions. People follow the existing user directory scope.
 
 ### Read-only personal access
 

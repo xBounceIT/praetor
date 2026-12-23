@@ -168,6 +168,9 @@ const HAPPY_USER = {
 };
 
 const FULL_PERMS = [
+  'accounting.supplier_orders.history',
+  'accounting.supplier_orders.restore',
+  'accounting.supplier_orders.transition',
   'accounting.supplier_orders.view',
   'accounting.supplier_orders.create',
   'accounting.supplier_orders.update',
@@ -1119,7 +1122,10 @@ describe('POST /api/accounting/supplier-orders/:id/versions/:versionId/restore',
   });
 
   test('403 without update permission (view only)', async () => {
-    getRolePermissionsMock.mockResolvedValue(['accounting.supplier_orders.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'accounting.supplier_orders.history',
+      'accounting.supplier_orders.view',
+    ]);
     const res = await testApp.inject({
       method: 'POST',
       url: '/api/accounting/supplier-orders/so-1/versions/sov-1/restore',

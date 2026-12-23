@@ -66,7 +66,13 @@ export const PROJECT_RULE_FIELD_DEFINITIONS: readonly ProjectRuleFieldDefinition
   { id: 'is_disabled', kind: 'boolean', operators: BOOLEAN_OPERATORS, group: 'project' },
   { id: 'start_date', kind: 'date', operators: DATE_OPERATORS, group: 'project' },
   { id: 'end_date', kind: 'date', operators: DATE_OPERATORS, group: 'project' },
-  { id: 'revenue', kind: 'number', operators: NUMBER_OPERATORS, group: 'project' },
+  {
+    id: 'revenue',
+    requiresPermission: 'projects.economics.view',
+    kind: 'number',
+    operators: NUMBER_OPERATORS,
+    group: 'project',
+  },
   {
     id: 'billing_type',
     kind: 'enum',
@@ -185,6 +191,8 @@ export const getAvailableProjectRuleFields = (
 ) =>
   PROJECT_RULE_FIELD_DEFINITIONS.filter(
     (definition) =>
+      (definition.requiresPermission !== 'reports.cost.view' ||
+        permissions.includes('projects.economics.view')) &&
       (!definition.requiresPermission || permissions.includes(definition.requiresPermission)) &&
       (!definition.periodOnly || evaluationMode === 'periodic'),
   );
@@ -194,6 +202,7 @@ export const canViewProjectRule = (
   permissions: readonly string[],
 ): boolean => {
   const permissionSet = new Set(permissions);
+  if (!permissionSet.has('projects.economics.view')) permissionSet.delete('reports.cost.view');
   const conditions =
     rule.conditions?.length > 0
       ? rule.conditions

@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
+import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as clientsRepo from '../repositories/clientsRepo.ts';
 import * as productsRepo from '../repositories/productsRepo.ts';
@@ -1188,6 +1189,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.get(
     '/:id/versions',
     {
+      preHandler: requireAction('sales.supplier_quotes.history'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         requirePermission('sales.supplier_quotes.view'),
@@ -1227,6 +1229,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.get(
     '/:id/versions/:versionId',
     {
+      preHandler: requireAction('sales.supplier_quotes.history'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         requirePermission('sales.supplier_quotes.view'),
@@ -1281,6 +1284,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/:id/versions/:versionId/restore',
     {
+      preHandler: requireAction('sales.supplier_quotes.restore'),
       onRequest: [requirePermission('sales.supplier_quotes.update')],
       schema: {
         tags: ['supplier-quotes'],
@@ -1671,6 +1675,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/:id/attachments',
     {
+      preHandler: requireAction('sales.supplier_quotes.upload'),
       onRequest: [requirePermission('sales.supplier_quotes.update')],
       schema: {
         tags: ['supplier-quotes'],
@@ -1806,6 +1811,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.get(
     '/:id/attachments/:attachmentId/download',
     {
+      preHandler: requireAction('sales.supplier_quotes.download'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         requirePermission('sales.supplier_quotes.view'),
@@ -1879,6 +1885,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.delete(
     '/:id/attachments/:attachmentId',
     {
+      preHandler: requireAction('sales.supplier_quotes.detach'),
       onRequest: [requirePermission('sales.supplier_quotes.update')],
       schema: {
         tags: ['supplier-quotes'],

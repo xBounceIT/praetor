@@ -166,7 +166,7 @@ describe('<SuppliersView /> optional detail columns', () => {
 describe('<SuppliersView /> bulk creation actions', () => {
   test('shows the split button with create permission', async () => {
     const user = userEvent.setup();
-    renderSuppliersView({ permissions: ['crm.suppliers.create'] });
+    renderSuppliersView({ permissions: ['crm.suppliers.create', 'crm.suppliers.import'] });
 
     expect(screen.getByRole('button', { name: 'crm:suppliers.addSupplier' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'crm:suppliers.bulk.addOptions' }));
@@ -220,7 +220,7 @@ describe('<SuppliersView /> bulk creation actions', () => {
     const user = userEvent.setup();
     renderSuppliersView({
       suppliers: [],
-      permissions: ['crm.suppliers.create'],
+      permissions: ['crm.suppliers.create', 'crm.suppliers.import'],
       onAddSuppliersBulk: createBulk,
     });
     await user.click(screen.getByRole('button', { name: 'crm:suppliers.bulk.addOptions' }));
@@ -282,7 +282,7 @@ describe('<SuppliersView /> bulk creation actions', () => {
     const user = userEvent.setup();
     renderSuppliersView({
       suppliers: [],
-      permissions: ['crm.suppliers.create'],
+      permissions: ['crm.suppliers.create', 'crm.suppliers.import'],
       onAddSuppliersBulk: createBulk,
     });
     await user.click(screen.getByRole('button', { name: 'crm:suppliers.bulk.addOptions' }));
@@ -416,7 +416,7 @@ describe('<SuppliersView /> multiple contacts', () => {
   test('creates a supplier without requiring contacts or sending legacy aliases', async () => {
     const props = renderSuppliersView({
       suppliers: [],
-      permissions: ['crm.suppliers.create'],
+      permissions: ['crm.suppliers.create', 'crm.suppliers.import'],
     });
     const user = userEvent.setup();
 
@@ -469,7 +469,7 @@ describe('<SuppliersView /> multiple contacts', () => {
   test('blocks submission when a partially filled contact has no name', async () => {
     const props = renderSuppliersView({
       suppliers: [],
-      permissions: ['crm.suppliers.create'],
+      permissions: ['crm.suppliers.create', 'crm.suppliers.import'],
     });
     const user = userEvent.setup();
 
@@ -486,7 +486,7 @@ describe('<SuppliersView /> multiple contacts', () => {
   test('automatically includes a complete pending contact draft in the supplier payload', async () => {
     const props = renderSuppliersView({
       suppliers: [],
-      permissions: ['crm.suppliers.create'],
+      permissions: ['crm.suppliers.create', 'crm.suppliers.import'],
     });
     const user = userEvent.setup();
 

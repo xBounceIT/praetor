@@ -63,6 +63,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAction } from '@/contexts/actionContext';
 import { cn } from '@/lib/utils';
 import praetorFaviconUrl from '../praetor-favicon.png';
 import type {
@@ -368,6 +369,11 @@ const useUserSettingsController = ({
   const { t, i18n } = useTranslation(['settings', 'common']);
   const [isSavingRowsPerPage, setIsSavingRowsPerPage] = useState(false);
   const translateRef = useRef(t);
+  const canIssue = useAction('access.mcp.issue');
+  const canReadMcp = useAction('access.mcp.view');
+  const canCreateMcpToken = canReadMcp && canIssue;
+  const canWriteMcp = useAction('access.mcp.write');
+  const canRenew = useAction('access.personal.renew');
   const isLocalAuth = authMethod === 'local';
   const identityProviderLabel = isLocalAuth
     ? ''
@@ -759,13 +765,14 @@ const useUserSettingsController = ({
 
   const handleCreateMcpToken = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canCreateMcpToken) return;
     const name = mcpTokenName.trim();
     if (!name) return;
     setIsCreatingMcpToken(true);
     setMcpError('');
     setRawMcpToken('');
     try {
-      const created = await onCreateMcpToken(name, mcpTokenScope);
+      const created = await onCreateMcpToken(name, canWriteMcp ? mcpTokenScope : 'read_only');
       setMcpTokens((prev) => [created.token, ...prev]);
       setRawMcpToken(created.rawToken);
       setMcpTokenName('');
@@ -829,6 +836,10 @@ const useUserSettingsController = ({
     email,
     formatPersonalAccessTokenDate,
     fullName,
+    canReadMcp,
+    canCreateMcpToken,
+    canWriteMcp,
+    canRenew,
     handleCreateMcpToken,
     handleLanguageChange,
     handlePasswordUpdate,
@@ -1389,7 +1400,7 @@ const PersonalAccessTokenSettings: React.FC<{ controller: UserSettingsController
         variant="outline"
         size="sm"
         onClick={controller.handleRenewPersonalAccessToken}
-        disabled={controller.isLoadingToken || controller.isRenewingToken}
+        disabled={!controller.canRenew || controller.isLoadingToken || controller.isRenewingToken}
       >
         <RefreshCw
           aria-hidden="true"
@@ -1479,10 +1490,14 @@ const McpSettingsPanel: React.FC<{ controller: UserSettingsController }> = ({ co
         {controller.mcpError}
       </div>
     )}
-    <McpEndpointField controller={controller} />
-    <McpSetupPromptField controller={controller} />
-    <McpTokenCreateForm controller={controller} />
-    <McpRawTokenNotice controller={controller} />
+    {controller.canReadMcp && <McpEndpointField controller={controller} />}
+    {controller.canCreateMcpToken && (
+      <>
+        <McpSetupPromptField controller={controller} />
+        <McpTokenCreateForm controller={controller} />
+        <McpRawTokenNotice controller={controller} />
+      </>
+    )}
     <McpTokenList controller={controller} />
   </>
 );
@@ -1527,7 +1542,7 @@ const McpSetupPromptField: React.FC<{ controller: UserSettingsController }> = ({
 const McpTokenCreateForm: React.FC<{ controller: UserSettingsController }> = ({ controller }) => {
   const [isScopeHelpOpen, setIsScopeHelpOpen] = useState(false);
   const scopeDescription =
-    controller.mcpTokenScope === 'read_only'
+    !controller.canWriteMcp || controller.mcpTokenScope === 'read_only'
       ? controller.t('mcp.scopeReadOnlyDescription')
       : controller.t('mcp.scopeFullDescription');
 
@@ -1575,14 +1590,16 @@ const McpTokenCreateForm: React.FC<{ controller: UserSettingsController }> = ({ 
           </Popover>
         </div>
         <Select
-          value={controller.mcpTokenScope}
+          value={controller.canWriteMcp ? controller.mcpTokenScope : 'read_only'}
           onValueChange={(value) => controller.setMcpTokenScope(value as McpTokenScope)}
         >
           <SelectTrigger id="mcp-token-scope">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="full">{controller.t('mcp.scopeFull')}</SelectItem>
+            {controller.canWriteMcp && (
+              <SelectItem value="full">{controller.t('mcp.scopeFull')}</SelectItem>
+            )}
             <SelectItem value="read_only">{controller.t('mcp.scopeReadOnly')}</SelectItem>
           </SelectContent>
         </Select>
