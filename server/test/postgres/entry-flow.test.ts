@@ -397,8 +397,10 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         'sales.client_offers.accept',
         'accounting.clients_orders.create',
         'accounting.clients_orders.update',
+        'accounting.clients_orders.accept',
         'accounting.clients_orders.history',
         'accounting.clients_invoices.create',
+        'accounting.clients_invoices.update',
       ];
       const grant = async (...permissions: string[]) =>
         db
@@ -448,6 +450,13 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           candidates: [{ ...candidate, items: lines }],
         });
       type Lines = { id: string; items: typeof items; discount: number };
+      const withoutGroups = (doc: Lines) =>
+        doc.items.map(({ packageGroup: _group, ...line }) => line);
+      const rejectLostGroups = async (url: string, payload: object) => {
+        const res = await send(url, payload, 'PUT');
+        expect(res.status, JSON.stringify(res.body)).toBe(409);
+        expect(res.body).toMatchObject({ error: expect.stringContaining('Reload') });
+      };
       const assertLines = (document: Lines, collapsed: boolean) => {
         expect(document.discount).toBe(5);
         expect(document.items).toHaveLength(2);
@@ -523,12 +532,19 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           (await request(route + '/' + id, { headers: member, method: 'DELETE' })).status,
         ).toBe(204);
         const path = quotePath + '/' + quote.id;
+        await rejectLostGroups(path, {
+          clientId: client,
+          clientName: client,
+          candidates: [{ ...candidate, id: quote.candidates[0].id, items: withoutGroups(quote) }],
+        });
         expect((await send(path, { status: 'sent' }, 'PUT')).status).toBe(200);
         const promoted = await send(path + '/promote', { candidateId: quote.candidates[0].id });
         expect(promoted.status, JSON.stringify(promoted.body)).toBe(200);
         const offer = (promoted.body as { offer: Lines }).offer;
         assertLines(offer, true);
         const offerUrl = offerPath + '/' + offer.id;
+        await rejectLostGroups(offerUrl, { items: withoutGroups(offer) });
+        await rejectLostGroups(offerUrl, { items: [offer.items[0], withoutGroups(offer)[1]] });
         const detailed = offer.items.map((line) => ({
           ...line,
           packageGroup: { ...line.packageGroup, collapsed: false },
@@ -546,6 +562,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         if (!order) throw new Error('No generated order');
         assertLines(order, false);
         const orderPath = '/api/clients-orders/' + order.id;
+        await rejectLostGroups(orderPath, { items: withoutGroups(order) });
         const updated = await send(
           orderPath,
           {
@@ -605,6 +622,44 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect((invoice.body as Lines).items.every((line) => line.packageGroup.collapsed)).toBe(
           true,
         );
+        const invoicePath = '/api/invoices/' + (invoice.body as Lines).id;
+        const legacyItems = withoutGroups(invoice.body as Lines);
+        await rejectLostGroups(invoicePath, { items: legacyItems });
+        await rejectLostGroups(invoicePath, {
+          items: legacyItems,
+          removedPackageGroupIds: [randomUUID()],
+        });
+        const ungrouped = await send(
+          invoicePath,
+          { items: legacyItems, removedPackageGroupIds: [items[0].packageGroup.instanceId] },
+          'PUT',
+        );
+        expect(ungrouped.status, JSON.stringify(ungrouped.body)).toBe(200);
+        expect((ungrouped.body as Lines).items.every((line) => !line.packageGroup)).toBe(true);
+        expect(ungrouped.body).toMatchObject({ subtotal, taxTotal });
+
+        // Two open editors each add a different package to the same confirmed order.
+        // Saving second must not silently drop the first addition.
+        expect((await send(orderPath, { status: 'confirmed' }, 'PUT')).status).toBe(200);
+        const addGroup = () =>
+          send(
+            orderPath,
+            {
+              items: [
+                ...(updated.body as Lines).items,
+                {
+                  ...items[0],
+                  packageGroup: { ...items[0].packageGroup, instanceId: randomUUID() },
+                },
+              ],
+            },
+            'PUT',
+          );
+        const saves = await Promise.all([addGroup(), addGroup()]);
+        expect(saves.map((save) => save.status).sort()).toEqual([200, 409]);
+        expect(saves.find((save) => save.status === 409)?.body).toMatchObject({
+          error: expect.stringContaining('Reload'),
+        });
       } finally {
         await db.delete(invoices).where(eq(invoices.clientId, client));
         await db.delete(sales).where(eq(sales.clientId, client));

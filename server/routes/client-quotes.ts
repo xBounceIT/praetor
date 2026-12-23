@@ -61,6 +61,8 @@ import { generatePrefixedId, ITEM_ID_PREFIXES } from '../utils/order-ids.ts';
 import {
   type PackageGroup,
   packageGroupSchema,
+  assertPackageReplacement,
+  removedPackageGroupIdsSchema,
   validPackageGroups,
   samePackageGroup,
 } from '../utils/packageGroup.ts';
@@ -828,6 +830,7 @@ const quoteCreateBodySchema = {
 const quoteUpdateBodySchema = {
   type: 'object',
   properties: {
+    removedPackageGroupIds: removedPackageGroupIdsSchema,
     id: manualQuoteCodeUpdateSchema,
     description: { type: ['string', 'null'] },
     clientId: { type: 'string' },
@@ -1425,6 +1428,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       },
       tx,
     );
+    return pre.items;
   };
 
   const findMissingSnapshotReference = async (
@@ -2140,7 +2144,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               }
             }
 
-            await snapshotPreState(idResult.value, 'update', request, tx);
+            const before = await snapshotPreState(idResult.value, 'update', request, tx);
+            if (before)
+              assertPackageReplacement(
+                before.filter((item) => lockedActiveIds.has(item.candidateId)),
+                preparedCandidates.flatMap((candidate) => candidate.items),
+                request.body,
+              );
             const first = preparedCandidates[0];
             const parent = await clientQuotesRepo.update(
               idResult.value,
@@ -2695,7 +2705,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           // ID-only renames cascade through the FK and don't alter snapshot content, so we
           // skip them to keep the history clean.
           if (!isIdOnlyUpdate) {
-            await snapshotPreState(idResult.value, 'update', request, tx);
+            const before = await snapshotPreState(idResult.value, 'update', request, tx);
+            if (before && normalizedItems)
+              assertPackageReplacement(before, normalizedItems, request.body);
           }
           let renamedQuote: clientQuotesRepo.ClientQuote | null = null;
           if (nextIdValue && nextIdValue !== idResult.value) {

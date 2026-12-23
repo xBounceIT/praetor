@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
+import { packageRemovalPatch } from '@/utils/productPackages';
 import type {
   Client,
   ClientOffer,
@@ -411,6 +412,7 @@ const useClientsOrdersController = ({
     const payload = {
       ...fields,
       discount: formData.discount ? formData.discount : 0,
+      ...packageRemovalPatch(editingOrder.items, itemsWithSnapshots),
       items: itemsWithSnapshots,
     };
 

@@ -26,7 +26,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
-import { duplicatePackageGroups } from '@/utils/productPackages';
+import { duplicatePackageGroups, packageRemovalPatch } from '@/utils/productPackages';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import { ApiError } from '../../services/api/client';
@@ -1197,7 +1197,15 @@ const useClientQuotesController = ({
     try {
       if (editingQuote) {
         const { status: _status, ...updates } = payload;
-        await onUpdateQuote(editingQuote.id, updates);
+        const originalItems =
+          editingQuote.candidates?.flatMap((candidate) => candidate.items) ?? editingQuote.items;
+        await onUpdateQuote(editingQuote.id, {
+          ...updates,
+          ...packageRemovalPatch(
+            originalItems,
+            submittedCandidatePayloads.flatMap((candidate) => candidate.items),
+          ),
+        });
       } else {
         await onAddQuote(payload);
       }

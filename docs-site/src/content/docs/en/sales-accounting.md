@@ -13,6 +13,8 @@ In an editable customer quote, offer or order, **Add package** inserts all the p
 
 The selected quote candidate passes its lines and presentation to the offer and then the order. Subsequent edits stay in the document you edit. Issued revisions and saved documents keep their own data when you change or delete a catalog package.
 
+After a Praetor upgrade, refresh open tabs before editing a document. If a save is blocked because packages changed, reopen the document and apply your changes to the current version.
+
 **Customer preview** shows sales lines and totals without internal costs, notes, suppliers or margins. With export permission you can download a CSV or choose **Print / PDF** and save a PDF from the browser. For invoices with different VAT rates, the preview keeps each rate separate in the tax summary even with **Single line** on.
 
 ## Customer quotes and offers

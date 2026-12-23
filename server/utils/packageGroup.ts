@@ -49,3 +49,36 @@ export function inheritPackageGroups<
     return item.packageGroup === undefined ? { ...item, packageGroup } : item;
   });
 }
+
+export const removedPackageGroupIdsSchema = {
+  type: 'array',
+  uniqueItems: true,
+  items: { type: 'string', format: 'uuid' },
+  description:
+    'Instance IDs explicitly removed by this edit. An unacknowledged loss of a group returns 409.',
+} as const;
+
+type GroupedItem = { id?: string | null; packageGroup?: PackageGroup | null };
+
+// Compare against the rows read under the document write lock. An old editor may
+// submit a full item list without any of the groups that were added since it opened.
+export function assertPackageReplacement(
+  stored: readonly GroupedItem[],
+  next: readonly GroupedItem[],
+  body: unknown,
+) {
+  if (!stored.some((row) => row.packageGroup)) return;
+  const removed = new Set((body as { removedPackageGroupIds?: string[] }).removedPackageGroupIds);
+  const retained = new Set(next.map((row) => row.packageGroup?.instanceId));
+  const nextById = new Map(next.map((row) => [row.id, row.packageGroup?.instanceId]));
+  for (const row of stored) {
+    const id = row.packageGroup?.instanceId;
+    if (!id || removed.has(id)) continue;
+    if (!retained.has(id) || (row.id && nextById.has(row.id) && nextById.get(row.id) !== id)) {
+      throw Object.assign(
+        new Error('Package lines have changed. Reload the document before saving.'),
+        { statusCode: 409 },
+      );
+    }
+  }
+}

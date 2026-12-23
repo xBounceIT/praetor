@@ -13,6 +13,8 @@ Nei preventivi, nelle offerte e negli ordini clienti modificabili, **Aggiungi pa
 
 La variante scelta trasferisce le righe e la modalità di visualizzazione all’offerta e poi all’ordine. Le modifiche successive restano nel rispettivo documento. Le revisioni inviate e i documenti già salvati mantengono i propri dati anche se il pacchetto cambia o viene eliminato dal listino.
 
+Dopo un aggiornamento di Praetor, ricarica le schede aperte prima di modificare un documento. Se il salvataggio viene bloccato perché sono cambiati i pacchetti, riapri il documento e riapplica le modifiche alla versione corrente.
+
 **Prospetto cliente** mostra soltanto le voci di vendita e i totali, senza costi, note interne, fornitori o margini. Con il permesso di esportazione puoi scaricare il CSV o scegliere **Stampa / PDF** e salvare come PDF dal browser. Per una fattura con più aliquote, il prospetto mantiene il riepilogo IVA separato per aliquota anche con **Voce unica** attiva.
 
 ## Preventivi e offerte clienti

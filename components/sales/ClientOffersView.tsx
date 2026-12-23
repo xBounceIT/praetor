@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
+import { packageRemovalPatch } from '@/utils/productPackages';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import { normalizeClientOfferItem } from '../../services/api/normalizers';
@@ -1391,7 +1392,10 @@ const useClientOffersController = ({
     try {
       if (editingOffer) {
         const { status: _status, ...updates } = payload;
-        await onUpdateOffer(editingOffer.id, updates);
+        await onUpdateOffer(editingOffer.id, {
+          ...updates,
+          ...packageRemovalPatch(editingOffer.items, updates.items ?? []),
+        });
       } else if (onAddOffer) {
         await onAddOffer(payload);
       }

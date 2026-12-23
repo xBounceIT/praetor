@@ -1,5 +1,6 @@
 import { Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import DeleteConfirmModal from '@/components/shared/DeleteConfirmModal';
 import HeaderAddButton from '@/components/shared/HeaderAddButton';
@@ -25,8 +26,8 @@ import type { Product, ProductPackage } from '@/types';
 import { formatNumber, parseNumberInputValue } from '@/utils/numbers';
 import { toastError } from '@/utils/toast';
 
-type Props = { products: Product[] };
-export function PackagesTab({ products }: Props) {
+type Props = { products: Product[]; actionOutlet: HTMLDivElement | null };
+export function PackagesTab({ products, actionOutlet }: Props) {
   const { t } = useTranslation();
   const [rows, setRows] = useState<ProductPackage[]>([]);
   const [draft, setDraft] = useState<ProductPackage | null>(null);
@@ -110,16 +111,15 @@ export function PackagesTab({ products }: Props) {
   );
   return (
     <div className="space-y-4">
-      <PageHeader
-        title={t('crm:internalListing.title')}
-        primaryAction={
-          canCreate && (
-            <HeaderAddButton onClick={() => setDraft({ id: '', name: '', items: [] })}>
-              {t('crm:packages.create')}
-            </HeaderAddButton>
-          )
-        }
-      />
+      <PageHeader title={t('crm:internalListing.title')} />
+      {canCreate &&
+        actionOutlet &&
+        createPortal(
+          <HeaderAddButton onClick={() => setDraft({ id: '', name: '', items: [] })}>
+            {t('crm:packages.create')}
+          </HeaderAddButton>,
+          actionOutlet,
+        )}
       <Input
         type="search"
         className="max-w-sm"

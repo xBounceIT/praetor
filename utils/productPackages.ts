@@ -128,3 +128,12 @@ export function customerRows(items: PackageLine[]) {
   }
   return { rows, taxes: [...taxes.values()], taxTotal: roundCurrency(taxTotal) };
 }
+
+// Acknowledge only groups that were visible when this editor opened and whose
+// final member the user removed. Never acknowledge unseen concurrent additions.
+export function packageRemovalPatch(previous: PackageLine[], next: PackageLine[]) {
+  const removed = new Set<string>();
+  for (const item of previous) if (item.packageGroup) removed.add(item.packageGroup.instanceId);
+  for (const item of next) if (item.packageGroup) removed.delete(item.packageGroup.instanceId);
+  return removed.size ? { removedPackageGroupIds: [...removed] } : {};
+}

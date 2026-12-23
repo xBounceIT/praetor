@@ -29,6 +29,8 @@ import {
   type PackageGroup,
   inheritPackageGroups,
   packageGroupSchema,
+  assertPackageReplacement,
+  removedPackageGroupIdsSchema,
   validPackageGroups,
 } from '../utils/packageGroup.ts';
 import { PATH_PARAMETER_MAX_LENGTH, requirePathSegment } from '../utils/path-segments.ts';
@@ -200,6 +202,7 @@ const invoiceCreateBodySchema = {
 const invoiceUpdateBodySchema = {
   type: 'object',
   properties: {
+    removedPackageGroupIds: removedPackageGroupIdsSchema,
     id: {
       type: 'string',
       maxLength: DOCUMENT_CODE_MAX_LENGTH,
@@ -851,6 +854,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               ? renamedInvoice
               : await invoicesRepo.updateDraft(renamedInvoice?.id ?? idResult.value, patch, tx);
           if (!updated) return { invoice: null, items: [] };
+          if (normalizedItemsForUpdate) {
+            assertPackageReplacement(
+              await invoicesRepo.findItemsForInvoice(updated.id, tx),
+              normalizedItemsForUpdate,
+              request.body,
+            );
+          }
           const itemsOut = normalizedItemsForUpdate
             ? await invoicesRepo.replaceItems(
                 updated.id,

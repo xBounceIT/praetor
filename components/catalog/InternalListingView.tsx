@@ -1,15 +1,18 @@
+import { Box, PackageOpen } from 'lucide-react';
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { PageTabsBar } from '@/components/shared/PageTabsBar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FieldLabel, RequiredMark } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
+import { usePageTab } from '@/contexts/PageHeaderOutletContext';
 import { useLatestRef } from '../../hooks/useLatestRef';
 import api from '../../services/api';
 import type {
@@ -1038,24 +1041,60 @@ type InternalListingController = ReturnType<typeof useInternalListingController>
 
 const InternalListingView: React.FC<InternalListingViewProps> = (props) => {
   const controller = useInternalListingController(props);
-  const listing = <InternalListingLayout controller={controller} />;
-  if (!useAction('catalog.internal_listing.view_packages')) return listing;
+  if (!useAction('catalog.internal_listing.view_packages')) {
+    return <InternalListingLayout controller={controller} standalone />;
+  }
+  return <InternalListingTabs key={props.productFilterId ?? ''} controller={controller} />;
+};
+
+const AddProductButton = ({ controller }: { controller: InternalListingController }) => (
+  <HeaderAddButton onClick={controller.openAddModal}>
+    {controller.t('crm:internalListing.addProduct')}
+  </HeaderAddButton>
+);
+
+const InternalListingTabs = ({ controller }: { controller: InternalListingController }) => {
+  const [tab, setTab] = useState('products');
+  const [actionOutlet, setActionOutlet] = useState<HTMLDivElement | null>(null);
+  const productsLabel = controller.t('crm:packages.products');
+  const packagesLabel = controller.t('crm:packages.title');
+  const canCreate = useAction('catalog.internal_listing.create');
+  usePageTab(tab === 'products' ? productsLabel : packagesLabel);
+
   return (
-    <Tabs defaultValue="products" key={props.productFilterId ?? ''} className="gap-5">
-      <TabsList>
-        <TabsTrigger value="products">{controller.t('crm:packages.products')}</TabsTrigger>
-        <TabsTrigger value="packages">{controller.t('crm:packages.title')}</TabsTrigger>
-      </TabsList>
-      <TabsContent value="products">{listing}</TabsContent>
-      <TabsContent value="packages">
-        <PackagesTab products={props.products} />
+    <Tabs value={tab} onValueChange={setTab} className="space-y-6">
+      <PageTabsBar
+        actionRef={setActionOutlet}
+        action={tab === 'products' && canCreate && <AddProductButton controller={controller} />}
+      >
+        <TabsTrigger value="products" className="flex-none rounded-none">
+          <Box className="size-4" aria-hidden="true" />
+          {productsLabel}
+        </TabsTrigger>
+        <TabsTrigger value="packages" className="flex-none rounded-none">
+          <PackageOpen className="size-4" aria-hidden="true" />
+          {packagesLabel}
+        </TabsTrigger>
+      </PageTabsBar>
+      <TabsContent value="products" className="mt-0">
+        <InternalListingLayout controller={controller} />
+      </TabsContent>
+      <TabsContent value="packages" className="mt-0">
+        <PackagesTab
+          products={controller.products}
+          actionOutlet={tab === 'packages' ? actionOutlet : null}
+        />
       </TabsContent>
     </Tabs>
   );
 };
 
-const InternalListingLayout: React.FC<{ controller: InternalListingController }> = ({
+const InternalListingLayout = ({
   controller,
+  standalone,
+}: {
+  controller: InternalListingController;
+  standalone?: boolean;
 }) => (
   <div className="space-y-8">
     <InternalListingTypesModal controller={controller} />
@@ -1063,7 +1102,10 @@ const InternalListingLayout: React.FC<{ controller: InternalListingController }>
     <InternalListingSubcategoriesModal controller={controller} />
     <InternalListingProductModal controller={controller} />
     <InternalListingDeleteDialog controller={controller} />
-    <InternalListingHeader controller={controller} />
+    <PageHeader
+      title={controller.t('crm:internalListing.title')}
+      primaryAction={standalone && <AddProductButton controller={controller} />}
+    />
     <InternalListingProductsTable controller={controller} />
   </div>
 );
@@ -1990,19 +2032,6 @@ const InternalListingDeleteDialog: React.FC<{ controller: InternalListingControl
     description={controller.t('crm:internalListing.deleteConfirm', {
       productName: controller.productToDelete?.name,
     })}
-  />
-);
-
-const InternalListingHeader: React.FC<{ controller: InternalListingController }> = ({
-  controller,
-}) => (
-  <PageHeader
-    title={controller.t('crm:internalListing.title')}
-    primaryAction={
-      <HeaderAddButton onClick={controller.openAddModal}>
-        {controller.t('crm:internalListing.addProduct')}
-      </HeaderAddButton>
-    }
   />
 );
 

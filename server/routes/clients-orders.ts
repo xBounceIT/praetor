@@ -41,6 +41,8 @@ import {
   type PackageGroup,
   inheritPackageGroups,
   packageGroupSchema,
+  assertPackageReplacement,
+  removedPackageGroupIdsSchema,
   validPackageGroups,
   samePackageGroup,
 } from '../utils/packageGroup.ts';
@@ -308,6 +310,7 @@ const clientOrderCreateBodySchema = {
 const clientOrderUpdateBodySchema = {
   type: 'object',
   properties: {
+    removedPackageGroupIds: removedPackageGroupIdsSchema,
     id: manualOrderCodeUpdateSchema,
     description: { type: ['string', 'null'] },
     linkedOfferId: { type: 'string' },
@@ -692,6 +695,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       },
       tx,
     );
+    return pre.items;
   };
 
   const validateSnapshotReferences = async (
@@ -1644,7 +1648,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       try {
         result = await withDbTransaction(async (tx) => {
           let orderForClientValidation = existingOrder;
-          if (requiresStatusLock) {
+          if (requiresStatusLock || willReplaceItems) {
             const lockedOrder = await clientsOrdersRepo.lockExistingById(idResult.value, tx);
             if (!lockedOrder) return { order: null, items: [] };
             if (lockedOrder.status !== existingOrder.status) {
@@ -1682,8 +1686,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               return { order: null, items: [], offerClientMismatch: clientMismatch };
             }
           }
-          if (shouldSnapshot) {
-            await snapshotPreState(idResult.value, 'update', request, tx);
+          const before = shouldSnapshot
+            ? await snapshotPreState(idResult.value, 'update', request, tx)
+            : undefined;
+          if (willReplaceItems && normalizedItems) {
+            assertPackageReplacement(
+              before ?? (await clientsOrdersRepo.findItemsForOrder(idResult.value, tx)),
+              normalizedItems,
+              request.body,
+            );
           }
           const patch: clientsOrdersRepo.ClientOrderUpdate = {};
           if (description !== undefined) patch.description = description as string | null;

@@ -62,6 +62,8 @@ import {
   type PackageGroup,
   inheritPackageGroups,
   packageGroupSchema,
+  assertPackageReplacement,
+  removedPackageGroupIdsSchema,
   validPackageGroups,
 } from '../utils/packageGroup.ts';
 import { requirePathSegment } from '../utils/path-segments.ts';
@@ -267,6 +269,7 @@ const offerCreateBodySchema = {
 const offerUpdateBodySchema = {
   type: 'object',
   properties: {
+    removedPackageGroupIds: removedPackageGroupIdsSchema,
     id: manualOfferCodeUpdateSchema,
     description: { type: ['string', 'null'] },
     clientId: { type: 'string' },
@@ -674,6 +677,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       },
       tx,
     );
+    return pre.items;
   };
 
   const findMissingSnapshotReference = async (
@@ -1512,7 +1516,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           // ID-only renames cascade through the FK and don't alter snapshot content, so we
           // skip them to keep the history clean.
           if (!isIdOnlyUpdate) {
-            await snapshotPreState(idResult.value, 'update', request, tx);
+            const before = await snapshotPreState(idResult.value, 'update', request, tx);
+            if (before && normalizedItemsForUpdate)
+              assertPackageReplacement(before, normalizedItemsForUpdate, request.body);
           }
           let renamedOffer: clientOffersRepo.ClientOffer | null = null;
           if (nextIdValue && nextIdValue !== idResult.value) {

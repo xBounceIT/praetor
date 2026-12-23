@@ -2099,6 +2099,11 @@ describe('PUT /api/clients-orders/:id source-linked editability', () => {
       status: 'confirmed',
       notes: null,
     });
+    coLockExistingByIdMock.mockResolvedValue({
+      ...SAMPLE_ORDER,
+      linkedOfferId: 'off-1',
+      status: 'confirmed',
+    });
     coFindItemsForOrderMock.mockResolvedValue([SAMPLE_ITEM]);
     coFindFullForSnapshotMock.mockResolvedValue({
       order: { ...SAMPLE_ORDER, linkedOfferId: 'off-1', status: 'confirmed' },
@@ -2139,6 +2144,8 @@ describe('PUT /api/clients-orders/:id source-linked editability', () => {
     });
 
     expect(res.statusCode).toBe(200);
+    // Even a confirmed order can gain a package while an older editor is open.
+    expect(coLockExistingByIdMock).toHaveBeenCalledWith('o-1', TX_SENTINEL);
     expect(coUpdateMock).toHaveBeenCalledWith(
       'o-1',
       expect.objectContaining({

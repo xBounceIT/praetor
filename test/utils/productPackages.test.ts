@@ -8,6 +8,7 @@ import {
   expandPackage,
   togglePackage,
   packageSummary,
+  packageRemovalPatch,
 } from '../../utils/productPackages';
 const products = new Map(
   ['a', 'b'].map((id): [string, Product] => [
@@ -128,4 +129,15 @@ test('draft catalog prices match persisted two-decimal sale units before quantit
   expect(items.map((item) => item.unitPrice)).toEqual([1230.77, 1714.29]);
   const all = [{ quantity: 1, unitPrice: 3412.59 }, ...items];
   expect(calculatePricingTotals(all, 5)).toMatchObject({ subtotal: 8071.94, total: 7668.34 });
+});
+
+test('only the last removed member of a known instance acknowledges group removal', () => {
+  const a = expanded();
+  const b = expanded();
+  const original = [...a, ...b];
+  expect(packageRemovalPatch([], original)).toEqual({});
+  expect(packageRemovalPatch(original, [a[1], b[1]])).toEqual({});
+  expect(packageRemovalPatch(original, [...b, ...expanded()])).toEqual({
+    removedPackageGroupIds: [a[0].packageGroup.instanceId],
+  });
 });

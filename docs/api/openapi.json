@@ -31012,6 +31012,15 @@
                   },
                   "notes": {
                     "type": "string"
+                  },
+                  "removedPackageGroupIds": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "description": "Instance IDs explicitly removed by this edit. An unacknowledged loss of a group returns 409."
                   }
                 }
               }
@@ -36908,6 +36917,15 @@
                   },
                   "notes": {
                     "type": "string"
+                  },
+                  "removedPackageGroupIds": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "description": "Instance IDs explicitly removed by this edit. An unacknowledged loss of a group returns 409."
                   }
                 }
               }
@@ -41460,6 +41478,15 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "removedPackageGroupIds": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "description": "Instance IDs explicitly removed by this edit. An unacknowledged loss of a group returns 409."
                   }
                 }
               }
@@ -43804,6 +43831,15 @@
                         "unitPrice"
                       ]
                     }
+                  },
+                  "removedPackageGroupIds": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "description": "Instance IDs explicitly removed by this edit. An unacknowledged loss of a group returns 409."
                   }
                 }
               }

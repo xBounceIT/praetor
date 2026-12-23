@@ -8,6 +8,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useAction } from '@/contexts/actionContext';
+import { packageRemovalPatch } from '@/utils/productPackages';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import type { Client, DurationUnit, Invoice, InvoiceItem, Product } from '../../types';
 import { addDaysToDateOnly, formatDateOnlyForLocale, getLocalDateString } from '../../utils/date';
@@ -501,7 +502,10 @@ const useClientsInvoicesController = ({
     };
 
     if (editingInvoice) {
-      onUpdateInvoice(editingInvoice.id, payload);
+      onUpdateInvoice(editingInvoice.id, {
+        ...payload,
+        ...packageRemovalPatch(editingInvoice.items, roundedItems),
+      });
     } else {
       onAddInvoice(payload);
     }
