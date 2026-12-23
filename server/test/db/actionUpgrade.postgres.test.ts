@@ -116,6 +116,57 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
     });
   }, 90000);
 
+  test('upgrades populated #1211 packages, preserving grants and snapshots after retry and restart', async () => {
+    await inDisposableDatabase(async (db, database) => {
+      await installPrevious(db, 10);
+      await db.query(`
+        INSERT INTO roles(id,name) VALUES ('editor','Package editor');
+        INSERT INTO role_permissions(role_id,permission) VALUES
+          ('editor','catalog.internal_listing.view'),('editor','catalog.internal_listing.view_packages'),
+          ('editor','catalog.internal_listing.edit_package');
+        INSERT INTO products(id,name,product_code) VALUES ('p','Service','S');
+        INSERT INTO product_packages(id,name) VALUES ('kit','Existing kit');
+        INSERT INTO product_package_items(package_id,product_id,quantity,position) VALUES ('kit','p',2.50,0);
+        INSERT INTO clients(id,name) VALUES ('c','Client');
+        INSERT INTO sales(id,client_id,client_name) VALUES ('s','c','Client');
+        INSERT INTO order_versions(id,order_id,snapshot) VALUES
+          ('v','s','{"schemaVersion":1,"items":[{"packageGroup":{"name":"Sold kit","collapsed":true,"instanceId":"a794cd08-b5c0-4c8f-a352-263251740709"}}]}');
+      `);
+      const rows = async (sql: string) => (await db.query(sql)).rows;
+      const state = async () => ({
+        packages: await rows(
+          'SELECT p.name,i.* FROM product_packages p JOIN product_package_items i ON i.package_id=p.id',
+        ),
+        grants: await rows(
+          "SELECT permission FROM role_permissions WHERE role_id='editor' ORDER BY permission",
+        ),
+        versions: await rows('SELECT snapshot FROM order_versions'),
+      });
+      const ledger = () => rows('SELECT hash FROM drizzle.__drizzle_migrations ORDER BY id');
+      const original = await state();
+      const before = await ledger();
+      // A conflicting column must prevent listening and leave the ledger unchanged.
+      await db.query('ALTER TABLE product_packages ADD COLUMN notes integer');
+      start(database, 'already exists');
+      expect(await ledger()).toEqual(before);
+      await db.query('ALTER TABLE product_packages DROP COLUMN notes');
+      start(database);
+      expect(await state()).toEqual(original);
+      expect(await rows("SELECT notes FROM product_packages WHERE id='kit'")).toEqual([
+        { notes: null },
+      ]);
+      await db.query("UPDATE product_packages SET notes='Internal' WHERE id='kit'");
+      start(database);
+      expect(await state()).toEqual(original);
+      expect(await ledger()).toEqual(readMigrations().map(({ hash }) => ({ hash })));
+      expect(await rows("SELECT notes FROM product_packages WHERE id='kit'")).toEqual([
+        { notes: 'Internal' },
+      ]);
+      await db.query('ALTER TABLE product_packages RENAME COLUMN notes TO missing_notes');
+      start(database, 'Database schema probe failed for product_packages');
+    });
+  }, 90000);
+
   for (const [version, count] of [
     ['v0.14.0', 1],
     ['#1203', 7],

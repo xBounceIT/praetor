@@ -6,7 +6,11 @@ import { standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import { logAudit } from '../utils/audit.ts';
 import { getUniqueViolation } from '../utils/db-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
-import { packageNameSchema } from '../utils/packageGroup.ts';
+import {
+  PACKAGE_NOTES_MAX_LENGTH,
+  packageNameSchema,
+  type ProductPackage,
+} from '../utils/packageGroup.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { badRequest } from '../utils/validation.ts';
 
@@ -17,6 +21,13 @@ const body = {
   additionalProperties: false,
   properties: {
     name: packageNameSchema,
+    notes: {
+      type: ['string', 'null'],
+      maxLength: PACKAGE_NOTES_MAX_LENGTH,
+      pattern: '^[^\\x00]*$',
+      description:
+        'Internal catalog notes. Omit on update to keep existing text. Null or blank clears it. Never copied to customer documents.',
+    },
     items: {
       type: 'array',
       minItems: 1,
@@ -42,10 +53,17 @@ const entry = {
 const tags = ['products'];
 const errors = standardRateLimitedErrorResponses;
 
+// Validate before Ajv can coerce numbers or single-element arrays into strings.
+async function validateNotes(request: FastifyRequest, reply: FastifyReply) {
+  const notes = (request.body as { notes?: unknown } | null)?.notes;
+  if (notes != null && (typeof notes !== 'string' || /\p{Surrogate}/u.test(notes)))
+    return badRequest(reply, 'Package notes must be valid text or null');
+}
+
 async function save(request: FastifyRequest, reply: FastifyReply) {
   const creating = request.method === 'POST';
   const id = creating ? generatePrefixedId('pkg') : (request.params as { id: string }).id;
-  const data = request.body as Omit<packagesRepo.ProductPackage, 'id'>;
+  const data = request.body as Omit<ProductPackage, 'id'>;
   const items = data.items.map(({ productId, quantity }) => ({
     productId: productId.trim(),
     quantity,
@@ -55,9 +73,11 @@ async function save(request: FastifyRequest, reply: FastifyReply) {
     items.some((item) => Number(item.quantity.toFixed(2)) !== item.quantity)
   )
     return badRequest(reply, 'Use distinct products and quantities with at most two decimals');
-  const value = { id, name: data.name.trim(), items };
+  const notes = data.notes === undefined ? undefined : data.notes?.trim() || null;
+  const name = data.name.trim();
+  let result;
   try {
-    const result = await packagesRepo.save(value, creating);
+    result = await packagesRepo.save({ id, name, notes, items }, creating);
     if (result === 'missing') return reply.code(404).send({ error: 'Package not found' });
     if (result === 'unavailable') return badRequest(reply, 'One or more products are unavailable');
   } catch (error) {
@@ -70,9 +90,9 @@ async function save(request: FastifyRequest, reply: FastifyReply) {
     action: creating ? 'product_package.created' : 'product_package.updated',
     entityType: 'product_package',
     entityId: id,
-    details: { targetLabel: value.name, counts: { items: items.length } },
+    details: { targetLabel: name, counts: { items: items.length } },
   });
-  return reply.code(creating ? 201 : 200).send(value);
+  return reply.code(creating ? 201 : 200).send(result);
 }
 
 export default async function productPackageRoutes(app: FastifyInstance) {
@@ -95,6 +115,7 @@ export default async function productPackageRoutes(app: FastifyInstance) {
     '/',
     {
       onRequest: [requireAction('catalog.internal_listing.add_package')],
+      preValidation: validateNotes,
       schema: {
         tags,
         summary: 'Create product package',
@@ -108,6 +129,7 @@ export default async function productPackageRoutes(app: FastifyInstance) {
     '/:id',
     {
       onRequest: [requireAction('catalog.internal_listing.edit_package')],
+      preValidation: validateNotes,
       schema: {
         tags,
         summary: 'Replace product package',

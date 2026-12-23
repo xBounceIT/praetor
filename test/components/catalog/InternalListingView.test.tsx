@@ -486,7 +486,13 @@ test('catalog uses page line tabs, one action row, and the selected breadcrumb',
     'aria-selected',
     'true',
   );
-  expect(within(row as HTMLElement).getByText('crm:packages.create')).toBeInTheDocument();
+  expect(screen.queryByRole('searchbox', { name: 'crm:packages.search' })).toBeNull();
+  await user.click(within(row as HTMLElement).getByText('crm:packages.create'));
+  const dialog = within(await screen.findByRole('dialog'));
+  const notes = dialog.getByLabelText('common:labels.notes');
+  expect(notes).toHaveValue('');
+  expect(notes).not.toBeRequired();
+  await user.click(dialog.getByText('common:buttons.cancel'));
   expect(document.querySelectorAll('[data-slot="page-action-row"]')).toHaveLength(1);
   expect(setPageTab).toHaveBeenLastCalledWith('crm:packages.title');
   await user.click(screen.getByRole('tab', { name: 'crm:packages.products' }));
@@ -572,7 +578,7 @@ describe('catalog row cloning', () => {
       { productId: 'prod-2', quantity: 1.75 },
       { productId: 'prod-1', quantity: 3 },
     ];
-    packages = [{ id: 'pkg1', name: 'Solar kit', items }];
+    packages = [{ id: 'pkg1', name: 'Solar kit', notes: 'Internal only', items }];
     const onAddProduct = mock(async () => {});
     renderWithActions(
       view,
@@ -583,10 +589,14 @@ describe('catalog row cloning', () => {
     expect(screen.queryByLabelText('table.rowActions')).toBeNull();
     await showPackages();
     const first = await openClone('Solar kit');
+    fireEvent.change(first.getByLabelText('common:labels.notes'), { target: { value: 'Discard' } });
     fireEvent.change(first.getByDisplayValue('3'), { target: { value: '4' } });
     fireEvent.click(first.getByText('common:buttons.cancel'));
     expect(savePackage).not.toHaveBeenCalled();
     const dialog = await openClone('Solar kit');
+    const notes = dialog.getByLabelText('common:labels.notes');
+    expect(notes).toHaveValue('Internal only');
+    fireEvent.change(notes, { target: { value: 'New copy' } });
     fireEvent.change(dialog.getByDisplayValue('3'), { target: { value: '6' } });
     fireEvent.click(dialog.getByText('common:buttons.save'));
     await screen.findByText('Solar kit (common:buttons.copy)');
@@ -595,13 +605,49 @@ describe('catalog row cloning', () => {
         {
           id: '',
           name: 'Solar kit (common:buttons.copy)',
+          notes: 'New copy',
           items: [items[0], { productId: 'prod-1', quantity: 6 }],
         },
       ],
     ]);
     expect(items[1].quantity).toBe(3);
+    expect(packages[0].notes).toBe('Internal only');
     expect(screen.getByText('Solar kit')).toBeVisible();
     expect(onAddProduct).not.toHaveBeenCalled();
+  });
+
+  test('editing a legacy package keeps the note on failure and locks it while saving', async () => {
+    const source = {
+      id: 'legacy',
+      name: 'Solar kit',
+      items: [{ productId: 'prod-1', quantity: 1 }],
+    };
+    packages = [source];
+    renderWithActions(
+      view,
+      viewPackages,
+      'catalog.internal_listing.edit_package',
+    )(<InternalListingView {...baseProps} products={products} />);
+    await settleCatalogLoad();
+    await showPackages();
+    fireEvent.click(screen.getByText('Solar kit'));
+    const dialog = within(await screen.findByRole('dialog'));
+    const notes = dialog.getByLabelText('common:labels.notes');
+    expect(notes).toHaveValue('');
+    fireEvent.change(notes, { target: { value: 'Keep my draft' } });
+    let reject!: (reason: Error) => void;
+    savePackage.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, fail) => {
+          reject = fail;
+        }),
+    );
+    fireEvent.click(dialog.getByText('common:buttons.save'));
+    expect(savePackage).toHaveBeenCalledWith({ ...source, notes: 'Keep my draft' });
+    expect(notes).toBeDisabled();
+    await act(async () => reject(new Error('Save failed')));
+    expect(notes).toBeEnabled();
+    expect(notes).toHaveValue('Keep my draft');
   });
 
   test('requires unavailable products to be removed from a package copy', async () => {

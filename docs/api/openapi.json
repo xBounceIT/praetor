@@ -64385,6 +64385,13 @@
                         "maxLength": 150,
                         "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
                       },
+                      "notes": {
+                        "type": "string",
+                        "maxLength": 2000,
+                        "pattern": "^[^\\x00]*$",
+                        "description": "Internal catalog notes. Omit on update to keep existing text. Null or blank clears it. Never copied to customer documents.",
+                        "nullable": true
+                      },
                       "items": {
                         "type": "array",
                         "minItems": 1,
@@ -64590,6 +64597,13 @@
                     "maxLength": 150,
                     "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
                   },
+                  "notes": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "pattern": "^[^\\x00]*$",
+                    "description": "Internal catalog notes. Omit on update to keep existing text. Null or blank clears it. Never copied to customer documents.",
+                    "nullable": true
+                  },
                   "items": {
                     "type": "array",
                     "minItems": 1,
@@ -64645,6 +64659,13 @@
                       "minLength": 1,
                       "maxLength": 150,
                       "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                    },
+                    "notes": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "pattern": "^[^\\x00]*$",
+                      "description": "Internal catalog notes. Omit on update to keep existing text. Null or blank clears it. Never copied to customer documents.",
+                      "nullable": true
                     },
                     "items": {
                       "type": "array",
@@ -64852,6 +64873,13 @@
                     "maxLength": 150,
                     "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
                   },
+                  "notes": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "pattern": "^[^\\x00]*$",
+                    "description": "Internal catalog notes. Omit on update to keep existing text. Null or blank clears it. Never copied to customer documents.",
+                    "nullable": true
+                  },
                   "items": {
                     "type": "array",
                     "minItems": 1,
@@ -64920,6 +64948,13 @@
                       "minLength": 1,
                       "maxLength": 150,
                       "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                    },
+                    "notes": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "pattern": "^[^\\x00]*$",
+                      "description": "Internal catalog notes. Omit on update to keep existing text. Null or blank clears it. Never copied to customer documents.",
+                      "nullable": true
                     },
                     "items": {
                       "type": "array",

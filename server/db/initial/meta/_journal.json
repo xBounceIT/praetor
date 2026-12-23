@@ -71,6 +71,13 @@
       "when": 1798044878645,
       "tag": "0009_customer_unit_price_precision",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798047536196,
+      "tag": "0010_product_package_notes",
+      "breakpoints": true
     }
   ]
 }

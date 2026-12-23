@@ -9,6 +9,7 @@ import {
   uniqueIndex,
   varchar,
 } from 'drizzle-orm/pg-core';
+import { PACKAGE_NOTES_MAX_LENGTH } from '../../utils/packageGroup.ts';
 import { products } from './products.ts';
 
 export const productPackages = pgTable(
@@ -16,6 +17,7 @@ export const productPackages = pgTable(
   {
     id: varchar('id', { length: 50 }).primaryKey(),
     name: varchar('name', { length: 150 }).notNull(),
+    notes: varchar('notes', { length: PACKAGE_NOTES_MAX_LENGTH }),
   },
   (table) => [uniqueIndex('idx_product_packages_name').on(sql`lower(${table.name})`)],
 );

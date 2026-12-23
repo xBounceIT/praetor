@@ -226,7 +226,7 @@
     "edit": "Edit package",
     "delete": "Delete package",
     "confirm": "Delete “{{name}}” from the catalog? Existing documents will remain unchanged.",
-    "search": "Search package, product or code",
+    "notesHelp": "Optional. Notes stay in the internal catalog and never appear on customer documents.",
     "add": "Add package",
     "single": "Package",
     "quantity": "Quantity",

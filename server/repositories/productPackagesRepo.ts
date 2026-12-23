@@ -1,12 +1,7 @@
 import { asc, eq, inArray } from 'drizzle-orm';
 import { type DbExecutor, db, runAtomically } from '../db/drizzle.ts';
 import { productPackages, productPackageItems, products } from '../db/schema/index.ts';
-
-export type ProductPackage = {
-  id: string;
-  name: string;
-  items: { productId: string; quantity: number }[];
-};
+import type { ProductPackage } from '../utils/packageGroup.ts';
 
 // Never project catalog costs, margins or supplier data through this endpoint.
 export async function list(exec: DbExecutor = db) {
@@ -14,6 +9,7 @@ export async function list(exec: DbExecutor = db) {
     .select({
       id: productPackages.id,
       name: productPackages.name,
+      notes: productPackages.notes,
       productId: productPackageItems.productId,
       quantity: productPackageItems.quantity,
     })
@@ -22,7 +18,7 @@ export async function list(exec: DbExecutor = db) {
     .orderBy(asc(productPackages.name), asc(productPackageItems.position));
   const result = new Map<string, ProductPackage>();
   for (const row of rows) {
-    const entry = result.get(row.id) ?? { id: row.id, name: row.name, items: [] };
+    const entry = result.get(row.id) ?? { id: row.id, name: row.name, notes: row.notes, items: [] };
     entry.items.push({ productId: row.productId, quantity: Number(row.quantity) });
     result.set(row.id, entry);
   }
@@ -31,7 +27,7 @@ export async function list(exec: DbExecutor = db) {
 
 export function save(entry: ProductPackage, create: boolean, exec: DbExecutor = db) {
   return runAtomically(exec, async (tx) => {
-    const { id, name, items } = entry;
+    const { id, name, notes, items } = entry;
     // Hold the catalog rows through the commit so a concurrent disable/delete cannot
     // leave a partially resolved package. Serialize replacements on the parent row.
     const found = await tx
@@ -46,16 +42,17 @@ export function save(entry: ProductPackage, create: boolean, exec: DbExecutor = 
       .orderBy(products.id)
       .for('share');
     if (found.length !== items.length || found.some((row) => row.disabled)) return 'unavailable';
-    if (create) await tx.insert(productPackages).values({ id, name });
-    else {
-      const [updated] = await tx
-        .update(productPackages)
-        .set({ name })
-        .where(eq(productPackages.id, id))
-        .returning({ id: productPackages.id });
-      if (!updated) return 'missing';
-      await tx.delete(productPackageItems).where(eq(productPackageItems.packageId, id));
-    }
+    // A legacy PUT omits notes. Drizzle skips undefined on update, and RETURNING
+    // gives the caller the preserved value without a second read.
+    const [saved] = create
+      ? await tx.insert(productPackages).values({ id, name, notes }).returning()
+      : await tx
+          .update(productPackages)
+          .set({ name, notes })
+          .where(eq(productPackages.id, id))
+          .returning();
+    if (!saved) return 'missing';
+    if (!create) await tx.delete(productPackageItems).where(eq(productPackageItems.packageId, id));
     await tx.insert(productPackageItems).values(
       items.map((item, position) => ({
         packageId: id,
@@ -64,7 +61,7 @@ export function save(entry: ProductPackage, create: boolean, exec: DbExecutor = 
         position,
       })),
     );
-    return 'saved';
+    return { ...saved, items };
   });
 }
 

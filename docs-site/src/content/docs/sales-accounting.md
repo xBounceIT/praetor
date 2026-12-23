@@ -13,7 +13,9 @@ Il modulo propone un nome distinto e, per i prodotti, un nuovo codice. Puoi camb
 
 ## Pacchetti del listino
 
-In **Catalogo → Listino Interno → Pacchetti**, scegli **Nuovo pacchetto**, assegna un nome e seleziona i prodotti con le rispettive quantità. Puoi cercare per nome o codice prodotto. Per modificare o eliminare un pacchetto usa le azioni della riga. Se un prodotto è disabilitato, sostituiscilo o rimuovilo prima di riutilizzare il pacchetto. Il listino non consente di eliminare prodotti ancora inclusi in un pacchetto.
+In **Catalogo → Listino Interno → Pacchetti**, scegli **Nuovo pacchetto**, assegna un nome e seleziona i prodotti con le rispettive quantità. Nel selettore puoi cercare i prodotti per nome. Per modificare o eliminare un pacchetto usa le azioni della riga. Se un prodotto è disabilitato, sostituiscilo o rimuovilo prima di riutilizzare il pacchetto. Il listino non consente di eliminare prodotti ancora inclusi in un pacchetto.
+
+Il campo **Note** è facoltativo e accetta fino a 2.000 caratteri. Per cancellare le note, svuota il campo e salva. **Clona** le copia nella nuova bozza, dove puoi modificarle senza cambiare l’originale. Le note restano nel listino interno e non compaiono nei documenti o nei prospetti per il cliente.
 
 Nei preventivi, nelle offerte e negli ordini clienti modificabili, **Aggiungi pacchetto** inserisce tutte le righe con i prezzi dei prodotti. Ogni inserimento ha il suo interruttore **Voce unica**. Inizialmente vedi le singole righe. Attiva l’interruttore per mostrare il nome e la somma degli importi netti del gruppo. Disattivalo per modificare quantità, prezzi e sconti o per rimuovere una riga. Eliminando l’ultima riga elimini il gruppo dal documento. Lo sconto globale continua ad applicarsi sul documento intero.
 

@@ -13,14 +13,17 @@ import {
   ModalHeader,
   ModalTitle,
 } from '@/components/shared/ModalLayout';
+import { optionalTextColumn } from '@/components/shared/optionalTextColumn';
 import { PageHeader } from '@/components/shared/PageHeader';
 import SelectControl from '@/components/shared/SelectControl';
 import StandardTable from '@/components/shared/StandardTable';
 import ValidatedNumberInput from '@/components/shared/ValidatedNumberInput';
 import { Button } from '@/components/ui/button';
-import { FieldLabel } from '@/components/ui/field';
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { useAction } from '@/contexts/actionContext';
+import { PACKAGE_NOTES_MAX_LENGTH } from '@/server/utils/packageGroup';
 import { productPackagesApi } from '@/services/api/productPackages';
 import type { Product, ProductPackage } from '@/types';
 import { copyName } from '@/utils/catalogCopy';
@@ -34,7 +37,6 @@ export function PackagesTab({ products, actionOutlet }: Props) {
   const [draft, setDraft] = useState<ProductPackage | null>(null);
   const [deleting, setDeleting] = useState<ProductPackage | null>(null);
   const [busy, setBusy] = useState(true);
-  const [search, setSearch] = useState('');
   const canCreate = useAction('catalog.internal_listing.add_package');
   const canEdit = useAction('catalog.internal_listing.edit_package');
   const canDelete = useAction('catalog.internal_listing.remove_package');
@@ -100,17 +102,6 @@ export function PackagesTab({ products, actionOutlet }: Props) {
   const close = () => {
     if (!busy) setDraft(null);
   };
-  const term = search.trim().toLocaleLowerCase();
-  const filtered = rows.filter(
-    (row) =>
-      !term ||
-      row.name.toLocaleLowerCase().includes(term) ||
-      row.items.some(({ productId }) =>
-        [display(productId), byId.get(productId)?.productCode].some((value) =>
-          value?.toLocaleLowerCase().includes(term),
-        ),
-      ),
-  );
   return (
     <div className="space-y-4">
       <PageHeader title={t('crm:internalListing.title')} />
@@ -122,19 +113,11 @@ export function PackagesTab({ products, actionOutlet }: Props) {
           </HeaderAddButton>,
           actionOutlet,
         )}
-      <Input
-        type="search"
-        className="max-w-sm"
-        aria-label={t('crm:packages.search')}
-        placeholder={t('crm:packages.search')}
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-      />
       <StandardTable<ProductPackage>
         title={t('crm:packages.title')}
         persistenceKey="catalog.packages"
         isLoading={busy && !draft && !deleting}
-        data={filtered}
+        data={rows}
         defaultRowsPerPage={5}
         onRowClick={canEdit ? setDraft : undefined}
         columns={[
@@ -171,6 +154,7 @@ export function PackagesTab({ products, actionOutlet }: Props) {
               </span>
             ),
           },
+          optionalTextColumn<ProductPackage>(t('common:labels.notes'), 'notes'),
           {
             id: 'actions',
             align: 'right',
@@ -200,6 +184,7 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                       setDraft({
                         id: '',
                         name: copyName(row.name, rows, 150, t('common:buttons.copy')),
+                        notes: row.notes,
                         items: row.items.map(({ productId, quantity }) => ({
                           productId,
                           quantity,
@@ -238,17 +223,36 @@ export function PackagesTab({ products, actionOutlet }: Props) {
               <ModalCloseButton onClick={close} disabled={busy} />
             </ModalHeader>
             <ModalBody className="space-y-5">
-              <div className="space-y-2">
-                <FieldLabel htmlFor="package-name">{t('crm:packages.name')}</FieldLabel>
+              <Field>
+                <FieldLabel htmlFor="package-name" required>
+                  {t('crm:packages.name')}
+                </FieldLabel>
                 <Input
                   id="package-name"
+                  disabled={busy}
                   maxLength={150}
                   value={draft.name}
                   onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                   required
                 />
-              </div>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="package-notes">{t('common:labels.notes')}</FieldLabel>
+                <Textarea
+                  id="package-notes"
+                  disabled={busy}
+                  className="max-h-40"
+                  aria-describedby="package-notes-help"
+                  maxLength={PACKAGE_NOTES_MAX_LENGTH}
+                  value={draft.notes ?? ''}
+                  onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
+                />
+                <FieldDescription id="package-notes-help">
+                  {t('crm:packages.notesHelp')}
+                </FieldDescription>
+              </Field>
               <SelectControl
+                disabled={busy}
                 isMulti
                 searchable
                 required
@@ -318,7 +322,7 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                         </Button>
                       )}
                       <ValidatedNumberInput
-                        disabled={!available(productId)}
+                        disabled={busy || !available(productId)}
                         className="w-24 text-right"
                         aria-label={t('crm:packages.quantity') + ' ' + display(productId)}
                         value={quantity || ''}
@@ -342,7 +346,7 @@ export function PackagesTab({ products, actionOutlet }: Props) {
               )}
             </ModalBody>
             <ModalFooter>
-              <Button variant="outline" onClick={close}>
+              <Button variant="outline" onClick={close} disabled={busy}>
                 {t('common:buttons.cancel')}
               </Button>
               <Button disabled={!allowed || busy} onClick={save}>

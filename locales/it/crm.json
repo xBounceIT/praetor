@@ -226,7 +226,7 @@
     "edit": "Modifica pacchetto",
     "delete": "Elimina pacchetto",
     "confirm": "Eliminare “{{name}}” dal listino? I documenti esistenti rimarranno invariati.",
-    "search": "Cerca pacchetto, prodotto o codice",
+    "notesHelp": "Facoltative. Restano nel listino interno e non compaiono nei documenti cliente.",
     "add": "Aggiungi pacchetto",
     "single": "Pacchetto",
     "quantity": "Quantità",

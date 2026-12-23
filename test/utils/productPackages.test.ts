@@ -27,6 +27,7 @@ const products = new Map(
 const entry: ProductPackage = {
   id: 'p',
   name: 'Group',
+  notes: 'Catalog only',
   items: [
     { productId: 'b', quantity: 1.5 },
     { productId: 'a', quantity: 3 },
@@ -47,6 +48,7 @@ test('insertion resolves all components or none, preserves product order and ass
     productCost: 1.99,
     packageGroup: { name: 'Group', collapsed: false },
   });
+  expect(JSON.stringify(first)).not.toContain(entry.notes);
   expect(first[0].packageGroup).toEqual(first[1].packageGroup);
   expect(second[0].packageGroup).not.toEqual(first[0].packageGroup);
   const disabled = new Map(products);

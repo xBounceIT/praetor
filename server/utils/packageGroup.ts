@@ -1,3 +1,12 @@
+export const PACKAGE_NOTES_MAX_LENGTH = 2000;
+
+export type ProductPackage = {
+  id: string;
+  name: string;
+  notes?: string | null;
+  items: { productId: string; quantity: number }[];
+};
+
 // A document owns these values. Resolving a snapshot never reads the live catalog.
 export type PackageGroup = { instanceId: string; name: string; collapsed: boolean };
 

@@ -13,7 +13,9 @@ The form suggests a unique name and, for products, a new code. You can change bo
 
 ## Catalog packages
 
-Go to **Catalog → Internal Listing → Packages**, choose **New package**, enter a name and select products and quantities. Search by name or product code. Use the row actions to edit or delete a package. Replace or remove a disabled product before using the package again. You cannot delete a product while a package still uses it.
+Go to **Catalog → Internal Listing → Packages**, choose **New package**, enter a name and select products and quantities. Search by name in the product selector. Use the row actions to edit or delete a package. Replace or remove a disabled product before using the package again. You cannot delete a product while a package still uses it.
+
+The optional **Notes** field holds up to 2,000 characters for internal use. Clear the field and save to remove a note. **Clone** copies the notes into the new draft, where you can edit them independently. Notes stay in the catalog and never appear in customer documents or previews.
 
 In an editable customer quote, offer or order, **Add package** inserts all the product lines at their catalog prices. Each insertion has its own **Single line** switch. By default you see the individual products. Turn the switch on to show the package name and the sum of its net amounts. Turn it off to edit quantities, prices and discounts or remove a line. Removing the last line removes that group from the document. The document discount still applies to the whole document.
 

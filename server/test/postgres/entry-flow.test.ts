@@ -409,6 +409,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const quotePath = '/api/sales/client-quotes';
       const offerPath = '/api/sales/client-offers';
       const name = prefix + ' Package';
+      const notes = 'Nota interna 🧰\nVerificare disponibilità';
       const data = {
         name,
         items: ids.map((productId, index) => ({ productId, quantity: index + 1.5 })),
@@ -420,7 +421,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           await callTool<{ status: number; body: { id: string } }>(token, 'praetor_mutate', {
             method: 'POST',
             path: route,
-            body: data,
+            body: { ...data, notes },
           })
         ).body.result;
       const send = async (path: string, payload: object, method: 'POST' | 'PUT' = 'POST') =>
@@ -497,21 +498,23 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           (await send(route, { name, items: [{ productId: ids[1], quantity: 0.001 }] })).status,
         ).toBe(400);
         expect((await send(route, { ...data, name: 'invalid\u0000' })).status).toBe(400);
+        for (const invalid of [42, ['note'], 'bad\u0000note', '\ud800', 'x'.repeat(2001)]) {
+          expect((await send(route, { ...data, notes: invalid })).status).toBe(400);
+        }
         const created = await write(writer);
-        expect(created.structuredContent).toMatchObject({ status: 201, body: data });
+        expect(created.structuredContent).toMatchObject({ status: 201, body: { ...data, notes } });
         const id = created.structuredContent.body.id;
-        expect((await read(reader)).body).toContainEqual({ id, ...data });
+        const url = route + '/' + id;
+        expect((await read(reader)).body).toContainEqual({ id, ...data, notes });
         expect((await send(route, data)).status).toBe(409);
-        expect((await send(route + '/' + id, data, 'PUT')).status).toBe(403);
-        expect(
-          (await request(route + '/' + id, { headers: member, method: 'DELETE' })).status,
-        ).toBe(403);
+        expect((await send(url, { ...data, notes: 'Denied' }, 'PUT')).status).toBe(403);
+        expect((await request(url, { headers: member, method: 'DELETE' })).status).toBe(403);
         await grant(...grants.slice(3));
         await db.update(products).set({ isDisabled: true }).where(eq(products.id, ids[0]));
-        expect((await send(route + '/' + id, { ...data, name: 'changed' }, 'PUT')).status).toBe(
-          400,
-        );
-        expect((await read(reader)).body).toContainEqual({ id, ...data });
+        expect(
+          (await send(url, { ...data, name: 'changed', notes: 'Unavailable' }, 'PUT')).status,
+        ).toBe(400);
+        expect((await read(reader)).body).toContainEqual({ id, ...data, notes });
         await db.update(products).set({ isDisabled: false }).where(eq(products.id, ids[0]));
         expect(
           (
@@ -521,22 +524,36 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             ])
           ).status,
         ).toBe(400);
+        // A pre-notes client replacing products must preserve the catalog note.
+        expect((await send(url, data, 'PUT')).body).toEqual({ id, ...data, notes });
+        for (const value of ['   ', '  Edited  ', null, 'à'.repeat(2000)]) {
+          const result = await send(url, { ...data, notes: value }, 'PUT');
+          const expected = { id, ...data, notes: value?.trim() || null };
+          expect(result.body).toEqual(expected);
+          expect((await read(reader)).body).toContainEqual(expected);
+        }
+        const update = await callTool(writer, 'praetor_mutate', {
+          method: 'PUT',
+          path: url,
+          body: { ...data, notes },
+        });
+        expect(update.body.result.structuredContent).toMatchObject({
+          status: 200,
+          body: { notes },
+        });
+        const events = await db.select().from(auditLogs).where(eq(auditLogs.entityId, id));
+        expect(events.map((event) => event.action)).toEqual(
+          expect.arrayContaining(['product_package.created', 'product_package.updated']),
+        );
+        expect(JSON.stringify(events)).not.toContain('Nota interna');
         const createdQuote = await createQuote(items);
         expect(createdQuote.status, JSON.stringify(createdQuote.body)).toBe(201);
         const quote = createdQuote.body as Lines & { candidates: { id: string }[] };
         assertLines(quote, true);
         expect(
-          (
-            await send(
-              route + '/' + id,
-              { name: 'Renamed ' + prefix, items: [data.items[1]] },
-              'PUT',
-            )
-          ).status,
+          (await send(url, { name: 'Renamed ' + prefix, items: [data.items[1]] }, 'PUT')).status,
         ).toBe(200);
-        expect(
-          (await request(route + '/' + id, { headers: member, method: 'DELETE' })).status,
-        ).toBe(204);
+        expect((await request(url, { headers: member, method: 'DELETE' })).status).toBe(204);
         const path = quotePath + '/' + quote.id;
         await rejectLostGroups(path, {
           clientId: client,
