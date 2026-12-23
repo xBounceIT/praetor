@@ -47,6 +47,7 @@ bun run db:ready     # Verify applied migrations and schema readiness
 
 ### Database and Production Upgrades
 
+- For QA, CI, and upgrade tests, use only the PostgreSQL version specified by `services.postgres.image` in [docker-compose.yml](docker-compose.yml). Match the full image tag for containerized tests. Do not add other PostgreSQL versions to the test matrix.
 - PostgreSQL uses Drizzle ORM. `server/db/schema/*.ts` is the live schema source; repositories use `server/db/drizzle.ts` and return camelCase domain data from snake_case rows.
 - **Praetor is in production.** Every change to the schema, persisted data, reference data, roles, or permissions must include a non-destructive migration. Use the existing startup path in `server/db/startup.ts` to upgrade the existing PostgreSQL database automatically and verify readiness before serving traffic. Normal upgrades must never require a new database, a reset, reseeding, manual SQL, or any other manual migration step.
 - Generate migrations with Drizzle Kit (`bun run db:generate` or `bun run db:generate:custom` in `server/`). Append new SQL, snapshots, and journal entries under `server/db/initial/` and commit them with any schema changes and tests. See [Schema changes](server/db/README.md#schema-changes).

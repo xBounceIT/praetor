@@ -28,6 +28,30 @@ describe('CI action supply-chain safety', () => {
   });
 });
 
+test('CI runs migrations once with the PostgreSQL image used by both Compose files', async () => {
+  const compose = Bun.YAML.parse(
+    await Bun.file(new URL('../../docker-compose.yml', import.meta.url)).text(),
+  ) as { services: { postgres: { image: string } } };
+  const customer = Bun.YAML.parse(
+    await Bun.file(new URL('../../deploy/docker-compose.customer.yml', import.meta.url)).text(),
+  );
+  const { jobs } = Bun.YAML.parse(workflow) as {
+    jobs: Record<string, { services?: Record<string, { image: string }> }>;
+  };
+  const postgresServices = Object.values(jobs)
+    .flatMap((job) => Object.entries(job.services ?? {}))
+    .filter(
+      ([name, service]) => name === 'postgres' || /(^|\/)postgres([:@]|$)/.test(service.image),
+    );
+  const image = compose.services.postgres.image;
+
+  expect(image).toBeString();
+  expect(customer).toHaveProperty('services.postgres.image', image);
+  expect(postgresServices).toHaveLength(1);
+  expect(jobs['db-migrations']).toHaveProperty('services.postgres.image', image);
+  expect(jobs['db-migrations']).not.toHaveProperty('strategy.matrix');
+});
+
 describe('CI Postgres log scan', () => {
   test('ignores expected startup and shutdown FATAL messages', () => {
     expect(scanStep).toContain(`grep -vF 'the database system is starting up'`);
