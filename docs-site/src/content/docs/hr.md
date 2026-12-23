@@ -58,6 +58,6 @@ I permessi Competence Center senza ambito **All** restano limitati ai centri ges
 
 Seleziona un Competence Center dal menu in alto a sinistra. A destra trovi le azioni disponibili per il tuo ruolo. Con **Nuovo Competence Center** crei un centro e lo selezioni automaticamente. **Modifica** aggiorna solo il nome e la descrizione. Prima di confermare **Elimina**, verifica il nome del centro.
 
-Le righe **Manager** e **Membri** mostrano le persone assegnate al centro selezionato. Passa il puntatore sulle iniziali per leggere un nome o sul badge `+N` per vedere l'intero gruppo. Il totale dei membri rimane visibile anche quando non è disponibile l'elenco dei nomi.
+A sinistra trovi i **Manager**, a destra i **Membri**. Ogni colonna mostra una persona per riga e indica il totale accanto al titolo. Digita un nome per cercare in tutte le pagine della colonna. Il contatore mostra quanti nomi corrispondono sul totale. Se ci sono più di sette risultati, scorri le pagine con le frecce in basso. La ricerca e la pagina dell’altra colonna restano invariate. Cambiando centro, entrambe le colonne tornano alla prima pagina senza filtri.
 
 Usa **Gestisci Manager** per cambiare i responsabili, elencati nello stesso ordine nella pagina e nella finestra di gestione. Per aggiungere o rimuovere membri, usa **Gestisci Membri** e conferma con **Salva Assegnazioni**. Questa azione richiede anche il permesso di assegnare i membri.

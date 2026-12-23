@@ -62,16 +62,14 @@ describe('<WorkUnitsView /> manager order', () => {
     expect(
       screen.getByRole('heading', { level: 3, name: 'hr:competenceCenters.members' }),
     ).toBeInTheDocument();
-    const managerAvatars = within(managerRegion).getAllByRole('img');
-    expect(managerAvatars.map((avatar) => avatar.getAttribute('aria-label'))).toEqual([
-      'Emanuele Ciccioli',
-      "Daniel D'Angeli",
-    ]);
+    const managerRows = within(managerRegion).getAllByRole('listitem');
+    expect(managerRows).toHaveLength(2);
+    expect(managerRows[0]).toHaveTextContent('Emanuele Ciccioli');
+    expect(managerRows[1]).toHaveTextContent("Daniel D'Angeli");
     const memberRegion = screen.getByRole('region', {
       name: 'hr:competenceCenters.members: Offensive',
     });
-    const memberAvatar = within(memberRegion).getByRole('img', { name: 'Member User' });
-    expect(managerAvatars[0].className).toBe(memberAvatar.className);
+    expect(within(memberRegion).getByRole('listitem')).toHaveTextContent('Member User');
     expect(screen.getByLabelText('1 hr:competenceCenters.title')).toBeInTheDocument();
 
     const manageManagers = screen.getByRole('button', {

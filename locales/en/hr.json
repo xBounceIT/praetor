@@ -122,6 +122,8 @@
     }
   },
   "competenceCenters": {
+    "searchManagers": "Search managers…",
+    "searchMembers": "Search members…",
     "select": "Select a competence center",
     "title": "Competence Centers",
     "subtitle": "Manage implementation teams and their managers",

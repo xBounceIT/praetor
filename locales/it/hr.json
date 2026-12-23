@@ -122,6 +122,8 @@
     }
   },
   "competenceCenters": {
+    "searchManagers": "Cerca manager…",
+    "searchMembers": "Cerca membri…",
     "select": "Seleziona Competence Center",
     "title": "Competence Center",
     "subtitle": "Gestisci i team di implementazione e le loro assegnazioni",

@@ -1,13 +1,4 @@
-import {
-  Building2,
-  type LucideIcon,
-  Pencil,
-  Plus,
-  Trash2,
-  TriangleAlert,
-  UserRoundCog,
-  UsersRound,
-} from 'lucide-react';
+import { Building2, Pencil, Plus, Trash2, TriangleAlert, UserRoundCog } from 'lucide-react';
 import type React from 'react';
 import { useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -36,8 +27,8 @@ import { workUnitsApi } from '../services/api/workUnits';
 import type { User, WorkUnit, WorkUnitMutationPayload } from '../types';
 import { hasPermission, hasScopedActionPermission } from '../utils/permissions';
 import { toastError } from '../utils/toast';
+import WorkUnitPeopleColumn from './HR/WorkUnitPeopleColumn';
 import HeaderAddButton from './shared/HeaderAddButton';
-import MemberAvatarGroup from './shared/MemberAvatarGroup';
 import Modal from './shared/Modal';
 import {
   ModalBody,
@@ -294,57 +285,6 @@ const workUnitsReducer = (state: WorkUnitsState, action: WorkUnitsAction): WorkU
   }
 };
 
-function AssignmentRow({
-  unitName,
-  label,
-  icon: Icon,
-  people,
-  fallback,
-  action,
-  onManage,
-}: {
-  unitName: string;
-  label: string;
-  icon: LucideIcon;
-  people?: WorkUnit['members'];
-  fallback: string;
-  action: string;
-  onManage?: () => void;
-}) {
-  return (
-    <section aria-label={`${label}: ${unitName}`} className="flex items-stretch border-t text-sm">
-      <h3 className="flex w-44 shrink-0 items-center gap-2 border-r bg-muted/30 px-4 py-3 font-medium whitespace-nowrap">
-        <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
-        {label}
-      </h3>
-      <div className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3">
-        {people?.length ? (
-          <>
-            <MemberAvatarGroup members={people} className="shrink-0" />
-            <span className="truncate" aria-hidden="true">
-              {people.map((person) => person.name).join(', ')}
-            </span>
-          </>
-        ) : (
-          <span className="truncate text-muted-foreground">{fallback}</span>
-        )}
-        {onManage && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="ml-auto min-w-36"
-            onClick={onManage}
-            aria-label={`${action}: ${unitName}`}
-          >
-            {action}
-          </Button>
-        )}
-      </div>
-    </section>
-  );
-}
-
 function WorkUnitsEmptyState({ canCreate }: { canCreate: boolean }) {
   const { t } = useTranslation('hr');
   return (
@@ -508,7 +448,6 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
   if (dialog !== 'create' && selectedId !== unit?.id) {
     dispatch({ type: 'select', id: unit?.id });
   }
-  const memberCount = unit?.userCount ?? unit?.members?.length ?? 0;
   const canCreate = hasScopedActionPermission(permissions, 'hr.work_units', 'create');
   const managesUnit = unit?.managers.some((manager) => manager.id === currentUserId) ?? false;
   const canChange = (action: 'update' | 'delete') =>
@@ -689,43 +628,28 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
       )}
       {unit ? (
         <div className="overflow-hidden rounded-xl border bg-card text-card-foreground">
-          <div className="space-y-1 p-4">
-            <div className="flex min-w-0 items-center gap-2">
-              <h2 className="truncate text-base font-semibold" title={unit.name}>
-                {unit.name}
-              </h2>
-              <Badge variant="secondary">
-                {t('hr:competenceCenters.memberCount', { count: memberCount })}
-              </Badge>
-            </div>
+          <div className="space-y-1 border-b bg-muted/30 px-4 py-3">
+            <h2 className="truncate text-base font-semibold" title={unit.name}>
+              {unit.name}
+            </h2>
             {unit.description && (
               <p className="text-sm wrap-anywhere text-muted-foreground">{unit.description}</p>
             )}
           </div>
-          <AssignmentRow
-            unitName={unit.name}
-            label={t('hr:competenceCenters.managers')}
-            icon={UserRoundCog}
-            people={unit.managers}
-            fallback={t('hr:competenceCenters.noManagersAssigned')}
-            action={t('hr:competenceCenters.manageManagers')}
-            onManage={
-              canUpdate ? () => dispatch({ type: 'openManagerAssignments', unit }) : undefined
-            }
-          />
-          <AssignmentRow
-            unitName={unit.name}
-            label={t('hr:competenceCenters.members')}
-            icon={UsersRound}
-            people={unit.members}
-            fallback={
-              memberCount
-                ? t('hr:competenceCenters.memberCount', { count: memberCount })
-                : t('hr:competenceCenters.noMembersAssigned')
-            }
-            action={t('hr:competenceCenters.manageMembers')}
-            onManage={canAssign ? () => dispatch({ type: 'openAssignments' }) : undefined}
-          />
+          <div key={unit.id} className="grid grid-cols-2 divide-x">
+            <WorkUnitPeopleColumn
+              unit={unit}
+              kind="managers"
+              onManage={
+                canUpdate ? () => dispatch({ type: 'openManagerAssignments', unit }) : undefined
+              }
+            />
+            <WorkUnitPeopleColumn
+              unit={unit}
+              kind="members"
+              onManage={canAssign ? () => dispatch({ type: 'openAssignments' }) : undefined}
+            />
+          </div>
         </div>
       ) : (
         <WorkUnitsEmptyState canCreate={canCreate} />

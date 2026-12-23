@@ -58,6 +58,6 @@ Competence-center permissions without the **All** scope remain limited to center
 
 Choose a competence center from the selector at the top left. The actions available to your role appear on the right. **New Competence Center** selects the newly created center automatically. **Edit** changes only its name and description. Check the center name before confirming **Delete**.
 
-The **Managers** and **Members** rows show the people assigned to the selected center. Hover over initials to read a name or over the `+N` badge to see the entire group. The total member count remains visible even when the list of names is unavailable.
+The **Managers** column is on the left and **Members** is on the right. Each column shows one person per row and the total beside its heading. Type a name to search all pages in that column. The counter shows the number of matches alongside the total. If more than seven people match, use the arrows at the bottom to change pages. Searching or changing pages in one column leaves the other unchanged. Switching centers clears both searches and returns both lists to the first page.
 
 Use **Manage Managers** to change managers. They appear in the same order on the page and in the dialog. To add or remove members, choose **Manage Members** and confirm with **Save Assignments**. This action also requires permission to assign members.
