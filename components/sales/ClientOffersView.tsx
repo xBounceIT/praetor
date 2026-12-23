@@ -1253,6 +1253,7 @@ const useClientOffersController = ({
           current.supplierQuoteItemId = selectedQuoteItem.id;
           current.supplierQuoteSupplierName = selectedQuote.supplierName;
           current.productCostUnit = null;
+          current.saleBasis = undefined;
           current.unitCostOverride = null;
           current.unitType = selectedQuoteItem.unitType || 'hours';
           if (product) {

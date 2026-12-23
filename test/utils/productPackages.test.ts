@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { computeInvoiceTotals } from '../../server/utils/invoice-math';
 import type { Product, ProductPackage } from '../../types';
-import { calculatePricingTotals } from '../../utils/numbers';
+import { calculatePricingTotals, getItemPricingContext, roundCurrency } from '../../utils/numbers';
+import { makeUnitTypeUpdater } from '../../utils/pricingHandlers';
 import {
   customerRows,
   duplicatePackageGroups,
@@ -176,5 +177,71 @@ test('insertion and duplication keep UUIDs on browsers without randomUUID', () =
   } finally {
     if (original) Object.defineProperty(crypto, 'randomUUID', original);
     else Reflect.deleteProperty(crypto, 'randomUUID');
+  }
+});
+
+test('two monitoring components reprice independently, including package, VAT and document totals', () => {
+  const components = new Map(products);
+  const a = products.get('a');
+  const b = products.get('b');
+  if (!a || !b) throw new Error('Missing fixture');
+  components.set('b', { ...b, costUnit: 'hours', costo: 25.13, molPercentage: 25 });
+  components.set('a', { ...a, costUnit: 'days', costo: 100.04, molPercentage: 20 });
+  const lines = expandPackage(entry, components, 2);
+  if (!lines) throw new Error('Package missing');
+  const initial = lines.map((l, i) => ({
+    ...l,
+    quantity: 2,
+    durationMonths: 3,
+    discount: 10,
+    taxRate: i ? 10 : 22,
+  }));
+  let state = { items: initial };
+  const change = (i: number, unit: 'hours' | 'days') => {
+    state = structuredClone(makeUnitTypeUpdater<typeof state>(i, unit)(state));
+  };
+  const economics = () =>
+    state.items.map((item) => {
+      const line = getItemPricingContext(item);
+      return [
+        line.unitCost,
+        item.unitPrice,
+        line.molPercentage,
+        line.lineCost,
+        line.netRevenue,
+        line.lineMargin,
+        line.lineDiscount,
+      ].map(roundCurrency);
+    });
+  const original = economics();
+  expect(original).toEqual([
+    [25.13, 33.51, 25, 150.78, 180.94, 30.16, 20.1],
+    [100.04, 125.05, 20, 600.24, 675.27, 75.03, 75.03],
+  ]);
+  for (let n = 0; n < 3; n++) {
+    change(0, 'days');
+    expect(economics()).toEqual([
+      [201.04, 268.05, 25, 1206.24, 1447.49, 241.25, 160.83],
+      original[1],
+    ]);
+    expect(calculatePricingTotals(state.items, 0)).toMatchObject({
+      total: 2122.76,
+      totalCost: 1806.48,
+      margin: 316.28,
+    });
+    const detailed = customerRows(state.items);
+    const collapsed = customerRows(
+      togglePackage(state.items, initial[0].packageGroup.instanceId, true),
+    );
+    expect(detailed.rows.map((row) => row.amount)).toEqual([1447.49, 675.27]);
+    expect(collapsed.rows.map((row) => row.amount)).toEqual([2122.76]);
+    expect(collapsed.taxTotal).toBe(385.97);
+    expect(collapsed.taxes).toEqual(detailed.taxes);
+    change(0, 'hours');
+    expect(economics()).toEqual(original);
+    change(1, 'hours');
+    expect(economics()).toEqual([original[0], [12.51, 15.64, 20, 75.06, 84.44, 9.38, 9.38]]);
+    change(1, 'days');
+    expect(economics()).toEqual(original);
   }
 });

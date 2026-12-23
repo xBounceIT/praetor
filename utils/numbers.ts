@@ -1,3 +1,12 @@
+import {
+  calcProductSalePrice,
+  MIN_CLIENT_LINE_MOL_PERCENTAGE,
+  MAX_CLIENT_LINE_MOL_PERCENTAGE,
+} from '../server/utils/client-line-pricing.ts';
+export {
+  calcProductSalePrice,
+  calcProductMolPercentage,
+} from '../server/utils/client-line-pricing.ts';
 import { type ProductCostSnapshot, productUnitCost } from '../server/utils/cost-unit.ts';
 import {
   effectiveDurationMonths,
@@ -6,7 +15,6 @@ import {
 } from '../server/utils/duration-unit.ts';
 import {
   customerDiscountFactor,
-  remainingBasisPoints,
   getCustomerDocumentAmounts,
   getDiscountedLineTotal,
   roundCurrency,
@@ -37,13 +45,13 @@ export const MOL_PERCENTAGE_DECIMALS = 2;
 /**
  * Highest valid MOL: as a margin over revenue, 100% would make the sale-price denominator zero.
  */
-export const MAX_MOL_PERCENTAGE = 99.99;
+export const MAX_MOL_PERCENTAGE = MAX_CLIENT_LINE_MOL_PERCENTAGE;
 
 /**
  * Lowest MOL supported by the document snapshot columns (`numeric(5, 2)`). A negative MOL is
  * meaningful: it makes a below-cost sale immediately visible instead of hiding the loss as 0%.
  */
-export const MIN_MOL_PERCENTAGE = -999.99;
+export const MIN_MOL_PERCENTAGE = MIN_CLIENT_LINE_MOL_PERCENTAGE;
 
 export const NUMBER_LOCALE = 'it-IT';
 
@@ -106,23 +114,6 @@ export const formatDecimal = (value: number | null | undefined, decimals = 2): s
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
-
-export const calcProductSalePrice = (cost: number, molPercentage: number): number => {
-  const remaining = remainingBasisPoints(molPercentage);
-  if (remaining <= 0) return cost;
-  return (cost * 10_000) / remaining;
-};
-
-/** Derive MOL as a percentage of revenue from a unit cost and a unit sale price. */
-export const calcProductMolPercentage = (cost: number, salePrice: number): number | null => {
-  if (!Number.isFinite(cost) || !Number.isFinite(salePrice) || cost < 0 || salePrice < 0) {
-    return null;
-  }
-  if (salePrice === 0) return cost === 0 ? 0 : null;
-
-  const mol = roundCurrency(((salePrice - cost) / salePrice) * 100);
-  return Math.min(MAX_MOL_PERCENTAGE, Math.max(MIN_MOL_PERCENTAGE, mol));
-};
 
 export interface PricingItem extends ProductCostSnapshot {
   unitPrice?: number;

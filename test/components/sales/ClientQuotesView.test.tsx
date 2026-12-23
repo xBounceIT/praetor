@@ -875,59 +875,72 @@ describe('<ClientQuotesView />', () => {
     expect(screen.getAllByText('160,00 EUR').length).toBeGreaterThan(0);
   });
 
-  test('changing hours to days preserves numeric cost and sale price', async () => {
-    const onUpdateQuote = mock((_id: string, _updates: QuoteMutation) => Promise.resolve());
-    const hourlyQuote: Quote = {
-      ...quotes[0],
-      id: 'Q-UNIT-LABEL',
-      discount: 0,
-      items: [
-        {
-          ...quotes[0].items[0],
-          quoteId: 'Q-UNIT-LABEL',
-          quantity: 1,
-          unitPrice: 100,
+  for (const [productCostUnit, unitPrice, mol] of [
+    [undefined, 100, 40],
+    ['unit', 100, 40],
+    ['hours', 800, 40],
+  ] as const)
+    test(`changing hours to days with catalog unit ${productCostUnit} submits sale price ${unitPrice} and MOL ${mol}`, async () => {
+      const onUpdateQuote = mock((_id: string, _updates: QuoteMutation) => Promise.resolve());
+      const hourlyQuote: Quote = {
+        ...quotes[0],
+        id: 'Q-UNIT-LABEL',
+        discount: 0,
+        items: [
+          {
+            ...quotes[0].items[0],
+            quoteId: 'Q-UNIT-LABEL',
+            productCostUnit,
+            quantity: 1,
+            unitPrice: 100,
+            productCost: 60,
+            productMolPercentage: 40,
+            unitType: 'hours',
+          },
+        ],
+      };
+
+      render(
+        <ClientQuotesView
+          quotes={[hourlyQuote]}
+          clients={clients}
+          products={[]}
+          supplierQuotes={[]}
+          communicationChannels={communicationChannels}
+          currency="EUR"
+          onAddQuote={mock(() => Promise.resolve())}
+          onUpdateQuote={onUpdateQuote}
+          onDeleteQuote={mock(() => Promise.resolve())}
+        />,
+      );
+
+      fireEvent.click(screen.getByText('Q-UNIT-LABEL'));
+      const dialog = await screen.findByRole('dialog');
+      const unitSelector = screen
+        .getAllByRole('combobox')
+        .find((element) => element.textContent?.includes('sales:clientQuotes.hour'));
+      expect(unitSelector).toBeDefined();
+      fireEvent.click(unitSelector as HTMLElement);
+      const dayOption = screen
+        .getAllByText('sales:clientQuotes.day')
+        .find((element) => element.tagName === 'SPAN');
+      expect(dayOption).toBeDefined();
+      fireEvent.click(dayOption as HTMLElement);
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'sales:clientQuotes.updateQuote' }),
+      );
+      await waitFor(() => expect(onUpdateQuote).toHaveBeenCalledTimes(1));
+
+      const updates = onUpdateQuote.mock.calls[0]?.[1] as Partial<Quote>;
+      expect(updates.items?.[0]).toEqual(
+        expect.objectContaining({
+          unitType: 'days',
           productCost: 60,
-          productMolPercentage: 40,
-          unitType: 'hours',
-        },
-      ],
-    };
-
-    render(
-      <ClientQuotesView
-        quotes={[hourlyQuote]}
-        clients={clients}
-        products={[]}
-        supplierQuotes={[]}
-        communicationChannels={communicationChannels}
-        currency="EUR"
-        onAddQuote={mock(() => Promise.resolve())}
-        onUpdateQuote={onUpdateQuote}
-        onDeleteQuote={mock(() => Promise.resolve())}
-      />,
-    );
-
-    fireEvent.click(screen.getByText('Q-UNIT-LABEL'));
-    const dialog = await screen.findByRole('dialog');
-    const unitSelector = screen
-      .getAllByRole('combobox')
-      .find((element) => element.textContent?.includes('sales:clientQuotes.hour'));
-    expect(unitSelector).toBeDefined();
-    fireEvent.click(unitSelector as HTMLElement);
-    const dayOption = screen
-      .getAllByText('sales:clientQuotes.day')
-      .find((element) => element.tagName === 'SPAN');
-    expect(dayOption).toBeDefined();
-    fireEvent.click(dayOption as HTMLElement);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'sales:clientQuotes.updateQuote' }));
-    await waitFor(() => expect(onUpdateQuote).toHaveBeenCalledTimes(1));
-
-    const updates = onUpdateQuote.mock.calls[0]?.[1] as Partial<Quote>;
-    expect(updates.items?.[0]).toEqual(
-      expect.objectContaining({ unitType: 'days', productCost: 60, unitPrice: 100 }),
-    );
-  });
+          unitPrice,
+          productMolPercentage: mol,
+        }),
+      );
+    });
 
   test('shows the effective daily cost for a legacy product-backed day line', async () => {
     const legacyQuote: Quote = {

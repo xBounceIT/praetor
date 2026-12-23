@@ -98,3 +98,14 @@ test('uses the original catalog unit only for time-based product lines', () => {
     ),
   ).toBe(87.5);
 });
+
+test('keeps target MOL when a daily rate rounds to zero hourly', () => {
+  const tiny = productLine({
+    productCost: 0.03,
+    productCostUnit: 'days',
+    unitType: 'hours',
+    unitPrice: 0,
+    saleBasis: { kind: 'mol', value: 25 },
+  });
+  expect(calculateClientLineMol(tiny)).toBe(25);
+});

@@ -1,6 +1,17 @@
 import { COST_UNITS } from '../utils/cost-unit.ts';
 
 export const productCostFields = {
+  saleBasis: {
+    type: ['object', 'null'],
+    description:
+      'For hourly/daily catalog items preserve this basis when switching units. mol is a target percentage on the converted cost. price is the exact negotiated sale price in the original catalog unit, including fractional cents from custom net revenue. A changed unitPrice takes precedence over a stale basis. A new line without a basis uses the catalog MOL only if it matches the exact submitted price. On retained lines changing only unitType also converts the previous unitPrice.',
+    required: ['kind', 'value'],
+    properties: {
+      kind: { type: 'string', enum: ['mol', 'price'] },
+      value: { type: 'number', minimum: -999.99, maximum: 80_000_000_000_000 },
+    },
+    additionalProperties: false,
+  },
   productCost: {
     type: 'number',
     description:

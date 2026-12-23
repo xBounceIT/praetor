@@ -2,12 +2,9 @@ import type { PackageGroup } from '@/server/utils/packageGroup';
 import type { Product, ProductPackage } from '@/types';
 import { createBrowserUuid } from './browserUuid';
 import { createTemporaryLineItemId } from './lineItemIndex';
-import {
-  calcProductSalePriceForItem,
-  getDiscountedLineTotal,
-  type PricingItem,
-  roundCurrency,
-} from './numbers';
+import { getDiscountedLineTotal, type PricingItem, roundCurrency } from './numbers';
+
+import { catalogProductPricing } from './pricingHandlers';
 
 export type PackageLine = PricingItem & {
   id: string;
@@ -27,22 +24,14 @@ export function expandPackage(
   for (const { productId } of entry.items) {
     const product = products.get(productId);
     if (!product || product.isDisabled) return null;
-    const fields = {
-      unitType: product.costUnit,
-      productCostUnit: product.costUnit,
-      pricingSemanticsVersion,
-    };
     result.push({
-      ...fields,
+      ...catalogProductPricing(product, { unitType: product.costUnit, pricingSemanticsVersion }),
+      pricingSemanticsVersion,
       id: createTemporaryLineItemId(),
       packageGroup: group,
       productId,
       productName: product.name,
       quantity: 1,
-      // Preserve the same fractional cents as a product inserted directly into a document.
-      unitPrice: calcProductSalePriceForItem(fields, product.costo, product.molPercentage),
-      productCost: product.costo,
-      productMolPercentage: product.molPercentage,
       discount: 0,
       durationUnit: 'months' as const,
       durationMonths: 1,

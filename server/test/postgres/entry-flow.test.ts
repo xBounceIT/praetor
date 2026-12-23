@@ -516,6 +516,10 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             ...item,
             // 99.08 / 8 = 12.385. Charging 12.39 gives 99.21% MOL, keeping 12.385 would give 99.22%.
             productCost: item.productId === ids[0] ? 99.97 : 99.08,
+            saleBasis: {
+              kind: 'price',
+              value: item.productId === ids[0] ? item.unitPrice / 8 : item.unitPrice * 8,
+            },
             productCostUnit: item.productId === ids[0] ? 'hours' : 'days',
             productMolPercentage: item.productId === ids[0] ? 69.15 : 99.21,
             packageGroup: { ...item.packageGroup, collapsed },
@@ -741,6 +745,48 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           ),
         ).toBe(true);
         expect(JSON.stringify(events)).not.toContain('Nota interna');
+        // Exercise the same package in its original units. Older MCP callers
+        // change only unitType and send the previous price back unchanged.
+        const target = { kind: 'mol', value: 99 };
+        const original = items.map((item, i) => ({
+          ...item,
+          unitType: i ? 'days' : 'hours',
+          unitPrice: i ? 9908 : 9997,
+          saleBasis: target,
+        }));
+        const priced = await createQuote(original);
+        expect(priced.status, JSON.stringify(priced.body)).toBe(201);
+        const draft = priced.body as Lines & { candidates: { id: string }[] };
+        const updateUnits = (rows: Lines['items']) => ({
+          clientId: client,
+          clientName: client,
+          candidates: [
+            {
+              ...candidate,
+              id: draft.candidates[0].id,
+              items: rows.map((row) => ({
+                ...row,
+                unitType: row.unitType === 'days' ? 'hours' : 'days',
+              })),
+            },
+          ],
+        });
+        const draftPath = quotePath + '/' + draft.id;
+        const switched = (
+          await callTool<{ status: number; body: Lines }>(writer, 'praetor_mutate', {
+            method: 'PUT',
+            path: draftPath,
+            body: updateUnits(draft.items),
+          })
+        ).body.result.structuredContent;
+        expect(switched.status, JSON.stringify(switched.body)).toBe(200);
+        expect(switched.body.items).toMatchObject([
+          { unitType: 'days', unitPrice: 79976, productMolPercentage: 99, saleBasis: target },
+          { unitType: 'hours', unitPrice: 1239, productMolPercentage: 99, saleBasis: target },
+        ]);
+        const restored = await send(draftPath, updateUnits(switched.body.items), 'PUT');
+        expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+        expect((restored.body as Lines).items).toMatchObject(original);
         const createdQuote = await createQuote(items);
         expect(createdQuote.status, JSON.stringify(createdQuote.body)).toBe(201);
         const quote = createdQuote.body as Lines & { candidates: { id: string }[] };

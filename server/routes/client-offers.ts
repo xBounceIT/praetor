@@ -249,9 +249,7 @@ const offerItemBodySchema = {
         'Display unit only: the displayed number multiplies pricing; na applies a neutral x1.',
     },
   },
-  // unitType is required as the quantity label; changing it never reprices the line.
-  // and is stored on every line, so the API must not silently default the unit. Mirrors invoices'
-  // required unitOfMeasure.
+  // A time-based rate depends on this unit. Never silently default it on input.
   required: ['productName', 'quantity', 'unitPrice', 'unitType'],
 } as const;
 
@@ -442,6 +440,7 @@ const normalizeItems = (
       id: normalizeNullableString(item.id),
       productId: item.productId || null,
       packageGroup: item.packageGroup as PackageGroup | undefined | null,
+      saleBasis: item.saleBasis as ProductCostSnapshot['saleBasis'],
       unitCostOverride: item.unitCostOverride as number | null | undefined,
       productName: productNameResult.value,
       quantity: quantityResult.value,
@@ -612,6 +611,7 @@ const buildItemsForInsert = (
       quantity: item.quantity,
       unitPrice: item.unitPrice,
       productCostUnit: item.productCostUnit,
+      saleBasis: item.saleBasis,
       unitCostOverride: item.unitCostOverride,
       productCost: item.productCost,
       productMolPercentage: item.productMolPercentage,
@@ -640,6 +640,7 @@ const buildOrderItemsFromOfferItems = (
     quantity: item.quantity,
     unitPrice: item.unitPrice,
     productCostUnit: item.productCostUnit,
+    saleBasis: item.saleBasis,
     unitCostOverride: item.unitCostOverride,
     productCost: item.productCost,
     productMolPercentage: calculateClientLineMol(item),

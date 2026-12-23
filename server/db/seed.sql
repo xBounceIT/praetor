@@ -788,6 +788,7 @@ ON CONFLICT (id) DO UPDATE SET
     product_mol_percentage = EXCLUDED.product_mol_percentage,
     discount = EXCLUDED.discount,
     note = EXCLUDED.note,
+    sale_basis = EXCLUDED.sale_basis,
     pricing_semantics_version = EXCLUDED.pricing_semantics_version;
 
 INSERT INTO customer_offers (
@@ -875,6 +876,7 @@ ON CONFLICT (id) DO UPDATE SET
     product_mol_percentage = EXCLUDED.product_mol_percentage,
     discount = EXCLUDED.discount,
     note = EXCLUDED.note,
+    sale_basis = EXCLUDED.sale_basis,
     pricing_semantics_version = EXCLUDED.pricing_semantics_version;
 
 INSERT INTO sales (
@@ -960,6 +962,7 @@ ON CONFLICT (id) DO UPDATE SET
     product_mol_percentage = EXCLUDED.product_mol_percentage,
     discount = EXCLUDED.discount,
     note = EXCLUDED.note,
+    sale_basis = EXCLUDED.sale_basis,
     pricing_semantics_version = EXCLUDED.pricing_semantics_version;
 
 INSERT INTO invoices (
@@ -1679,6 +1682,7 @@ SELECT
           'productCost', i.product_cost,
           'productCostUnit', i.product_cost_unit,
           'unitCostOverride', i.unit_cost_override,
+          'saleBasis', i.sale_basis,
           'productMolPercentage', i.product_mol_percentage,
           'supplierQuoteId', i.supplier_quote_id,
           'supplierQuoteItemId', i.supplier_quote_item_id,
@@ -1743,6 +1747,7 @@ SELECT
           'productCost', i.product_cost,
           'productCostUnit', i.product_cost_unit,
           'unitCostOverride', i.unit_cost_override,
+          'saleBasis', i.sale_basis,
           'productMolPercentage', i.product_mol_percentage,
           'supplierQuoteId', i.supplier_quote_id,
           'supplierQuoteItemId', i.supplier_quote_item_id,
@@ -1978,6 +1983,7 @@ SELECT
           'productCost', i.product_cost,
           'productCostUnit', i.product_cost_unit,
           'unitCostOverride', i.unit_cost_override,
+          'saleBasis', i.sale_basis,
           'productMolPercentage', i.product_mol_percentage,
           'supplierQuoteId', i.supplier_quote_id,
           'supplierQuoteItemId', i.supplier_quote_item_id,
@@ -2057,6 +2063,7 @@ SELECT
           'productCost', i.product_cost,
           'productCostUnit', i.product_cost_unit,
           'unitCostOverride', i.unit_cost_override,
+          'saleBasis', i.sale_basis,
           'productMolPercentage', i.product_mol_percentage,
           'supplierQuoteId', i.supplier_quote_id,
           'supplierQuoteItemId', i.supplier_quote_item_id,

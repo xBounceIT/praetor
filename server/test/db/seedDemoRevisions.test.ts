@@ -37,6 +37,7 @@ describe('seed.sql revision snapshots stay aligned with live writers', () => {
     expect(block).toContain("'description', q.description");
     expect(block).toContain("'productCostUnit', i.product_cost_unit");
     expect(block).toContain("'unitCostOverride', i.unit_cost_override");
+    expect(block).toContain("'saleBasis', i.sale_basis");
     expect(block).toContain("'pricingSemanticsVersion', i.pricing_semantics_version");
     expect(block).toContain("'schemaVersion', 2");
   });
@@ -46,6 +47,7 @@ describe('seed.sql revision snapshots stay aligned with live writers', () => {
     expect(block).toContain("'description', o.description");
     expect(block).toContain("'productCostUnit', i.product_cost_unit");
     expect(block).toContain("'unitCostOverride', i.unit_cost_override");
+    expect(block).toContain("'saleBasis', i.sale_basis");
     expect(block).toContain("'pricingSemanticsVersion', i.pricing_semantics_version");
     expect(block).toContain("'schemaVersion', 1");
   });

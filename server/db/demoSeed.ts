@@ -26,6 +26,7 @@ import {
   DEMO_LOGIN_USERS,
   DEMO_NOTIFICATIONS,
   DEMO_PRICING_SEMANTICS_VERSION,
+  DEMO_UNPRICED_BASIS_TABLES,
   DEMO_PRODUCTS,
   DEMO_PROJECTS,
   DEMO_SUPPLIERS,
@@ -1461,6 +1462,9 @@ const verifyDemoDataset = async (client: PoolClient, seedYear: number) => {
       step.pricingSemanticsVersion === undefined
         ? ''
         : ` AND pricing_semantics_version = ${step.pricingSemanticsVersion}`;
+    const saleBasisFilter = DEMO_UNPRICED_BASIS_TABLES.includes(step.table)
+      ? ' AND sale_basis IS NULL'
+      : '';
     const requiredValueFilter = step.requiredNonEmptyColumn
       ? ` AND NULLIF(BTRIM(${step.requiredNonEmptyColumn}), '') IS NOT NULL`
       : '';
@@ -1476,7 +1480,7 @@ const verifyDemoDataset = async (client: PoolClient, seedYear: number) => {
         ? [step.ids, step.userIds]
         : [step.ids];
     const result = await client.query(
-      `SELECT COUNT(*)::int AS count FROM ${step.table} WHERE ${countColumn} = ANY($1::text[])${userFilter}${requiredValueFilter}${pricingSemanticsFilter}${typeFilter}`,
+      `SELECT COUNT(*)::int AS count FROM ${step.table} WHERE ${countColumn} = ANY($1::text[])${userFilter}${requiredValueFilter}${pricingSemanticsFilter}${saleBasisFilter}${typeFilter}`,
       params,
     );
     const actual = Number(result.rows[0]?.count ?? 0);

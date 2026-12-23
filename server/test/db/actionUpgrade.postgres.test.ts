@@ -271,6 +271,7 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
     ['#1210', 9],
     ['#1213', 10],
     ['#1214', 12],
+    ['v0.15.0', 13],
   ] as const) {
     test(
       'preserves ' + version + ' prices and stores fractional cents throughout the customer flow',
@@ -306,6 +307,13 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
               `UPDATE ${table} SET product_id='rate',product_cost=10.01,unit_type='days',pricing_semantics_version=2 WHERE id='line'`,
             );
           }
+          if (version === 'v0.15.0') {
+            for (const table of customerLines) {
+              await db.query(
+                `UPDATE ${table} SET product_cost_unit='hours',unit_cost_override=79.98 WHERE id='line'`,
+              );
+            }
+          }
           const files = async () =>
             (
               await db.query(
@@ -336,14 +344,15 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
             INSERT INTO internal_product_categories(id,name,type,cost_unit) VALUES ('cat','Cat','Day','days')`);
           for (const table of customerLines) {
             const old = await db.query(
-              `SELECT product_id,product_cost,product_cost_unit,unit_cost_override,unit_type,pricing_semantics_version FROM ${table} WHERE id='line'`,
+              `SELECT product_id,product_cost,product_cost_unit,unit_cost_override,sale_basis,unit_type,pricing_semantics_version FROM ${table} WHERE id='line'`,
             );
             expect(old.rows).toEqual([
               {
                 product_id: 'rate',
                 product_cost: '10.01',
-                product_cost_unit: null,
-                unit_cost_override: null,
+                product_cost_unit: version === 'v0.15.0' ? 'hours' : null,
+                unit_cost_override: version === 'v0.15.0' ? '79.98' : null,
+                sale_basis: null,
                 unit_type: 'days',
                 pricing_semantics_version: 2,
               },

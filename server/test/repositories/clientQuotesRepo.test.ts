@@ -235,9 +235,30 @@ describe('findItemSnapshotsForQuote', () => {
     // Projected columns in order:
     // id, packageGroup, candidateId, productId, quantity, productCost, productMolPercentage, supplierQuoteId,
     // supplierQuoteItemId, supplierQuoteSupplierName, supplierQuoteUnitPrice, unitType,
-    // pricingSemanticsVersion
+    // pricingSemanticsVersion, productCostUnit, unitPrice, saleBasis, unitCostOverride
+    const basis = { kind: 'mol', value: 20 } as const;
     exec.enqueue({
-      rows: [['qi-1', packageGroup, 'qc-1', 'p-1', '3', '5', '20', null, null, null, null, null]],
+      rows: [
+        [
+          'qi-1',
+          packageGroup,
+          'qc-1',
+          'p-1',
+          '3',
+          '5',
+          '20',
+          null,
+          null,
+          null,
+          null,
+          null,
+          1,
+          'hours',
+          '6.25',
+          basis,
+          null,
+        ],
+      ],
     });
     const result = await clientQuotesRepo.findItemSnapshotsForQuote('cq-1', testDb);
     expect(result[0]).toEqual({
@@ -246,6 +267,10 @@ describe('findItemSnapshotsForQuote', () => {
       candidateId: 'qc-1',
       productId: 'p-1',
       quantity: 3,
+      productCostUnit: 'hours',
+      unitPrice: 6.25,
+      saleBasis: basis,
+      unitCostOverride: null,
       productCost: 5,
       productMolPercentage: 20,
       supplierQuoteId: null,
