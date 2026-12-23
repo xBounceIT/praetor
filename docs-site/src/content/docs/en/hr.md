@@ -56,4 +56,8 @@ Competence centers connect people, costs, and assignments. Keep competence-cente
 
 Competence-center permissions without the **All** scope remain limited to centers the user manages: updating, deleting, and managing members require the user to be a center manager. When creating a center or changing its managers, the user must keep themselves as a manager and may add only people already in their managed HR scope as additional managers. The matching **All** action permission enables the operation across scopes.
 
-Each competence center card separates managers from the team, shows the total member count, and keeps available actions visible. Managers and members use the same compact avatar group; hover an initial to read the full name. When people exceed the space available, a `+N` badge sums up the rest and, on hover, lists the complete group so you can see it without opening the card. Use **Manage Managers** below the manager column to change assignments in the dedicated dialog; the competence-center edit form now updates only the name and description. Managers use a stable name order that remains consistent between the card and the management dialog.
+Choose a competence center from the selector at the top left. The actions available to your role appear on the right. **New Competence Center** selects the newly created center automatically. **Edit** changes only its name and description. Check the center name before confirming **Delete**.
+
+The **Managers** and **Members** rows show the people assigned to the selected center. Hover over initials to read a name or over the `+N` badge to see the entire group. The total member count remains visible even when the list of names is unavailable.
+
+Use **Manage Managers** to change managers. They appear in the same order on the page and in the dialog. To add or remove members, choose **Manage Members** and confirm with **Save Assignments**. This action also requires permission to assign members.

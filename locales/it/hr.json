@@ -122,6 +122,7 @@
     }
   },
   "competenceCenters": {
+    "select": "Seleziona Competence Center",
     "title": "Competence Center",
     "subtitle": "Gestisci i team di implementazione e le loro assegnazioni",
     "addCompetenceCenter": "Aggiungi Competence Center",
@@ -133,6 +134,7 @@
     "addManager": "Aggiungi Manager",
     "removeManager": "Rimuovi Manager",
     "members": "Membri",
+    "memberCount_one": "{{count}} membro",
     "memberCount": "{{count}} membri",
     "noCompetenceCenters": "Nessun Competence Center trovato",
     "createFirst": "Crea il tuo primo Competence Center",

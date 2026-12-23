@@ -122,6 +122,7 @@
     }
   },
   "competenceCenters": {
+    "select": "Select a competence center",
     "title": "Competence Centers",
     "subtitle": "Manage implementation teams and their managers",
     "addCompetenceCenter": "Add Competence Center",
@@ -133,6 +134,7 @@
     "addManager": "Add Manager",
     "removeManager": "Remove Manager",
     "members": "Members",
+    "memberCount_one": "{{count}} member",
     "memberCount": "{{count}} members",
     "noCompetenceCenters": "No competence centers found",
     "createFirst": "Create your first competence center",

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { CurrentUserIdProvider } from '../../contexts/CurrentUserContext';
 import type {
   CreateViewBody,
   SavedViewDto,
@@ -100,11 +101,6 @@ mock.module('../../services/api/views', () => ({
   },
 }));
 
-let currentUserId: string | undefined = CURRENT_USER_ID;
-mock.module('../../contexts/useCurrentUserId', () => ({
-  useCurrentUserId: () => currentUserId,
-}));
-
 clearSpyStateAfterAll();
 
 const StandardTable = (await import('../../components/shared/StandardTable')).default;
@@ -123,7 +119,9 @@ const sampleColumns = [
 
 const renderTable = (props: Partial<Parameters<typeof StandardTable<Row>>[0]> = {}) =>
   render(
-    <StandardTable<Row> title="People" data={sampleRows} columns={sampleColumns} {...props} />,
+    <CurrentUserIdProvider userId={CURRENT_USER_ID}>
+      <StandardTable<Row> title="People" data={sampleRows} columns={sampleColumns} {...props} />
+    </CurrentUserIdProvider>,
   );
 
 const openCustomViews = async () => {
@@ -144,7 +142,6 @@ const clickMenuItemByText = (text: string) => {
 describe('<StandardTable /> server-backed sharing', () => {
   beforeEach(() => {
     localStorage.clear();
-    currentUserId = CURRENT_USER_ID;
     listMock.mockClear();
     createMock.mockClear();
     updateMock.mockClear();
@@ -517,7 +514,6 @@ describe('<StandardTable /> server-backed sharing', () => {
 describe('<StandardTable /> legacy localStorage mode (no viewKey)', () => {
   beforeEach(() => {
     localStorage.clear();
-    currentUserId = CURRENT_USER_ID;
     listMock.mockClear();
     createMock.mockClear();
   });

@@ -502,7 +502,7 @@ describe('makeUserHandlers - work units', () => {
       Promise.resolve({ id: 'wu-new', ...(data as object) }),
     );
     const ctx = buildHandlers();
-    await ctx.handlers.addWorkUnit({ name: 'WU' });
+    expect(await ctx.handlers.addWorkUnit({ name: 'WU' })).toBe('wu-new');
     expect(ctx.workUnits.get()).toEqual([{ id: 'wu-new', name: 'WU' }]);
   });
 

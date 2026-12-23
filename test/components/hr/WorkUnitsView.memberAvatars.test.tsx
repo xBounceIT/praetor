@@ -40,7 +40,7 @@ describe('<WorkUnitsView /> member preview (issue #761)', () => {
 
     expect(
       screen.getByRole('heading', {
-        level: 3,
+        level: 2,
         name: 'competenceCenters.noCompetenceCentersAssigned',
       }),
     ).toBeInTheDocument();

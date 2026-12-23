@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { CurrentUserIdProvider } from '../../../contexts/CurrentUserContext';
 import type { User, WorkUnit } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
@@ -60,15 +61,17 @@ const renderWorkUnitsView = (
   const refresh = overrides.refresh ?? mock(() => Promise.resolve());
 
   const utils = render(
-    <WorkUnitsView
-      workUnits={overrides.workUnits ?? [UNIT]}
-      users={USERS}
-      permissions={PERMISSIONS}
-      onAddWorkUnit={onAdd as unknown as never}
-      onUpdateWorkUnit={onUpdate as unknown as never}
-      onDeleteWorkUnit={onDelete as unknown as never}
-      refreshWorkUnits={refresh as unknown as never}
-    />,
+    <CurrentUserIdProvider userId={USERS[0].id}>
+      <WorkUnitsView
+        workUnits={overrides.workUnits ?? [UNIT]}
+        users={USERS}
+        permissions={PERMISSIONS}
+        onAddWorkUnit={onAdd as unknown as never}
+        onUpdateWorkUnit={onUpdate as unknown as never}
+        onDeleteWorkUnit={onDelete as unknown as never}
+        refreshWorkUnits={refresh as unknown as never}
+      />
+    </CurrentUserIdProvider>,
   );
   return { ...utils, onAdd, onUpdate, onDelete, refresh };
 };

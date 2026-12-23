@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { CurrentUserIdProvider } from '../../contexts/CurrentUserContext';
 import type { ViewDirectoryUser, ViewShare } from '../../services/api/views';
 import { installI18nMock } from '../helpers/i18n';
 import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
@@ -41,12 +42,6 @@ mock.module('../../services/api/views', () => ({
   },
 }));
 
-// Stub the current-user hook so the owner ('me') is excluded from the candidate list.
-let currentUserId: string | undefined = 'me';
-mock.module('../../contexts/useCurrentUserId', () => ({
-  useCurrentUserId: () => currentUserId,
-}));
-
 const toastErrorMock = mock(() => {});
 const toastSuccessMock = mock(() => {});
 mock.module('../../utils/toast', () =>
@@ -64,14 +59,16 @@ const renderModal = (overrides: Partial<Parameters<typeof ShareViewModal>[0]> = 
   const onClose = mock(() => {});
   const onSaved = mock(() => {});
   const result = render(
-    <ShareViewModal
-      isOpen
-      onClose={onClose}
-      viewId="sv-1"
-      viewName="My Custom View"
-      onSaved={onSaved}
-      {...overrides}
-    />,
+    <CurrentUserIdProvider userId="me">
+      <ShareViewModal
+        isOpen
+        onClose={onClose}
+        viewId="sv-1"
+        viewName="My Custom View"
+        onSaved={onSaved}
+        {...overrides}
+      />
+    </CurrentUserIdProvider>,
   );
   return { onClose, onSaved, ...result };
 };
@@ -87,7 +84,6 @@ const sharedRowFor = (name: string): HTMLElement => {
 
 describe('<ShareViewModal />', () => {
   beforeEach(() => {
-    currentUserId = 'me';
     directoryMock.mockClear();
     getSharesMock.mockClear();
     replaceSharesMock.mockClear();
@@ -98,7 +94,6 @@ describe('<ShareViewModal />', () => {
   });
 
   afterEach(() => {
-    currentUserId = 'me';
     document.body.style.overflow = '';
     document.body.style.pointerEvents = '';
     document.body.removeAttribute('data-scroll-locked');

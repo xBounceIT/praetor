@@ -1,5 +1,6 @@
 import {
   Building2,
+  type LucideIcon,
   Pencil,
   Plus,
   Trash2,
@@ -14,16 +15,7 @@ import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -31,11 +23,18 @@ import {
 } from '@/components/ui/empty';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useCurrentUserId } from '../contexts/useCurrentUserId';
 import { workUnitsApi } from '../services/api/workUnits';
 import type { User, WorkUnit, WorkUnitMutationPayload } from '../types';
-import { hasScopedActionPermission } from '../utils/permissions';
+import { hasPermission, hasScopedActionPermission } from '../utils/permissions';
 import { toastError } from '../utils/toast';
 import HeaderAddButton from './shared/HeaderAddButton';
 import MemberAvatarGroup from './shared/MemberAvatarGroup';
@@ -62,20 +61,15 @@ export interface WorkUnitsViewProps {
   workUnits: WorkUnit[];
   users: User[];
   permissions: string[];
-  onAddWorkUnit: (data: WorkUnitPayload) => Promise<void>;
+  onAddWorkUnit: (data: WorkUnitPayload) => Promise<string | void>;
   onUpdateWorkUnit: (id: string, updates: WorkUnitMutationPayload) => Promise<void>;
   onDeleteWorkUnit: (id: string) => Promise<void>;
   refreshWorkUnits: () => Promise<void>;
 }
 
 type WorkUnitsState = {
-  isCreateModalOpen: boolean;
-  isEditModalOpen: boolean;
-  isManagerAssignmentModalOpen: boolean;
-  isAssignmentModalOpen: boolean;
-  isDeleteConfirmOpen: boolean;
-  editingUnit: WorkUnit | null;
-  targetUnit: WorkUnit | null;
+  selectedId?: string;
+  dialog: 'create' | 'edit' | 'managers' | 'members' | 'delete' | null;
   name: string;
   selectedManagerIds: string[];
   description: string;
@@ -85,17 +79,9 @@ type WorkUnitsState = {
 };
 
 type WorkUnitsAction =
-  | { type: 'openCreate' }
-  | { type: 'openEdit'; unit: WorkUnit }
-  | { type: 'openManagerAssignments'; unit: WorkUnit }
-  | { type: 'openAssignments'; unit: WorkUnit }
-  | { type: 'confirmDelete'; unit: WorkUnit }
-  | { type: 'closeCreate' }
-  | { type: 'closeEdit' }
-  | { type: 'closeManagerAssignments' }
-  | { type: 'closeAssignments' }
-  | { type: 'closeDeleteConfirm' }
-  | { type: 'deleteSuccess' }
+  | { type: 'select'; id?: string }
+  | { type: 'openCreate' | 'openAssignments' | 'confirmDelete' | 'close' }
+  | { type: 'openEdit' | 'openManagerAssignments'; unit: WorkUnit }
   | { type: 'setName'; name: string }
   | { type: 'setSelectedManagerIds'; selectedManagerIds: string[] }
   | { type: 'setDescription'; description: string }
@@ -254,14 +240,9 @@ const WorkUnitFormModal = ({
   </Modal>
 );
 
-const createWorkUnitsState = (): WorkUnitsState => ({
-  isCreateModalOpen: false,
-  isEditModalOpen: false,
-  isManagerAssignmentModalOpen: false,
-  isAssignmentModalOpen: false,
-  isDeleteConfirmOpen: false,
-  editingUnit: null,
-  targetUnit: null,
+const createWorkUnitsState = (selectedId?: string): WorkUnitsState => ({
+  selectedId,
+  dialog: null,
   name: '',
   selectedManagerIds: [],
   description: '',
@@ -272,20 +253,14 @@ const createWorkUnitsState = (): WorkUnitsState => ({
 
 const workUnitsReducer = (state: WorkUnitsState, action: WorkUnitsAction): WorkUnitsState => {
   switch (action.type) {
+    case 'select':
+      return createWorkUnitsState(action.id);
     case 'openCreate':
-      return {
-        ...state,
-        isCreateModalOpen: true,
-        name: '',
-        selectedManagerIds: [],
-        description: '',
-        errors: {},
-      };
+      return { ...createWorkUnitsState(state.selectedId), dialog: 'create' };
     case 'openEdit':
       return {
         ...state,
-        editingUnit: action.unit,
-        isEditModalOpen: true,
+        dialog: 'edit',
         name: action.unit.name,
         description: action.unit.description || '',
         errors: {},
@@ -293,26 +268,15 @@ const workUnitsReducer = (state: WorkUnitsState, action: WorkUnitsAction): WorkU
     case 'openManagerAssignments':
       return {
         ...state,
-        targetUnit: action.unit,
-        selectedManagerIds: action.unit.managers?.map((manager) => manager.id) ?? [],
-        isManagerAssignmentModalOpen: true,
+        selectedManagerIds: action.unit.managers.map((manager) => manager.id),
+        dialog: 'managers',
       };
     case 'openAssignments':
-      return { ...state, targetUnit: action.unit, isAssignmentModalOpen: true };
+      return { ...state, dialog: 'members' };
     case 'confirmDelete':
-      return { ...state, targetUnit: action.unit, isDeleteConfirmOpen: true };
-    case 'closeCreate':
-      return { ...state, isCreateModalOpen: false };
-    case 'closeEdit':
-      return { ...state, isEditModalOpen: false, editingUnit: null };
-    case 'closeManagerAssignments':
-      return { ...state, isManagerAssignmentModalOpen: false, targetUnit: null };
-    case 'closeAssignments':
-      return { ...state, isAssignmentModalOpen: false, targetUnit: null };
-    case 'closeDeleteConfirm':
-      return { ...state, isDeleteConfirmOpen: false };
-    case 'deleteSuccess':
-      return { ...state, isDeleteConfirmOpen: false, targetUnit: null };
+      return { ...state, dialog: 'delete' };
+    case 'close':
+      return { ...state, dialog: null };
     case 'setName':
       return { ...state, name: action.name };
     case 'setSelectedManagerIds':
@@ -330,179 +294,71 @@ const workUnitsReducer = (state: WorkUnitsState, action: WorkUnitsAction): WorkU
   }
 };
 
-const WorkUnitCard: React.FC<{
-  unit: WorkUnit;
-  canUpdate: boolean;
-  canDelete: boolean;
-  onEdit: (unit: WorkUnit) => void;
-  onDelete: (unit: WorkUnit) => void;
-  onManageManagers: (unit: WorkUnit) => void;
-  onManageMembers: (unit: WorkUnit) => void;
-}> = ({ unit, canUpdate, canDelete, onEdit, onDelete, onManageManagers, onManageMembers }) => {
-  const { t } = useTranslation(['hr', 'common']);
-  const memberCount = unit.userCount ?? unit.members?.length ?? 0;
-
+function AssignmentRow({
+  unitName,
+  label,
+  icon: Icon,
+  people,
+  fallback,
+  action,
+  onManage,
+}: {
+  unitName: string;
+  label: string;
+  icon: LucideIcon;
+  people?: WorkUnit['members'];
+  fallback: string;
+  action: string;
+  onManage?: () => void;
+}) {
   return (
-    <Card className="gap-0 overflow-hidden py-0 transition-[border-color,box-shadow] hover:border-primary/30 hover:shadow-md">
-      <CardHeader className="border-b border-border bg-muted/20 px-4 py-3">
-        <div className="flex min-w-0 items-start gap-2.5">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-md border border-primary/15 bg-primary/10 text-primary">
-            <Building2 className="size-4" aria-hidden="true" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <CardTitle className="min-w-0 text-base leading-snug">
-                <h3 className="break-words">{unit.name}</h3>
-              </CardTitle>
-              <Badge
-                variant="outline"
-                className="h-5 px-1.5 font-normal text-[10px] text-muted-foreground"
-              >
-                {t('hr:competenceCenters.memberCount', { count: memberCount })}
-              </Badge>
-            </div>
-            {unit.description && (
-              <CardDescription className="mt-0.5 line-clamp-1 text-xs leading-snug">
-                {unit.description}
-              </CardDescription>
-            )}
-          </div>
-        </div>
-
-        {(canUpdate || canDelete) && (
-          <CardAction className="flex items-center gap-0.5">
-            {canUpdate && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={() => onEdit(unit)}
-                    aria-label={`${t('common:buttons.edit')}: ${unit.name}`}
-                  >
-                    <Pencil aria-hidden="true" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{t('common:buttons.edit')}</TooltipContent>
-              </Tooltip>
-            )}
-            {canDelete && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={() => onDelete(unit)}
-                    aria-label={`${t('common:buttons.delete')}: ${unit.name}`}
-                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                  >
-                    <Trash2 aria-hidden="true" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{t('common:buttons.delete')}</TooltipContent>
-              </Tooltip>
-            )}
-          </CardAction>
+    <section aria-label={`${label}: ${unitName}`} className="flex items-stretch border-t text-sm">
+      <h3 className="flex w-44 shrink-0 items-center gap-2 border-r bg-muted/30 px-4 py-3 font-medium whitespace-nowrap">
+        <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+        {label}
+      </h3>
+      <div className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3">
+        {people?.length ? (
+          <>
+            <MemberAvatarGroup members={people} className="shrink-0" />
+            <span className="truncate" aria-hidden="true">
+              {people.map((person) => person.name).join(', ')}
+            </span>
+          </>
+        ) : (
+          <span className="truncate text-muted-foreground">{fallback}</span>
         )}
-      </CardHeader>
-
-      <CardContent className="grid flex-1 p-0 sm:grid-cols-2">
-        <section
-          aria-label={`${t('hr:competenceCenters.managers')}: ${unit.name}`}
-          className="flex flex-col gap-2.5 px-4 py-3 sm:border-r sm:border-border"
-        >
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <UserRoundCog className="size-4" aria-hidden="true" />
-            <h4 className="font-medium text-xs uppercase tracking-wide">
-              {t('hr:competenceCenters.managers')}
-            </h4>
-          </div>
-          <div className="flex min-h-7 flex-wrap items-center gap-1.5">
-            {unit.managers.length > 0 ? (
-              <MemberAvatarGroup members={unit.managers} />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {t('hr:competenceCenters.noManagersAssigned')}
-              </p>
-            )}
-          </div>
-          {canUpdate && (
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              className="mt-auto h-7 w-full"
-              onClick={() => onManageManagers(unit)}
-              aria-label={`${t('hr:competenceCenters.manageManagers')}: ${unit.name}`}
-            >
-              <UserRoundCog aria-hidden="true" />
-              {t('hr:competenceCenters.manageManagers')}
-            </Button>
-          )}
-        </section>
-
-        <section
-          aria-label={`${t('hr:competenceCenters.members')}: ${unit.name}`}
-          className="flex flex-col gap-2.5 border-t border-border px-4 py-3 sm:border-t-0"
-        >
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <UsersRound className="size-4" aria-hidden="true" />
-            <h4 className="font-medium text-xs uppercase tracking-wide">
-              {t('hr:competenceCenters.members')}
-            </h4>
-          </div>
-          <div className="flex min-h-7 items-center">
-            {unit.members?.length ? (
-              <MemberAvatarGroup members={unit.members} />
-            ) : memberCount > 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {t('hr:competenceCenters.memberCount', { count: memberCount })}
-              </p>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {t('hr:competenceCenters.noMembersAssigned')}
-              </p>
-            )}
-          </div>
-          {canUpdate && (
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              className="mt-auto h-7 w-full"
-              onClick={() => onManageMembers(unit)}
-              aria-label={`${t('hr:competenceCenters.manageMembers')}: ${unit.name}`}
-            >
-              <UsersRound aria-hidden="true" />
-              {t('hr:competenceCenters.manageMembers')}
-            </Button>
-          )}
-        </section>
-      </CardContent>
-    </Card>
+        {onManage && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="ml-auto min-w-36"
+            onClick={onManage}
+            aria-label={`${action}: ${unitName}`}
+          >
+            {action}
+          </Button>
+        )}
+      </div>
+    </section>
   );
-};
+}
 
-const WorkUnitsEmptyState: React.FC<{ canCreate: boolean; onCreate: () => void }> = ({
-  canCreate,
-  onCreate,
-}) => {
+function WorkUnitsEmptyState({ canCreate }: { canCreate: boolean }) {
   const { t } = useTranslation('hr');
-
   return (
-    <Empty className="col-span-full min-h-72 border border-border bg-card">
+    <Empty className="min-h-72 border border-border">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <Building2 aria-hidden="true" />
         </EmptyMedia>
         <EmptyTitle>
-          <h3>
+          <h2>
             {canCreate
               ? t('competenceCenters.noCompetenceCentersCreated')
               : t('competenceCenters.noCompetenceCentersAssigned')}
-          </h3>
+          </h2>
         </EmptyTitle>
         <EmptyDescription>
           {canCreate
@@ -510,90 +366,9 @@ const WorkUnitsEmptyState: React.FC<{ canCreate: boolean; onCreate: () => void }
             : t('competenceCenters.noCompetenceCentersAssignedDescription')}
         </EmptyDescription>
       </EmptyHeader>
-      {canCreate && (
-        <EmptyContent>
-          <Button type="button" onClick={onCreate}>
-            <Plus aria-hidden="true" />
-            {t('competenceCenters.newCompetenceCenter')}
-          </Button>
-        </EmptyContent>
-      )}
     </Empty>
   );
-};
-
-const WorkUnitsHeader: React.FC<{
-  workUnitCount: number;
-  canCreate: boolean;
-  onCreate: () => void;
-}> = ({ workUnitCount, canCreate, onCreate }) => {
-  const { t } = useTranslation(['hr', 'common']);
-
-  return (
-    <PageHeader
-      title={
-        <span className="inline-flex items-center gap-2">
-          {t('hr:competenceCenters.title')}
-          {workUnitCount > 0 && (
-            <Badge
-              variant="secondary"
-              className="tabular-nums"
-              aria-label={`${workUnitCount} ${t('hr:competenceCenters.title')}`}
-            >
-              {workUnitCount}
-            </Badge>
-          )}
-        </span>
-      }
-      primaryAction={
-        canCreate && (
-          <HeaderAddButton onClick={onCreate}>
-            {t('hr:competenceCenters.newCompetenceCenter')}
-          </HeaderAddButton>
-        )
-      }
-    />
-  );
-};
-
-const WorkUnitsGrid: React.FC<{
-  workUnits: WorkUnit[];
-  canCreate: boolean;
-  canUpdate: boolean;
-  canDelete: boolean;
-  onCreate: () => void;
-  onEdit: (unit: WorkUnit) => void;
-  onDelete: (unit: WorkUnit) => void;
-  onManageManagers: (unit: WorkUnit) => void;
-  onManageMembers: (unit: WorkUnit) => void;
-}> = ({
-  workUnits,
-  canCreate,
-  canUpdate,
-  canDelete,
-  onCreate,
-  onEdit,
-  onDelete,
-  onManageManagers,
-  onManageMembers,
-}) => (
-  <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
-    {workUnits.map((unit) => (
-      <WorkUnitCard
-        key={unit.id}
-        unit={unit}
-        canUpdate={canUpdate}
-        canDelete={canDelete}
-        onEdit={onEdit}
-        onDelete={onDelete}
-        onManageManagers={onManageManagers}
-        onManageMembers={onManageMembers}
-      />
-    ))}
-
-    {workUnits.length === 0 && <WorkUnitsEmptyState canCreate={canCreate} onCreate={onCreate} />}
-  </div>
-);
+}
 
 const WorkUnitManagerAssignmentModal: React.FC<{
   isOpen: boolean;
@@ -715,15 +490,11 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
   refreshWorkUnits,
 }) => {
   const { t } = useTranslation(['hr', 'common', 'form']);
-  const [state, dispatch] = useReducer(workUnitsReducer, undefined, createWorkUnitsState);
+  const currentUserId = useCurrentUserId();
+  const [state, dispatch] = useReducer(workUnitsReducer, workUnits[0]?.id, createWorkUnitsState);
   const {
-    isCreateModalOpen,
-    isEditModalOpen,
-    isManagerAssignmentModalOpen,
-    isAssignmentModalOpen,
-    isDeleteConfirmOpen,
-    editingUnit,
-    targetUnit,
+    selectedId,
+    dialog,
     name,
     selectedManagerIds,
     description,
@@ -732,12 +503,23 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
     isDeleting,
   } = state;
 
-  const openCreateModal = () => {
-    dispatch({ type: 'openCreate' });
-  };
+  const unit = workUnits.find((item) => item.id === selectedId) ?? workUnits[0];
+  // An external refresh can remove the open center. Never move a pending dialog to its replacement.
+  if (dialog !== 'create' && selectedId !== unit?.id) {
+    dispatch({ type: 'select', id: unit?.id });
+  }
+  const memberCount = unit?.userCount ?? unit?.members?.length ?? 0;
+  const canCreate = hasScopedActionPermission(permissions, 'hr.work_units', 'create');
+  const managesUnit = unit?.managers.some((manager) => manager.id === currentUserId) ?? false;
+  const canChange = (action: 'update' | 'delete') =>
+    hasPermission(permissions, `hr.work_units_all.${action}`) ||
+    (managesUnit && hasPermission(permissions, `hr.work_units.${action}`));
+  const canUpdate = canChange('update');
+  const canDelete = canChange('delete');
+  const canAssign = canUpdate && hasPermission(permissions, 'hr.work_units.assign');
 
-  const openEditModal = (unit: WorkUnit) => {
-    dispatch({ type: 'openEdit', unit });
+  const closeDialog = () => {
+    if (!isSubmitting && !isDeleting) dispatch({ type: 'close' });
   };
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -756,8 +538,8 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
 
     dispatch({ type: 'setSubmitting', isSubmitting: true });
     try {
-      await onAddWorkUnit({ name, managerIds: selectedManagerIds, description });
-      dispatch({ type: 'closeCreate' });
+      const id = await onAddWorkUnit({ name, managerIds: selectedManagerIds, description });
+      dispatch({ type: 'select', id: id || selectedId });
     } finally {
       dispatch({ type: 'setSubmitting', isSubmitting: false });
     }
@@ -775,48 +557,36 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
       return;
     }
 
-    if (!editingUnit || !name) return;
+    if (!unit || !name) return;
     dispatch({ type: 'setSubmitting', isSubmitting: true });
     try {
-      await onUpdateWorkUnit(editingUnit.id, { name, description });
-      dispatch({ type: 'closeEdit' });
+      await onUpdateWorkUnit(unit.id, { name, description });
+      dispatch({ type: 'close' });
     } finally {
       dispatch({ type: 'setSubmitting', isSubmitting: false });
     }
   };
 
-  const confirmDelete = (unit: WorkUnit) => {
-    dispatch({ type: 'confirmDelete', unit });
-  };
-
   const handleDelete = async () => {
-    if (!targetUnit) return;
+    if (!unit) return;
     if (isDeleting) return;
     dispatch({ type: 'setDeleting', isDeleting: true });
     try {
-      await onDeleteWorkUnit(targetUnit.id);
-      dispatch({ type: 'deleteSuccess' });
+      await onDeleteWorkUnit(unit.id);
+      dispatch({ type: 'close' });
     } finally {
       dispatch({ type: 'setDeleting', isDeleting: false });
     }
   };
 
-  const openAssignments = (unit: WorkUnit) => {
-    dispatch({ type: 'openAssignments', unit });
-  };
-
-  const openManagerAssignments = (unit: WorkUnit) => {
-    dispatch({ type: 'openManagerAssignments', unit });
-  };
-
   const handleManagerUpdate = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!targetUnit || isSubmitting) return;
+    if (!unit || isSubmitting) return;
 
     dispatch({ type: 'setSubmitting', isSubmitting: true });
     try {
-      await onUpdateWorkUnit(targetUnit.id, { managerIds: selectedManagerIds });
-      dispatch({ type: 'closeManagerAssignments' });
+      await onUpdateWorkUnit(unit.id, { managerIds: selectedManagerIds });
+      dispatch({ type: 'close' });
     } catch (error) {
       console.error('Failed to update competence center managers', error);
       toastError(t('hr:competenceCenters.failedToSaveManagers'));
@@ -826,79 +596,143 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
   };
 
   const loadAssignedUnitUserIds = (signal?: AbortSignal) => {
-    if (!targetUnit) return Promise.resolve([]);
-    return workUnitsApi.getUsers(targetUnit.id, signal);
+    if (!unit) return Promise.resolve([]);
+    return workUnitsApi.getUsers(unit.id, signal);
   };
 
   const saveAssignedUnitUserIds = async (userIds: string[]) => {
-    if (!targetUnit) return;
-    await workUnitsApi.updateUsers(targetUnit.id, userIds);
+    if (!unit) return;
+    await workUnitsApi.updateUsers(unit.id, userIds);
     await refreshWorkUnits();
   };
 
-  const requestCloseCreateModal = () => {
-    if (isSubmitting) return;
-    dispatch({ type: 'closeCreate' });
-  };
-
-  const requestCloseEditModal = () => {
-    if (isSubmitting) return;
-    dispatch({ type: 'closeEdit' });
-  };
-
-  const requestCloseManagerAssignments = () => {
-    if (isSubmitting) return;
-    dispatch({ type: 'closeManagerAssignments' });
-  };
-
-  const closeAssignments = () => {
-    dispatch({ type: 'closeAssignments' });
-  };
-
-  const requestCloseDeleteConfirm = () => {
-    if (isDeleting) return;
-    dispatch({ type: 'closeDeleteConfirm' });
-  };
-
   const managerOptions = useMemo(() => {
+    if (dialog !== 'create' && dialog !== 'managers') return EMPTY_MANAGER_OPTIONS;
     const options = users.map((user) => ({ id: user.id, name: user.name }));
+    if (dialog === 'create' || !unit) return options;
     const knownManagerIds = new Set(options.map((option) => option.id));
-    const assignedManagers = isManagerAssignmentModalOpen ? (targetUnit?.managers ?? []) : [];
-    for (const manager of assignedManagers) {
+    for (const manager of unit.managers) {
       if (knownManagerIds.has(manager.id)) continue;
       knownManagerIds.add(manager.id);
       options.push(manager);
     }
     return options;
-  }, [isManagerAssignmentModalOpen, targetUnit, users]);
-
-  const canCreateWorkUnits = hasScopedActionPermission(permissions, 'hr.work_units', 'create');
-  const canUpdateWorkUnits = hasScopedActionPermission(permissions, 'hr.work_units', 'update');
-  const canDeleteWorkUnits = hasScopedActionPermission(permissions, 'hr.work_units', 'delete');
+  }, [dialog, unit, users]);
 
   return (
-    <div className="space-y-6">
-      <WorkUnitsHeader
-        workUnitCount={workUnits.length}
-        canCreate={canCreateWorkUnits}
-        onCreate={openCreateModal}
+    <div className="min-w-0 space-y-4">
+      <PageHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            {t('hr:competenceCenters.title')}
+            {workUnits.length > 0 && (
+              <Badge
+                variant="secondary"
+                className="tabular-nums"
+                aria-label={`${workUnits.length} ${t('hr:competenceCenters.title')}`}
+              >
+                {workUnits.length}
+              </Badge>
+            )}
+          </span>
+        }
       />
-
-      <WorkUnitsGrid
-        workUnits={workUnits}
-        canCreate={canCreateWorkUnits}
-        canUpdate={canUpdateWorkUnits}
-        canDelete={canDeleteWorkUnits}
-        onCreate={openCreateModal}
-        onEdit={openEditModal}
-        onDelete={confirmDelete}
-        onManageManagers={openManagerAssignments}
-        onManageMembers={openAssignments}
-      />
-
+      {(unit || canCreate) && (
+        <div className="flex items-center justify-between gap-3">
+          {unit && (
+            <Select value={unit.id} onValueChange={(id) => dispatch({ type: 'select', id })}>
+              <SelectTrigger
+                className="h-10 min-w-0 flex-1 sm:max-w-xs"
+                aria-label={t('hr:competenceCenters.select')}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {workUnits.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    <span className="max-w-md truncate" title={item.name}>
+                      {item.name}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {(canCreate || canUpdate || canDelete) && (
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              {unit && canUpdate && (
+                <Button
+                  variant="outline"
+                  aria-label={`${t('common:buttons.edit')}: ${unit.name}`}
+                  onClick={() => dispatch({ type: 'openEdit', unit })}
+                >
+                  <Pencil /> {t('common:buttons.edit')}
+                </Button>
+              )}
+              {unit && canDelete && (
+                <Button
+                  variant="outline"
+                  aria-label={`${t('common:buttons.delete')}: ${unit.name}`}
+                  onClick={() => dispatch({ type: 'confirmDelete' })}
+                >
+                  <Trash2 /> {t('common:buttons.delete')}
+                </Button>
+              )}
+              {canCreate && (
+                <HeaderAddButton onClick={() => dispatch({ type: 'openCreate' })}>
+                  {t('hr:competenceCenters.newCompetenceCenter')}
+                </HeaderAddButton>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {unit ? (
+        <div className="overflow-hidden rounded-xl border bg-card text-card-foreground">
+          <div className="space-y-1 p-4">
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="truncate text-base font-semibold" title={unit.name}>
+                {unit.name}
+              </h2>
+              <Badge variant="secondary">
+                {t('hr:competenceCenters.memberCount', { count: memberCount })}
+              </Badge>
+            </div>
+            {unit.description && (
+              <p className="text-sm wrap-anywhere text-muted-foreground">{unit.description}</p>
+            )}
+          </div>
+          <AssignmentRow
+            unitName={unit.name}
+            label={t('hr:competenceCenters.managers')}
+            icon={UserRoundCog}
+            people={unit.managers}
+            fallback={t('hr:competenceCenters.noManagersAssigned')}
+            action={t('hr:competenceCenters.manageManagers')}
+            onManage={
+              canUpdate ? () => dispatch({ type: 'openManagerAssignments', unit }) : undefined
+            }
+          />
+          <AssignmentRow
+            unitName={unit.name}
+            label={t('hr:competenceCenters.members')}
+            icon={UsersRound}
+            people={unit.members}
+            fallback={
+              memberCount
+                ? t('hr:competenceCenters.memberCount', { count: memberCount })
+                : t('hr:competenceCenters.noMembersAssigned')
+            }
+            action={t('hr:competenceCenters.manageMembers')}
+            onManage={canAssign ? () => dispatch({ type: 'openAssignments' }) : undefined}
+          />
+        </div>
+      ) : (
+        <WorkUnitsEmptyState canCreate={canCreate} />
+      )}
       <WorkUnitFormModal
-        isOpen={isCreateModalOpen}
-        onClose={requestCloseCreateModal}
+        isOpen={dialog === 'create' && canCreate}
+        onClose={closeDialog}
         onSubmit={handleCreate}
         title={t('hr:competenceCenters.newCompetenceCenter')}
         descriptionText={t('hr:competenceCenters.createDescription')}
@@ -928,8 +762,8 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
       />
 
       <WorkUnitFormModal
-        isOpen={isEditModalOpen}
-        onClose={requestCloseEditModal}
+        isOpen={dialog === 'edit' && !!unit && canUpdate}
+        onClose={closeDialog}
         onSubmit={handleUpdate}
         title={t('hr:competenceCenters.editCompetenceCenter')}
         descriptionText={t('hr:competenceCenters.editDescription')}
@@ -950,40 +784,39 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
       />
 
       <WorkUnitManagerAssignmentModal
-        isOpen={isManagerAssignmentModalOpen && !!targetUnit}
-        unit={targetUnit}
+        isOpen={dialog === 'managers' && !!unit && canUpdate}
+        unit={unit ?? null}
         managerOptions={managerOptions}
         selectedManagerIds={selectedManagerIds}
         isSubmitting={isSubmitting}
-        onClose={requestCloseManagerAssignments}
+        onClose={closeDialog}
         onSubmit={handleManagerUpdate}
         onSelectedManagerIdsChange={(managerIds) =>
           dispatch({ type: 'setSelectedManagerIds', selectedManagerIds: managerIds })
         }
       />
 
-      {/* Assignment Modal */}
       <UserAssignmentModal
-        isOpen={isAssignmentModalOpen && !!targetUnit}
-        onClose={closeAssignments}
+        isOpen={dialog === 'members' && !!unit && canAssign}
+        onClose={closeDialog}
         users={users}
         loadAssignedUserIds={loadAssignedUnitUserIds}
         saveAssignedUserIds={saveAssignedUnitUserIds}
         entityLabel={t('hr:competenceCenters.title')}
-        entityName={targetUnit?.name || ''}
+        entityName={unit?.name || ''}
         title={t('hr:competenceCenters.manageMembers')}
-        description={t('hr:competenceCenters.addRemoveUsers', { name: targetUnit?.name })}
+        description={t('hr:competenceCenters.addRemoveUsers', { name: unit?.name })}
         loadErrorMessage={t('hr:competenceCenters.failedToLoadUnitUsers')}
         saveErrorMessage={t('hr:competenceCenters.failedToSaveAssignments')}
         saveButtonLabel={t('hr:competenceCenters.saveAssignments')}
-        disabled={!canUpdateWorkUnits}
+        disabled={!canAssign}
       />
 
       <WorkUnitDeleteConfirmModal
-        isOpen={isDeleteConfirmOpen && !!targetUnit}
-        unit={targetUnit}
+        isOpen={dialog === 'delete' && !!unit && canDelete}
+        unit={unit ?? null}
         isDeleting={isDeleting}
-        onClose={requestCloseDeleteConfirm}
+        onClose={closeDialog}
         onDelete={handleDelete}
       />
     </div>
