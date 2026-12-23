@@ -2056,6 +2056,24 @@ const InternalListingProductsTable: React.FC<{ controller: InternalListingContro
 
 const getInternalListingProductColumns = (controller: InternalListingController) => [
   {
+    header: controller.t('common:labels.name'),
+    accessorKey: 'name' as const,
+    filterParents: ['type', 'category', 'subcategory'],
+    className: 'px-6 py-5 font-bold text-zinc-800 min-w-[200px]',
+    cell: ({ row: product }: { row: Product }) => (
+      <div className="font-bold text-zinc-800">{product.name}</div>
+    ),
+  },
+  {
+    header: controller.t('crm:internalListing.productCode'),
+    accessorKey: 'productCode' as const,
+    filterParents: ['type', 'category', 'subcategory'],
+    cell: ({ row: product }: { row: Product }) => (
+      <span className="font-bold text-zinc-700">{product.productCode || '-'}</span>
+    ),
+  },
+  optionalTextColumn<Product>(controller.t('common:labels.description'), 'description'),
+  {
     header: controller.t('crm:internalListing.type'),
     accessorKey: 'type' as const,
     cell: ({ row: product }: { row: Product }) => (
@@ -2090,35 +2108,6 @@ const getInternalListingProductColumns = (controller: InternalListingController)
     ),
   },
   {
-    header: controller.t('crm:internalListing.productCode'),
-    accessorKey: 'productCode' as const,
-    filterParents: ['type', 'category', 'subcategory'],
-    cell: ({ row: product }: { row: Product }) => (
-      <span className="font-bold text-zinc-700">{product.productCode || '-'}</span>
-    ),
-  },
-  {
-    header: controller.t('crm:internalListing.insertDate'),
-    id: 'createdAt',
-    accessorFn: (row: Product) => row.createdAt ?? 0,
-    cell: ({ value }: { value: unknown }) => (
-      <span className="text-xs text-slate-500 whitespace-nowrap">
-        {formatInsertDate(value as number | null, controller.i18n.language)}
-      </span>
-    ),
-    filterFormat: (value: unknown) =>
-      formatInsertDate(value as number | null, controller.i18n.language),
-  },
-  {
-    header: controller.t('common:labels.name'),
-    accessorKey: 'name' as const,
-    filterParents: ['type', 'category', 'subcategory'],
-    className: 'px-6 py-5 font-bold text-zinc-800 min-w-[200px]',
-    cell: ({ row: product }: { row: Product }) => (
-      <div className="font-bold text-zinc-800">{product.name}</div>
-    ),
-  },
-  {
     header: controller.t('crm:internalListing.cost'),
     align: 'right' as const,
     className: 'px-6 py-5 whitespace-nowrap text-right',
@@ -2131,6 +2120,12 @@ const getInternalListingProductColumns = (controller: InternalListingController)
         value={product.costo}
       />
     ),
+  },
+  {
+    header: controller.t('crm:internalListing.unitOfMeasure'),
+    id: 'costUnit',
+    accessorFn: (row: Product) => getInternalListingUnitLabel(controller, row),
+    defaultHidden: true,
   },
   {
     header: controller.t('crm:internalListing.mol'),
@@ -2169,12 +2164,17 @@ const getInternalListingProductColumns = (controller: InternalListingController)
       </span>
     ),
   },
-  optionalTextColumn<Product>(controller.t('common:labels.description'), 'description'),
   {
-    header: controller.t('crm:internalListing.unitOfMeasure'),
-    id: 'costUnit',
-    accessorFn: (row: Product) => getInternalListingUnitLabel(controller, row),
-    defaultHidden: true,
+    header: controller.t('crm:internalListing.insertDate'),
+    id: 'createdAt',
+    accessorFn: (row: Product) => row.createdAt ?? 0,
+    cell: ({ value }: { value: unknown }) => (
+      <span className="text-xs text-slate-500 whitespace-nowrap">
+        {formatInsertDate(value as number | null, controller.i18n.language)}
+      </span>
+    ),
+    filterFormat: (value: unknown) =>
+      formatInsertDate(value as number | null, controller.i18n.language),
   },
   {
     header: controller.t('common:labels.status'),
