@@ -494,6 +494,7 @@ export type ExistingQuoteItemSnapshot = ProductCostSnapshot & {
   // The stored quantity — the supplier-item sync diffs the incoming line against it to tell a
   // genuine client edit from a stale-snapshot re-save (issue #779).
   quantity: number;
+  unitPrice?: number;
   productCost: number;
   productMolPercentage: number | null;
   supplierQuoteId: string | null;
@@ -530,6 +531,8 @@ const findItemSnapshots = async (
       unitType: quoteItems.unitType,
       pricingSemanticsVersion: quoteItems.pricingSemanticsVersion,
       productCostUnit: quoteItems.productCostUnit,
+      unitPrice: quoteItems.unitPrice,
+      saleBasis: quoteItems.saleBasis,
       unitCostOverride: quoteItems.unitCostOverride,
     })
     .from(quoteItems)
@@ -540,6 +543,7 @@ const findItemSnapshots = async (
     candidateId: row.candidateId,
     productId: row.productId,
     quantity: parseDbNumber(row.quantity, 0),
+    unitPrice: parseDbNumber(row.unitPrice, 0),
     productCost: parseDbNumber(row.productCost, 0),
     ...readProductCostSnapshot(row),
     productMolPercentage: parseNullableDbNumber(row.productMolPercentage),
@@ -823,6 +827,7 @@ export const insertItems = async (
           productCost: numericForDb(item.productCost),
           productCostUnit: item.productCostUnit,
           unitCostOverride: numericForDb(item.unitCostOverride),
+          saleBasis: item.saleBasis,
           productMolPercentage: numericForDb(item.productMolPercentage),
           discount: numericForDb(item.discount),
           note: item.note,

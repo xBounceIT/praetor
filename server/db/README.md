@@ -5,6 +5,22 @@ The same path supports installations that already applied asset type scoping and
 classifications. Keep a verified backup of the database, uploads and secrets together.
 Never clear the ledger. An unrelated migration history is rejected.
 
+## Customer sale basis (0013)
+
+Back up the database, uploads and secrets with the matching image. Drain writers
+and long transactions. Startup appends a nullable JSONB column to each of the
+three customer line tables under short exclusive locks. There is no backfill.
+Existing revisions and prices stay intact. The optional `saleBasis` records either
+the target MOL or the exact negotiated sale price in the original rate unit.
+Retain line IDs and this field in API edits. A unit-only change reprices the line,
+while an explicit new price can replace the prior basis.
+
+Verify readiness and the appended ledger entry before resuming writes. Deploy
+the matching editor and refresh open tabs. Test both directions after reopening,
+including a manual rate and a package. Before writes resume, restore the verified
+backup together with its previous image if rollback is necessary. After writes
+resume, roll forward to preserve newly negotiated rates.
+
 ## Hourly and daily catalog costs (0012)
 
 Verify a backup of the database, uploads and secrets with the matching image. Drain
@@ -17,7 +33,7 @@ the existing version 1 or 2 pricing contract, including in archived JSON snapsho
 Wait for readiness before routing traffic. Deploy the matching UI and refresh open
 tabs together. Older editors cannot display conversions. API clients should retain
 line IDs and submit the original base cost, with a separate optional unit override.
-Check both directions and the unchanged sale price after reopening a document.
+Check both directions and the restored original rates after reopening a document.
 Before writes resume, restore the verified backup with the previous image if rollback
 is necessary. The previous runner rejects the new ledger. After writes resume,
 roll forward to preserve new daily rates and subsequent changes.

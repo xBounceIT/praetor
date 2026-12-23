@@ -564,6 +564,7 @@ export const insertItems = async (
           productCost: numericForDb(item.productCost),
           productCostUnit: item.productCostUnit,
           unitCostOverride: numericForDb(item.unitCostOverride),
+          saleBasis: item.saleBasis,
           productMolPercentage: numericForDb(item.productMolPercentage),
           discount: numericForDb(item.discount),
           note: item.note,

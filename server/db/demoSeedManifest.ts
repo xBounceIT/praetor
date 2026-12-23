@@ -34,6 +34,8 @@ type DemoEmployeeType = 'app_user' | 'internal' | 'external';
 export const DEMO_FIRST_LOGIN_AT = null;
 // The refreshable demo dataset exercises the current pricing contract; historical compatibility
 // is covered by dedicated fixtures and migrations rather than by its ordinary document rows.
+// These fixtures have no catalog time snapshot or corresponding sale basis.
+export const DEMO_UNPRICED_BASIS_TABLES = ['quote_items', 'customer_offer_items', 'sale_items'];
 export const DEMO_PRICING_SEMANTICS_VERSION = 2 as const;
 
 type DemoUser = {

@@ -1560,6 +1560,7 @@ const useClientQuotesController = ({
         newItems[index].supplierQuoteItemId = selectedQuoteItem.id;
         newItems[index].supplierQuoteSupplierName = selectedQuote.supplierName;
         newItems[index].productCostUnit = null;
+        newItems[index].saleBasis = undefined;
         newItems[index].unitCostOverride = null;
         newItems[index].unitType = selectedQuoteItem.unitType || 'hours';
         if (product) {

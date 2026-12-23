@@ -28,7 +28,7 @@ const baseItem = (overrides: Partial<PricingItem> = {}): PricingItem => ({
 type CatalogState = { items: PricingItem[] };
 describe('catalog cost conversions', () => {
   const change = (unit: 'hours' | 'days' | 'unit') => makeUnitTypeUpdater<CatalogState>(0, unit);
-  test('always converts the hourly catalog snapshot, keeping custom revenue and duration intact', () => {
+  test('converts the exact negotiated rate, restoring custom revenue and duration', () => {
     let state: CatalogState = {
       items: [
         baseItem({
@@ -45,8 +45,8 @@ describe('catalog cost conversions', () => {
       state = structuredClone(change('days')(state));
       expect(getItemPricingContext(state.items[0])).toMatchObject({
         unitCost: 201.04,
-        netRevenue: 7000,
-        molPercentage: 82.77,
+        netRevenue: 56000,
+        molPercentage: 97.85,
         durationMultiplier: 1,
       });
       state = structuredClone(change('hours')(state));
@@ -61,6 +61,54 @@ describe('catalog cost conversions', () => {
         unitPrice: 7000 / 6,
       });
     }
+  });
+
+  test('keeps target MOL on rounded costs, but never reconstructs negotiated prices from rounded MOL', () => {
+    let state: CatalogState = {
+      items: [
+        baseItem({
+          unitType: 'days',
+          productCostUnit: 'days',
+          productCost: 8.04,
+          quantity: 6,
+          discount: 10,
+        }),
+      ],
+    };
+    state = makeMolUpdater<CatalogState>(0, '99')(state);
+    expect(state.items[0].unitPrice).toBe(804);
+    state = change('hours')(state);
+    expect(state.items[0].unitPrice).toBe(101);
+    expect(getItemPricingContext(state.items[0])).toMatchObject({
+      unitCost: 1.01,
+      molPercentage: 99,
+    });
+    expect(roundCurrency(getItemPricingContext(state.items[0]).netRevenue)).toBe(545.4);
+    state = makeUnitPriceUpdater<CatalogState>(0, '0,75')(state);
+    state = change('days')(state);
+    expect(state.items[0].unitPrice).toBe(6);
+    expect(getItemPricingContext(state.items[0]).lineMargin).toBeLessThan(0);
+    expect(change('hours')(state).items[0].unitPrice).toBe(0.75);
+  });
+
+  test('uses the original implied hourly rate only on historical version 1 rows', () => {
+    const item = baseItem({
+      pricingSemanticsVersion: 1,
+      productCost: 40,
+      unitPrice: 50,
+      productMolPercentage: 20,
+    });
+    const day = change('days')({ items: [item] });
+    expect(day.items[0].unitPrice).toBe(400);
+    expect(getItemPricingContext(day.items[0])).toMatchObject({
+      unitCost: 320,
+      molPercentage: 20,
+      lineMargin: 80,
+    });
+    expect(change('hours')(day).items[0].unitPrice).toBe(50);
+    expect(
+      change('days')({ items: [{ ...item, pricingSemanticsVersion: 2 }] }).items[0].unitPrice,
+    ).toBe(50);
   });
 
   test('uses the rounded hourly cost before quantity, discarding manual costs on the next unit change', () => {

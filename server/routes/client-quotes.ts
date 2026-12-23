@@ -163,7 +163,8 @@ const indexExistingQuoteItems = (
       productId: snapshot.productId,
       productName: '',
       quantity: snapshot.quantity,
-      unitPrice: 0,
+      unitPrice: snapshot.unitPrice ?? 0,
+      saleBasis: snapshot.saleBasis,
       discount: 0,
       // These placeholders only support the cost/MOL retained-line comparison; duration and
       // the remaining commercial fields always come from the submitted candidate line.
@@ -343,6 +344,7 @@ const normalizeQuoteItems = (
       copiedFromItemId: normalizeNullableString(item.copiedFromItemId) ?? undefined,
       productId: productIdValue,
       packageGroup: item.packageGroup as PackageGroup | undefined | null,
+      saleBasis: item.saleBasis as ProductCostSnapshot['saleBasis'],
       unitCostOverride: item.unitCostOverride as number | null | undefined,
       productName: productNameResult.value,
       supplierQuoteItemId: itemSupplierQuoteItemId,
@@ -797,9 +799,7 @@ const quoteItemBodySchema = {
         'Display unit only: the displayed number multiplies pricing; na applies a neutral x1.',
     },
   },
-  // unitType is required as the quantity label; changing it never reprices the line.
-  // and is stored on every line, so the API must not silently default the unit. Mirrors invoices'
-  // required unitOfMeasure.
+  // A time-based rate depends on this unit. Never silently default it on input.
   required: ['productId', 'productName', 'quantity', 'unitPrice', 'unitType'],
 } as const;
 
@@ -877,6 +877,7 @@ const buildItemsForInsert = (items: ResolvedQuoteItem[]): clientQuotesRepo.NewCl
     quantity: item.quantity,
     unitPrice: item.unitPrice,
     productCostUnit: item.productCostUnit,
+    saleBasis: item.saleBasis,
     unitCostOverride: item.unitCostOverride,
     productCost: item.productCost ?? 0,
     productMolPercentage: item.productMolPercentage ?? null,
@@ -924,6 +925,7 @@ const buildOfferItemsFromQuoteItems = (
     quantity: item.quantity,
     unitPrice: item.unitPrice,
     productCostUnit: item.productCostUnit,
+    saleBasis: item.saleBasis,
     unitCostOverride: item.unitCostOverride,
     productCost: item.productCost,
     productMolPercentage: calculateClientLineMol(item),
@@ -966,6 +968,8 @@ const isSameCandidateItem = (
   submitted.unitPrice === existing.unitPrice &&
   submitted.productCost === existing.productCost &&
   submitted.productCostUnit === existing.productCostUnit &&
+  submitted.saleBasis?.kind === existing.saleBasis?.kind &&
+  submitted.saleBasis?.value === existing.saleBasis?.value &&
   (submitted.unitCostOverride ?? null) === (existing.unitCostOverride ?? null) &&
   // MOL is derived from the effective cost and unitPrice. Ignore a stale stored snapshot here so
   // extending an expired candidate remains an expiration-only edit after this invariant changed.

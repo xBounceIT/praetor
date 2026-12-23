@@ -1,4 +1,14 @@
-import { HOURS_PER_DAY, isTimeCostUnit, normalizeCostOverride } from '../server/utils/cost-unit.ts';
+import {
+  negotiatedPrice,
+  previousSaleBasis,
+  salePriceForUnit,
+} from '../server/utils/client-line-pricing.ts';
+import {
+  hasLegacyHourlyCost,
+  HOURS_PER_DAY,
+  isTimeCostUnit,
+  normalizeCostOverride,
+} from '../server/utils/cost-unit.ts';
 import { LEGACY_PRICING_SEMANTICS_VERSION } from '../server/utils/pricing-semantics.ts';
 import type { Product, SupplierUnitType } from '../types';
 import {
@@ -17,7 +27,7 @@ import {
 } from './numbers';
 
 // Selecting a time-based product starts in its native unit. A later unit change
-// never writes the converted cost back into productCost or changes the sale price.
+// recomputes both rates from the snapshot without overwriting the native cost.
 export function catalogProductPricing(product: Product, item: PricingItem) {
   const preserveLegacyDay =
     item.pricingSemanticsVersion === LEGACY_PRICING_SEMANTICS_VERSION && item.unitType === 'days';
@@ -25,19 +35,24 @@ export function catalogProductPricing(product: Product, item: PricingItem) {
     isTimeCostUnit(product.costUnit) && !preserveLegacyDay ? product.costUnit : item.unitType;
   const productCostUnit = product.costUnit;
   const productCost = Number(product.costo);
+  const mol = Number(product.molPercentage || 0);
   return {
     unitType,
     productCostUnit,
     productCost,
     unitCostOverride: null,
     productMolPercentage: product.molPercentage,
+    saleBasis: isTimeCostUnit(productCostUnit) ? { kind: 'mol' as const, value: mol } : undefined,
     unitPrice: calcProductSalePriceForItem(
       { unitType, productCostUnit, pricingSemanticsVersion: item.pricingSemanticsVersion },
       productCost,
-      Number(product.molPercentage || 0),
+      mol,
     ),
   };
 }
+
+const tracksSaleBasis = (item: PricingItem) =>
+  !item.supplierQuoteItemId && (isTimeCostUnit(item.productCostUnit) || hasLegacyHourlyCost(item));
 
 export const makeUnitTypeUpdater =
   <T extends { items?: PricingItem[] }>(index: number, unitType: SupplierUnitType) =>
@@ -46,12 +61,16 @@ export const makeUnitTypeUpdater =
     const current = items[index];
     if (!current || (current.unitType ?? 'hours') === unitType) return prev;
     const next = { ...current, unitType };
-    if (!current.supplierQuoteItemId && isTimeCostUnit(current.productCostUnit)) {
+    if (tracksSaleBasis(current)) {
       next.unitCostOverride = null;
-      next.productMolPercentage = calcProductMolPercentage(
-        getEffectiveUnitCost(next),
-        Number(current.unitPrice),
-      );
+      if (current.unitPrice != null && Number.isFinite(current.unitPrice)) {
+        next.saleBasis = previousSaleBasis(current);
+        next.unitPrice = salePriceForUnit(next, next.saleBasis);
+        next.productMolPercentage =
+          next.saleBasis.kind === 'mol'
+            ? next.saleBasis.value
+            : calcProductMolPercentage(getEffectiveUnitCost(next), next.unitPrice);
+      }
     }
     items[index] = next;
     return { ...prev, items };
@@ -130,6 +149,7 @@ export const makeMolUpdater =
       ...cur,
       unitPrice: newUnitPrice,
       productMolPercentage: newMol ?? null,
+      ...(tracksSaleBasis(cur) ? { saleBasis: { kind: 'mol' as const, value: newMol ?? 0 } } : {}),
     };
     return { ...prev, items: updated };
   };
@@ -147,6 +167,9 @@ export const makeUnitPriceUpdater =
     updated[index] = {
       ...cur,
       unitPrice: newUnitPrice,
+      ...(tracksSaleBasis(cur)
+        ? { saleBasis: newUnitPrice == null ? undefined : negotiatedPrice(cur, newUnitPrice) }
+        : {}),
       productMolPercentage:
         newUnitPrice === undefined ? null : calcProductMolPercentage(unitCost, newUnitPrice),
     };
@@ -166,6 +189,7 @@ export const makeRevenueUpdater =
       updated[index] = {
         ...cur,
         unitPrice: undefined,
+        ...(tracksSaleBasis(cur) ? { saleBasis: undefined } : {}),
         productMolPercentage: null,
       };
       return { ...prev, items: updated };
@@ -183,6 +207,7 @@ export const makeRevenueUpdater =
       ...cur,
       unitPrice: newUnitPrice,
       productMolPercentage: calcProductMolPercentage(unitCost, newUnitPrice),
+      ...(tracksSaleBasis(cur) ? { saleBasis: negotiatedPrice(cur, newUnitPrice) } : {}),
     };
     return { ...prev, items: updated };
   };
