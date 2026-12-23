@@ -20,9 +20,10 @@ formatting and import ordering, or `bun run format:check` to check them.
 | `bun run build` | Build user docs and production frontend and run the bundle boot smoke. | None after dependencies are installed |
 
 Frontend and backend are run in different Bun processes because their preloads differ. The full
-frontend run keeps the two suites with incompatible global fetch/module mocks in the existing
-isolated batch. The shared suite and both separately run client quote suites allow 15 seconds per
-test. The quote suites run in separate processes so a slow React update cannot leave unrelated
+frontend run keeps the suites with incompatible global fetch/module mocks in a separate
+batch. Inventory runs in its own process so the sales panels' process-wide modal stubs
+cannot replace the real deletion dialog. The shared suite, inventory and both client quote
+suites allow 15 seconds per test. The quote suites run in separate processes so a slow React update cannot leave unrelated
 component tests with an unfinished `act` scope. Use scoped mocks or fixtures in new tests and
 assert observable outputs. Run the PostgreSQL tests separately using a disposable loopback database.
 
@@ -55,6 +56,18 @@ duplicate time entries, quote candidates, cost periods, project rule versioning,
 history and permissions. They roll back synthetic writes. The application test covers
 login, sessions, audit events, tracker entries, access to other users' entries, visibility
 of cost fields, role-based writes and optimistic locking. Keep the database disposable.
+
+### Upgrade regression
+
+CI checks out v0.14.0 at `949c597e7bc067c5390ad00ab9b78667515c72ee`. To include
+the same test locally, install the released server's frozen dependencies in a
+separate checkout and set `PRAETOR_V0140_SERVER` to its absolute `server/` path
+before running `bun run test:postgres`. Use a disposable loopback test cluster
+where the test role can create databases. The tests create and remove their own
+randomly named UTF-8 and LATIN9 databases with the C locale. Each starts both
+backends without static files,
+interrupts the asset index build, checks that startup exits before listening,
+then retries and compares data, grants, index validity and the ledger after restart.
 
 CI also checks Drizzle file drift and demo-seed readiness, and builds and smoke-tests the Praetor image in **Docker Stack Deploy &
 Health**. If branch protection still requires the old standalone **Frontend Build** check,

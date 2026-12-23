@@ -35,7 +35,10 @@ test.skipIf(skipPostgresTest('RUN_CLIENT_CLASSIFICATIONS_TEST'))(
       await client.query("UPDATE clients SET classification_id='partner' WHERE id='b'");
       await expect(
         client.query("DELETE FROM client_classifications WHERE id='partner'"),
-      ).rejects.toMatchObject({ code: '23503' });
+      ).rejects.toMatchObject({
+        code: expect.stringMatching(/^(23503|23001)$/),
+        constraint: 'clients_classification_id_client_classifications_id_fk',
+      });
     } finally {
       await client.query('ROLLBACK');
       await client.end();

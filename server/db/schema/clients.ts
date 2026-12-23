@@ -33,7 +33,10 @@ export const clientClassifications = pgTable(
   },
   (table) => [
     check('chk_client_classifications_name', sql`length(trim(${table.name})) > 0`),
-    uniqueIndex('idx_client_classifications_name').on(sql`lower(trim(${table.name}))`),
+    // Decompose accented letters before lower() even on UTF-8 databases with LC_CTYPE=C.
+    uniqueIndex('idx_client_classifications_name').on(
+      sql`lower(normalize(trim(${table.name}), NFD))`,
+    ),
   ],
 );
 

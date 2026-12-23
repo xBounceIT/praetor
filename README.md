@@ -51,10 +51,11 @@ Praetor is a modern, AI-enhanced ERP application inspired by the simplicity of t
 
 ## Deployment
 
-The next deployment requires an **empty database**. Keep older databases and volumes intact.
-The new baseline cannot upgrade earlier installations. Use a new Compose project name (for
-example, set `COMPOSE_PROJECT_NAME` in the environment file) for a separate stack.
-See [database initialization and rollback](server/db/README.md).
+When upgrading from v0.14.0 to v0.14.1, keep the same PostgreSQL database, Compose
+project, volumes and secrets. Stop writers and verify a restorable backup first.
+The new backend migrates the database automatically before listening. See the
+[upgrade and recovery procedure](server/db/README.md#upgrading-from-v0140-to-v0141)
+for compatibility limits and checks. The fresh installation steps below apply to new stacks.
 
 ### Developer Compose (builds from source)
 

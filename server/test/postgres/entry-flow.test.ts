@@ -40,6 +40,7 @@ import {
   users,
   userTasks,
 } from '../../db/schema/index.ts';
+import { findSsoUser } from '../../repositories/authRepo.ts';
 import { formatLocalDateOnly } from '../../utils/date.ts';
 import { getPostgresTestConfig } from '../helpers/postgresTestConfig.ts';
 
@@ -1577,6 +1578,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         });
         optionId = created.body.id;
         expect((await send('POST', path, { name: optionName.toUpperCase() })).status).toBe(409);
+        expect((await send('POST', path, { name: optionName.normalize('NFD') })).status).toBe(409);
         expect(
           (await send('POST', '/api/clients', { ...row, classificationId: 'missing' })).status,
         ).toBe(400);
@@ -2755,6 +2757,9 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       ).rejects.toThrow('Simulated account link failure');
       const [pending] = await db.select().from(users).where(eq(users.id, id));
       expect(pending.authSubject).toBe(pendingOidcSubject(id));
+      const lookup = (subject: string) =>
+        findSsoUser('oidc', fixtureProvider.id, fixtureProvider.issuer, subject);
+      expect(await lookup(pendingOidcSubject(id))).toBeNull();
       const subjects = [randomUUID(), randomUUID()];
       const results = await Promise.all(
         subjects.map((subject) => bind({}, fixtureProvider.id, fixtureProvider.issuer, subject)),
@@ -2770,6 +2775,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         authProviderId: fixtureProvider.id,
         role: memberRole,
       });
+      // v0.14.0 allowed real subjects with the prefix now used for reservations.
+      const legacy = 'urn:praetor:pending-oidc:customer';
+      await db.update(users).set({ authSubject: legacy }).where(eq(users.id, id));
+      expect(await lookup(legacy)).toEqual({ id });
+      expect(await bind()).toBeNull();
     } finally {
       await db.delete(users).where(eq(users.id, id));
       await request('/api/auth/sign-out', { method: 'POST', headers: admin });

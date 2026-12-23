@@ -28,7 +28,7 @@ export const getPendingMigrations = (
 
   if (remaining.size) {
     throw new Error(
-      'Drizzle migration ledger contains applied migration hashes that do not match the current migration files. Check the database target and deployed version. This baseline requires an empty database.',
+      'Drizzle migration ledger contains applied migration hashes that do not match the current migration files. Check the database target and deployed version. Keep the existing ledger and restore the matching image or apply a compatible upgrade.',
     );
   }
   if (applied.length && applied[0].hash !== migrations[0].hash) {
