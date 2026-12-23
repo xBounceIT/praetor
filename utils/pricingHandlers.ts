@@ -9,10 +9,17 @@ import {
   type PricingItem,
   parseOptionalNumberInputValue,
   roundCurrency,
+  roundToDecimalPlaces,
 } from './numbers';
 
 const LEGACY_PRICING_SEMANTICS_VERSION = 1;
 const HOURS_PER_DAY = 8;
+
+// Use the stored quantity and discount scale before solving for the price.
+export const parsePricingFactor = (value: string): number | undefined => {
+  const parsed = parseOptionalNumberInputValue(value);
+  return parsed === undefined ? undefined : roundToDecimalPlaces(parsed, 2);
+};
 
 export const makeCostUpdater =
   <T extends { items?: PricingItem[] }>(index: number, value: string) =>
@@ -55,7 +62,7 @@ export const makeMolUpdater =
     const newMol =
       parsedMol === undefined
         ? undefined
-        : Math.min(MAX_MOL_PERCENTAGE, Math.max(MIN_MOL_PERCENTAGE, parsedMol));
+        : Math.min(MAX_MOL_PERCENTAGE, Math.max(MIN_MOL_PERCENTAGE, roundCurrency(parsedMol)));
     const curMol = getEffectiveMol(cur);
     if (newMol === curMol && value !== '') return prev;
     const curCost = getEffectiveUnitCost(cur);
@@ -110,7 +117,9 @@ export const makeRevenueUpdater =
     if (!Number.isFinite(revenueMultiplier) || revenueMultiplier <= 0) return prev;
     if (Number.isFinite(cur.unitPrice) && newRevenue === netRevenue) return prev;
 
-    const newUnitPrice = roundCurrency(newRevenue / revenueMultiplier);
+    // The entered amount is in cents, but the implied unit price need not be.
+    // Rounding 7000 / 6 to 1166.67 would charge 7000.02 after multiplication.
+    const newUnitPrice = roundCurrency(newRevenue) / revenueMultiplier;
     const updated = [...items];
     updated[index] = {
       ...cur,

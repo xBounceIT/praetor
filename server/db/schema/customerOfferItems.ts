@@ -28,7 +28,8 @@ export const customerOfferItems = pgTable(
     }),
     productName: varchar('product_name', { length: 255 }).notNull(),
     quantity: numeric('quantity', { precision: 10, scale: 2 }).notNull().default('1'),
-    unitPrice: numeric('unit_price', { precision: 15, scale: 2 }).notNull().default('0'),
+    // Derived sale prices retain fractional cents through the customer document chain.
+    unitPrice: numeric('unit_price').notNull().default('0'),
     productCost: numeric('product_cost', { precision: 15, scale: 2 }).notNull().default('0'),
     productMolPercentage: numeric('product_mol_percentage', { precision: 5, scale: 2 }),
     discount: numeric('discount', { precision: 5, scale: 2 }).default('0'),
@@ -52,6 +53,10 @@ export const customerOfferItems = pgTable(
   },
   (table) => [
     index('idx_customer_offer_items_offer_id').on(table.offerId),
+    check(
+      'chk_customer_offer_items_unit_price_range',
+      sql`abs(${table.unitPrice}) < 10000000000000`,
+    ),
     check(
       'chk_customer_offer_items_unit_type',
       sql`${table.unitType} IN ('hours', 'days', 'unit')`,

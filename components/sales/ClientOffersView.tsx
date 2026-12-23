@@ -61,8 +61,6 @@ import {
   normalizeDurationUnit,
   type PricingTotals,
   parseDurationValueToMonths,
-  parseNumberInputValue,
-  parseOptionalNumberInputValue,
 } from '../../utils/numbers';
 import { getPaymentTermsOptions } from '../../utils/options';
 import {
@@ -70,6 +68,7 @@ import {
   makeMolUpdater,
   makeRevenueUpdater,
   makeUnitPriceUpdater,
+  parsePricingFactor,
 } from '../../utils/pricingHandlers';
 import {
   buildProductQuickViewHref,
@@ -2397,7 +2396,7 @@ const ClientOfferQuantityEditor: React.FC<{
         aria-label={t('sales:clientOffers.qty', { defaultValue: 'Qty' })}
         value={item.quantity}
         onValueChange={(value) =>
-          updateItem(index, 'quantity', parseNumberInputValue(value, Number.NaN))
+          updateItem(index, 'quantity', parsePricingFactor(value) ?? Number.NaN)
         }
         disabled={isReadOnly || line.supplierLineLocked}
         className={
@@ -2533,7 +2532,7 @@ const ClientOfferSalePriceEditor: React.FC<{
       formatDecimals={2}
       onValueChange={line.handleUnitPriceChange}
       disabled={controller.isReadOnly}
-      className="w-full max-w-[5rem] flex-none border-border bg-background px-1 py-2 text-right text-sm text-foreground"
+      className="field-sizing-content w-auto min-w-[5rem] max-w-[24ch] flex-none border-border bg-background px-1 py-2 text-right text-sm text-foreground"
     />
     <span className="shrink-0 text-[9px] font-semibold text-muted-foreground">
       {controller.currency}
@@ -2554,7 +2553,7 @@ const ClientOfferRevenueEditor: React.FC<{
       formatDecimals={2}
       onValueChange={line.handleRevenueChange}
       disabled={controller.isReadOnly || !line.canEditRevenue}
-      className="w-full max-w-[5rem] flex-none border-border bg-background px-1 py-2 text-right text-sm text-foreground"
+      className="field-sizing-content w-auto min-w-[5rem] max-w-[24ch] flex-none border-border bg-background px-1 py-2 text-right text-sm text-foreground"
     />
     <span className="shrink-0 text-[9px] font-semibold text-muted-foreground">
       {controller.currency}
@@ -2577,9 +2576,7 @@ const ClientOfferDiscountEditor: React.FC<{
       step="0.01"
       formatDecimals={2}
       aria-label={controller.t('common:labels.discount')}
-      onValueChange={(value) =>
-        controller.updateItem(index, 'discount', parseOptionalNumberInputValue(value))
-      }
+      onValueChange={(value) => controller.updateItem(index, 'discount', parsePricingFactor(value))}
       disabled={controller.isReadOnly}
       className={
         compact
@@ -2683,7 +2680,7 @@ const ClientOfferSummaryPanel: React.FC<{ controller: ClientOffersController }> 
           onChange: (value) =>
             setFormData((prev) => ({
               ...prev,
-              discount: value === '' ? 0 : Number(value),
+              discount: parsePricingFactor(value) ?? 0,
             })),
           onTypeChange: (type) => setFormData((prev) => ({ ...prev, discountType: type })),
           disabled: isReadOnly,

@@ -16,6 +16,7 @@ import * as quoteVersionsRepo from '../repositories/quoteVersionsRepo.ts';
 import * as revisionsRepo from '../repositories/revisionsRepo.ts';
 import * as supplierQuotesRepo from '../repositories/supplierQuotesRepo.ts';
 import { clientOfferSchema } from '../schemas/clientOffers.ts';
+import { clientUnitPriceSchema } from '../schemas/clientUnitPrice.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import {
   createDocumentDiscountConstraint,
@@ -49,13 +50,9 @@ import {
   OPTIONAL_DOCUMENT_CODE_VALUE_PATTERN,
   validateOptionalDocumentCode,
 } from '../utils/document-codes.ts';
-import {
-  type DurationUnit,
-  defaultDurationMonthsForUnit,
-  effectiveDurationMultiplier,
-} from '../utils/duration-unit.ts';
+import { type DurationUnit, defaultDurationMonthsForUnit } from '../utils/duration-unit.ts';
 import { ConflictError } from '../utils/http-errors.ts';
-import { getDocumentDiscountAmount } from '../utils/invoice-math.ts';
+import { getCustomerDocumentAmounts, getDiscountedLineTotal } from '../utils/invoice-math.ts';
 import { normalizeNullableString } from '../utils/normalize.ts';
 import { generatePrefixedId, ITEM_ID_PREFIXES } from '../utils/order-ids.ts';
 import {
@@ -388,25 +385,10 @@ const calculateQuoteTotals = (
         subtotal: Number.NaN,
       };
     }
-    // Pricing uses the numeric duration value shown in the selected unit. N/A lines remain neutral,
-    // and a non-positive value falls back to 1 so it cannot zero out the total gate.
-    const durationMultiplier = effectiveDurationMultiplier(
-      item.durationUnit,
-      durationMonths,
-      item.pricingSemanticsVersion,
-    );
-    const lineSubtotal = quantity * unitPrice * durationMultiplier;
-    const lineDiscount = lineSubtotal * (itemDiscount / 100);
-    const lineNet = lineSubtotal - lineDiscount;
-    subtotal += lineNet;
+    subtotal += getDiscountedLineTotal(item);
   }
 
-  const discountAmount = getDocumentDiscountAmount(
-    subtotal,
-    normalizedGlobalDiscount,
-    discountType,
-  );
-  const total = subtotal - discountAmount;
+  const { total } = getCustomerDocumentAmounts(subtotal, normalizedGlobalDiscount, discountType);
   return { total, subtotal };
 };
 
@@ -620,7 +602,7 @@ const quoteItemSchema = {
     packageGroup: packageGroupSchema,
     productName: { type: 'string' },
     quantity: { type: 'number' },
-    unitPrice: { type: 'number' },
+    unitPrice: clientUnitPriceSchema,
     productCost: { type: 'number' },
     productMolPercentage: { type: ['number', 'null'] },
     supplierQuoteId: { type: ['string', 'null'] },
@@ -748,7 +730,7 @@ const quoteItemBodySchema = {
     productName: { type: 'string' },
     supplierQuoteItemId: { type: 'string' },
     quantity: { type: 'number' },
-    unitPrice: { type: 'number' },
+    unitPrice: clientUnitPriceSchema,
     productCost: { type: 'number' },
     // Nullable so Ajv does not fold an unavailable client snapshot into 0. The resolver replaces
     // this request value with the MOL derived from the authoritative cost and sale price.

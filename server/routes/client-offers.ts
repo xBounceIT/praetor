@@ -16,6 +16,7 @@ import * as quoteCandidatesRepo from '../repositories/quoteCandidatesRepo.ts';
 import * as revisionsRepo from '../repositories/revisionsRepo.ts';
 import * as supplierQuotesRepo from '../repositories/supplierQuotesRepo.ts';
 import { clientOfferSchema } from '../schemas/clientOffers.ts';
+import { clientUnitPriceSchema } from '../schemas/clientUnitPrice.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import {
   createDocumentDiscountConstraint,
@@ -211,7 +212,7 @@ const offerItemBodySchema = {
     packageGroup: packageGroupSchema,
     productName: { type: 'string' },
     quantity: { type: 'number' },
-    unitPrice: { type: 'number' },
+    unitPrice: clientUnitPriceSchema,
     productCost: { type: 'number' },
     // Nullable: Ajv's coerceTypes would otherwise fold a null into 0 — lying about the value and,
     // for supplierQuoteUnitPrice, feeding a phantom 0-cost into the #779 supplier-item sync.

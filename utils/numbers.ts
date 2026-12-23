@@ -1,3 +1,17 @@
+import {
+  effectiveDurationMonths,
+  effectiveDurationMultiplier,
+  normalizeDurationUnit,
+} from '../server/utils/duration-unit.ts';
+import {
+  customerDiscountFactor,
+  remainingBasisPoints,
+  getCustomerDocumentAmounts,
+  getDiscountedLineTotal,
+  roundCurrency,
+  roundToDecimalPlaces,
+  getDocumentDiscountAmount,
+} from '../server/utils/invoice-math.ts';
 import type {
   DiscountType,
   DurationUnit,
@@ -5,7 +19,13 @@ import type {
   SupplierUnitType,
 } from '../types';
 
-const CURRENCY_DECIMAL_PLACES = 2;
+export {
+  normalizeDurationUnit,
+  getDiscountedLineTotal,
+  roundCurrency,
+  roundToDecimalPlaces,
+  getDocumentDiscountAmount,
+};
 
 /**
  * Display precision for MOL / margin percentages, aligned with the database's numeric(5, 2)
@@ -28,29 +48,6 @@ export const NUMBER_LOCALE = 'it-IT';
 
 const MONTHS_PER_YEAR = 12;
 const LEGACY_PRICING_SEMANTICS_VERSION = 1;
-
-const shiftDecimal = (value: number, decimalPlaces: number): number => {
-  const [coefficient, exponent = '0'] = value.toString().split('e');
-  return Number(`${coefficient}e${Number(exponent) + decimalPlaces}`);
-};
-
-// Round a finite value to an explicit decimal scale (for example 2 for displayed currency totals
-// or 6 for stored derived unit prices).
-export const roundToDecimalPlaces = (value: number, decimalPlaces: number): number => {
-  if (!Number.isFinite(value)) return value;
-
-  const sign = Math.sign(value);
-  if (sign === 0) return 0;
-
-  const scaled = Math.round(shiftDecimal(Math.abs(value), decimalPlaces));
-  if (scaled === 0) return 0;
-
-  return sign * shiftDecimal(scaled, -decimalPlaces);
-};
-
-// Match the NUMERIC(_, 2) precision used by currency-total columns in PostgreSQL.
-export const roundCurrency = (value: number): number =>
-  roundToDecimalPlaces(value, CURRENCY_DECIMAL_PLACES);
 
 /**
  * Convert a localized user-entered number to the canonical dot-decimal representation used by
@@ -111,9 +108,9 @@ export const formatDecimal = (value: number | null | undefined, decimals = 2): s
   });
 
 export const calcProductSalePrice = (cost: number, molPercentage: number): number => {
-  // Guard against ≥100% MOL (would produce ≤0 or negative denominator)
-  if (molPercentage >= 100) return cost;
-  return cost / (1 - molPercentage / 100);
+  const remaining = remainingBasisPoints(molPercentage);
+  if (remaining <= 0) return cost;
+  return (cost * 10_000) / remaining;
 };
 
 /** Derive MOL as a percentage of revenue from a unit cost and a unit sale price. */
@@ -187,27 +184,11 @@ export const getEffectiveMol = (item: PricingItem): number => {
   return item.productMolPercentage ? Number(item.productMolPercentage) : 0;
 };
 
-export const getEffectiveDurationMonths = (item: PricingItem): number => {
-  // 'N/A' marks a line where duration does not apply, so it never multiplies regardless of the
-  // stored months (issue #775).
-  if (normalizeDurationUnit(item.durationUnit) === 'na') return 1;
-  // Otherwise duration multiplies the line (issue #757) and applies to every unit type; absent or
-  // non-positive values fall back to a single month.
-  const months = Number(item.durationMonths ?? 1);
-  return Number.isFinite(months) && months > 0 ? months : 1;
-};
+export const getEffectiveDurationMonths = (item: PricingItem): number =>
+  effectiveDurationMonths(item.durationUnit, item.durationMonths);
 
-// Economic multiplier represented by the value shown in the selected duration unit. Storage stays
-// in canonical whole months for API/data compatibility, but a stored 12 months labelled as one
-// year multiplies by 1, while 12 months labelled as months multiplies by 12.
-export const getEffectiveDurationMultiplier = (item: PricingItem): number => {
-  const durationUnit = normalizeDurationUnit(item.durationUnit);
-  if (durationUnit === 'na') return 1;
-  const storedMonths = Number(item.durationMonths);
-  if (!Number.isFinite(storedMonths) || storedMonths <= 0) return 1;
-  if (item.pricingSemanticsVersion === LEGACY_PRICING_SEMANTICS_VERSION) return storedMonths;
-  return durationUnit === 'years' ? storedMonths / MONTHS_PER_YEAR : storedMonths;
-};
+export const getEffectiveDurationMultiplier = (item: PricingItem): number =>
+  effectiveDurationMultiplier(item.durationUnit, item.durationMonths, item.pricingSemanticsVersion);
 
 // Supplier documents persist the gross/list unit price plus an inclusive 0-100 line discount.
 // This currency-scale helper is for displaying the derived unit cost. Line totals keep the
@@ -220,32 +201,8 @@ export const getDiscountedUnitPrice = (unitPrice?: number, discount?: number): n
   return roundCurrency((Number(unitPrice) || 0) * (1 - percentage / 100));
 };
 
-const getDiscountedUnitPriceForCalculation = (
-  unitPrice: number,
-  discount: number,
-  legacyDiscountRounding = false,
-): number => {
-  const percentage = clampPercentage(discount);
-  const discountedUnitPrice = unitPrice * (1 - percentage / 100);
-  return legacyDiscountRounding ? roundCurrency(discountedUnitPrice) : discountedUnitPrice;
-};
-
-export const getDiscountedLineTotal = (item: PricingItem): number =>
-  (Number(item.quantity) || 0) *
-  getDiscountedUnitPriceForCalculation(
-    Number(item.unitPrice) || 0,
-    Number(item.discount) || 0,
-    item.legacyDiscountRounding,
-  ) *
-  getEffectiveDurationMultiplier(item);
-
 export const getDiscountedDocumentTotal = (items: PricingItem[]): number =>
   roundCurrency(items.reduce((sum, item) => sum + getDiscountedLineTotal(item), 0));
-
-// Coerce an arbitrary value to a valid duration unit, defaulting to 'months' (issue #757).
-// 'na' (N/A) marks a line where duration does not apply (issue #775).
-export const normalizeDurationUnit = (value: unknown): DurationUnit =>
-  value === 'years' ? 'years' : value === 'na' ? 'na' : 'months';
 
 // Convert a value entered in `unit` into canonical whole months ≥ 1. Years are multiplied by 12;
 // the result is rounded so the integer `duration_months` column never sees a fractional value.
@@ -325,17 +282,12 @@ export const getItemPricingContext = (item: PricingItem): ItemPricingContext => 
   const durationMultiplier = getEffectiveDurationMultiplier(item);
   const lineCost = unitCost * quantity * durationMultiplier;
   const discountPercentage = clampPercentage(Number(item.discount || 0));
-  const revenueMultiplier = quantity * durationMultiplier * (1 - discountPercentage / 100);
+  const revenueMultiplier =
+    quantity * durationMultiplier * customerDiscountFactor(discountPercentage);
   const unitPrice = Number(item.unitPrice || 0);
-  const grossRevenue = unitPrice * quantity * durationMultiplier;
-  const netRevenue =
-    getDiscountedUnitPriceForCalculation(
-      unitPrice,
-      discountPercentage,
-      item.legacyDiscountRounding,
-    ) *
-    quantity *
-    durationMultiplier;
+  const netRevenue = getDiscountedLineTotal(item);
+  const grossRevenue =
+    discountPercentage === 0 ? netRevenue : unitPrice * quantity * durationMultiplier;
   const lineDiscount = grossRevenue - netRevenue;
   const lineMargin = netRevenue - lineCost;
   return {
@@ -383,17 +335,6 @@ export const EMPTY_PRICING_TOTALS: Readonly<PricingTotals> = {
   marginPercentage: 0,
 };
 
-export const getDocumentDiscountAmount = (
-  subtotal: number,
-  discount: number,
-  discountType: DiscountType = 'percentage',
-): number => {
-  const nonNegativeDiscount = Math.max(discount, 0);
-  return discountType === 'currency'
-    ? Math.min(nonNegativeDiscount, subtotal)
-    : subtotal * (Math.min(nonNegativeDiscount, 100) / 100);
-};
-
 export const calculatePricingTotals = (
   items: PricingItem[],
   globalDiscount: number,
@@ -410,8 +351,11 @@ export const calculatePricingTotals = (
     totalCost += line.lineCost;
   });
 
-  const discountAmount = getDocumentDiscountAmount(subtotal, globalDiscount, discountType);
-  const total = subtotal - discountAmount;
+  const { discountAmount, total } = getCustomerDocumentAmounts(
+    subtotal,
+    globalDiscount,
+    discountType,
+  );
   const margin = total - totalCost;
   const marginPercentage = total > 0 ? (margin / total) * 100 : 0;
   const totalDiscountPercentage =
@@ -426,7 +370,7 @@ export const calculatePricingTotals = (
     grossSubtotal: roundedGrossSubtotal,
     subtotal: roundCurrency(subtotal),
     discountAmount: roundCurrency(discountAmount),
-    totalDiscountAmount: roundCurrency(grossSubtotal - total),
+    totalDiscountAmount: roundCurrency(grossSubtotal - subtotal + discountAmount),
     totalDiscountPercentage: roundCurrency(totalDiscountPercentage),
     total: roundedTotal,
     totalCost: roundCurrency(totalCost),

@@ -80,7 +80,8 @@ export const saleItems = pgTable(
     }),
     productName: varchar('product_name', { length: 255 }).notNull(),
     quantity: numeric('quantity', { precision: 10, scale: 2 }).notNull().default('1'),
-    unitPrice: numeric('unit_price', { precision: 15, scale: 2 }).notNull().default('0'),
+    // Derived sale prices retain fractional cents through the customer document chain.
+    unitPrice: numeric('unit_price').notNull().default('0'),
     productCost: numeric('product_cost', { precision: 15, scale: 2 }).notNull().default('0'),
     productMolPercentage: numeric('product_mol_percentage', { precision: 5, scale: 2 }),
     discount: numeric('discount', { precision: 5, scale: 2 }).default('0'),
@@ -108,6 +109,7 @@ export const saleItems = pgTable(
   (table) => [
     index('idx_sale_items_sale_id').on(table.saleId),
     index('idx_sale_items_supplier_sale_id').on(table.supplierSaleId),
+    check('chk_sale_items_unit_price_range', sql`abs(${table.unitPrice}) < 10000000000000`),
     check('chk_sale_items_unit_type', sql`${table.unitType} IN ('hours', 'days', 'unit')`),
     check('chk_sale_items_duration_months', sql`${table.durationMonths} >= 1`),
     check('chk_sale_items_duration_unit', sql`${table.durationUnit} IN ('months', 'years', 'na')`),

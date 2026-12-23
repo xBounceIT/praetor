@@ -69,7 +69,8 @@ export const invoiceItems = pgTable(
     description: varchar('description', { length: 255 }).notNull(),
     unitOfMeasure: varchar('unit_of_measure', { length: 20 }).notNull().default('unit'),
     quantity: numeric('quantity', { precision: 10, scale: 2 }).notNull().default('1'),
-    unitPrice: numeric('unit_price', { precision: 15, scale: 2 }).notNull().default('0'),
+    // Derived sale prices retain fractional cents through the customer document chain.
+    unitPrice: numeric('unit_price').notNull().default('0'),
     discount: numeric('discount', { precision: 5, scale: 2 }).default('0'),
     taxRate: numeric('tax_rate', { precision: 5, scale: 2 }).notNull().default('0'),
     // Canonical whole months retained for API/data compatibility; defaults to a one-off item.
@@ -85,6 +86,7 @@ export const invoiceItems = pgTable(
   },
   (table) => [
     index('idx_invoice_items_invoice_id').on(table.invoiceId),
+    check('chk_invoice_items_unit_price_range', sql`abs(${table.unitPrice}) < 10000000000000`),
     check('chk_invoice_items_duration_months', sql`${table.durationMonths} >= 1`),
     check(
       'chk_invoice_items_duration_unit',

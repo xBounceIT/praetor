@@ -64,6 +64,13 @@
       "when": 1798039484841,
       "tag": "0008_package_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798044878645,
+      "tag": "0009_customer_unit_price_precision",
+      "breakpoints": true
     }
   ]
 }

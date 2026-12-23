@@ -32,6 +32,16 @@ describe('computeInvoiceTotals', () => {
     ).toEqual({ subtotal: 190, taxTotal: 0, total: 190 });
   });
 
+  test('preserves a cent-exact taxable amount at the half-cent VAT boundary', () => {
+    const item = {
+      quantity: 8.75,
+      discount: 17.25,
+      taxRate: 22,
+      unitPrice: 0.75 / (8.75 * (1 - 17.25 / 100)),
+    };
+    expect(computeInvoiceTotals([item])).toEqual({ subtotal: 0.75, taxTotal: 0.17, total: 0.92 });
+  });
+
   test('100% discount yields 0 line including tax', () => {
     expect(
       computeInvoiceTotals([{ quantity: 5, unitPrice: 100, discount: 100, taxRate: 22 }]),

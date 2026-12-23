@@ -4,6 +4,7 @@ import { guardDocumentFields } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as clientsOrdersRepo from '../repositories/clientsOrdersRepo.ts';
 import * as invoicesRepo from '../repositories/invoicesRepo.ts';
+import { clientUnitPriceSchema } from '../schemas/clientUnitPrice.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import {
   allocateDocumentCode,
@@ -56,6 +57,9 @@ import {
 } from '../utils/validation.ts';
 
 const UNIT_OF_MEASURE_VALUES = ['unit', 'hours'] as const;
+// Invoice totals are NUMERIC(12, 2), even when individual unit prices fit.
+const MAX_INVOICE_TOTAL = 9_999_999_999.99;
+const INVOICE_TOTAL_LIMIT_ERROR = 'Invoice total must be at most 9999999999.99';
 const AMOUNT_PAID_EXCEEDS_TOTAL_ERROR = 'amountPaid cannot exceed total';
 const PAID_INVOICE_UNDERPAID_ERROR = 'amountPaid must be at least total when status is paid';
 
@@ -80,7 +84,7 @@ const invoiceItemSchema = {
     packageGroup: packageGroupSchema,
     unitOfMeasure: { type: 'string', enum: [...UNIT_OF_MEASURE_VALUES] },
     quantity: { type: 'number' },
-    unitPrice: { type: 'number' },
+    unitPrice: clientUnitPriceSchema,
     discount: { type: 'number' },
     taxRate: { type: 'number' },
     durationMonths: {
@@ -157,7 +161,7 @@ const invoiceItemBodySchema = {
     packageGroup: packageGroupSchema,
     unitOfMeasure: { type: 'string', enum: [...UNIT_OF_MEASURE_VALUES] },
     quantity: { type: 'number' },
-    unitPrice: { type: 'number' },
+    unitPrice: clientUnitPriceSchema,
     discount: { type: 'number' },
     taxRate: { type: 'number' },
     durationMonths: {
@@ -343,7 +347,7 @@ const validateAndNormalizeItems = (
       description: descriptionResult.value,
       unitOfMeasure,
       quantity: roundCurrency(quantityResult.value),
-      unitPrice: roundCurrency(unitPriceResult.value),
+      unitPrice: unitPriceResult.value,
       discount: roundCurrency(discountResult.value || 0),
       taxRate: roundCurrency(taxRateResult.value || 0),
       durationMonths,
@@ -478,6 +482,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         taxTotal: computedTaxTotal,
         total: computedTotal,
       } = computeInvoiceTotals(normalizedItems);
+      if (computedTotal > MAX_INVOICE_TOTAL) return badRequest(reply, INVOICE_TOTAL_LIMIT_ERROR);
 
       const amountPaidResult = optionalLocalizedNonNegativeNumber(amountPaid, 'amountPaid');
       if (!amountPaidResult.ok) return badRequest(reply, amountPaidResult.message);
@@ -758,6 +763,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           existingItems,
         );
         const computed = computeInvoiceTotals(normalizedItemsForUpdate);
+        if (computed.total > MAX_INVOICE_TOTAL) return badRequest(reply, INVOICE_TOTAL_LIMIT_ERROR);
         patch.subtotal = computed.subtotal;
         patch.taxTotal = computed.taxTotal;
         patch.total = computed.total;

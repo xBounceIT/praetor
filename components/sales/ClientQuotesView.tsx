@@ -83,8 +83,6 @@ import {
   normalizeDurationUnit,
   type PricingTotals,
   parseDurationValueToMonths,
-  parseNumberInputValue,
-  parseOptionalNumberInputValue,
 } from '../../utils/numbers';
 import { getPaymentTermsOptions, includeSelectedOption } from '../../utils/options';
 import {
@@ -92,6 +90,7 @@ import {
   makeMolUpdater,
   makeRevenueUpdater,
   makeUnitPriceUpdater,
+  parsePricingFactor,
 } from '../../utils/pricingHandlers';
 import {
   buildProductQuickViewHref,
@@ -3900,12 +3899,7 @@ const ClientQuoteQuantityEditor: React.FC<{
         aria-label={t('sales:clientQuotes.qty')}
         value={item.quantity}
         onValueChange={(value) => {
-          const parsed = parseFloat(value);
-          updateProductRow(
-            index,
-            'quantity',
-            value === '' || Number.isNaN(parsed) ? Number.NaN : parsed,
-          );
+          updateProductRow(index, 'quantity', parsePricingFactor(value) ?? Number.NaN);
         }}
         disabled={isReadOnly || line.supplierLineLocked}
         className={
@@ -4041,7 +4035,7 @@ const ClientQuoteSalePriceEditor: React.FC<{
       formatDecimals={2}
       onValueChange={line.handleUnitPriceChange}
       disabled={controller.isReadOnly}
-      className="w-full max-w-[5rem] flex-none border-border bg-background px-1 py-2 text-right text-sm text-foreground"
+      className="field-sizing-content w-auto min-w-[5rem] max-w-[24ch] flex-none border-border bg-background px-1 py-2 text-right text-sm text-foreground"
     />
     <span className="shrink-0 text-[9px] font-semibold text-muted-foreground">
       {controller.currency}
@@ -4062,7 +4056,7 @@ const ClientQuoteRevenueEditor: React.FC<{
       formatDecimals={2}
       onValueChange={line.handleRevenueChange}
       disabled={controller.isReadOnly || !line.canEditRevenue}
-      className="w-full max-w-[5rem] flex-none border-border bg-background px-1 py-2 text-right text-sm text-foreground"
+      className="field-sizing-content w-auto min-w-[5rem] max-w-[24ch] flex-none border-border bg-background px-1 py-2 text-right text-sm text-foreground"
     />
     <span className="shrink-0 text-[9px] font-semibold text-muted-foreground">
       {controller.currency}
@@ -4086,7 +4080,7 @@ const ClientQuoteDiscountEditor: React.FC<{
       formatDecimals={2}
       aria-label={controller.t('common:labels.discount')}
       onValueChange={(value) =>
-        controller.updateProductRow(index, 'discount', parseOptionalNumberInputValue(value))
+        controller.updateProductRow(index, 'discount', parsePricingFactor(value))
       }
       disabled={controller.isReadOnly}
       className={
@@ -4183,7 +4177,7 @@ const ClientQuoteSummaryPanel: React.FC<{ controller: ClientQuotesController }> 
           value: formData.discount ?? 0,
           type: formData.discountType || 'percentage',
           onChange: (value) => {
-            const parsed = parseNumberInputValue(value);
+            const parsed = parsePricingFactor(value) ?? 0;
             setFormData((prev) => ({ ...prev, discount: parsed }));
             if (errors.total) {
               setErrors((prev) => {
