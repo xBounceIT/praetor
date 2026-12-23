@@ -92,10 +92,13 @@ The additive migration seeds six options, assigns the constant default ID
 indexes and validates the foreign key. The constant default avoids rewriting
 client rows. Allow a maintenance window for the table lock, index build and scan.
 
-Migration 0006 rebuilds only the classification name index on the new directory.
-On UTF-8 databases, canonical decomposition before lowercasing makes `É` and `é`
-conflict even with the C locale. Other server encodings retain the original index and local case
-rules. Display names and classification IDs stay intact.
+Migration 0006 uses canonical decomposition before lowercasing on UTF-8 databases.
+This makes `É` and `é` conflict even with the C locale. The upgrade from v0.14.0
+builds a unique index on the normalized names. If an intermediate build already
+stored equivalent names, startup retains the original index, names, IDs and client
+links. Only those databases use an indexed trigger to serialize equivalent inserts
+and renames at the application's default READ COMMITTED isolation level.
+Other server encodings retain the original index and local case rules.
 
 Compare the client count with the backup before accepting traffic. Immediately
 after migration the second count should be zero.
