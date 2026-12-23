@@ -56,7 +56,7 @@ Competence centers connect people, costs, and assignments. Keep competence-cente
 
 Competence-center permissions without the **All** scope remain limited to centers the user manages: updating, deleting, and managing members require the user to be a center manager. When creating a center or changing its managers, the user must keep themselves as a manager and may add only people already in their managed HR scope as additional managers. The matching **All** action permission enables the operation across scopes.
 
-Choose a competence center from the selector at the top left. The actions available to your role appear on the right. **New Competence Center** selects the newly created center automatically. **Edit** changes only its name and description. Check the center name before confirming **Delete**.
+Choose a competence center from the selector at the top left. The actions available to your role appear on the right. **New Competence Center** selects the newly created center automatically. The center name stays visible in the selector. If you have permission to edit the center, open **Edit** to view or change its name and description. Check the center name before confirming **Delete**.
 
 The **Managers** column is on the left and **Members** is on the right. Each column shows one person per row and the total beside its heading. Type a name to search all pages in that column. The counter shows the number of matches alongside the total. If more than seven people match, use the arrows at the bottom to change pages. Searching or changing pages in one column leaves the other unchanged. Switching centers clears both searches and returns both lists to the first page.
 

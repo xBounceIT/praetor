@@ -55,12 +55,11 @@ describe('<WorkUnitsView /> manager order', () => {
     expect(screen.getByRole('combobox', { name: 'hr:competenceCenters.select' })).toHaveTextContent(
       'Offensive',
     );
-    expect(screen.getByRole('heading', { level: 2, name: 'Offensive' })).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { level: 3, name: 'hr:competenceCenters.managers' }),
+      screen.getByRole('heading', { level: 2, name: 'hr:competenceCenters.managers' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { level: 3, name: 'hr:competenceCenters.members' }),
+      screen.getByRole('heading', { level: 2, name: 'hr:competenceCenters.members' }),
     ).toBeInTheDocument();
     const managerRows = within(managerRegion).getAllByRole('listitem');
     expect(managerRows).toHaveLength(2);
