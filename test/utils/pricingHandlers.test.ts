@@ -248,6 +248,32 @@ describe('makeRevenueUpdater', () => {
     },
   );
 
+  test.each([
+    [12, 1],
+    [1, 12],
+  ])(
+    'keeps the discounted 7000 revenue and 5944 margin for quantity %i and %i months',
+    (quantity, durationMonths) => {
+      const state = {
+        items: [
+          baseItem({ quantity, durationMonths, discount: 10, productCost: 88, unitPrice: 648.15 }),
+        ],
+      };
+      expect(calculatePricingTotals(state.items, 0).total).toBe(7000.02);
+      const { items } = makeRevenueUpdater<typeof state>(0, '7000')(state);
+      expect(items[0].unitPrice).toBe(7000 / (12 * 0.9));
+      expect(items[0].productMolPercentage).toBe(86.42);
+      expect(calculatePricingTotals(items, 0)).toMatchObject({
+        grossSubtotal: 7777.78,
+        totalDiscountAmount: 777.78,
+        totalCost: 1056,
+        total: 7000,
+        margin: 5944,
+        marginPercentage: 84.91,
+      });
+    },
+  );
+
   test('resolves a cent-exact inverse before a global half-cent tie, but keeps real sub-cent lines', () => {
     const state = { items: [baseItem({ quantity: 3 })] };
     const { items } = makeRevenueUpdater<typeof state>(0, '123,45')(state);

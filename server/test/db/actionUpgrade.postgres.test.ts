@@ -182,7 +182,7 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
 
   for (const [version, count] of [
     ['v0.14.0', 1],
-    ['#1208', 9],
+    ['#1210', 9],
   ] as const) {
     test(
       'preserves ' + version + ' prices and stores fractional cents throughout the customer flow',
@@ -193,19 +193,21 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
           INSERT INTO clients(id,name) VALUES ('c','Client');
           INSERT INTO quotes(id,client_id,client_name,expiration_date,communication_channel_id)
             VALUES ('q','c','Client',CURRENT_DATE,'qcc_email');
-          INSERT INTO quote_items(id,quote_id,product_name,quantity,unit_price)
-            VALUES ('line','q','Service',6,1166.67);
+          INSERT INTO quote_items(id,quote_id,product_name,quantity,unit_price,discount)
+            VALUES ('line','q','Service',12,648.15,10);
+          INSERT INTO quote_versions(id,quote_id,snapshot) VALUES
+            ('v','q','{"schemaVersion":1,"items":[{"unitPrice":648.15,"quantity":12,"discount":10}]}');
           INSERT INTO customer_offers(id,linked_quote_id,client_id,client_name,expiration_date)
             VALUES ('o','q','c','Client',CURRENT_DATE);
-          INSERT INTO customer_offer_items(id,offer_id,product_name,quantity,unit_price)
-            VALUES ('line','o','Service',6,1166.67);
+          INSERT INTO customer_offer_items(id,offer_id,product_name,quantity,unit_price,discount)
+            VALUES ('line','o','Service',12,648.15,10);
           INSERT INTO sales(id,linked_offer_id,client_id,client_name) VALUES ('s','o','c','Client');
-          INSERT INTO sale_items(id,sale_id,product_name,quantity,unit_price)
-            VALUES ('line','s','Service',6,1166.67);
+          INSERT INTO sale_items(id,sale_id,product_name,quantity,unit_price,discount)
+            VALUES ('line','s','Service',12,648.15,10);
           INSERT INTO invoices(id,linked_sale_id,client_id,client_name,issue_date,due_date)
             VALUES ('i','s','c','Client',CURRENT_DATE,CURRENT_DATE);
-          INSERT INTO invoice_items(id,invoice_id,description,quantity,unit_price)
-            VALUES ('line','i','Service',6,1166.67);
+          INSERT INTO invoice_items(id,invoice_id,description,quantity,unit_price,discount)
+            VALUES ('line','i','Service',12,648.15,10);
         `);
           const tables = ['quote_items', 'customer_offer_items', 'sale_items', 'invoice_items'];
           const files = async () =>
@@ -215,18 +217,38 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
                 [tables],
               )
             ).rows;
+          const snapshot = async () =>
+            (await db.query("SELECT snapshot::text FROM quote_versions WHERE id='v'")).rows;
+          const original = await snapshot();
+          const expectLedger = async () => {
+            const ledger = await db.query(
+              'SELECT hash,created_at FROM drizzle.__drizzle_migrations ORDER BY id',
+            );
+            expect(ledger.rows).toEqual(
+              readMigrations().map(({ hash, folderMillis }) => ({
+                hash,
+                created_at: String(folderMillis),
+              })),
+            );
+          };
           const before = await files();
           start(database);
+          await expectLedger();
+          expect(await snapshot()).toEqual(original);
           expect(await files()).toEqual(before);
           for (const table of tables) {
             const old = await db.query(`SELECT unit_price FROM ${table} WHERE id='line'`);
-            expect(old.rows).toEqual([{ unit_price: '1166.67' }]);
-            await db.query(`UPDATE ${table} SET unit_price=$1 WHERE id='line'`, [7000 / 6]);
+            expect(old.rows).toEqual([{ unit_price: '648.15' }]);
+            await db.query(`UPDATE ${table} SET unit_price=$1 WHERE id='line'`, [
+              7000 / (12 * 0.9),
+            ]);
           }
           start(database);
+          await expectLedger();
+          expect(await snapshot()).toEqual(original);
           for (const table of tables) {
             const result = await db.query(
-              `SELECT round(quantity * unit_price, 2) AS net FROM ${table} WHERE id='line'`,
+              `SELECT round(quantity * unit_price * (1 - discount / 100), 2) AS net FROM ${table} WHERE id='line'`,
             );
             expect(result.rows).toEqual([{ net: '7000.00' }]);
             await expect(

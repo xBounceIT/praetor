@@ -2063,18 +2063,39 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           status: 200,
         });
         expect((await request(assignees, { headers: member })).body).toEqual([ownerId]);
-        const invoice = await mutate('POST', '/api/invoices', {
+        const invoiceHeader = {
           id: invoiceId,
           clientId,
           clientName: entry.clientName,
           linkedSaleId: orderIds[0],
           issueDate: entry.date,
           dueDate: entry.date,
-          items: [
-            { description: 'Fixture service', unitOfMeasure: 'hours', quantity: 2, unitPrice: 30 },
-          ],
+        };
+        const line = { description: 'Fixture service', unitOfMeasure: 'hours', taxRate: 22 };
+        // A high MOL may produce a valid unit price but overflow the total including VAT.
+        const overflow = await request('/api/invoices', {
+          method: 'POST',
+          headers: member,
+          payload: { ...invoiceHeader, items: [{ ...line, quantity: 1100, unitPrice: 8_000_000 }] },
         });
-        expect(invoice).toMatchObject({ status: 201, body: { id: invoiceId, total: 60 } });
+        expect(overflow.status).toBe(400);
+        expect(overflow.body).toMatchObject({ error: expect.stringContaining('Invoice total') });
+
+        const unitPrice = 7000 / (12 * 0.9);
+        const invoice = await mutate('POST', '/api/invoices', {
+          ...invoiceHeader,
+          items: [{ ...line, quantity: 12, unitPrice, discount: 10 }],
+        });
+        expect(invoice).toMatchObject({
+          status: 201,
+          body: {
+            id: invoiceId,
+            subtotal: 7000,
+            taxTotal: 1540,
+            total: 8540,
+            items: [{ quantity: 12, unitPrice, discount: 10, taxRate: 22 }],
+          },
+        });
         expect((await request('/api/invoices', { headers: member })).body).toContainEqual(
           invoice.body,
         );
