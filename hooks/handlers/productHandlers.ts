@@ -110,7 +110,7 @@ export const makeProductHandlers = (deps: ProductHandlersDeps) => {
     }
   };
 
-  const createProductType = async (typeData: { name: string; costUnit: 'unit' | 'hours' }) => {
+  const createProductType = async (typeData: { name: string; costUnit: Product['costUnit'] }) => {
     try {
       await api.products.createProductType(typeData);
     } catch (err) {
@@ -121,7 +121,7 @@ export const makeProductHandlers = (deps: ProductHandlersDeps) => {
 
   const updateProductType = async (
     id: string,
-    updates: Partial<{ name: string; costUnit: 'unit' | 'hours' }>,
+    updates: Partial<{ name: string; costUnit: Product['costUnit'] }>,
   ) => {
     try {
       await api.products.updateProductType(id, updates);

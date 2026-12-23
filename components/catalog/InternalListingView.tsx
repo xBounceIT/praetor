@@ -59,10 +59,10 @@ export interface InternalListingViewProps {
   onDeleteProduct: (id: string) => void;
   currency: string;
   // Product Type management (mutations only - reads use api directly)
-  onCreateProductType: (typeData: { name: string; costUnit: 'unit' | 'hours' }) => Promise<void>;
+  onCreateProductType: (typeData: { name: string; costUnit: Product['costUnit'] }) => Promise<void>;
   onUpdateProductType: (
     id: string,
-    updates: Partial<{ name: string; costUnit: 'unit' | 'hours' }>,
+    updates: Partial<{ name: string; costUnit: Product['costUnit'] }>,
   ) => Promise<void>;
   onDeleteProductType: (id: string) => Promise<void>;
   // Category/Subcategory management (mutations only - reads use api directly)
@@ -109,7 +109,7 @@ interface ListingState {
   isManageTypesModalOpen: boolean;
   editingType: InternalProductType | null;
   newTypeName: string;
-  newTypeCostUnit: 'unit' | 'hours';
+  newTypeCostUnit: Product['costUnit'];
   typeError: string | null;
   isSavingType: boolean;
   // Main product modal state
@@ -1205,12 +1205,13 @@ const InternalListingTypeForm: React.FC<{ controller: InternalListingController 
           options={[
             { id: 'unit', name: controller.t('crm:internalListing.unit') },
             { id: 'hours', name: controller.t('crm:internalListing.hour') },
+            { id: 'days', name: controller.t('crm:internalListing.days') },
           ]}
           value={controller.newTypeCostUnit}
           onChange={(value) =>
             controller.dispatch({
               type: 'merge',
-              patch: { newTypeCostUnit: value as 'unit' | 'hours' },
+              patch: { newTypeCostUnit: value as Product['costUnit'] },
             })
           }
           searchable={false}
@@ -1270,10 +1271,7 @@ const InternalListingTypesTable: React.FC<{ controller: InternalListingControlle
       },
       {
         header: controller.t('crm:internalListing.measurement'),
-        accessorFn: (row) =>
-          row.costUnit === 'hours'
-            ? controller.t('crm:internalListing.hour')
-            : controller.t('crm:internalListing.unit'),
+        accessorFn: (row) => getCostUnitLabel(controller, row.costUnit),
         disableFiltering: true,
       },
       {
@@ -1956,10 +1954,7 @@ const InternalListingProductPricingSection: React.FC<{ controller: InternalListi
             <>
               {controller.t('crm:internalListing.cost')} <RequiredMark />
               <span className="text-zinc-400 font-semibold">
-                /
-                {controller.formData.costUnit === 'hours'
-                  ? controller.t('crm:internalListing.hour')
-                  : controller.t('crm:internalListing.unit')}
+                /{getCostUnitLabel(controller, controller.formData.costUnit)}
               </span>
             </>
           }
@@ -2236,10 +2231,17 @@ const getInternalListingProductColumns = (controller: InternalListingController)
   },
 ];
 
+const getCostUnitLabel = (controller: InternalListingController, unit?: Product['costUnit']) => {
+  if (unit === 'days') return controller.t('crm:internalListing.days');
+  if (unit === 'hours') return controller.t('crm:internalListing.hour');
+  return controller.t('crm:internalListing.unit');
+};
+
 const getInternalListingUnitLabel = (controller: InternalListingController, product: Product) =>
-  (controller.costUnitByProductType.get(product.type) ?? product.costUnit) === 'hours'
-    ? controller.t('crm:internalListing.hour')
-    : controller.t('crm:internalListing.unit');
+  getCostUnitLabel(
+    controller,
+    controller.costUnitByProductType.get(product.type) ?? product.costUnit,
+  );
 
 const InternalListingCurrencyCell: React.FC<{
   controller: InternalListingController;

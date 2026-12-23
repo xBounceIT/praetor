@@ -269,6 +269,8 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
   for (const [version, count] of [
     ['v0.14.0', 1],
     ['#1210', 9],
+    ['#1213', 10],
+    ['#1214', 12],
   ] as const) {
     test(
       'preserves ' + version + ' prices and stores fractional cents throughout the customer flow',
@@ -296,6 +298,14 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
             VALUES ('line','i','Service',12,648.15,10);
         `);
           const tables = ['quote_items', 'customer_offer_items', 'sale_items', 'invoice_items'];
+          await db.query(`INSERT INTO products(id,name,product_code,costo,cost_unit)
+            VALUES ('rate','Consulting','CONS',100.01,'hours')`);
+          const customerLines = tables.slice(0, 3);
+          for (const table of customerLines) {
+            await db.query(
+              `UPDATE ${table} SET product_id='rate',product_cost=10.01,unit_type='days',pricing_semantics_version=2 WHERE id='line'`,
+            );
+          }
           const files = async () =>
             (
               await db.query(
@@ -322,6 +332,23 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
           await expectLedger();
           expect(await snapshot()).toEqual(original);
           expect(await files()).toEqual(before);
+          await db.query(`INSERT INTO product_types(id,name,cost_unit) VALUES ('day','Day','days');
+            INSERT INTO internal_product_categories(id,name,type,cost_unit) VALUES ('cat','Cat','Day','days')`);
+          for (const table of customerLines) {
+            const old = await db.query(
+              `SELECT product_id,product_cost,product_cost_unit,unit_cost_override,unit_type,pricing_semantics_version FROM ${table} WHERE id='line'`,
+            );
+            expect(old.rows).toEqual([
+              {
+                product_id: 'rate',
+                product_cost: '10.01',
+                product_cost_unit: null,
+                unit_cost_override: null,
+                unit_type: 'days',
+                pricing_semantics_version: 2,
+              },
+            ]);
+          }
           for (const table of tables) {
             const old = await db.query(`SELECT unit_price FROM ${table} WHERE id='line'`);
             expect(old.rows).toEqual([{ unit_price: '648.15' }]);

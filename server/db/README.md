@@ -5,6 +5,23 @@ The same path supports installations that already applied asset type scoping and
 classifications. Keep a verified backup of the database, uploads and secrets together.
 Never clear the ledger. An unrelated migration history is rejected.
 
+## Hourly and daily catalog costs (0012)
+
+Verify a backup of the database, uploads and secrets with the matching image. Drain
+writers and long transactions before starting the new backend. The automatic migration
+widens the type and category checks and adds nullable cost metadata to quote, offer and
+order lines. PostgreSQL takes exclusive locks and checks the two catalog tables. There
+is no historical backfill or commercial table rewrite. A missing original unit preserves
+the existing version 1 or 2 pricing contract, including in archived JSON snapshots.
+
+Wait for readiness before routing traffic. Deploy the matching UI and refresh open
+tabs together. Older editors cannot display conversions. API clients should retain
+line IDs and submit the original base cost, with a separate optional unit override.
+Check both directions and the unchanged sale price after reopening a document.
+Before writes resume, restore the verified backup with the previous image if rollback
+is necessary. The previous runner rejects the new ledger. After writes resume,
+roll forward to preserve new daily rates and subsequent changes.
+
 ## Package links, internal notes and codes (0010–0011)
 
 Verify a restorable backup of the database, uploads and secrets with the previous image.

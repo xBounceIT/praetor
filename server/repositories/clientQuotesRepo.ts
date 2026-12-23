@@ -1,8 +1,22 @@
-import { and, asc, desc, eq, getTableColumns, isNull, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNull,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { type DbExecutor, db, runAtomically } from '../db/drizzle.ts';
 import { customerOffers } from '../db/schema/customerOffers.ts';
 import { quoteCandidates, quoteItems, quotes } from '../db/schema/quotes.ts';
 import { sales } from '../db/schema/sales.ts';
+import { readProductCostSnapshot } from '../utils/client-line-pricing.ts';
+import type { ProductCostSnapshot } from '../utils/cost-unit.ts';
 import { normalizeNullableDateOnly } from '../utils/date.ts';
 import { type DurationUnit, normalizeDurationUnit } from '../utils/duration-unit.ts';
 import type { PackageGroup } from '../utils/packageGroup.ts';
@@ -44,7 +58,7 @@ export type ClientQuote = {
   linkedSupplierQuoteExpiration: string | null;
 };
 
-export type ClientQuoteItem = {
+export type ClientQuoteItem = ProductCostSnapshot & {
   id: string;
   quoteId: string;
   candidateId: string;
@@ -236,6 +250,7 @@ const mapItem = (row: typeof quoteItems.$inferSelect): ClientQuoteItem => ({
   quantity: parseDbNumber(row.quantity, 0),
   unitPrice: parseDbNumber(row.unitPrice, 0),
   productCost: parseDbNumber(row.productCost, 0),
+  ...readProductCostSnapshot(row),
   productMolPercentage: parseNullableDbNumber(row.productMolPercentage),
   supplierQuoteId: row.supplierQuoteId,
   supplierQuoteItemId: row.supplierQuoteItemId,
@@ -471,7 +486,7 @@ export const findAnyLinkedSale = async (
   return rows[0]?.id ?? null;
 };
 
-export type ExistingQuoteItemSnapshot = {
+export type ExistingQuoteItemSnapshot = ProductCostSnapshot & {
   packageGroup?: PackageGroup | null;
   id: string;
   candidateId: string;
@@ -489,9 +504,15 @@ export type ExistingQuoteItemSnapshot = {
   pricingSemanticsVersion: PricingSemanticsVersion;
 };
 
-export const findItemSnapshotsForQuote = async (
-  quoteId: string,
-  exec: DbExecutor = db,
+export const findItemSnapshotsForQuote = (quoteId: string, exec: DbExecutor = db) =>
+  findItemSnapshots(eq(quoteItems.quoteId, quoteId), exec);
+
+export const findCopiedItemSnapshots = (ids: string[]) =>
+  findItemSnapshots(inArray(quoteItems.id, ids), db);
+
+const findItemSnapshots = async (
+  filter: SQL,
+  exec: DbExecutor,
 ): Promise<ExistingQuoteItemSnapshot[]> => {
   const rows = await exec
     .select({
@@ -508,9 +529,11 @@ export const findItemSnapshotsForQuote = async (
       supplierQuoteUnitPrice: quoteItems.supplierQuoteUnitPrice,
       unitType: quoteItems.unitType,
       pricingSemanticsVersion: quoteItems.pricingSemanticsVersion,
+      productCostUnit: quoteItems.productCostUnit,
+      unitCostOverride: quoteItems.unitCostOverride,
     })
     .from(quoteItems)
-    .where(eq(quoteItems.quoteId, quoteId));
+    .where(filter);
   return rows.map((row) => ({
     id: row.id,
     ...(row.packageGroup ? { packageGroup: row.packageGroup } : {}),
@@ -518,6 +541,7 @@ export const findItemSnapshotsForQuote = async (
     productId: row.productId,
     quantity: parseDbNumber(row.quantity, 0),
     productCost: parseDbNumber(row.productCost, 0),
+    ...readProductCostSnapshot(row),
     productMolPercentage: parseNullableDbNumber(row.productMolPercentage),
     supplierQuoteId: row.supplierQuoteId,
     supplierQuoteItemId: row.supplierQuoteItemId,
@@ -751,7 +775,7 @@ export const restoreSnapshotQuote = async (
   return rows[0] ? mapQuote(rows[0]) : null;
 };
 
-export type NewClientQuoteItem = {
+export type NewClientQuoteItem = ProductCostSnapshot & {
   id: string;
   position: number;
   productId: string | null;
@@ -797,6 +821,8 @@ export const insertItems = async (
           quantity: numericForDb(item.quantity),
           unitPrice: numericForDb(item.unitPrice),
           productCost: numericForDb(item.productCost),
+          productCostUnit: item.productCostUnit,
+          unitCostOverride: numericForDb(item.unitCostOverride),
           productMolPercentage: numericForDb(item.productMolPercentage),
           discount: numericForDb(item.discount),
           note: item.note,

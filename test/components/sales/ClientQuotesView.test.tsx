@@ -1385,6 +1385,9 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
     const selectedItem = {
       ...firstItem,
       id: 'item-selected',
+      productCost: 100.04,
+      productCostUnit: 'days' as const,
+      unitType: 'hours' as const,
       candidateId: 'candidate-selected',
       unitPrice: 275,
     };
@@ -1453,7 +1456,12 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
       notes: 'Winning variant notes',
     });
     expect(payload.items?.[0]?.unitPrice).toBe(275);
-    expect(payload.candidates?.[0]?.items[0]?.unitPrice).toBe(275);
+    expect(payload.candidates?.[0]?.items[0]).toMatchObject({
+      copiedFromItemId: 'item-selected',
+      productCost: 100.04,
+      productCostUnit: 'days',
+      unitPrice: 275,
+    });
     expect(payload.candidates?.[1]?.items[0]?.unitPrice).toBe(125);
   });
 

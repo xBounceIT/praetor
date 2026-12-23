@@ -10,6 +10,14 @@ export type PermissionResource = string;
 export type Permission = string;
 export const ADMIN_ROLE_ID = 'admin';
 export const TOP_MANAGER_ROLE_ID = 'top_manager';
+// Use the same read boundary for catalog listing and customer-line lookups.
+export const PRODUCT_LIST_PERMISSIONS = [
+  'catalog.internal_listing.view',
+  'sales.supplier_quotes.view',
+  'sales.client_offers.view',
+  'accounting.supplier_orders.view',
+  'accounting.supplier_invoices.view',
+];
 const VIEW_ONLY = ['view'];
 const VIEW_UPDATE = ['view', 'update'];
 const VIEW_UPDATE_DELETE = ['view', 'update', 'delete'];

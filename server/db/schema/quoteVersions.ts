@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { check, index, jsonb, pgTable, timestamp, varchar } from 'drizzle-orm/pg-core';
+import type { ProductCostSnapshot } from '../../utils/cost-unit.ts';
 import type { PackageGroup } from '../../utils/packageGroup.ts';
 import type { PricingSemanticsVersion } from '../../utils/pricing-semantics.ts';
 import { quotes } from './quotes.ts';
@@ -33,7 +34,7 @@ export interface SnapshotQuote {
   linkedSupplierQuoteExpiration: string | null;
 }
 
-export interface LegacySnapshotQuoteItem {
+export interface LegacySnapshotQuoteItem extends ProductCostSnapshot {
   id: string;
   quoteId: string;
   candidateId?: string;

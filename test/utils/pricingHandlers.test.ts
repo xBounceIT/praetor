@@ -8,6 +8,7 @@ import {
 } from '../../utils/numbers';
 import {
   makeCostUpdater,
+  makeUnitTypeUpdater,
   makeMolUpdater,
   makeRevenueUpdater,
   makeUnitPriceUpdater,
@@ -22,6 +23,119 @@ const baseItem = (overrides: Partial<PricingItem> = {}): PricingItem => ({
   productMolPercentage: 0,
   unitType: 'hours',
   ...overrides,
+});
+
+type CatalogState = { items: PricingItem[] };
+describe('catalog cost conversions', () => {
+  const change = (unit: 'hours' | 'days' | 'unit') => makeUnitTypeUpdater<CatalogState>(0, unit);
+  test('always converts the hourly catalog snapshot, keeping custom revenue and duration intact', () => {
+    let state: CatalogState = {
+      items: [
+        baseItem({
+          quantity: 6,
+          productCost: 25.13,
+          productCostUnit: 'hours',
+          durationMonths: 12,
+          durationUnit: 'years',
+        }),
+      ],
+    };
+    state = makeRevenueUpdater<CatalogState>(0, '7000')(state);
+    for (let i = 0; i < 4; i++) {
+      state = structuredClone(change('days')(state));
+      expect(getItemPricingContext(state.items[0])).toMatchObject({
+        unitCost: 201.04,
+        netRevenue: 7000,
+        molPercentage: 82.77,
+        durationMultiplier: 1,
+      });
+      state = structuredClone(change('hours')(state));
+      expect(getItemPricingContext(state.items[0])).toMatchObject({
+        unitCost: 25.13,
+        netRevenue: 7000,
+        molPercentage: 97.85,
+      });
+      expect(state.items[0]).toMatchObject({
+        productCost: 25.13,
+        productCostUnit: 'hours',
+        unitPrice: 7000 / 6,
+      });
+    }
+  });
+
+  test('uses the rounded hourly cost before quantity, discarding manual costs on the next unit change', () => {
+    let state: CatalogState = {
+      items: [
+        baseItem({ unitType: 'days', quantity: 8, productCost: 100.01, productCostUnit: 'days' }),
+      ],
+    };
+    for (let i = 0; i < 4; i++) {
+      state = structuredClone(change('hours')(state));
+      expect(getItemPricingContext(state.items[0])).toMatchObject({
+        unitCost: 12.5,
+        lineCost: 100,
+      });
+      state = makeCostUpdater<CatalogState>(0, '17')(state);
+      expect(getItemPricingContext(state.items[0]).unitCost).toBe(17);
+      state = makeCostUpdater<CatalogState>(0, '12,50125')(state);
+      expect(state.items[0].unitCostOverride).toBeNull();
+      state = makeCostUpdater<CatalogState>(0, '1,235')(state);
+      expect(getItemPricingContext(state.items[0]).unitCost).toBe(1.24);
+      state = structuredClone(change('days')(state));
+      expect(getItemPricingContext(state.items[0]).unitCost).toBe(100.01);
+      expect(state.items[0]).toMatchObject({
+        productCost: 100.01,
+        productCostUnit: 'days',
+        unitCostOverride: null,
+      });
+    }
+    expect(getItemPricingContext(change('unit')(state).items[0]).unitCost).toBe(100.01);
+  });
+
+  test.each([
+    [100.01, 12.5, 100],
+    [100.03, 12.5, 100],
+    [100.04, 12.51, 100.08],
+    [100.05, 12.51, 100.08],
+    [8.04, 1.01, 8.08],
+    [0.04, 0.01, 0.08],
+  ])(
+    'rounds %d per day to %d per hour and restores the exact daily rate',
+    (base, hourly, total) => {
+      const initial = baseItem({
+        quantity: 8,
+        productCost: base,
+        productCostUnit: 'days',
+        unitType: 'days',
+      });
+      let state = { items: [initial] };
+      for (let i = 0; i < 3; i++) {
+        state = structuredClone(change('hours')(state));
+        expect(getItemPricingContext(state.items[0])).toMatchObject({ unitCost: hourly });
+        expect(calculatePricingTotals(state.items, 0).totalCost).toBe(total);
+        state = structuredClone(change('days')(state));
+        expect(getItemPricingContext(state.items[0]).unitCost).toBe(base);
+        expect(state.items[0].productCost).toBe(base);
+      }
+    },
+  );
+
+  test.each([
+    [baseItem({ productCostUnit: 'unit' }), 50],
+    [baseItem({ pricingSemanticsVersion: 2 }), 50],
+    [
+      baseItem({
+        supplierQuoteItemId: 'linked',
+        supplierQuoteUnitPrice: 37,
+        productCostUnit: 'hours',
+      }),
+      37,
+    ],
+  ] as const)('leaves other cost sources unchanged', (item, expected) => {
+    expect(getItemPricingContext(change('days')({ items: [item] }).items[0]).unitCost).toBe(
+      expected,
+    );
+  });
 });
 
 describe('makeCostUpdater', () => {

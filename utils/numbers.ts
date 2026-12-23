@@ -1,3 +1,4 @@
+import { type ProductCostSnapshot, productUnitCost } from '../server/utils/cost-unit.ts';
 import {
   effectiveDurationMonths,
   effectiveDurationMultiplier,
@@ -47,7 +48,6 @@ export const MIN_MOL_PERCENTAGE = -999.99;
 export const NUMBER_LOCALE = 'it-IT';
 
 const MONTHS_PER_YEAR = 12;
-const LEGACY_PRICING_SEMANTICS_VERSION = 1;
 
 /**
  * Convert a localized user-entered number to the canonical dot-decimal representation used by
@@ -124,7 +124,7 @@ export const calcProductMolPercentage = (cost: number, salePrice: number): numbe
   return Math.min(MAX_MOL_PERCENTAGE, Math.max(MIN_MOL_PERCENTAGE, mol));
 };
 
-export interface PricingItem {
+export interface PricingItem extends ProductCostSnapshot {
   unitPrice?: number;
   discount?: number;
   // Historical and compatibility-window supplier lines retain the pre-precision behavior that
@@ -151,22 +151,14 @@ export const getEffectiveCost = (item: PricingItem): number => {
   return Number(item.productCost ?? 0);
 };
 
-// Quantity units are labels and never reprice a line. Product and supplier-sourced costs therefore
-// keep the exact numeric value entered or copied, regardless of whether the line uses hours, days,
-// or units.
-export const getEffectiveUnitCost = (item: PricingItem): number => {
-  const cost = getEffectiveCost(item);
-  return !item.supplierQuoteItemId &&
-    item.unitType === 'days' &&
-    item.pricingSemanticsVersion === LEGACY_PRICING_SEMANTICS_VERSION
-    ? cost * 8
-    : cost;
-};
+// Keep the stored base unchanged, including when a day rate has fractional cents per hour.
+export const getEffectiveUnitCost = (item: PricingItem): number =>
+  item.supplierQuoteItemId ? getEffectiveCost(item) : productUnitCost(getEffectiveCost(item), item);
 
 // Repricing a catalog product must use the same effective cost as totals and MOL. In particular,
 // historical day-priced rows keep their stored hourly product cost multiplied by 8.
 export const calcProductSalePriceForItem = (
-  item: Pick<PricingItem, 'unitType' | 'pricingSemanticsVersion'>,
+  item: Pick<PricingItem, 'unitType' | 'pricingSemanticsVersion' | 'productCostUnit'>,
   productCost: number,
   molPercentage: number,
 ): number =>

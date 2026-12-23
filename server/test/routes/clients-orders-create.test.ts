@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import * as realDrizzle from '../../db/drizzle.ts';
 import * as realClientOffersRepo from '../../repositories/clientOffersRepo.ts';
 import * as realClientsOrdersRepo from '../../repositories/clientsOrdersRepo.ts';
+import * as realProductsRepo from '../../repositories/productsRepo.ts';
 import * as realRolesRepo from '../../repositories/rolesRepo.ts';
 import * as realSupplierQuotesRepo from '../../repositories/supplierQuotesRepo.ts';
 import * as realUsersRepo from '../../repositories/usersRepo.ts';
@@ -18,6 +19,7 @@ import { sessionFixture } from '../helpers/sessionFixture.ts';
 import { makeWithDbTransactionMock } from '../helpers/withDbTransactionMock.ts';
 
 const usersRepoSnap = { ...realUsersRepo };
+const productsRepoSnap = { ...realProductsRepo };
 const rolesRepoSnap = { ...realRolesRepo };
 const permissionsSnap = { ...realPermissions };
 const clientOffersRepoSnap = { ...realClientOffersRepo };
@@ -57,6 +59,10 @@ let routePlugin: FastifyPluginAsync;
 
 beforeAll(async () => {
   installAuthMiddlewareMock();
+  mock.module('../../repositories/productsRepo.ts', () => ({
+    ...productsRepoSnap,
+    getSnapshots: async () => new Map(),
+  }));
 
   mock.module('../../repositories/usersRepo.ts', () => ({
     ...usersRepoSnap,
@@ -114,6 +120,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   restoreAuthMiddlewareMock();
+  mock.module('../../repositories/productsRepo.ts', () => productsRepoSnap);
   mock.module('../../repositories/usersRepo.ts', () => usersRepoSnap);
   mock.module('../../repositories/rolesRepo.ts', () => rolesRepoSnap);
   mock.module('../../utils/permissions.ts', () => permissionsSnap);

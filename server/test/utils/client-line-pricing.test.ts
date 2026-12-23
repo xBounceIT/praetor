@@ -74,3 +74,27 @@ describe('withCalculatedClientLineMol', () => {
     expect(line.productMolPercentage).toBe(25);
   });
 });
+
+test.each([
+  [100.01, 12.5],
+  [100.04, 12.51],
+  [100.05, 12.51],
+  [8.04, 1.01],
+])('bases MOL on the rounded hourly cost for a daily rate of %d', (productCost, unitPrice) => {
+  const item = productLine({ productCost, productCostUnit: 'days', unitType: 'hours', unitPrice });
+  expect(calculateClientLineMol(item)).toBe(0);
+});
+
+test('uses the original catalog unit only for time-based product lines', () => {
+  const hour = productLine({ productCost: 10, productCostUnit: 'hours', unitType: 'days' });
+  expect(calculateClientLineMol(hour)).toBe(20);
+  expect(calculateClientLineMol({ ...hour, unitType: 'unit' })).toBe(90);
+  expect(
+    calculateClientLineMol({ ...hour, supplierQuoteItemId: 's', supplierQuoteUnitPrice: 55 }),
+  ).toBe(45);
+  expect(
+    calculateClientLineMol(
+      productLine({ productCost: 100.01, productCostUnit: 'days', unitType: 'hours' }),
+    ),
+  ).toBe(87.5);
+});

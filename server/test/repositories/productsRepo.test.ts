@@ -73,13 +73,21 @@ describe('getSnapshots', () => {
   test('maps cost as number and preserves null molPercentage', async () => {
     exec.enqueue({
       rows: [
-        ['p-1', '10.5', '20'],
-        ['p-2', '5', null],
+        ['p-1', '10.5', '20', 'days'],
+        ['p-2', '5', null, 'hours'],
       ],
     });
     const result = await productsRepo.getSnapshots(['p-1', 'p-2'], testDb);
-    expect(result.get('p-1')).toEqual({ productCost: 10.5, productMolPercentage: 20 });
-    expect(result.get('p-2')).toEqual({ productCost: 5, productMolPercentage: null });
+    expect(result.get('p-1')).toEqual({
+      productCostUnit: 'days',
+      productCost: 10.5,
+      productMolPercentage: 20,
+    });
+    expect(result.get('p-2')).toEqual({
+      productCostUnit: 'hours',
+      productCost: 5,
+      productMolPercentage: null,
+    });
   });
 
   test('coerces empty/falsy ids out before deduplication', async () => {

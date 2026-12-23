@@ -11,6 +11,7 @@ import {
   uniqueIndex,
   varchar,
 } from 'drizzle-orm/pg-core';
+import type { CostUnit } from '../../utils/cost-unit.ts';
 import type { PackageGroup } from '../../utils/packageGroup.ts';
 import type { PricingSemanticsVersion } from '../../utils/pricing-semantics.ts';
 import { clients } from './clients.ts';
@@ -105,6 +106,8 @@ export const saleItems = pgTable(
       .notNull()
       .default(1),
     packageGroup: jsonb('package_group').$type<PackageGroup>(),
+    productCostUnit: varchar('product_cost_unit', { length: 20 }).$type<CostUnit>(),
+    unitCostOverride: numeric('unit_cost_override', { precision: 15, scale: 2 }),
   },
   (table) => [
     index('idx_sale_items_sale_id').on(table.saleId),

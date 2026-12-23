@@ -23742,7 +23742,8 @@
                         "type": "string",
                         "enum": [
                           "unit",
-                          "hours"
+                          "hours",
+                          "days"
                         ]
                       },
                       "category": {
@@ -23988,7 +23989,8 @@
                     "type": "string",
                     "enum": [
                       "unit",
-                      "hours"
+                      "hours",
+                      "days"
                     ]
                   }
                 },
@@ -24036,7 +24038,8 @@
                       "type": "string",
                       "enum": [
                         "unit",
-                        "hours"
+                        "hours",
+                        "days"
                       ]
                     },
                     "category": {
@@ -24262,7 +24265,8 @@
                     "type": "string",
                     "enum": [
                       "unit",
-                      "hours"
+                      "hours",
+                      "days"
                     ]
                   },
                   "isDisabled": {
@@ -24316,7 +24320,8 @@
                       "type": "string",
                       "enum": [
                         "unit",
-                        "hours"
+                        "hours",
+                        "days"
                       ]
                     },
                     "category": {
@@ -24684,7 +24689,8 @@
                         "type": "string",
                         "enum": [
                           "unit",
-                          "hours"
+                          "hours",
+                          "days"
                         ]
                       },
                       "createdAt": {
@@ -24888,7 +24894,8 @@
                       "type": "string",
                       "enum": [
                         "unit",
-                        "hours"
+                        "hours",
+                        "days"
                       ]
                     },
                     "createdAt": {
@@ -25096,7 +25103,8 @@
                       "type": "string",
                       "enum": [
                         "unit",
-                        "hours"
+                        "hours",
+                        "days"
                       ]
                     },
                     "createdAt": {
@@ -26155,7 +26163,8 @@
                         "type": "string",
                         "enum": [
                           "unit",
-                          "hours"
+                          "hours",
+                          "days"
                         ]
                       },
                       "createdAt": {
@@ -26328,7 +26337,8 @@
                     "type": "string",
                     "enum": [
                       "unit",
-                      "hours"
+                      "hours",
+                      "days"
                     ]
                   }
                 },
@@ -26358,7 +26368,8 @@
                       "type": "string",
                       "enum": [
                         "unit",
-                        "hours"
+                        "hours",
+                        "days"
                       ]
                     },
                     "createdAt": {
@@ -26532,7 +26543,8 @@
                     "type": "string",
                     "enum": [
                       "unit",
-                      "hours"
+                      "hours",
+                      "days"
                     ]
                   }
                 }
@@ -26568,7 +26580,8 @@
                       "type": "string",
                       "enum": [
                         "unit",
-                        "hours"
+                        "hours",
+                        "days"
                       ]
                     },
                     "createdAt": {
@@ -28483,7 +28496,8 @@
                             "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
-                            "type": "number"
+                            "type": "number",
+                            "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                           },
                           "productMolPercentage": {
                             "type": [
@@ -28579,6 +28593,23 @@
                               "name",
                               "collapsed"
                             ]
+                          },
+                          "unitCostOverride": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 9999999999999.99,
+                            "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                            "nullable": true
+                          },
+                          "productCostUnit": {
+                            "type": "string",
+                            "enum": [
+                              "unit",
+                              "hours",
+                              "days"
+                            ],
+                            "readOnly": true,
+                            "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                           }
                         },
                         "required": [
@@ -28686,7 +28717,8 @@
                                   "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                                 },
                                 "productCost": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                                 },
                                 "productMolPercentage": {
                                   "type": [
@@ -28782,6 +28814,23 @@
                                     "name",
                                     "collapsed"
                                   ]
+                                },
+                                "unitCostOverride": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 9999999999999.99,
+                                  "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                                  "nullable": true
+                                },
+                                "productCostUnit": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unit",
+                                    "hours",
+                                    "days"
+                                  ],
+                                  "readOnly": true,
+                                  "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                                 }
                               },
                               "required": [
@@ -29123,7 +29172,8 @@
                               "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                             },
                             "productCost": {
-                              "type": "number"
+                              "type": "number",
+                              "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                             },
                             "productMolPercentage": {
                               "type": [
@@ -29219,6 +29269,23 @@
                                 "name",
                                 "collapsed"
                               ]
+                            },
+                            "unitCostOverride": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 9999999999999.99,
+                              "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                              "nullable": true
+                            },
+                            "productCostUnit": {
+                              "type": "string",
+                              "enum": [
+                                "unit",
+                                "hours",
+                                "days"
+                              ],
+                              "readOnly": true,
+                              "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                             }
                           },
                           "required": [
@@ -29326,7 +29393,8 @@
                                     "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                                   },
                                   "productCost": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                                   },
                                   "productMolPercentage": {
                                     "type": [
@@ -29422,6 +29490,23 @@
                                       "name",
                                       "collapsed"
                                     ]
+                                  },
+                                  "unitCostOverride": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 9999999999999.99,
+                                    "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                                    "nullable": true
+                                  },
+                                  "productCostUnit": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unit",
+                                      "hours",
+                                      "days"
+                                    ],
+                                    "readOnly": true,
+                                    "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                                   }
                                 },
                                 "required": [
@@ -29717,6 +29802,11 @@
                         "id": {
                           "type": "string"
                         },
+                        "copiedFromItemId": {
+                          "type": "string",
+                          "description": "Source item for a duplicated catalog line. Requires quote read access and the same product. Preserves its original cost and unit.",
+                          "nullable": true
+                        },
                         "productId": {
                           "type": [
                             "string",
@@ -29738,7 +29828,8 @@
                           "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                         },
                         "productCost": {
-                          "type": "number"
+                          "type": "number",
+                          "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                         },
                         "productMolPercentage": {
                           "type": [
@@ -29817,6 +29908,13 @@
                             "name",
                             "collapsed"
                           ]
+                        },
+                        "unitCostOverride": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 9999999999999.99,
+                          "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                          "nullable": true
                         }
                       },
                       "required": [
@@ -29848,6 +29946,11 @@
                               "id": {
                                 "type": "string"
                               },
+                              "copiedFromItemId": {
+                                "type": "string",
+                                "description": "Source item for a duplicated catalog line. Requires quote read access and the same product. Preserves its original cost and unit.",
+                                "nullable": true
+                              },
                               "productId": {
                                 "type": [
                                   "string",
@@ -29869,7 +29972,8 @@
                                 "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                               },
                               "productCost": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                               },
                               "productMolPercentage": {
                                 "type": [
@@ -29948,6 +30052,13 @@
                                   "name",
                                   "collapsed"
                                 ]
+                              },
+                              "unitCostOverride": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 9999999999999.99,
+                                "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                                "nullable": true
                               }
                             },
                             "required": [
@@ -30178,7 +30289,8 @@
                             "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
-                            "type": "number"
+                            "type": "number",
+                            "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                           },
                           "productMolPercentage": {
                             "type": [
@@ -30274,6 +30386,23 @@
                               "name",
                               "collapsed"
                             ]
+                          },
+                          "unitCostOverride": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 9999999999999.99,
+                            "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                            "nullable": true
+                          },
+                          "productCostUnit": {
+                            "type": "string",
+                            "enum": [
+                              "unit",
+                              "hours",
+                              "days"
+                            ],
+                            "readOnly": true,
+                            "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                           }
                         },
                         "required": [
@@ -30381,7 +30510,8 @@
                                   "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                                 },
                                 "productCost": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                                 },
                                 "productMolPercentage": {
                                   "type": [
@@ -30477,6 +30607,23 @@
                                     "name",
                                     "collapsed"
                                   ]
+                                },
+                                "unitCostOverride": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 9999999999999.99,
+                                  "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                                  "nullable": true
+                                },
+                                "productCostUnit": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unit",
+                                    "hours",
+                                    "days"
+                                  ],
+                                  "readOnly": true,
+                                  "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                                 }
                               },
                               "required": [
@@ -30728,6 +30875,11 @@
                         "id": {
                           "type": "string"
                         },
+                        "copiedFromItemId": {
+                          "type": "string",
+                          "description": "Source item for a duplicated catalog line. Requires quote read access and the same product. Preserves its original cost and unit.",
+                          "nullable": true
+                        },
                         "productId": {
                           "type": [
                             "string",
@@ -30749,7 +30901,8 @@
                           "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                         },
                         "productCost": {
-                          "type": "number"
+                          "type": "number",
+                          "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                         },
                         "productMolPercentage": {
                           "type": [
@@ -30828,6 +30981,13 @@
                             "name",
                             "collapsed"
                           ]
+                        },
+                        "unitCostOverride": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 9999999999999.99,
+                          "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                          "nullable": true
                         }
                       },
                       "required": [
@@ -30859,6 +31019,11 @@
                               "id": {
                                 "type": "string"
                               },
+                              "copiedFromItemId": {
+                                "type": "string",
+                                "description": "Source item for a duplicated catalog line. Requires quote read access and the same product. Preserves its original cost and unit.",
+                                "nullable": true
+                              },
                               "productId": {
                                 "type": [
                                   "string",
@@ -30880,7 +31045,8 @@
                                 "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                               },
                               "productCost": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                               },
                               "productMolPercentage": {
                                 "type": [
@@ -30959,6 +31125,13 @@
                                   "name",
                                   "collapsed"
                                 ]
+                              },
+                              "unitCostOverride": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 9999999999999.99,
+                                "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                                "nullable": true
                               }
                             },
                             "required": [
@@ -31177,7 +31350,8 @@
                             "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
-                            "type": "number"
+                            "type": "number",
+                            "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                           },
                           "productMolPercentage": {
                             "type": [
@@ -31273,6 +31447,23 @@
                               "name",
                               "collapsed"
                             ]
+                          },
+                          "unitCostOverride": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 9999999999999.99,
+                            "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                            "nullable": true
+                          },
+                          "productCostUnit": {
+                            "type": "string",
+                            "enum": [
+                              "unit",
+                              "hours",
+                              "days"
+                            ],
+                            "readOnly": true,
+                            "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                           }
                         },
                         "required": [
@@ -31380,7 +31571,8 @@
                                   "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                                 },
                                 "productCost": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                                 },
                                 "productMolPercentage": {
                                   "type": [
@@ -31476,6 +31668,23 @@
                                     "name",
                                     "collapsed"
                                   ]
+                                },
+                                "unitCostOverride": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 9999999999999.99,
+                                  "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                                  "nullable": true
+                                },
+                                "productCostUnit": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unit",
+                                    "hours",
+                                    "days"
+                                  ],
+                                  "readOnly": true,
+                                  "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                                 }
                               },
                               "required": [
@@ -31993,7 +32202,8 @@
                                 "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                               },
                               "productCost": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                               },
                               "productMolPercentage": {
                                 "type": [
@@ -32089,6 +32299,23 @@
                                   "name",
                                   "collapsed"
                                 ]
+                              },
+                              "unitCostOverride": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 9999999999999.99,
+                                "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                                "nullable": true
+                              },
+                              "productCostUnit": {
+                                "type": "string",
+                                "enum": [
+                                  "unit",
+                                  "hours",
+                                  "days"
+                                ],
+                                "readOnly": true,
+                                "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                               }
                             },
                             "required": [
@@ -32196,7 +32423,8 @@
                                       "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                                     },
                                     "productCost": {
-                                      "type": "number"
+                                      "type": "number",
+                                      "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                                     },
                                     "productMolPercentage": {
                                       "type": [
@@ -32292,6 +32520,23 @@
                                         "name",
                                         "collapsed"
                                       ]
+                                    },
+                                    "unitCostOverride": {
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "maximum": 9999999999999.99,
+                                      "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                                      "nullable": true
+                                    },
+                                    "productCostUnit": {
+                                      "type": "string",
+                                      "enum": [
+                                        "unit",
+                                        "hours",
+                                        "days"
+                                      ],
+                                      "readOnly": true,
+                                      "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                                     }
                                   },
                                   "required": [
@@ -32499,7 +32744,8 @@
                                 "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                               },
                               "productCost": {
-                                "type": "number"
+                                "type": "number",
+                                "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                               },
                               "productMolPercentage": {
                                 "type": [
@@ -32593,6 +32839,23 @@
                                   "name",
                                   "collapsed"
                                 ]
+                              },
+                              "unitCostOverride": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 9999999999999.99,
+                                "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                                "nullable": true
+                              },
+                              "productCostUnit": {
+                                "type": "string",
+                                "enum": [
+                                  "unit",
+                                  "hours",
+                                  "days"
+                                ],
+                                "readOnly": true,
+                                "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                               }
                             },
                             "required": [
@@ -32943,7 +33206,8 @@
                             "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
-                            "type": "number"
+                            "type": "number",
+                            "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                           },
                           "productMolPercentage": {
                             "type": [
@@ -33039,6 +33303,23 @@
                               "name",
                               "collapsed"
                             ]
+                          },
+                          "unitCostOverride": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 9999999999999.99,
+                            "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                            "nullable": true
+                          },
+                          "productCostUnit": {
+                            "type": "string",
+                            "enum": [
+                              "unit",
+                              "hours",
+                              "days"
+                            ],
+                            "readOnly": true,
+                            "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                           }
                         },
                         "required": [
@@ -33146,7 +33427,8 @@
                                   "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                                 },
                                 "productCost": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                                 },
                                 "productMolPercentage": {
                                   "type": [
@@ -33242,6 +33524,23 @@
                                     "name",
                                     "collapsed"
                                   ]
+                                },
+                                "unitCostOverride": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 9999999999999.99,
+                                  "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                                  "nullable": true
+                                },
+                                "productCostUnit": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unit",
+                                    "hours",
+                                    "days"
+                                  ],
+                                  "readOnly": true,
+                                  "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                                 }
                               },
                               "required": [
@@ -34026,7 +34325,8 @@
                             "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
-                            "type": "number"
+                            "type": "number",
+                            "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                           },
                           "productMolPercentage": {
                             "type": [
@@ -34122,6 +34422,23 @@
                               "name",
                               "collapsed"
                             ]
+                          },
+                          "unitCostOverride": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 9999999999999.99,
+                            "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                            "nullable": true
+                          },
+                          "productCostUnit": {
+                            "type": "string",
+                            "enum": [
+                              "unit",
+                              "hours",
+                              "days"
+                            ],
+                            "readOnly": true,
+                            "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                           }
                         },
                         "required": [
@@ -34229,7 +34546,8 @@
                                   "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                                 },
                                 "productCost": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                                 },
                                 "productMolPercentage": {
                                   "type": [
@@ -34325,6 +34643,23 @@
                                     "name",
                                     "collapsed"
                                   ]
+                                },
+                                "unitCostOverride": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 9999999999999.99,
+                                  "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                                  "nullable": true
+                                },
+                                "productCostUnit": {
+                                  "type": "string",
+                                  "enum": [
+                                    "unit",
+                                    "hours",
+                                    "days"
+                                  ],
+                                  "readOnly": true,
+                                  "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                                 }
                               },
                               "required": [
@@ -35350,7 +35685,8 @@
                             "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
-                            "type": "number"
+                            "type": "number",
+                            "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                           },
                           "productMolPercentage": {
                             "type": [
@@ -35444,6 +35780,23 @@
                               "name",
                               "collapsed"
                             ]
+                          },
+                          "unitCostOverride": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 9999999999999.99,
+                            "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                            "nullable": true
+                          },
+                          "productCostUnit": {
+                            "type": "string",
+                            "enum": [
+                              "unit",
+                              "hours",
+                              "days"
+                            ],
+                            "readOnly": true,
+                            "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                           }
                         },
                         "required": [
@@ -35791,7 +36144,8 @@
                               "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                             },
                             "productCost": {
-                              "type": "number"
+                              "type": "number",
+                              "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                             },
                             "productMolPercentage": {
                               "type": [
@@ -35885,6 +36239,23 @@
                                 "name",
                                 "collapsed"
                               ]
+                            },
+                            "unitCostOverride": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 9999999999999.99,
+                              "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                              "nullable": true
+                            },
+                            "productCostUnit": {
+                              "type": "string",
+                              "enum": [
+                                "unit",
+                                "hours",
+                                "days"
+                              ],
+                              "readOnly": true,
+                              "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                             }
                           },
                           "required": [
@@ -36193,7 +36564,8 @@
                           "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                         },
                         "productCost": {
-                          "type": "number"
+                          "type": "number",
+                          "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                         },
                         "productMolPercentage": {
                           "type": [
@@ -36290,6 +36662,13 @@
                             "name",
                             "collapsed"
                           ]
+                        },
+                        "unitCostOverride": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 9999999999999.99,
+                          "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                          "nullable": true
                         }
                       },
                       "required": [
@@ -36474,7 +36853,8 @@
                             "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
-                            "type": "number"
+                            "type": "number",
+                            "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                           },
                           "productMolPercentage": {
                             "type": [
@@ -36568,6 +36948,23 @@
                               "name",
                               "collapsed"
                             ]
+                          },
+                          "unitCostOverride": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 9999999999999.99,
+                            "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                            "nullable": true
+                          },
+                          "productCostUnit": {
+                            "type": "string",
+                            "enum": [
+                              "unit",
+                              "hours",
+                              "days"
+                            ],
+                            "readOnly": true,
+                            "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                           }
                         },
                         "required": [
@@ -36828,7 +37225,8 @@
                           "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                         },
                         "productCost": {
-                          "type": "number"
+                          "type": "number",
+                          "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                         },
                         "productMolPercentage": {
                           "type": [
@@ -36925,6 +37323,13 @@
                             "name",
                             "collapsed"
                           ]
+                        },
+                        "unitCostOverride": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 9999999999999.99,
+                          "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                          "nullable": true
                         }
                       },
                       "required": [
@@ -37121,7 +37526,8 @@
                             "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
-                            "type": "number"
+                            "type": "number",
+                            "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                           },
                           "productMolPercentage": {
                             "type": [
@@ -37215,6 +37621,23 @@
                               "name",
                               "collapsed"
                             ]
+                          },
+                          "unitCostOverride": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 9999999999999.99,
+                            "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                            "nullable": true
+                          },
+                          "productCostUnit": {
+                            "type": "string",
+                            "enum": [
+                              "unit",
+                              "hours",
+                              "days"
+                            ],
+                            "readOnly": true,
+                            "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                           }
                         },
                         "required": [
@@ -37733,7 +38156,8 @@
                             "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
-                            "type": "number"
+                            "type": "number",
+                            "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                           },
                           "productMolPercentage": {
                             "type": [
@@ -37827,6 +38251,23 @@
                               "name",
                               "collapsed"
                             ]
+                          },
+                          "unitCostOverride": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 9999999999999.99,
+                            "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                            "nullable": true
+                          },
+                          "productCostUnit": {
+                            "type": "string",
+                            "enum": [
+                              "unit",
+                              "hours",
+                              "days"
+                            ],
+                            "readOnly": true,
+                            "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                           }
                         },
                         "required": [
@@ -38617,7 +39058,8 @@
                             "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
-                            "type": "number"
+                            "type": "number",
+                            "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                           },
                           "productMolPercentage": {
                             "type": [
@@ -38711,6 +39153,23 @@
                               "name",
                               "collapsed"
                             ]
+                          },
+                          "unitCostOverride": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 9999999999999.99,
+                            "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                            "nullable": true
+                          },
+                          "productCostUnit": {
+                            "type": "string",
+                            "enum": [
+                              "unit",
+                              "hours",
+                              "days"
+                            ],
+                            "readOnly": true,
+                            "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                           }
                         },
                         "required": [
@@ -40351,7 +40810,8 @@
                               "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                             },
                             "productCost": {
-                              "type": "number"
+                              "type": "number",
+                              "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                             },
                             "productMolPercentage": {
                               "type": [
@@ -40471,6 +40931,23 @@
                                 "name",
                                 "collapsed"
                               ]
+                            },
+                            "unitCostOverride": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 9999999999999.99,
+                              "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                              "nullable": true
+                            },
+                            "productCostUnit": {
+                              "type": "string",
+                              "enum": [
+                                "unit",
+                                "hours",
+                                "days"
+                              ],
+                              "readOnly": true,
+                              "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                             }
                           },
                           "required": [
@@ -40769,7 +41246,8 @@
                           "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                         },
                         "productCost": {
-                          "type": "number"
+                          "type": "number",
+                          "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                         },
                         "productMolPercentage": {
                           "type": [
@@ -40877,6 +41355,13 @@
                             "name",
                             "collapsed"
                           ]
+                        },
+                        "unitCostOverride": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 9999999999999.99,
+                          "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                          "nullable": true
                         }
                       },
                       "required": [
@@ -41032,7 +41517,8 @@
                             "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
-                            "type": "number"
+                            "type": "number",
+                            "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                           },
                           "productMolPercentage": {
                             "type": [
@@ -41152,6 +41638,23 @@
                               "name",
                               "collapsed"
                             ]
+                          },
+                          "unitCostOverride": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 9999999999999.99,
+                            "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                            "nullable": true
+                          },
+                          "productCostUnit": {
+                            "type": "string",
+                            "enum": [
+                              "unit",
+                              "hours",
+                              "days"
+                            ],
+                            "readOnly": true,
+                            "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                           }
                         },
                         "required": [
@@ -41396,7 +41899,8 @@
                           "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                         },
                         "productCost": {
-                          "type": "number"
+                          "type": "number",
+                          "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                         },
                         "productMolPercentage": {
                           "type": [
@@ -41504,6 +42008,13 @@
                             "name",
                             "collapsed"
                           ]
+                        },
+                        "unitCostOverride": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 9999999999999.99,
+                          "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                          "nullable": true
                         }
                       },
                       "required": [
@@ -41677,7 +42188,8 @@
                             "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
-                            "type": "number"
+                            "type": "number",
+                            "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                           },
                           "productMolPercentage": {
                             "type": [
@@ -41797,6 +42309,23 @@
                               "name",
                               "collapsed"
                             ]
+                          },
+                          "unitCostOverride": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 9999999999999.99,
+                            "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                            "nullable": true
+                          },
+                          "productCostUnit": {
+                            "type": "string",
+                            "enum": [
+                              "unit",
+                              "hours",
+                              "days"
+                            ],
+                            "readOnly": true,
+                            "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                           }
                         },
                         "required": [
@@ -42693,7 +43222,8 @@
                             "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
-                            "type": "number"
+                            "type": "number",
+                            "description": "Unconverted base cost. For time-based catalog lines the server snapshots the original product rate. Never resubmit a converted rate as the base."
                           },
                           "productMolPercentage": {
                             "type": [
@@ -42813,6 +43343,23 @@
                               "name",
                               "collapsed"
                             ]
+                          },
+                          "unitCostOverride": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 9999999999999.99,
+                            "description": "Manual line cost in the selected unit. Clear on unit change. Does not change the catalog base.",
+                            "nullable": true
+                          },
+                          "productCostUnit": {
+                            "type": "string",
+                            "enum": [
+                              "unit",
+                              "hours",
+                              "days"
+                            ],
+                            "readOnly": true,
+                            "description": "Original catalog unit. Hours to days multiplies cost by 8, days to hours divides by 8. The converted cost rounds to two decimals (half up) before quantity and duration. Absent for historical or supplier lines, which keep their previous pricing rules."
                           }
                         },
                         "required": [

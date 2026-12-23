@@ -89,7 +89,7 @@ const calculateTotals = (items: InvoiceItem[]) =>
   computeInvoiceTotals(items.map((item) => ({ ...item, taxRate: getInvoiceItemTaxRate(item) })));
 
 const normalizeUnitOfMeasure = (
-  unitOfMeasure?: InvoiceItem['unitOfMeasure'],
+  unitOfMeasure?: Product['costUnit'],
 ): InvoiceItem['unitOfMeasure'] => (unitOfMeasure === 'hours' ? 'hours' : 'unit');
 
 const buildDefaultInvoice = (): Partial<Invoice> => {

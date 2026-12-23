@@ -5,6 +5,8 @@ import { quotes } from '../db/schema/quotes.ts';
 import { saleItems, sales } from '../db/schema/sales.ts';
 import { supplierQuotes } from '../db/schema/supplierQuotes.ts';
 import { supplierSaleItems, supplierSales } from '../db/schema/supplierSales.ts';
+import { readProductCostSnapshot } from '../utils/client-line-pricing.ts';
+import type { ProductCostSnapshot } from '../utils/cost-unit.ts';
 import { type DurationUnit, normalizeDurationUnit } from '../utils/duration-unit.ts';
 import type { PackageGroup } from '../utils/packageGroup.ts';
 import { numericForDb, parseDbNumber, parseNullableDbNumber } from '../utils/parse.ts';
@@ -35,7 +37,7 @@ export type ClientOrder = {
   updatedAt: number;
 };
 
-export type ClientOrderItem = {
+export type ClientOrderItem = ProductCostSnapshot & {
   id: string;
   orderId: string;
   productId: string | null;
@@ -98,6 +100,7 @@ const mapItem = (row: ClientOrderItemReadRow): ClientOrderItem => ({
   quantity: parseDbNumber(row.quantity, 0),
   unitPrice: parseDbNumber(row.unitPrice, 0),
   productCost: parseDbNumber(row.productCost, 0),
+  ...readProductCostSnapshot(row),
   productMolPercentage: parseNullableDbNumber(row.productMolPercentage),
   supplierQuoteId: row.supplierQuoteId,
   supplierQuoteRevisionCode: row.supplierQuoteRevisionCode ?? null,
@@ -515,7 +518,7 @@ export const restoreSnapshotOrder = async (
 // `supplierQuoteItemId` instead of a catalog product (issue #783), matching `sale_items`'
 // nullable `product_id`. Callers must still pass a real product id (never '') for product lines,
 // since the FK to `products(id)` rejects an unknown id.
-export type NewClientOrderItem = {
+export type NewClientOrderItem = ProductCostSnapshot & {
   id: string;
   productId: string | null;
   packageGroup?: PackageGroup | null;
@@ -559,6 +562,8 @@ export const insertItems = async (
           quantity: numericForDb(item.quantity),
           unitPrice: numericForDb(item.unitPrice),
           productCost: numericForDb(item.productCost),
+          productCostUnit: item.productCostUnit,
+          unitCostOverride: numericForDb(item.unitCostOverride),
           productMolPercentage: numericForDb(item.productMolPercentage),
           discount: numericForDb(item.discount),
           note: item.note,

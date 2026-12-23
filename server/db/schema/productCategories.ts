@@ -20,7 +20,7 @@ export const productCategories = pgTable(
     ),
     check(
       'internal_product_categories_cost_unit_check',
-      sql`${table.costUnit} IN ('unit', 'hours')`,
+      sql`${table.costUnit} IN ('unit', 'hours', 'days')`,
     ),
   ],
 );

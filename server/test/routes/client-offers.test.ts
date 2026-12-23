@@ -215,7 +215,10 @@ beforeAll(async () => {
     insert: sqvInsertMock,
     buildSnapshot: sqvBuildSnapshotMock,
   }));
-  mock.module('../../repositories/productsRepo.ts', () => ({ ...productsRepoSnap }));
+  mock.module('../../repositories/productsRepo.ts', () => ({
+    ...productsRepoSnap,
+    getSnapshots: async () => new Map(),
+  }));
   mock.module('../../repositories/offerVersionsRepo.ts', () => ({
     ...offerVersionsRepoSnap,
     insert: ovInsertMock,

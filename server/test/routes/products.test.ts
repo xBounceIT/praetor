@@ -1250,18 +1250,19 @@ describe('GET /api/products/internal-types', () => {
 });
 
 describe('POST /api/products/internal-types', () => {
-  test('201 creates type', async () => {
+  test.each(['unit', 'hours', 'days'])('201 creates a %s type', async (costUnit) => {
     existsProductTypeByNameMock.mockResolvedValue(false);
-    insertProductTypeMock.mockResolvedValue({ ...SAMPLE_TYPE });
+    insertProductTypeMock.mockResolvedValue({ ...SAMPLE_TYPE, costUnit });
 
     const res = await testApp.inject({
       method: 'POST',
       url: '/api/products/internal-types',
       headers: authHeader(),
-      payload: { name: 'goods', costUnit: 'unit' },
+      payload: { name: 'goods', costUnit },
     });
 
     expect(res.statusCode).toBe(201);
+    expect(res.json().costUnit).toBe(costUnit);
     expect(logAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'product_type.created' }),
     );
