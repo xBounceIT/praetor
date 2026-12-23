@@ -5,12 +5,14 @@ The same path supports installations that already applied asset type scoping and
 classifications. Keep a verified backup of the database, uploads and secrets together.
 Never clear the ledger. An unrelated migration history is rejected.
 
-## Package links and internal notes (0010)
+## Package links, internal notes and codes (0010–0011)
 
 Verify a restorable backup of the database, uploads and secrets with the previous image.
-Drain writers and long transactions before starting the new backend. Startup adds a nullable
-column to `product_packages` under the migration lock. This takes a brief exclusive table lock
-and needs no backfill or reseeding. Existing packages start with empty notes. Grants, package
+Drain writers and long transactions before starting the new backend. Startup adds nullable
+`notes` (0010) and `package_code` (0011) to `product_packages` under the migration lock.
+0011 builds a case-sensitive unique index on the code while holding the table lock.
+Allow time for an index scan of this catalog before reopening traffic. No backfill or
+reseeding is needed. Existing packages can share NULL codes. Existing notes, grants, package
 items and document snapshots stay unchanged. A failed migration or readiness probe prevents
 listening. Correct the cause and restart the same image.
 
@@ -22,8 +24,10 @@ continue to use their own quantities, durations and prices.
 
 Check `db:ready`, health and the package list before serving traffic. Deploy the matching
 UI and refresh existing tabs before resuming writes. Update API and MCP integrations
-to omit item quantities. They now receive HTTP 400 for quantity-bearing package writes.
-Verify note persistence and compare a saved document’s totals before and after upgrade.
+to omit item quantities and send a unique `packageCode` on creation. Invalid or missing
+codes on POST and quantity-bearing package writes return HTTP 400. Omit the code on PUT
+to keep the stored value, even for legacy entries without a code. A duplicate returns 409.
+Verify code and note persistence and compare a saved document’s totals before and after upgrade.
 The previous backend rejects the newer ledger on startup.
 Before writes resume, restore the verified matching backup and image together if necessary.
 After writes resume, roll forward to preserve edits.

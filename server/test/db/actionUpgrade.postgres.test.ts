@@ -152,17 +152,52 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
       await db.query('ALTER TABLE product_packages DROP COLUMN notes');
       start(database);
       expect(await state()).toEqual(original);
-      expect(await rows("SELECT notes FROM product_packages WHERE id='kit'")).toEqual([
-        { notes: null },
-      ]);
-      await db.query("UPDATE product_packages SET notes='Internal' WHERE id='kit'");
+      const catalog = () => rows("SELECT package_code,notes FROM product_packages WHERE id='kit'");
+      expect(await catalog()).toEqual([{ package_code: null, notes: null }]);
+      await db.query(
+        "UPDATE product_packages SET package_code='KIT-1',notes='Internal' WHERE id='kit'",
+      );
       start(database);
       expect(await state()).toEqual(original);
       expect(await ledger()).toEqual(readMigrations().map(({ hash }) => ({ hash })));
-      expect(await rows("SELECT notes FROM product_packages WHERE id='kit'")).toEqual([
-        { notes: 'Internal' },
-      ]);
+      expect(await catalog()).toEqual([{ package_code: 'KIT-1', notes: 'Internal' }]);
       await db.query('ALTER TABLE product_packages RENAME COLUMN notes TO missing_notes');
+      start(database, 'Database schema probe failed for product_packages');
+    });
+  }, 90000);
+
+  test('adds unique package codes to a populated notes installation with no backfill', async () => {
+    await inDisposableDatabase(async (db, database) => {
+      await installPrevious(db, 11);
+      await db.query(`
+        INSERT INTO product_packages(id, name, notes) VALUES
+          ('a', 'Kit A', 'Existing notes'), ('b', 'Kit B', null);
+        CREATE INDEX idx_product_packages_code ON product_packages (name);
+      `);
+      // A collision after ADD COLUMN must roll back both the DDL and the ledger entry.
+      start(database, 'already exists');
+      expect((await db.query('SELECT * FROM drizzle.__drizzle_migrations')).rowCount).toBe(11);
+      expect(
+        (await db.query('SELECT * FROM product_packages')).fields.map((f) => f.name),
+      ).not.toContain('package_code');
+      await db.query('DROP INDEX idx_product_packages_code');
+      start(database);
+      const catalog = async () =>
+        (await db.query('SELECT package_code,notes FROM product_packages ORDER BY id')).rows;
+      expect(await catalog()).toEqual([
+        { package_code: null, notes: 'Existing notes' },
+        { package_code: null, notes: null },
+      ]);
+      await db.query("UPDATE product_packages SET package_code='PKG_1' WHERE id='a'");
+      await expect(
+        db.query("UPDATE product_packages SET package_code='PKG_1' WHERE id='b'"),
+      ).rejects.toMatchObject({ code: '23505' });
+      start(database);
+      expect(await catalog()).toEqual([
+        { package_code: 'PKG_1', notes: 'Existing notes' },
+        { package_code: null, notes: null },
+      ]);
+      await db.query('ALTER TABLE product_packages RENAME COLUMN package_code TO missing_code');
       start(database, 'Database schema probe failed for product_packages');
     });
   }, 90000);

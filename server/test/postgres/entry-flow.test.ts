@@ -411,8 +411,10 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const offerPath = '/api/sales/client-offers';
       const name = prefix + ' Package';
       const notes = 'Nota interna 🧰\nVerificare disponibilità';
+      const packageCode = prefix + '_PKG';
       const data = {
         name,
+        packageCode,
         items: ids.map((productId) => ({ productId })),
       };
       const read = async (token: string) =>
@@ -493,7 +495,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect((await send(route, data)).status).toBe(403);
         await grant(grants[2]);
         expect((await write(reader)).isError).toBe(true);
-        expect((await send(route, { name, items: [data.items[0], data.items[0]] })).status).toBe(
+        expect((await send(route, { ...data, items: [data.items[0], data.items[0]] })).status).toBe(
           400,
         );
         for (const invalid of [
@@ -504,17 +506,43 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           [],
           Array.from({ length: 501 }, () => ({ productId: ids[1] })),
         ])
-          expect((await send(route, { name, items: invalid })).status).toBe(400);
+          expect((await send(route, { ...data, items: invalid })).status).toBe(400);
         expect((await send(route, { ...data, name: 'invalid\u0000' })).status).toBe(400);
         for (const invalid of [42, ['note'], 'bad\u0000note', '\ud800', 'x'.repeat(2001)]) {
           expect((await send(route, { ...data, notes: invalid })).status).toBe(400);
+        }
+        for (const invalid of [
+          undefined,
+          null,
+          42,
+          ['code'],
+          '',
+          '  ',
+          'A B',
+          'X/Y',
+          'à',
+          'a'.repeat(51),
+        ]) {
+          expect((await send(route, { ...data, packageCode: invalid })).status).toBe(400);
         }
         const created = await write(writer);
         expect(created.structuredContent).toMatchObject({ status: 201, body: { ...data, notes } });
         const id = created.structuredContent.body.id;
         const url = route + '/' + id;
         expect((await read(reader)).body).toContainEqual({ id, ...data, notes });
-        expect((await send(route, data)).status).toBe(409);
+        const duplicateCode = await send(route, {
+          ...data,
+          name: name + ' Copy',
+          packageCode: ' ' + packageCode + ' ',
+        });
+        expect(duplicateCode).toMatchObject({
+          status: 409,
+          body: { error: 'Package code already in use' },
+        });
+        expect(await send(route, { ...data, packageCode: packageCode + '-ALT' })).toMatchObject({
+          status: 409,
+          body: { error: 'Package name already in use' },
+        });
         expect((await send(url, { ...data, notes: 'Denied' }, 'PUT')).status).toBe(403);
         expect((await request(url, { headers: member, method: 'DELETE' })).status).toBe(403);
         await grant(...grants.slice(3));
@@ -533,7 +561,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           ).status,
         ).toBe(400);
         // Shared products are distinct links. Keep legacy data on retained links, even on reorder.
-        const second = { name: name + ' Copy', items: [data.items[0]] };
+        const second = {
+          name: name + ' Copy',
+          packageCode: packageCode.toLowerCase(),
+          items: [data.items[0]],
+        };
         const copy = await send(route, second);
         expect(copy.status).toBe(201);
         expect((await read(reader)).body).toContainEqual({
@@ -541,6 +573,12 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           id: (copy.body as { id: string }).id,
           notes: null,
         });
+        expect(
+          (await send(url, { ...data, packageCode: second.packageCode, notes: 'Conflict' }, 'PUT'))
+            .status,
+        ).toBe(409);
+        expect((await send(url, { ...data, packageCode: null }, 'PUT')).status).toBe(400);
+        expect((await read(reader)).body).toContainEqual({ id, ...data, notes });
         const links = () =>
           db.select().from(productPackageItems).where(eq(productPackageItems.productId, ids[0]));
         expect((await links()).map((link) => Number(link.quantity))).toEqual([1, 1]);
@@ -562,7 +600,12 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           ).body.result.structuredContent.status,
         ).toBe(400);
         const reordered = { name, items: [...data.items].reverse() };
-        expect((await send(url, reordered, 'PUT')).body).toEqual({ id, ...reordered, notes });
+        expect((await send(url, reordered, 'PUT')).body).toEqual({
+          id,
+          ...reordered,
+          packageCode,
+          notes,
+        });
         expect(await links()).toContainEqual({
           packageId: id,
           productId: ids[0],
@@ -577,19 +620,34 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           expect(result.body).toEqual(expected);
           expect((await read(reader)).body).toContainEqual(expected);
         }
+        const newCode = packageCode.padEnd(50, 'X');
         const update = await callTool(writer, 'praetor_mutate', {
           method: 'PUT',
           path: url,
-          body: { ...data, notes },
+          body: { ...data, packageCode: ' ' + newCode + ' ', notes },
         });
         expect(update.body.result.structuredContent).toMatchObject({
           status: 200,
-          body: { notes },
+          body: { packageCode: newCode, notes },
+        });
+        expect((await read(reader)).body).toContainEqual({
+          ...data,
+          id,
+          packageCode: newCode,
+          notes,
         });
         const events = await db.select().from(auditLogs).where(eq(auditLogs.entityId, id));
         expect(events.map((event) => event.action)).toEqual(
           expect.arrayContaining(['product_package.created', 'product_package.updated']),
         );
+        expect(
+          events.find((e) => e.action === 'product_package.created')?.details?.secondaryLabel,
+        ).toBe(packageCode);
+        expect(
+          events.some(
+            (e) => e.action === 'product_package.updated' && e.details?.secondaryLabel === newCode,
+          ),
+        ).toBe(true);
         expect(JSON.stringify(events)).not.toContain('Nota interna');
         const createdQuote = await createQuote(items);
         expect(createdQuote.status, JSON.stringify(createdQuote.body)).toBe(201);
@@ -600,6 +658,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         ).toBe(200);
         expect(await links()).toHaveLength(1);
         expect((await request(url, { headers: member, method: 'DELETE' })).status).toBe(204);
+        const [deletion] = await db
+          .select()
+          .from(auditLogs)
+          .where(and(eq(auditLogs.entityId, id), eq(auditLogs.action, 'product_package.deleted')));
+        expect(deletion?.details?.secondaryLabel).toBe(newCode);
         expect((await read(reader)).body).toContainEqual({
           ...second,
           id: (copy.body as { id: string }).id,

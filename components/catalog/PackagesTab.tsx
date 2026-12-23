@@ -18,14 +18,19 @@ import { PageHeader } from '@/components/shared/PageHeader';
 import SelectControl from '@/components/shared/SelectControl';
 import StandardTable from '@/components/shared/StandardTable';
 import { Button } from '@/components/ui/button';
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useAction } from '@/contexts/actionContext';
-import { PACKAGE_MAX_PRODUCTS, PACKAGE_NOTES_MAX_LENGTH } from '@/server/utils/packageGroup';
+import {
+  PACKAGE_CODE_MAX_LENGTH,
+  PACKAGE_CODE_PATTERN,
+  PACKAGE_MAX_PRODUCTS,
+  PACKAGE_NOTES_MAX_LENGTH,
+} from '@/server/utils/packageGroup';
 import { productPackagesApi } from '@/services/api/productPackages';
 import type { Product, ProductPackage } from '@/types';
-import { copyName } from '@/utils/catalogCopy';
+import { copyCatalogCode, copyName } from '@/utils/catalogCopy';
 import { toastError } from '@/utils/toast';
 
 function focusNewProduct(row: HTMLTableRowElement | null) {
@@ -59,10 +64,20 @@ export function PackagesTab({ products, actionOutlet }: Props) {
             .map(({ id, name, productCode }) => ({ id, name, description: productCode })),
     [products, selected],
   );
+  const code = draft?.packageCode?.trim() ?? '';
+  const codeRequired = !draft?.id || Boolean(rows.find((row) => row.id === draft.id)?.packageCode);
+  const codeError =
+    code && !PACKAGE_CODE_PATTERN.test(code)
+      ? t('common:validation.productCodeInvalid')
+      : code && rows.some((row) => row.id !== draft?.id && row.packageCode === code)
+        ? t('common:validation.productCodeUnique')
+        : null;
   const allowed =
     draft &&
     (draft.id ? canEdit : canCreate) &&
     draft.name.trim() &&
+    (!codeRequired || code) &&
+    !codeError &&
     draft.items.length > 0 &&
     draft.items.length <= PACKAGE_MAX_PRODUCTS &&
     selected?.size === draft.items.length &&
@@ -138,6 +153,13 @@ export function PackagesTab({ products, actionOutlet }: Props) {
             cell: ({ row }) => <span className="whitespace-nowrap font-medium">{row.name}</span>,
           },
           {
+            header: t('crm:packages.code'),
+            accessorKey: 'packageCode',
+            cell: ({ row }) => (
+              <span className="whitespace-nowrap font-medium">{row.packageCode || '-'}</span>
+            ),
+          },
+          {
             header: t('crm:packages.count'),
             id: 'count',
             accessorFn: (row) => row.items.length,
@@ -190,6 +212,10 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                       setDraft({
                         id: '',
                         name: copyName(row.name, rows, 150, t('common:buttons.copy')),
+                        packageCode: copyCatalogCode(
+                          row.packageCode ?? '',
+                          rows.map((entry) => entry.packageCode),
+                        ),
                         notes: row.notes,
                         items: row.items.map(({ productId }) => ({ productId })),
                       })
@@ -240,20 +266,28 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                     required
                   />
                 </Field>
-                <Field>
-                  <FieldLabel htmlFor="package-notes">{t('common:labels.notes')}</FieldLabel>
-                  <Textarea
-                    id="package-notes"
+                <Field data-invalid={Boolean(codeError)}>
+                  <FieldLabel htmlFor="package-code" required={codeRequired}>
+                    {t('crm:packages.code')}
+                  </FieldLabel>
+                  <Input
+                    id="package-code"
                     disabled={busy}
-                    className="max-h-40"
-                    aria-describedby="package-notes-help"
-                    maxLength={PACKAGE_NOTES_MAX_LENGTH}
-                    value={draft.notes ?? ''}
-                    onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
+                    maxLength={PACKAGE_CODE_MAX_LENGTH}
+                    value={draft.packageCode ?? ''}
+                    placeholder={t('common:form.placeholderCode')}
+                    required={codeRequired}
+                    aria-invalid={Boolean(codeError)}
+                    aria-describedby="package-code-help"
+                    onChange={(event) => setDraft({ ...draft, packageCode: event.target.value })}
                   />
-                  <FieldDescription id="package-notes-help">
-                    {t('crm:packages.notesHelp')}
-                  </FieldDescription>
+                  {codeError ? (
+                    <FieldError id="package-code-help">{codeError}</FieldError>
+                  ) : (
+                    <FieldDescription id="package-code-help">
+                      {t('crm:internalListing.productCodeHint')}
+                    </FieldDescription>
+                  )}
                 </Field>
               </div>
               <StandardTable<ProductPackage['items'][number]>
@@ -269,7 +303,7 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                 shouldBypassFilters={(row) => !row.productId || !available(row.productId)}
                 minBodyRows={0}
                 popupZIndex={90}
-                tableContainerClassName="max-h-[42vh] overflow-auto"
+                tableContainerClassName="max-h-[34vh] overflow-auto"
                 headerAction={
                   <Button
                     ref={addProduct}
@@ -366,6 +400,22 @@ export function PackagesTab({ products, actionOutlet }: Props) {
               {draft.items.some(({ productId }) => productId && !available(productId)) && (
                 <p className="text-sm text-destructive">{t('crm:packages.invalid')}</p>
               )}
+              <Field>
+                <FieldLabel htmlFor="package-notes">{t('common:labels.notes')}</FieldLabel>
+                <Textarea
+                  id="package-notes"
+                  disabled={busy}
+                  rows={5}
+                  className="field-sizing-fixed resize-none"
+                  aria-describedby="package-notes-help"
+                  maxLength={PACKAGE_NOTES_MAX_LENGTH}
+                  value={draft.notes ?? ''}
+                  onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
+                />
+                <FieldDescription id="package-notes-help">
+                  {t('crm:packages.notesHelp')}
+                </FieldDescription>
+              </Field>
             </ModalBody>
             <ModalFooter>
               <Button variant="outline" onClick={close} disabled={busy}>

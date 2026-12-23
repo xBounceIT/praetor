@@ -13,7 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
 import { usePageTab } from '@/contexts/PageHeaderOutletContext';
-import { copyName, copyProductCode } from '@/utils/catalogCopy';
+import { copyName, copyCatalogCode } from '@/utils/catalogCopy';
 import { useLatestRef } from '../../hooks/useLatestRef';
 import api from '../../services/api';
 import type {
@@ -411,7 +411,12 @@ const useInternalListingController = ({
           name: clone
             ? copyName(product.name, products, 255, t('common:buttons.copy'))
             : product.name,
-          productCode: clone ? copyProductCode(product.productCode, products) : product.productCode,
+          productCode: clone
+            ? copyCatalogCode(
+                product.productCode,
+                products.map((row) => row.productCode),
+              )
+            : product.productCode,
           description: product.description || '',
           costo: product.costo || 0,
           molPercentage: product.molPercentage || 0,

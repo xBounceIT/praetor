@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { copyName, copyProductCode } from '../../utils/catalogCopy';
+import { copyName, copyCatalogCode } from '../../utils/catalogCopy';
 
 describe('catalog copy suggestions', () => {
   test('checks names case-insensitively even after truncating at the package limit', () => {
@@ -12,8 +12,9 @@ describe('catalog copy suggestions', () => {
   });
 
   test('reserves space for the code suffix and requires a new code for invalid legacy values', () => {
-    expect(copyProductCode('a'.repeat(50), [])).toBe('a'.repeat(45) + '-COPY');
-    expect(copyProductCode('', [])).toBe('');
-    expect(copyProductCode('A/B', [])).toBe('');
+    expect(copyCatalogCode('a'.repeat(50), [])).toBe('a'.repeat(45) + '-COPY');
+    expect(copyCatalogCode('PV_1', [null, 'pv_1-copy', 'PV_1-COPY-2'])).toBe('PV_1-COPY-3');
+    expect(copyCatalogCode('', [])).toBe('');
+    expect(copyCatalogCode('A/B', [])).toBe('');
   });
 });

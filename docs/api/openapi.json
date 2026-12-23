@@ -64385,6 +64385,13 @@
                         "maxLength": 150,
                         "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
                       },
+                      "packageCode": {
+                        "type": "string",
+                        "maxLength": 50,
+                        "pattern": "^[a-zA-Z0-9_-]+$",
+                        "description": "Unique case-sensitive catalog code. Required on creation. Omit on update to keep the stored code, including an unassigned legacy code.",
+                        "nullable": true
+                      },
                       "notes": {
                         "type": "string",
                         "maxLength": 2000,
@@ -64592,6 +64599,12 @@
                     "maxLength": 150,
                     "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
                   },
+                  "packageCode": {
+                    "type": "string",
+                    "maxLength": 50,
+                    "pattern": "^[a-zA-Z0-9_-]+$",
+                    "description": "Unique case-sensitive catalog code. Required on creation. Omit on update to keep the stored code, including an unassigned legacy code."
+                  },
                   "notes": {
                     "type": "string",
                     "maxLength": 2000,
@@ -64623,7 +64636,8 @@
                 },
                 "required": [
                   "name",
-                  "items"
+                  "items",
+                  "packageCode"
                 ]
               }
             }
@@ -64649,6 +64663,13 @@
                       "minLength": 1,
                       "maxLength": 150,
                       "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                    },
+                    "packageCode": {
+                      "type": "string",
+                      "maxLength": 50,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "Unique case-sensitive catalog code. Required on creation. Omit on update to keep the stored code, including an unassigned legacy code.",
+                      "nullable": true
                     },
                     "notes": {
                       "type": "string",
@@ -64858,6 +64879,12 @@
                     "maxLength": 150,
                     "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
                   },
+                  "packageCode": {
+                    "type": "string",
+                    "maxLength": 50,
+                    "pattern": "^[a-zA-Z0-9_-]+$",
+                    "description": "Unique case-sensitive catalog code. Required on creation. Omit on update to keep the stored code, including an unassigned legacy code."
+                  },
                   "notes": {
                     "type": "string",
                     "maxLength": 2000,
@@ -64928,6 +64955,13 @@
                       "minLength": 1,
                       "maxLength": 150,
                       "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                    },
+                    "packageCode": {
+                      "type": "string",
+                      "maxLength": 50,
+                      "pattern": "^[a-zA-Z0-9_-]+$",
+                      "description": "Unique case-sensitive catalog code. Required on creation. Omit on update to keep the stored code, including an unassigned legacy code.",
+                      "nullable": true
                     },
                     "notes": {
                       "type": "string",

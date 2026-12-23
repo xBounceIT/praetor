@@ -278,6 +278,7 @@ describe('seed.sql time entries derive denormalized identity from their foreign 
 
 test('demo package components reference distinct existing products in selection order', () => {
   const packages = rowsById('product_packages');
+  expect(packages.get('dm_pkg_01')?.package_code).toBe('PKG-DEPLOY');
   expect(packages.get('dm_pkg_01')?.notes).toMatch(/\S/);
   const items = parseInsertValuesBlocks(SEED_SQL, 'product_package_items');
   expect(items).toHaveLength(2);

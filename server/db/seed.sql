@@ -619,8 +619,8 @@ ON CONFLICT (id) DO UPDATE SET
     is_disabled = EXCLUDED.is_disabled,
     created_at = EXCLUDED.created_at;
 
-INSERT INTO product_packages (id, name, notes) VALUES
- ('dm_pkg_01', 'Deployment Essentials', 'Confirm the delivery team before scheduling the sprint.');
+INSERT INTO product_packages (id, name, package_code, notes) VALUES
+ ('dm_pkg_01', 'Deployment Essentials', 'PKG-DEPLOY', 'Confirm the delivery team before scheduling the sprint.');
 INSERT INTO product_package_items (package_id, product_id, quantity, position) VALUES
  ('dm_pkg_01','dm_prd_01',1,0),
  ('dm_pkg_01','dm_prd_02',1,1);

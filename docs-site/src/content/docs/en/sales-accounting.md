@@ -9,13 +9,15 @@ sidebar:
 
 In **Catalog → Internal Listing**, right-click a row under **Products** or **Packages** and select **Clone**. You can also use the three-dot menu. You need permission to view and create entries of that kind.
 
-The form suggests a unique name and, for products, a new code. You can change both before saving. Enter a code if there is no valid suggestion. For a package, review the linked products and replace or remove unavailable products. The copy references the same catalog products. Saving creates a new entry and leaves the original unchanged. Select **Cancel** to discard the copy.
+The form suggests a unique name and a new code with the `-COPY` suffix. You can change both before saving. Enter a code if there is no valid suggestion. For a package, review the linked products and replace or remove unavailable products. The copy references the same catalog products. Saving creates a new entry and leaves the original unchanged. Select **Cancel** to discard the copy.
 
 ## Catalog packages
 
-Go to **Catalog → Internal Listing → Packages**, choose **New package**, enter a name and choose **Add product**. Search by name and select a product. Repeat for each row. A product can belong to multiple packages and can appear once per package. In the **Products** table, you can filter by product or code and move between pages. **Add product** takes you to the new row even when filters are active. The trash button removes only the link. Use the row actions to edit or delete a package. Replace or remove a disabled product before using the package again. You cannot delete a product while a package still uses it.
+Go to **Catalog → Internal Listing → Packages**, choose **New package**, enter a name and a **Package code**. Codes are unique among packages and case-sensitive. Use up to 50 unaccented Latin letters, digits, hyphens and underscores. You can still edit older packages without a code. A new copy requires a code.
 
-The optional **Notes** field holds up to 2,000 characters for internal use. Clear the field and save to remove a note. **Clone** copies the notes into the new draft, where you can edit them independently. Notes stay in the catalog and never appear in customer documents or previews.
+Choose **Add product**. Search by name and select a product. Repeat for each row. A product can belong to multiple packages and can appear once per package. In the **Products** table, you can filter by product or code and move between pages. **Add product** takes you to the new row even when filters are active. The trash button removes only the link. Use the row actions to edit or delete a package. Replace or remove a disabled product before using the package again. You cannot delete a product while a package still uses it.
+
+The optional **Notes** field below the product table holds up to 2,000 characters for internal use. Clear the field and save to remove a note. **Clone** copies the notes into the new draft, where you can edit them independently. Notes stay in the catalog and never appear in customer documents or previews.
 
 In an editable customer quote, offer or order, **Add package** inserts one line per product at its catalog price with an initial quantity of 1. Each insertion has its own **Single line** switch. By default you see the individual products. Turn the switch on to show the package name and the sum of its net amounts. Turn it off to edit quantities, durations, prices and discounts or remove a line. Removing the last line removes that group from the document. The document discount still applies to the whole document.
 

@@ -7,6 +7,8 @@ import { logAudit } from '../utils/audit.ts';
 import { getUniqueViolation } from '../utils/db-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import {
+  PACKAGE_CODE_MAX_LENGTH,
+  PACKAGE_CODE_PATTERN,
   PACKAGE_MAX_PRODUCTS,
   PACKAGE_NOTES_MAX_LENGTH,
   packageNameSchema,
@@ -17,11 +19,19 @@ import { badRequest } from '../utils/validation.ts';
 
 const id = { ...packageNameSchema, maxLength: 50 };
 const params = { type: 'object', properties: { id }, required: ['id'] };
+const code = {
+  type: 'string',
+  maxLength: PACKAGE_CODE_MAX_LENGTH,
+  pattern: PACKAGE_CODE_PATTERN.source,
+  description:
+    'Unique case-sensitive catalog code. Required on creation. Omit on update to keep the stored code, including an unassigned legacy code.',
+};
 const body = {
   type: 'object',
   additionalProperties: false,
   properties: {
     name: packageNameSchema,
+    packageCode: code,
     notes: {
       type: ['string', 'null'],
       maxLength: PACKAGE_NOTES_MAX_LENGTH,
@@ -46,7 +56,7 @@ const body = {
 };
 const entry = {
   ...body,
-  properties: { id, ...body.properties },
+  properties: { id, ...body.properties, packageCode: { ...code, type: ['string', 'null'] } },
   required: ['id', ...body.required],
 };
 const tags = ['products'];
@@ -54,7 +64,12 @@ const errors = standardRateLimitedErrorResponses;
 
 // Reject old quantity-bearing payloads before Ajv can silently strip fields or coerce IDs.
 async function validatePackage(request: FastifyRequest, reply: FastifyReply) {
-  const { notes, items } = (request.body ?? {}) as { notes?: unknown; items?: unknown };
+  const input = (request.body ?? {}) as { packageCode?: unknown; notes?: unknown; items?: unknown };
+  const { notes, items, packageCode } = input;
+  if (packageCode !== undefined) {
+    if (typeof packageCode !== 'string') return badRequest(reply, 'Package code must be text');
+    input.packageCode = packageCode.trim();
+  }
   if (
     !Array.isArray(items) ||
     items.some(
@@ -75,14 +90,21 @@ async function save(request: FastifyRequest, reply: FastifyReply) {
     return badRequest(reply, 'Use distinct products');
   const notes = data.notes === undefined ? undefined : data.notes?.trim() || null;
   const name = data.name.trim();
+  const packageCode = data.packageCode;
   let result;
   try {
-    result = await packagesRepo.save({ id, name, notes, items }, creating);
+    result = await packagesRepo.save({ id, name, packageCode, notes, items }, creating);
     if (result === 'missing') return reply.code(404).send({ error: 'Package not found' });
     if (result === 'unavailable') return badRequest(reply, 'One or more products are unavailable');
   } catch (error) {
-    if (getUniqueViolation(error))
-      return reply.code(409).send({ error: 'Package name already in use' });
+    const conflict = getUniqueViolation(error);
+    if (conflict)
+      return reply.code(409).send({
+        error:
+          conflict.constraint === 'idx_product_packages_code'
+            ? 'Package code already in use'
+            : 'Package name already in use',
+      });
     throw error;
   }
   await logAudit({
@@ -90,7 +112,11 @@ async function save(request: FastifyRequest, reply: FastifyReply) {
     action: creating ? 'product_package.created' : 'product_package.updated',
     entityType: 'product_package',
     entityId: id,
-    details: { targetLabel: name, counts: { items: items.length } },
+    details: {
+      targetLabel: name,
+      secondaryLabel: result.packageCode ?? undefined,
+      counts: { items: items.length },
+    },
   });
   return reply.code(creating ? 201 : 200).send(result);
 }
@@ -119,7 +145,7 @@ export default async function productPackageRoutes(app: FastifyInstance) {
       schema: {
         tags,
         summary: 'Create product package',
-        body,
+        body: { ...body, required: [...body.required, 'packageCode'] },
         response: { 201: entry, ...errors },
       },
     },
@@ -159,7 +185,7 @@ export default async function productPackageRoutes(app: FastifyInstance) {
         action: 'product_package.deleted',
         entityType: 'product_package',
         entityId: removed.id,
-        details: { targetLabel: removed.name },
+        details: { targetLabel: removed.name, secondaryLabel: removed.packageCode ?? undefined },
       });
       return reply.code(204).send();
     },

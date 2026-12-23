@@ -222,6 +222,7 @@
     "products": "Products",
     "count": "Product count",
     "name": "Package name",
+    "code": "Package code",
     "create": "New package",
     "edit": "Edit package",
     "delete": "Delete package",

@@ -9,6 +9,7 @@ export async function list(exec: DbExecutor = db) {
     .select({
       id: productPackages.id,
       name: productPackages.name,
+      packageCode: productPackages.packageCode,
       notes: productPackages.notes,
       productId: productPackageItems.productId,
     })
@@ -17,7 +18,13 @@ export async function list(exec: DbExecutor = db) {
     .orderBy(asc(productPackages.name), asc(productPackageItems.position));
   const result = new Map<string, ProductPackage>();
   for (const row of rows) {
-    const entry = result.get(row.id) ?? { id: row.id, name: row.name, notes: row.notes, items: [] };
+    const entry = result.get(row.id) ?? {
+      id: row.id,
+      name: row.name,
+      packageCode: row.packageCode,
+      notes: row.notes,
+      items: [],
+    };
     entry.items.push({ productId: row.productId });
     result.set(row.id, entry);
   }
@@ -26,7 +33,7 @@ export async function list(exec: DbExecutor = db) {
 
 export function save(entry: ProductPackage, create: boolean, exec: DbExecutor = db) {
   return runAtomically(exec, async (tx) => {
-    const { id, name, notes, items } = entry;
+    const { id, name, packageCode, notes, items } = entry;
     // Hold the catalog rows through the commit so a concurrent disable/delete cannot
     // leave a partially resolved package. Serialize replacements on the parent row.
     const productIds = items.map(({ productId }) => productId);
@@ -36,17 +43,18 @@ export function save(entry: ProductPackage, create: boolean, exec: DbExecutor = 
       .where(inArray(products.id, productIds))
       .orderBy(products.id)
       .for('share');
-    if (found.length !== items.length || found.some((row) => row.disabled)) return 'unavailable';
-    // On PUT Drizzle skips omitted notes, and RETURNING
+    if (found.length !== items.length || found.some((row) => row.disabled))
+      return 'unavailable' as const;
+    // On PUT Drizzle skips omitted fields, and RETURNING
     // gives the caller the preserved value without a second read.
     const [saved] = create
-      ? await tx.insert(productPackages).values({ id, name, notes }).returning()
+      ? await tx.insert(productPackages).values({ id, name, packageCode, notes }).returning()
       : await tx
           .update(productPackages)
-          .set({ name, notes })
+          .set({ name, packageCode, notes })
           .where(eq(productPackages.id, id))
           .returning();
-    if (!saved) return 'missing';
+    if (!saved) return 'missing' as const;
     // Keep historical quantities on retained links. A new link always carries the
     // neutral value required by the original schema, never a quantity from the client.
     if (!create) {
