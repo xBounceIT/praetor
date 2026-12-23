@@ -237,12 +237,13 @@
     "print": "Print / PDF",
     "preview": "Customer preview",
     "collapse": "Single line",
-    "choose": "Select products",
+    "addProduct": "Add product",
+    "choose": "Select product",
     "unavailable": "Unavailable",
     "failed": "Package operation failed",
     "empty": "No packages found",
     "loading": "Loading…",
-    "invalid": "Choose up to 500 available products with positive quantities and at most two decimal places."
+    "invalid": "Replace or remove unavailable products."
   },
   "internalListing": {
     "clone": "Clone",

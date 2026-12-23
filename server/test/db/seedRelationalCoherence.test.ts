@@ -285,7 +285,7 @@ test('demo package components reference distinct existing products in selection 
   items.forEach((row, index) => {
     expect(packages.has(row.package_id)).toBe(true);
     expect(products.has(row.product_id)).toBe(true);
-    expect(Number(row.quantity)).toBeGreaterThan(0);
+    expect(Number(row.quantity)).toBe(1);
     expect(Number(row.position)).toBe(index);
   });
 });

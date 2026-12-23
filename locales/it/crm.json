@@ -237,12 +237,13 @@
     "print": "Stampa / PDF",
     "preview": "Prospetto cliente",
     "collapse": "Voce unica",
-    "choose": "Seleziona prodotti",
+    "addProduct": "Aggiungi prodotto",
+    "choose": "Seleziona prodotto",
     "unavailable": "Non disponibile",
     "failed": "Operazione sui pacchetti non riuscita",
     "empty": "Nessun pacchetto trovato",
     "loading": "Caricamento…",
-    "invalid": "Scegli fino a 500 prodotti disponibili con quantità positive e al massimo due decimali."
+    "invalid": "Sostituisci o rimuovi i prodotti non disponibili."
   },
   "internalListing": {
     "clone": "Clona",

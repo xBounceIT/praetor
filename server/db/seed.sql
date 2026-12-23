@@ -623,7 +623,7 @@ INSERT INTO product_packages (id, name, notes) VALUES
  ('dm_pkg_01', 'Deployment Essentials', 'Confirm the delivery team before scheduling the sprint.');
 INSERT INTO product_package_items (package_id, product_id, quantity, position) VALUES
  ('dm_pkg_01','dm_prd_01',1,0),
- ('dm_pkg_01','dm_prd_02',2,1);
+ ('dm_pkg_01','dm_prd_02',1,1);
 
 INSERT INTO quotes (
     id,

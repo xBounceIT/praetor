@@ -14,6 +14,7 @@ import pool from '../../db/index.ts';
 import {
   products,
   productPackages,
+  productPackageItems,
   quotes,
   customerOffers,
   internalAssets,
@@ -412,7 +413,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const notes = 'Nota interna 🧰\nVerificare disponibilità';
       const data = {
         name,
-        items: ids.map((productId, index) => ({ productId, quantity: index + 1.5 })),
+        items: ids.map((productId) => ({ productId })),
       };
       const read = async (token: string) =>
         (await callTool(token, 'praetor_retrieve', { path: route })).body.result.structuredContent;
@@ -429,10 +430,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const client = prefix + '-client-pkg';
       const items = data.items.map((row, i) => ({
         ...row,
+        quantity: i + 1.5,
         productName: ids[i],
         unitType: 'unit',
         // Back-solve the two net revenues through fractional quantities, two years and 10% off.
-        unitPrice: (i ? 7100 : 7000) / (row.quantity * 2 * 0.9),
+        unitPrice: (i ? 7100 : 7000) / ((i + 1.5) * 2 * 0.9),
         discount: 10,
         durationMonths: 24,
         durationUnit: 'years',
@@ -494,9 +496,15 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect((await send(route, { name, items: [data.items[0], data.items[0]] })).status).toBe(
           400,
         );
-        expect(
-          (await send(route, { name, items: [{ productId: ids[1], quantity: 0.001 }] })).status,
-        ).toBe(400);
+        for (const invalid of [
+          [{ productId: ids[1], quantity: 2 }],
+          [{ productId: ids[1], quantity: 1 }],
+          [{ productId: [ids[1]] }],
+          [{ productId: ids[0] }, { productId: ' ' + ids[0] }],
+          [],
+          Array.from({ length: 501 }, () => ({ productId: ids[1] })),
+        ])
+          expect((await send(route, { name, items: invalid })).status).toBe(400);
         expect((await send(route, { ...data, name: 'invalid\u0000' })).status).toBe(400);
         for (const invalid of [42, ['note'], 'bad\u0000note', '\ud800', 'x'.repeat(2001)]) {
           expect((await send(route, { ...data, notes: invalid })).status).toBe(400);
@@ -524,7 +532,44 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             ])
           ).status,
         ).toBe(400);
-        // A pre-notes client replacing products must preserve the catalog note.
+        // Shared products are distinct links. Keep legacy data on retained links, even on reorder.
+        const second = { name: name + ' Copy', items: [data.items[0]] };
+        const copy = await send(route, second);
+        expect(copy.status).toBe(201);
+        expect((await read(reader)).body).toContainEqual({
+          ...second,
+          id: (copy.body as { id: string }).id,
+          notes: null,
+        });
+        const links = () =>
+          db.select().from(productPackageItems).where(eq(productPackageItems.productId, ids[0]));
+        expect((await links()).map((link) => Number(link.quantity))).toEqual([1, 1]);
+        await db
+          .update(productPackageItems)
+          .set({ quantity: '2.50' })
+          .where(
+            and(eq(productPackageItems.packageId, id), eq(productPackageItems.productId, ids[0])),
+          );
+        const withQuantity = { name, items: [{ productId: ids[0], quantity: 3 }] };
+        expect((await send(url, withQuantity, 'PUT')).status).toBe(400);
+        expect(
+          (
+            await callTool(writer, 'praetor_mutate', {
+              method: 'PUT',
+              path: url,
+              body: withQuantity,
+            })
+          ).body.result.structuredContent.status,
+        ).toBe(400);
+        const reordered = { name, items: [...data.items].reverse() };
+        expect((await send(url, reordered, 'PUT')).body).toEqual({ id, ...reordered, notes });
+        expect(await links()).toContainEqual({
+          packageId: id,
+          productId: ids[0],
+          quantity: '2.50',
+          position: 1,
+        });
+        // Omitting notes must preserve the catalog value.
         expect((await send(url, data, 'PUT')).body).toEqual({ id, ...data, notes });
         for (const value of ['   ', '  Edited  ', null, 'à'.repeat(2000)]) {
           const result = await send(url, { ...data, notes: value }, 'PUT');
@@ -553,7 +598,13 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(
           (await send(url, { name: 'Renamed ' + prefix, items: [data.items[1]] }, 'PUT')).status,
         ).toBe(200);
+        expect(await links()).toHaveLength(1);
         expect((await request(url, { headers: member, method: 'DELETE' })).status).toBe(204);
+        expect((await read(reader)).body).toContainEqual({
+          ...second,
+          id: (copy.body as { id: string }).id,
+          notes: null,
+        });
         const path = quotePath + '/' + quote.id;
         await rejectLostGroups(path, {
           clientId: client,
@@ -687,7 +738,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         await db.delete(clients).where(eq(clients.id, client));
         await db
           .delete(productPackages)
-          .where(inArray(productPackages.name, [name, 'Renamed ' + prefix]));
+          .where(inArray(productPackages.name, [name, name + ' Copy', 'Renamed ' + prefix]));
         await db.delete(products).where(inArray(products.id, ids));
         await db
           .delete(rolePermissions)

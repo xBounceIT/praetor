@@ -5,7 +5,7 @@ The same path supports installations that already applied asset type scoping and
 classifications. Keep a verified backup of the database, uploads and secrets together.
 Never clear the ledger. An unrelated migration history is rejected.
 
-## Internal package notes (0010)
+## Package links and internal notes (0010)
 
 Verify a restorable backup of the database, uploads and secrets with the previous image.
 Drain writers and long transactions before starting the new backend. Startup adds a nullable
@@ -14,9 +14,17 @@ and needs no backfill or reseeding. Existing packages start with empty notes. Gr
 items and document snapshots stay unchanged. A failed migration or readiness probe prevents
 listening. Correct the cause and restart the same image.
 
-Check `db:ready`, health and the package list before serving traffic. Deploy the matching UI
-and confirm a note survives saving and reopening a package. Older clients can omit notes on
-update without clearing them. The previous backend rejects the newer ledger on startup.
+The existing composite primary key allows sharing a product across packages. Keep the
+legacy quantity column to preserve stored values. Retained links keep those values through
+edits and reordering. New links store 1 to satisfy the original constraint. Catalog reads
+and new document insertions ignore the column. Existing document lines and snapshots
+continue to use their own quantities, durations and prices.
+
+Check `db:ready`, health and the package list before serving traffic. Deploy the matching
+UI and refresh existing tabs before resuming writes. Update API and MCP integrations
+to omit item quantities. They now receive HTTP 400 for quantity-bearing package writes.
+Verify note persistence and compare a saved document’s totals before and after upgrade.
+The previous backend rejects the newer ledger on startup.
 Before writes resume, restore the verified matching backup and image together if necessary.
 After writes resume, roll forward to preserve edits.
 
@@ -168,8 +176,9 @@ with a corrective migration to protect new documents and grants.
 
 Use `praetor_retrieve` for `GET /api/product-packages` and `praetor_mutate` with a full token for
 POST, PUT or DELETE. Each operation uses the same REST action guards. The catalog body contains
-`name` and ordered `items` of `productId` and positive `quantity` (two decimals, up to 500 distinct
-products). The optional `notes` field holds up to 2,000 characters for internal use. On PUT, omit
+`name` and ordered `items`, each with only a `productId` (1 to 500 distinct products).
+Set the initial quantity to 1 per product when adding the package to a new document. Adjust
+quantities and durations on the commercial lines. The optional `notes` field holds up to 2,000 characters for internal use. On PUT, omit
 it to retain the previous value or send `null` or blank text to clear it. Exclude catalog notes
 from `packageGroup`, document lines and previews.
 Fetch authorized product prices through the existing products API. Expand to ordinary

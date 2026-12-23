@@ -64396,6 +64396,7 @@
                         "type": "array",
                         "minItems": 1,
                         "maxItems": 500,
+                        "description": "Ordered links to distinct catalog products. Set quantities on document lines.",
                         "items": {
                           "type": "object",
                           "additionalProperties": false,
@@ -64405,16 +64406,10 @@
                               "minLength": 1,
                               "maxLength": 50,
                               "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
-                            },
-                            "quantity": {
-                              "type": "number",
-                              "minimum": 0.01,
-                              "maximum": 99999999.99
                             }
                           },
                           "required": [
-                            "productId",
-                            "quantity"
+                            "productId"
                           ]
                         }
                       }
@@ -64608,6 +64603,7 @@
                     "type": "array",
                     "minItems": 1,
                     "maxItems": 500,
+                    "description": "Ordered links to distinct catalog products. Set quantities on document lines.",
                     "items": {
                       "type": "object",
                       "additionalProperties": false,
@@ -64617,16 +64613,10 @@
                           "minLength": 1,
                           "maxLength": 50,
                           "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
-                        },
-                        "quantity": {
-                          "type": "number",
-                          "minimum": 0.01,
-                          "maximum": 99999999.99
                         }
                       },
                       "required": [
-                        "productId",
-                        "quantity"
+                        "productId"
                       ]
                     }
                   }
@@ -64671,6 +64661,7 @@
                       "type": "array",
                       "minItems": 1,
                       "maxItems": 500,
+                      "description": "Ordered links to distinct catalog products. Set quantities on document lines.",
                       "items": {
                         "type": "object",
                         "additionalProperties": false,
@@ -64680,16 +64671,10 @@
                             "minLength": 1,
                             "maxLength": 50,
                             "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
-                          },
-                          "quantity": {
-                            "type": "number",
-                            "minimum": 0.01,
-                            "maximum": 99999999.99
                           }
                         },
                         "required": [
-                          "productId",
-                          "quantity"
+                          "productId"
                         ]
                       }
                     }
@@ -64884,6 +64869,7 @@
                     "type": "array",
                     "minItems": 1,
                     "maxItems": 500,
+                    "description": "Ordered links to distinct catalog products. Set quantities on document lines.",
                     "items": {
                       "type": "object",
                       "additionalProperties": false,
@@ -64893,16 +64879,10 @@
                           "minLength": 1,
                           "maxLength": 50,
                           "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
-                        },
-                        "quantity": {
-                          "type": "number",
-                          "minimum": 0.01,
-                          "maximum": 99999999.99
                         }
                       },
                       "required": [
-                        "productId",
-                        "quantity"
+                        "productId"
                       ]
                     }
                   }
@@ -64960,6 +64940,7 @@
                       "type": "array",
                       "minItems": 1,
                       "maxItems": 500,
+                      "description": "Ordered links to distinct catalog products. Set quantities on document lines.",
                       "items": {
                         "type": "object",
                         "additionalProperties": false,
@@ -64969,16 +64950,10 @@
                             "minLength": 1,
                             "maxLength": 50,
                             "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
-                          },
-                          "quantity": {
-                            "type": "number",
-                            "minimum": 0.01,
-                            "maximum": 99999999.99
                           }
                         },
                         "required": [
-                          "productId",
-                          "quantity"
+                          "productId"
                         ]
                       }
                     }

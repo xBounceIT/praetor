@@ -9,15 +9,15 @@ sidebar:
 
 In **Catalog → Internal Listing**, right-click a row under **Products** or **Packages** and select **Clone**. You can also use the three-dot menu. You need permission to view and create entries of that kind.
 
-The form suggests a unique name and, for products, a new code. You can change both before saving. Enter a code if there is no valid suggestion. For a package, review the products and quantities and replace or remove unavailable products. The copy references the same catalog products. Saving creates a new entry and leaves the original unchanged. Select **Cancel** to discard the copy.
+The form suggests a unique name and, for products, a new code. You can change both before saving. Enter a code if there is no valid suggestion. For a package, review the linked products and replace or remove unavailable products. The copy references the same catalog products. Saving creates a new entry and leaves the original unchanged. Select **Cancel** to discard the copy.
 
 ## Catalog packages
 
-Go to **Catalog → Internal Listing → Packages**, choose **New package**, enter a name and select products and quantities. Search by name in the product selector. Use the row actions to edit or delete a package. Replace or remove a disabled product before using the package again. You cannot delete a product while a package still uses it.
+Go to **Catalog → Internal Listing → Packages**, choose **New package**, enter a name and choose **Add product**. Search by name and select a product. Repeat for each row. A product can belong to multiple packages and can appear once per package. Select **×** next to a row to remove the link. Use the row actions to edit or delete a package. Replace or remove a disabled product before using the package again. You cannot delete a product while a package still uses it.
 
 The optional **Notes** field holds up to 2,000 characters for internal use. Clear the field and save to remove a note. **Clone** copies the notes into the new draft, where you can edit them independently. Notes stay in the catalog and never appear in customer documents or previews.
 
-In an editable customer quote, offer or order, **Add package** inserts all the product lines at their catalog prices. Each insertion has its own **Single line** switch. By default you see the individual products. Turn the switch on to show the package name and the sum of its net amounts. Turn it off to edit quantities, prices and discounts or remove a line. Removing the last line removes that group from the document. The document discount still applies to the whole document.
+In an editable customer quote, offer or order, **Add package** inserts one line per product at its catalog price with an initial quantity of 1. Each insertion has its own **Single line** switch. By default you see the individual products. Turn the switch on to show the package name and the sum of its net amounts. Turn it off to edit quantities, durations, prices and discounts or remove a line. Removing the last line removes that group from the document. The document discount still applies to the whole document.
 
 The selected quote candidate passes its lines and presentation to the offer and then the order. Subsequent edits stay in the document you edit. Issued revisions and saved documents keep their own data when you change or delete a catalog package.
 

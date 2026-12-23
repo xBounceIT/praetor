@@ -28,10 +28,7 @@ const entry: ProductPackage = {
   id: 'p',
   name: 'Group',
   notes: 'Catalog only',
-  items: [
-    { productId: 'b', quantity: 1.5 },
-    { productId: 'a', quantity: 3 },
-  ],
+  items: [{ productId: 'b' }, { productId: 'a' }],
 };
 function expanded() {
   const result = expandPackage(entry, products, 2);
@@ -42,9 +39,10 @@ test('insertion resolves all components or none, preserves product order and ass
   const first = expanded();
   const second = expanded();
   expect(first.map((item) => item.productId)).toEqual(['b', 'a']);
+  expect(first.map((item) => item.quantity)).toEqual([1, 1]);
   expect(first[0]).toMatchObject({
     unitPrice: 3.98,
-    quantity: 1.5,
+    quantity: 1,
     productCost: 1.99,
     packageGroup: { name: 'Group', collapsed: false },
   });
@@ -105,32 +103,25 @@ test('grouping never reprices, rounds only at the boundary, and exposes no inter
   );
 });
 
-test('draft catalog prices match persisted two-decimal sale units before quantity and document discount', () => {
+test('package insertion retains catalog precision when document quantity and duration change', () => {
   const inputs = new Map(
     Array.from(products, ([id, product]) => [
       id,
       {
         ...product,
-        costo: id === 'a' ? 1200 : 800,
-        molPercentage: id === 'a' ? 30 : 35,
+        costo: id === 'a' ? 800 : 600,
+        molPercentage: id === 'a' ? 35 : 45,
       },
     ]),
   );
-  const items = expandPackage(
-    {
-      ...entry,
-      items: [
-        { productId: 'b', quantity: 1 },
-        { productId: 'a', quantity: 2 },
-      ],
-    },
-    inputs,
-    2,
-  );
+  const items = expandPackage(entry, inputs, 2);
   if (!items) throw new Error('Missing fixture');
-  expect(items.map((item) => item.unitPrice)).toEqual([1230.77, 1714.29]);
-  const all = [{ quantity: 1, unitPrice: 3412.59 }, ...items];
-  expect(calculatePricingTotals(all, 5)).toMatchObject({ subtotal: 8071.94, total: 7668.34 });
+  items[0].quantity = 3;
+  items[0].durationMonths = 4;
+  expect(customerRows(items).rows[0].amount).toBe(13090.91);
+  const grouped = togglePackage(items, items[0].packageGroup.instanceId, true);
+  expect(customerRows(grouped).rows[0].amount).toBe(14321.68);
+  expect(calculatePricingTotals(items, 5)).toMatchObject({ subtotal: 14321.68, total: 13605.59 });
 });
 
 test('only the last removed member of a known instance acknowledges group removal', () => {

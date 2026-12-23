@@ -24,7 +24,7 @@ export function expandPackage(
 ) {
   const group = { instanceId: createBrowserUuid(), name: entry.name, collapsed: false };
   const result = [];
-  for (const { productId, quantity } of entry.items) {
+  for (const { productId } of entry.items) {
     const product = products.get(productId);
     if (!product || product.isDisabled) return null;
     const fields = { unitType: product.costUnit, pricingSemanticsVersion };
@@ -34,12 +34,9 @@ export function expandPackage(
       packageGroup: group,
       productId,
       productName: product.name,
-      quantity,
-      // Customer sale prices persist at scale 2. Snapshot that price once, before
-      // quantity, duration, discounts and VAT, so reopening never changes a draft total.
-      unitPrice: roundCurrency(
-        calcProductSalePriceForItem(fields, product.costo, product.molPercentage),
-      ),
+      quantity: 1,
+      // Preserve the same fractional cents as a product inserted directly into a document.
+      unitPrice: calcProductSalePriceForItem(fields, product.costo, product.molPercentage),
       productCost: product.costo,
       productMolPercentage: product.molPercentage,
       discount: 0,

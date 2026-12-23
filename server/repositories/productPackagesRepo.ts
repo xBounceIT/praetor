@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { type DbExecutor, db, runAtomically } from '../db/drizzle.ts';
 import { productPackages, productPackageItems, products } from '../db/schema/index.ts';
 import type { ProductPackage } from '../utils/packageGroup.ts';
@@ -11,7 +11,6 @@ export async function list(exec: DbExecutor = db) {
       name: productPackages.name,
       notes: productPackages.notes,
       productId: productPackageItems.productId,
-      quantity: productPackageItems.quantity,
     })
     .from(productPackages)
     .innerJoin(productPackageItems, eq(productPackageItems.packageId, productPackages.id))
@@ -19,7 +18,7 @@ export async function list(exec: DbExecutor = db) {
   const result = new Map<string, ProductPackage>();
   for (const row of rows) {
     const entry = result.get(row.id) ?? { id: row.id, name: row.name, notes: row.notes, items: [] };
-    entry.items.push({ productId: row.productId, quantity: Number(row.quantity) });
+    entry.items.push({ productId: row.productId });
     result.set(row.id, entry);
   }
   return [...result.values()];
@@ -30,19 +29,15 @@ export function save(entry: ProductPackage, create: boolean, exec: DbExecutor = 
     const { id, name, notes, items } = entry;
     // Hold the catalog rows through the commit so a concurrent disable/delete cannot
     // leave a partially resolved package. Serialize replacements on the parent row.
+    const productIds = items.map(({ productId }) => productId);
     const found = await tx
       .select({ disabled: products.isDisabled })
       .from(products)
-      .where(
-        inArray(
-          products.id,
-          items.map((item) => item.productId),
-        ),
-      )
+      .where(inArray(products.id, productIds))
       .orderBy(products.id)
       .for('share');
     if (found.length !== items.length || found.some((row) => row.disabled)) return 'unavailable';
-    // A legacy PUT omits notes. Drizzle skips undefined on update, and RETURNING
+    // On PUT Drizzle skips omitted notes, and RETURNING
     // gives the caller the preserved value without a second read.
     const [saved] = create
       ? await tx.insert(productPackages).values({ id, name, notes }).returning()
@@ -52,15 +47,32 @@ export function save(entry: ProductPackage, create: boolean, exec: DbExecutor = 
           .where(eq(productPackages.id, id))
           .returning();
     if (!saved) return 'missing';
-    if (!create) await tx.delete(productPackageItems).where(eq(productPackageItems.packageId, id));
-    await tx.insert(productPackageItems).values(
-      items.map((item, position) => ({
-        packageId: id,
-        productId: item.productId,
-        quantity: String(item.quantity),
-        position,
-      })),
-    );
+    // Keep historical quantities on retained links. A new link always carries the
+    // neutral value required by the original schema, never a quantity from the client.
+    if (!create) {
+      await tx
+        .delete(productPackageItems)
+        .where(
+          and(
+            eq(productPackageItems.packageId, id),
+            notInArray(productPackageItems.productId, productIds),
+          ),
+        );
+    }
+    await tx
+      .insert(productPackageItems)
+      .values(
+        productIds.map((productId, position) => ({
+          packageId: id,
+          productId,
+          quantity: '1',
+          position,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [productPackageItems.packageId, productPackageItems.productId],
+        set: { position: sql`excluded.position` },
+      });
     return { ...saved, items };
   });
 }
