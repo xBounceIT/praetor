@@ -34,8 +34,12 @@ Starlight completes its search index.
 
 ## Real PostgreSQL checks
 
-CI runs these checks on PostgreSQL 16 and the PostgreSQL 18 Alpine image used by Compose.
-Each job uses the same Bun version as the offline job and a fresh service database.
+Use only the PostgreSQL version specified by `services.postgres.image` in
+[docker-compose.yml](../docker-compose.yml) for QA, CI and upgrade tests.
+CI runs the suite once on a fresh database. The [workflow test](../test/workflows/ci.test.ts)
+checks that the CI service and [customer Compose](../deploy/docker-compose.customer.yml)
+use the exact same image tag as the root Compose file.
+
 For local runs, start a **new disposable database**, never point
 these tests at an application instance or a clone with customer data. The tests require
 a loopback host and a database name ending in `_test`. The startup upgrade tests also

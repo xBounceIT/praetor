@@ -117,16 +117,8 @@ jobs:
           fi
 
   db-migrations:
-    name: ${{ matrix.check }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Preserve the existing check name for branch protection.
-          - check: PostgreSQL Migrations & API Contracts
-            image: postgres:16
-          - check: PostgreSQL 18 Migrations & API Contracts
-            image: postgres:18-alpine
+    # Preserve the existing check name for branch protection.
+    name: PostgreSQL Migrations & API Contracts
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
@@ -138,7 +130,7 @@ jobs:
       LOG_LEVEL: fatal
     services:
       postgres:
-        image: ${{ matrix.image }}
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: praetor
           POSTGRES_PASSWORD: ci-postgres-password
