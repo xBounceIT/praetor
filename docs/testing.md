@@ -34,8 +34,9 @@ Starlight completes its search index.
 
 ## Real PostgreSQL checks
 
-CI uses PostgreSQL 16 for compatibility, the same Bun version as the offline job, and a
-fresh service database. For local runs, start a **new disposable database**, never point
+CI runs these checks on PostgreSQL 16 and the PostgreSQL 18 Alpine image used by Compose.
+Each job uses the same Bun version as the offline job and a fresh service database.
+For local runs, start a **new disposable database**, never point
 these tests at an application instance or a clone with customer data. The tests require
 a loopback host and a database name ending in `_test`. The startup upgrade tests also
 require `CREATEDB` on this disposable local instance. They create and remove isolated
