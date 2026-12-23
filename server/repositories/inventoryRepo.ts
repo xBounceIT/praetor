@@ -1,6 +1,7 @@
 import { and, desc, eq, isNotNull, isNull, or, sql, type SQLWrapper } from 'drizzle-orm';
 import { db, type DbExecutor, executeRows, runAtomically } from '../db/drizzle.ts';
 import {
+  type AssetScope,
   assetHistory,
   internalAssets as assets,
   internalSubscriptions as subscriptions,
@@ -97,18 +98,29 @@ const assetFilters = (filter?: AssetSearch) =>
     expiryFilter(assets.warrantyUntil, filter?.expiry),
   );
 
-export async function findAssets(scope: Scope, filter?: AssetSearch, exec: DbExecutor = db) {
+export async function findAssets(
+  scope: Scope,
+  filter?: AssetSearch,
+  register?: AssetScope,
+  exec: DbExecutor = db,
+) {
   const query = exec
     .select()
     .from(assets)
-    .where(and(visibleAsset(scope), assetFilters(filter)))
+    .where(
+      and(
+        visibleAsset(scope),
+        assetFilters(filter),
+        register ? sql`(${assets.placement} = 'personal') = ${register === 'personal'}` : undefined,
+      ),
+    )
     .orderBy(assets.code);
   const rows = await (filter ? query.limit(filter.limit).offset(filter.offset) : query);
   return rows.map(withAmount);
 }
 
 type DirectorySearch = Page & {
-  kind: OptionWrite['kind'] | 'people';
+  scope?: AssetScope;
   search?: string;
   id?: string;
 };
@@ -151,19 +163,36 @@ export function ownFlags(viewerId: string, filter?: DirectorySearch, exec: DbExe
   return filter ? query.limit(filter.limit).offset(filter.offset) : query;
 }
 
-export function listOptions(filter?: DirectorySearch, exec: DbExecutor = db) {
-  const query = exec
+type OptionSearch = DirectorySearch & { kind: OptionWrite['kind'] };
+
+const optionFilter = (filter: OptionSearch) =>
+  and(
+    eq(options.kind, filter.kind),
+    filter.scope ? eq(options.scope, filter.scope) : isNull(options.scope),
+    filter.id ? eq(options.id, filter.id) : undefined,
+    matches(filter.search?.trim(), options.name),
+  );
+
+export function listOptions(filter: OptionSearch, exec: DbExecutor = db) {
+  return exec
     .select()
     .from(options)
-    .where(
-      and(
-        filter && filter.kind !== 'people' ? eq(options.kind, filter.kind) : undefined,
-        filter?.id ? eq(options.id, filter.id) : undefined,
-        matches(filter?.search, options.name),
-      ),
-    )
-    .orderBy(options.name, options.id);
-  return filter ? query.limit(filter.limit).offset(filter.offset) : query;
+    .where(optionFilter(filter))
+    .orderBy(options.name, options.id)
+    .limit(filter.limit)
+    .offset(filter.offset);
+}
+
+export async function typePage(
+  filter: Page & { scope: AssetScope; search?: string },
+  exec: DbExecutor = db,
+) {
+  const types = { ...filter, kind: 'type' as const };
+  const [items, total] = await Promise.all([
+    listOptions(types, exec),
+    exec.$count(options, optionFilter(types)),
+  ]);
+  return { items, total };
 }
 
 export function listPeople(scope: Scope, filter?: DirectorySearch, exec: DbExecutor = db) {
@@ -182,10 +211,14 @@ export function listPeople(scope: Scope, filter?: DirectorySearch, exec: DbExecu
   );
 }
 
-export async function listAssets(scope: Scope, exec: DbExecutor = db) {
+export async function listAssets(scope: Scope, register?: AssetScope, exec: DbExecutor = db) {
   const [rows, catalog, people] = await Promise.all([
-    findAssets(scope, undefined, exec),
-    listOptions(undefined, exec),
+    findAssets(scope, undefined, register, exec),
+    exec
+      .select()
+      .from(options)
+      .where(or(isNull(options.scope), register ? eq(options.scope, register) : undefined))
+      .orderBy(options.name, options.id),
     listPeople(scope, undefined, exec),
   ]);
   return { assets: rows, catalog, people };
@@ -239,11 +272,23 @@ export const saveAsset = (
       : [];
     if (version && !current) return 'missing';
     if (current && current.version !== version) return 'stale';
-    if (values.type !== current?.type) {
+    const personal = values.placement === 'personal';
+    if (
+      !current ||
+      values.type !== current.type ||
+      personal !== (current.placement === 'personal')
+    ) {
       const [type] = await tx
         .select({ id: options.id })
         .from(options)
-        .where(and(eq(options.id, values.type), eq(options.kind, 'type'), eq(options.active, true)))
+        .where(
+          and(
+            eq(options.id, values.type),
+            eq(options.kind, 'type'),
+            eq(options.scope, personal ? 'personal' : 'internal'),
+            eq(options.active, true),
+          ),
+        )
         .for('share');
       if (!type) return 'ineligible';
     }
@@ -283,17 +328,49 @@ export const saveAsset = (
   });
 
 export async function saveOption(input: OptionWrite, exec: DbExecutor = db): Promise<WriteResult> {
-  const { id, version, kind, name, active } = input;
+  const { id, version, kind, name, active, scope } = input;
+  if ((kind === 'type') !== (scope !== null) || (kind === 'type' && !version && !active))
+    return 'ineligible';
   if (!version) {
-    await exec.insert(options).values({ id, kind, name, active });
+    await exec.insert(options).values({ id, kind, name, active, scope });
     return 'saved';
   }
   const rows = await exec
     .update(options)
     .set({ name, active, version: version + 1 })
-    .where(and(eq(options.id, id), eq(options.kind, kind), eq(options.version, version)))
+    .where(
+      and(
+        eq(options.id, id),
+        eq(options.kind, kind),
+        eq(options.version, version),
+        scope ? eq(options.scope, scope) : isNull(options.scope),
+        kind === 'type' && !active ? eq(options.active, false) : undefined,
+      ),
+    )
     .returning({ id: options.id });
   return rows.length ? 'saved' : 'stale';
+}
+
+// The restrictive FK checks every asset, including ones the editor cannot see,
+// and also protects concurrent assignments. Never unlink an asset to delete its type.
+export async function deleteType(
+  id: string,
+  scope: AssetScope,
+  version: number,
+  exec: DbExecutor = db,
+) {
+  const [deleted] = await exec
+    .delete(options)
+    .where(
+      and(
+        eq(options.id, id),
+        eq(options.kind, 'type'),
+        eq(options.scope, scope),
+        eq(options.version, version),
+      ),
+    )
+    .returning({ name: options.name });
+  return deleted;
 }
 
 export const setFlag = (

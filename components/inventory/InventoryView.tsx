@@ -74,7 +74,7 @@ export default function InventoryView(props: Props) {
     !hasPermission(props.permissions, 'inventory.assets.view')
   )
     return <OwnAssetsView />;
-  return <InventoryRegister {...props} />;
+  return <InventoryRegister key={props.view} {...props} />;
 }
 
 function InventoryRegister({ view, permissions, currency }: Props) {
@@ -82,6 +82,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
   const mobile = useIsMobile();
   const personal = view === 'inventory/personal';
   const services = view === 'inventory/subscriptions';
+  const scope = personal ? 'personal' : 'internal';
   const resource = services ? 'inventory.subscriptions' : 'inventory.assets';
   const canCreate = hasPermission(permissions, resource + '.create');
   const canUpdate = hasPermission(permissions, resource + '.update');
@@ -108,7 +109,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
           const rows = await inventoryApi.subscriptions(signal);
           if (!signal.aborted) setSubscriptions(rows);
         } else {
-          const data = await inventoryApi.assets(signal);
+          const data = await inventoryApi.assets(scope, signal);
           if (!signal.aborted) setDirectory(data);
         }
         if (!signal.aborted) setFailed(false);
@@ -123,7 +124,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
     }
     void load();
     return () => controller.abort();
-  }, [revision, services]);
+  }, [revision, services, scope]);
 
   const options = new Map(directory.catalog.map((o) => [o.id, o]));
   const people = new Map(
@@ -408,7 +409,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
                       onSelect={() => setDialog({ kind: 'catalog', option: 'type' })}
                     >
                       <Shapes />
-                      {t('manageTypes')}
+                      {t(personal ? 'personalTypes' : 'internalTypes')}
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onSelect={() =>
@@ -486,8 +487,15 @@ function InventoryRegister({ view, permissions, currency }: Props) {
           refresh={refresh}
         />
       )}
-      {dialog?.kind === 'catalog' && (
-        <CatalogDialog kind={dialog.option} directory={directory} refresh={refresh} close={close} />
+      {dialog?.kind === 'catalog' && canManage && showTools && (
+        <CatalogDialog
+          key={scope}
+          scope={scope}
+          kind={dialog.option}
+          directory={directory}
+          refresh={refresh}
+          close={close}
+        />
       )}
       {dialog?.kind === 'flags' && (
         <FlagsDialog

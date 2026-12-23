@@ -8,6 +8,13 @@
       "when": 1797362013905,
       "tag": "0000_praetor_baseline",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798022387008,
+      "tag": "0001_scope_asset_types",
+      "breakpoints": true
     }
   ]
 }

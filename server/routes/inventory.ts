@@ -1,12 +1,17 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { LICENSE_TYPES, PLACEMENTS } from '../db/schema/inventory.ts';
+import {
+  ASSET_SCOPES,
+  type AssetScope,
+  LICENSE_TYPES,
+  PLACEMENTS,
+} from '../db/schema/inventory.ts';
 import { RESALE_BILLING_FREQUENCIES } from '../db/schema/resales.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as inventoryRepo from '../repositories/inventoryRepo.ts';
 import { standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import { getUserVisibilityScope } from '../services/userVisibility.ts';
 import { logAudit } from '../utils/audit.ts';
-import { getUniqueViolation } from '../utils/db-errors.ts';
+import { getForeignKeyViolation, getUniqueViolation } from '../utils/db-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import { numericForDb } from '../utils/parse.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
@@ -72,11 +77,17 @@ const subscription = {
   expiresOn: date,
   billingFrequency: { type: 'string', enum: RESALE_BILLING_FREQUENCIES },
 };
+const register = { type: 'string', enum: ASSET_SCOPES };
 const option = {
   kind: { type: 'string', enum: ['flag', 'recipient', 'type'] },
   name: text(100),
   active: bool,
 };
+const catalogItem = object({
+  ...identity,
+  ...option,
+  scope: { anyOf: [register, { type: 'null' }] },
+});
 const tags = ['inventory'];
 const response = (schema: unknown, status = 200) => ({
   [status]: schema,
@@ -91,7 +102,7 @@ const scope = (request: FastifyRequest) => {
 type Body<T> = Omit<T, 'id' | 'amount'> & { amount?: number | null };
 type AssetInput = Body<inventoryRepo.AssetWrite>;
 type SubscriptionInput = Body<inventoryRepo.SubscriptionWrite>;
-type OptionInput = Omit<inventoryRepo.OptionWrite, 'id'>;
+type OptionInput = Omit<inventoryRepo.OptionWrite, 'id' | 'scope'> & { scope?: AssetScope };
 type Route<T> = { Params: { id: string }; Body: T };
 
 const optionalText = (v?: string | null) => v?.trim() || null;
@@ -210,17 +221,20 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
     },
   );
 
-  fastify.get(
+  fastify.get<{ Querystring: { scope?: AssetScope } }>(
     '/assets',
     {
       onRequest: [requirePermission(viewAssets)],
       schema: {
         tags,
         summary: 'List visible assets, assignment options and personal flags',
+        description:
+          'Select personal or internal (including transfers) to get the corresponding assets and type choices. Without scope, lists all visible assets without a type directory.',
+        querystring: object({ scope: register }, []),
         response: response(
           object({
             assets: array(object({ ...identity, ...asset })),
-            catalog: array(object({ ...identity, ...option })),
+            catalog: array(catalogItem),
             people: array(
               object({ id: identity.id, name: text(), enabled: bool, flagIds: array(identity.id) }),
             ),
@@ -228,7 +242,74 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
         ),
       },
     },
-    async (request) => inventoryRepo.listAssets(scope(request)),
+    async (request) => inventoryRepo.listAssets(scope(request), request.query.scope),
+  );
+
+  fastify.get<{ Querystring: Parameters<typeof inventoryRepo.typePage>[0] }>(
+    '/types',
+    {
+      onRequest: [requirePermission(viewAssets)],
+      schema: {
+        tags,
+        summary: 'Page through one asset type catalog, including inactive types',
+        description:
+          'Filter by a case-insensitive substring of the name before counting and paging.',
+        querystring: object(
+          {
+            scope: register,
+            search: { type: 'string', maxLength: 100 },
+            limit: { type: 'integer', minimum: 1, maximum: 50, default: 10 },
+            offset: { type: 'integer', minimum: 0, maximum: 2147483647, default: 0 },
+          },
+          ['scope'],
+        ),
+        response: response(object({ items: array(catalogItem), total: { type: 'integer' } })),
+      },
+    },
+    async (request) => inventoryRepo.typePage(request.query),
+  );
+
+  fastify.delete<{ Params: { id: string }; Body: { scope: AssetScope; version: number } }>(
+    '/options/:id',
+    {
+      onRequest: [requirePermission(viewAssets, 'inventory.catalog.update')],
+      schema: {
+        tags,
+        params,
+        summary: 'Delete an unused asset type in the specified register',
+        description:
+          'Returns 409 for an outdated version or scope, or typeInUse if any asset still references this type.',
+        body: object({ scope: register, version }),
+        response: response(resultSchema),
+      },
+    },
+    async (request, reply) => {
+      const { id } = request.params;
+      const { scope, version } = request.body;
+      let deleted;
+      try {
+        deleted = await inventoryRepo.deleteType(id, scope, version);
+      } catch (error) {
+        if (getForeignKeyViolation(error))
+          return reply.code(409).send({
+            error: 'This type is in use. Reassign all linked assets before deleting it.',
+            errorCode: 'typeInUse',
+          });
+        throw error;
+      }
+      if (!deleted)
+        return reply
+          .code(409)
+          .send({ error: 'Type changed or unavailable in this catalog', errorCode: 'stale' });
+      await logAudit({
+        request,
+        action: 'inventory_option.deleted',
+        entityType: 'inventory_option',
+        entityId: id,
+        details: { targetLabel: deleted.name },
+      });
+      return { id };
+    },
   );
 
   fastify.get<{ Params: { id: string } }>(
@@ -342,9 +423,19 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
       method,
       url: '/options' + suffix,
       onRequest: [requirePermission(viewAssets, 'inventory.catalog.update')],
-      schema: schema('asset type, user flag or transfer recipient', option),
+      schema: {
+        ...schema(
+          'asset type, user flag or transfer recipient',
+          { ...option, scope: register },
+          Object.keys(option),
+        ),
+        description:
+          'For types, supply the original scope (personal or internal) and active=true. Legacy inactive types can be renamed or reactivated. Omit scope for flags and recipients. Include the current version on replacement.',
+      },
       handler: async (request, reply) => {
-        const { name, kind, active, version } = request.body;
+        const { name, kind, active, version, scope } = request.body;
+        if ((kind === 'type') !== (scope !== undefined) || (kind === 'type' && !editing && !active))
+          return badRequest(reply, 'Only asset types require a scope. New types must be active.');
         const id = editing ? request.params.id : generatePrefixedId('opt');
         return save(
           request,
@@ -356,6 +447,7 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
               id,
               version: editing ? version : undefined,
               kind,
+              scope: scope ?? null,
               active,
               name: name.trim(),
             }),

@@ -1,6 +1,6 @@
 import type { CallToolResult, McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { LICENSE_TYPES, PLACEMENTS } from '../db/schema/inventory.ts';
+import { ASSET_SCOPES, LICENSE_TYPES, PLACEMENTS } from '../db/schema/inventory.ts';
 import { RESALE_BILLING_FREQUENCIES } from '../db/schema/resales.ts';
 import type { McpAuthenticatedUser } from '../middleware/mcpAuth.ts';
 import * as inventory from '../repositories/inventoryRepo.ts';
@@ -55,7 +55,7 @@ type Gateway = {
   toolError: (message: string) => CallToolResult;
   mutate: (
     ctx: ServerContext,
-    method: 'POST' | 'PUT',
+    method: 'POST' | 'PUT' | 'DELETE',
     path: string,
     body: unknown,
   ) => Promise<CallToolResult>;
@@ -202,9 +202,9 @@ export function registerInventoryTools(
     {
       title: 'Change asset assignment or destination',
       description:
-        'Assign or reassign a person, release to personal stock, move to an internal location or transfer to a configured recipient. Other fields are preserved.',
+        'Assign or reassign a person, release to personal stock, move to an internal location or transfer to a configured recipient. When switching registers, supply an active type ID from the destination (internal includes transfers). Other fields are preserved.',
       annotations: write,
-      inputSchema: z.strictObject({ target, ...placement }),
+      inputSchema: z.strictObject({ target, ...placement, type: id.optional() }),
     },
     async ({ target, ...move }, ctx) => {
       if (readOnly(ctx)) return toolError('MCP token is read-only');
@@ -278,26 +278,30 @@ export function registerInventoryTools(
     {
       title: 'Inventory directory',
       description:
-        'Find visible people and their selected flag IDs or list editable types, flags and transfer recipients, including inactive entries. Personal access supports only kind=flag and returns selected flags.',
+        'Find visible people and their selected flag IDs or list editable types, flags and transfer recipients, including inactive entries. Supply scope only for kind=type, where it is required. Personal access supports only kind=flag and returns selected flags.',
       annotations: read,
       inputSchema: z.strictObject({
         ...search,
         kind: z.enum(['people', 'type', 'flag', 'recipient']),
+        scope: z.enum(ASSET_SCOPES).optional(),
       }),
     },
-    async (args, ctx) =>
-      page(
+    async (args, ctx) => {
+      if ((args.kind === 'type') !== (args.scope !== undefined))
+        return toolError('Specify scope only for asset types, where it is required');
+      return page(
         ctx,
         view,
         args,
         async (scope, p) =>
           args.kind === 'people'
             ? inventory.listPeople(scope, { ...args, ...p })
-            : inventory.listOptions({ ...args, ...p }),
+            : inventory.listOptions({ ...args, ...p, kind: args.kind }),
         args.kind === 'flag'
           ? (viewerId, p) => inventory.ownFlags(viewerId, { ...args, ...p })
           : undefined,
-      ),
+      );
+    },
   );
 
   server.registerTool(
@@ -305,16 +309,33 @@ export function registerInventoryTools(
     {
       title: 'Save inventory option',
       description:
-        'Create, rename, disable or reactivate a type, user flag or transfer recipient. Keep the original kind on update.',
+        'Create or rename a type with scope and active=true. Legacy inactive types may be renamed or reactivated. Omit scope for flags and transfer recipients, which may also be disabled. Keep kind and scope unchanged.',
       annotations: write,
       inputSchema: z.strictObject({
         target: saveTarget,
         kind: z.enum(['type', 'flag', 'recipient']),
+        scope: z.enum(ASSET_SCOPES).optional(),
         name: text(100),
         active: z.boolean(),
       }),
     },
     async ({ target, ...option }, ctx) => save(ctx, 'options', option, target),
+  );
+
+  server.registerTool(
+    'praetor_delete_asset_type',
+    {
+      title: 'Delete unused asset type',
+      description:
+        'Permanently delete a type from one register after confirmation. In-use types cannot be deleted.',
+      annotations: write,
+      inputSchema: z.strictObject({ target, scope: z.enum(ASSET_SCOPES) }),
+    },
+    async ({ target, scope }, ctx) =>
+      mutate(ctx, 'DELETE', 'options/' + encodePathSegment(target.id), {
+        scope,
+        version: target.version,
+      }),
   );
 
   server.registerTool(

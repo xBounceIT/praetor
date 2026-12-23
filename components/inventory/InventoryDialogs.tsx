@@ -1,15 +1,27 @@
-import { ArrowRight, Pencil, Plus } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { ArrowRight, Pencil, Plus, ChevronLeft, ChevronRight, Search, Trash2 } from 'lucide-react';
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
+import { TablePageSizeContext } from '@/contexts/tablePageSizeContext';
 import {
   inventoryApi,
   type Asset,
+  type AssetScope,
   type AssetDirectory,
   type CatalogOption,
   type PlacementEvent,
 } from '@/services/api/inventory';
 import { formatDateOnlyForLocale } from '@/utils/date';
 import { saveError } from '@/utils/inventory';
+import { isTablePageSize, TABLE_PAGE_SIZES } from '@/utils/tablePageSize';
+import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import Modal from '../shared/Modal';
 import {
   ModalContent,
@@ -23,12 +35,16 @@ import SelectControl from '../shared/SelectControl';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group';
+import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '../ui/select';
 import { Switch } from '../ui/switch';
 
 type DialogProps = { close: () => void };
 export function InventoryDialog({
   title,
   children,
+  controls,
+  cancelEdit,
   footer,
   close,
   error,
@@ -36,6 +52,8 @@ export function InventoryDialog({
 }: DialogProps & {
   title: string;
   children: ReactNode;
+  controls?: ReactNode;
+  cancelEdit?: () => void;
   footer?: ReactNode;
   error?: string;
   busy?: boolean;
@@ -45,15 +63,19 @@ export function InventoryDialog({
     <Modal
       isOpen
       onClose={() => {
-        if (!busy) close();
+        if (!busy) (cancelEdit ?? close)();
       }}
     >
-      <ModalContent size="xl">
+      <ModalContent
+        size="xl"
+        className={controls ? 'h-[min(45rem,90dvh)] max-h-[90dvh]' : undefined}
+      >
         <ModalHeader>
           <ModalTitle className="min-w-0 wrap-anywhere">{title}</ModalTitle>
           <ModalCloseButton disabled={busy} onClick={close} />
         </ModalHeader>
-        <ModalBody className="space-y-4">{children}</ModalBody>
+        {controls && <div className="px-6 pt-4 pb-2">{controls}</div>}
+        <ModalBody className={controls ? 'min-h-0 flex-1 py-1' : 'space-y-4'}>{children}</ModalBody>
         {error && (
           <p role="alert" className="px-6 pb-3 text-sm text-destructive">
             {t(error)}
@@ -124,93 +146,350 @@ type DirectoryProps = DialogProps & { directory: AssetDirectory; refresh: () => 
 export function CatalogDialog({
   directory,
   kind,
+  scope,
   refresh,
   close,
-}: DirectoryProps & { kind: CatalogOption['kind'] }) {
+}: DirectoryProps & { kind: CatalogOption['kind']; scope: AssetScope }) {
   const { t } = useTranslation('inventory');
+  const types = kind === 'type';
+  const preferredSize = useContext(TablePageSizeContext);
+  const [size, setSize] = useState(preferredSize ?? 10);
+  const [savedPage, setPage] = useState(0);
+  const [changed, setChanged] = useState(false);
+  const [search, setSearch] = useState('');
+  const query = search.trim();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [revision, reload] = useReducer((n) => n + 1, 0);
+
   const [draft, setDraft] = useState<CatalogOption>();
+  const [deleting, setDeleting] = useState<CatalogOption>();
+  const input = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const creating = types && draft?.id === '';
+  const editing = types && !!draft;
+  // A new row always occupies the first slot, independent of the server filter.
+  // Keep the previous page until the user changes the search.
+  const page = creating ? 0 : savedPage;
+  const newOption: CatalogOption = {
+    id: '',
+    version: 0,
+    name: '',
+    kind,
+    active: true,
+    ...(types ? { scope } : {}),
+  };
+
+  const request = useMemo(
+    () => ({ scope, size, page, query, revision }),
+    [scope, size, page, query, revision],
+  );
+  const [response, setResponse] = useState<{
+    request: typeof request;
+    data?: Awaited<ReturnType<typeof inventoryApi.types>>;
+  }>();
+  // Never present the previous rows or count under a different query or page.
+  const result = response?.request === request ? response.data : undefined;
+  const failed = response?.request === request && !response.data;
+  const lastQuery = useRef('');
+  useEffect(() => {
+    if (!types) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const { scope, size, page, query } = request;
+    async function load() {
+      lastQuery.current = query;
+      try {
+        const data = await inventoryApi.types(scope, size, page * size, signal, query);
+        if (signal.aborted) return;
+        const last = Math.max(0, Math.ceil(data.total / size) - 1);
+        if (page > last) setPage(last);
+        else setResponse({ request, data });
+      } catch {
+        if (!signal.aborted) setResponse({ request });
+      }
+    }
+    const timer = query && query !== lastQuery.current ? setTimeout(load, 150) : undefined;
+    if (timer === undefined) void load();
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [types, request]);
+
+  useEffect(() => {
+    if (!draft || busy) return;
+    input.current?.focus({ preventScroll: true });
+    input.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [draft, busy]);
+
+  const rows = types
+    ? (result?.items.filter((item) => item.scope === scope && item.kind === 'type') ?? [])
+    : directory.catalog.filter((c) => c.kind === kind);
+  const visible = creating ? [draft, ...rows.slice(0, size - 1)] : rows;
+  const pages = Math.max(1, Math.ceil((result?.total ?? 0) / size));
   function edit(item?: CatalogOption) {
     setDraft(item);
     setName(item?.name ?? '');
     setError('');
+    if (!item) searchInput.current?.focus();
   }
-  async function save(option: CatalogOption) {
+  async function mutate(item: CatalogOption, remove = false) {
+    if (busy) return;
     setBusy(true);
+    setError('');
     try {
-      await inventoryApi.saveOption(option);
+      if (remove) await inventoryApi.deleteType(scope, item);
+      else await inventoryApi.saveOption(item);
       edit();
-      refresh();
+      if (types) {
+        setChanged(true);
+        reload();
+      } else refresh();
     } catch (err) {
       setError(saveError(err));
     } finally {
+      setDeleting(undefined);
       setBusy(false);
     }
   }
-  return (
-    <InventoryDialog
-      title={t(
-        kind === 'flag' ? 'manageFlags' : kind === 'type' ? 'manageTypes' : 'manageRecipients',
-      )}
-      close={close}
-      busy={busy}
-      error={error}
+
+  const form = (
+    <form
+      className="flex min-w-0 flex-1 items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!busy && name.trim()) void mutate({ ...(draft ?? newOption), name: name.trim() });
+      }}
     >
-      <p className="text-sm text-muted-foreground">{t('optionHelp')}</p>
-      <form
-        className="flex flex-wrap gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save({
-            ...(draft ?? { id: '', version: 0, kind, active: true }),
-            name: name.trim(),
-          });
+      <Input
+        ref={input}
+        className="min-w-0 flex-1"
+        aria-label={t('name')}
+        placeholder={t('name')}
+        required
+        readOnly={busy}
+        maxLength={100}
+        value={name}
+        onChange={(e) => {
+          setName(e.target.value);
+          setError('');
         }}
-      >
-        <Input
-          className="min-w-32 flex-1"
-          aria-label={t('name')}
-          placeholder={t('name')}
-          required
-          maxLength={100}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        {draft && (
-          <Button type="button" variant="outline" onClick={() => edit()}>
-            {t('cancel')}
-          </Button>
-        )}
-        <Button disabled={busy || !name.trim()}>
-          {!draft && <Plus />}
-          {t(draft ? 'save' : 'add')}
+      />
+      {draft && (
+        <Button type="button" variant="outline" disabled={busy} onClick={() => edit()}>
+          {t('cancel')}
         </Button>
-      </form>
-      <ul className="divide-y">
-        {directory.catalog
-          .filter((c) => c.kind === kind)
-          .map((item) => (
-            <li key={item.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-              <span className="min-w-32 flex-1 wrap-anywhere">{item.name}</span>
-              {!item.active && <Badge variant="secondary">{t('inactiveOption')}</Badge>}
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => edit(item)}>
-                <Pencil />
-                {t('rename')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void save({ ...item, active: !item.active })}
-              >
-                {t(item.active ? 'disable' : 'enable')}
-              </Button>
-            </li>
-          ))}
-      </ul>
-    </InventoryDialog>
+      )}
+      <Button disabled={busy || !name.trim()}>
+        {!draft && <Plus />}
+        {t(draft ? 'save' : 'add')}
+      </Button>
+    </form>
+  );
+  const controls = types && (
+    <div className="flex items-center gap-2">
+      <InputGroup className="flex-1">
+        <InputGroupInput
+          ref={searchInput}
+          type="search"
+          aria-label={t('searchTypes')}
+          placeholder={t('searchTypes')}
+          maxLength={100}
+          value={search}
+          readOnly={busy || (editing && !creating)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(0);
+            if (!editing) setError('');
+          }}
+        />
+        <InputGroupAddon>
+          <Search aria-hidden="true" />
+        </InputGroupAddon>
+      </InputGroup>
+      <Button type="button" disabled={busy || editing} onClick={() => edit(newOption)}>
+        <Plus />
+        {t('add')}
+      </Button>
+    </div>
+  );
+  return (
+    <>
+      <InventoryDialog
+        title={t(
+          types
+            ? scope === 'personal'
+              ? 'personalTypes'
+              : 'internalTypes'
+            : kind === 'flag'
+              ? 'manageFlags'
+              : 'manageRecipients',
+        )}
+        close={() => {
+          close();
+          // A late register reload must not discard a subsequent draft.
+          if (changed) refresh();
+        }}
+        busy={busy}
+        error={error}
+        controls={controls}
+        cancelEdit={editing ? () => edit() : undefined}
+        footer={
+          types && (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <span className="hidden text-xs sm:inline">
+                  {t('common:pagination.rowsPerPage')}
+                </span>
+                <Select
+                  value={String(size)}
+                  disabled={busy || editing}
+                  onValueChange={(value) => {
+                    const next = Number(value);
+                    if (isTablePageSize(next)) {
+                      setSize(next);
+                      setPage(0);
+                    }
+                  }}
+                >
+                  <SelectTrigger
+                    size="sm"
+                    aria-label={t('common:pagination.rowsPerPage')}
+                    className="text-foreground"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TABLE_PAGE_SIZES.map((n) => (
+                      <SelectItem key={n} value={String(n)}>
+                        {n}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex items-center gap-3">
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  disabled={busy || editing || !result || page === 0}
+                  aria-label={t('common:buttons.previous')}
+                  onClick={() => setPage(page - 1)}
+                >
+                  <ChevronLeft />
+                </Button>
+                <span aria-live="polite" className="text-sm tabular-nums">
+                  {result ? page + 1 + ' / ' + pages : '—'}
+                </span>
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  disabled={busy || editing || !result || page + 1 >= pages}
+                  aria-label={t('common:buttons.next')}
+                  onClick={() => setPage(page + 1)}
+                >
+                  <ChevronRight />
+                </Button>
+              </div>
+            </div>
+          )
+        }
+      >
+        {!types && (
+          <>
+            <p className="text-sm text-muted-foreground">{t('optionHelp')}</p>
+            {form}
+          </>
+        )}
+        {failed && (
+          <div role="alert">
+            {t('loadError')}{' '}
+            <Button variant="outline" onClick={reload}>
+              {t('retry')}
+            </Button>
+          </div>
+        )}
+        {types && !result && !failed && (
+          <p role="status" className={creating ? 'sr-only' : undefined}>
+            {t('common:states.loading')}
+          </p>
+        )}
+        {visible.length === 0 && (!types || result) && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t('empty')}
+          </p>
+        )}
+        {visible.length > 0 && (
+          <ul className="divide-y">
+            {visible.map((item) =>
+              editing && item.id === draft.id ? (
+                <li key={item.id} className="flex items-center py-2 px-1">
+                  {form}
+                </li>
+              ) : (
+                <li key={item.id} className="flex items-center gap-1 py-2 text-sm">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+                    <span className="wrap-anywhere">{item.name}</span>
+                    {!item.active && <Badge variant="secondary">{t('inactiveOption')}</Badge>}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy || editing}
+                    onClick={() => edit(item)}
+                    title={t('rename')}
+                  >
+                    <Pencil />
+                    <span className="max-sm:sr-only">{t('rename')}</span>
+                  </Button>
+                  {(!types || !item.active) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || editing}
+                      onClick={() => void mutate({ ...item, active: !item.active })}
+                    >
+                      {t(item.active ? 'disable' : 'enable')}
+                    </Button>
+                  )}
+                  {types && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      disabled={busy || editing}
+                      onClick={() => setDeleting(item)}
+                      title={t('common:buttons.delete')}
+                    >
+                      <Trash2 />
+                      <span className="max-sm:sr-only">{t('common:buttons.delete')}</span>
+                    </Button>
+                  )}
+                </li>
+              ),
+            )}
+          </ul>
+        )}
+      </InventoryDialog>
+      {deleting && (
+        <DeleteConfirmModal
+          isOpen
+          zIndex={80}
+          title={t('deleteType')}
+          description={
+            <span className="wrap-anywhere">{t('deleteTypeConfirm', { name: deleting.name })}</span>
+          }
+          isDeleting={busy}
+          onClose={() => {
+            if (!busy) setDeleting(undefined);
+          }}
+          onConfirm={() => void mutate(deleting, true)}
+        />
+      )}
+    </>
   );
 }
 
