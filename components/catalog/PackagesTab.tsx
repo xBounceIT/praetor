@@ -290,6 +290,22 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                   )}
                 </Field>
               </div>
+              <Field>
+                <FieldLabel htmlFor="package-notes">{t('common:labels.notes')}</FieldLabel>
+                <Textarea
+                  id="package-notes"
+                  disabled={busy}
+                  rows={5}
+                  className="field-sizing-fixed resize-none"
+                  aria-describedby="package-notes-help"
+                  maxLength={PACKAGE_NOTES_MAX_LENGTH}
+                  value={draft.notes ?? ''}
+                  onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
+                />
+                <FieldDescription id="package-notes-help">
+                  {t('crm:packages.notesHelp')}
+                </FieldDescription>
+              </Field>
               <StandardTable<ProductPackage['items'][number]>
                 title={t('crm:packages.products')}
                 persistenceKey="catalog.packages.items"
@@ -400,22 +416,6 @@ export function PackagesTab({ products, actionOutlet }: Props) {
               {draft.items.some(({ productId }) => productId && !available(productId)) && (
                 <p className="text-sm text-destructive">{t('crm:packages.invalid')}</p>
               )}
-              <Field>
-                <FieldLabel htmlFor="package-notes">{t('common:labels.notes')}</FieldLabel>
-                <Textarea
-                  id="package-notes"
-                  disabled={busy}
-                  rows={5}
-                  className="field-sizing-fixed resize-none"
-                  aria-describedby="package-notes-help"
-                  maxLength={PACKAGE_NOTES_MAX_LENGTH}
-                  value={draft.notes ?? ''}
-                  onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
-                />
-                <FieldDescription id="package-notes-help">
-                  {t('crm:packages.notesHelp')}
-                </FieldDescription>
-              </Field>
             </ModalBody>
             <ModalFooter>
               <Button variant="outline" onClick={close} disabled={busy}>

@@ -17,7 +17,7 @@ Go to **Catalog → Internal Listing → Packages**, choose **New package**, ent
 
 Choose **Add product**. Search by name and select a product. Repeat for each row. A product can belong to multiple packages and can appear once per package. In the **Products** table, you can filter by product or code and move between pages. **Add product** takes you to the new row even when filters are active. The trash button removes only the link. Use the row actions to edit or delete a package. Replace or remove a disabled product before using the package again. You cannot delete a product while a package still uses it.
 
-The optional **Notes** field below the product table holds up to 2,000 characters for internal use. Clear the field and save to remove a note. **Clone** copies the notes into the new draft, where you can edit them independently. Notes stay in the catalog and never appear in customer documents or previews.
+The optional **Notes** field between the package code and the product table holds up to 2,000 characters for internal use. Clear the field and save to remove a note. **Clone** copies the notes into the new draft, where you can edit them independently. Notes stay in the catalog and never appear in customer documents or previews.
 
 In an editable customer quote, offer or order, **Add package** inserts one line per product at its catalog price with an initial quantity of 1. Each insertion has its own **Single line** switch. By default you see the individual products. Turn the switch on to show the package name and the sum of its net amounts. Turn it off to edit quantities, durations, prices and discounts or remove a line. Removing the last line removes that group from the document. The document discount still applies to the whole document.
 

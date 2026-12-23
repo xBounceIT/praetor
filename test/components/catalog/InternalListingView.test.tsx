@@ -599,11 +599,10 @@ describe('catalog row cloning', () => {
     const code = dialog.getByLabelText(/crm:packages.code/);
     expect(code).toBeRequired();
     expect(code).toHaveAttribute('maxlength', '50');
+    const notes = dialog.getByLabelText('common:labels.notes');
+    expect(code.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(
-      dialog
-        .getByRole('table')
-        .compareDocumentPosition(dialog.getByLabelText('common:labels.notes')) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      notes.compareDocumentPosition(dialog.getByRole('table')) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     fireEvent.change(code, { target: { value: 'A B' } });
     expect(dialog.getByText('common:validation.productCodeInvalid')).toBeVisible();
