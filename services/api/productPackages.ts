@@ -2,7 +2,7 @@ import type { ProductPackage } from '../../types';
 import { fetchApi } from './client';
 import { encodePathSegment } from './path';
 
-const path = '/product-packages';
+const path = '/v2/product-packages';
 export const productPackagesApi = {
   list: () => fetchApi<ProductPackage[]>(path),
   save: ({ id, name, packageCode, notes, items }: ProductPackage) =>

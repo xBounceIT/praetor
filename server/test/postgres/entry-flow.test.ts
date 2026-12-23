@@ -377,7 +377,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     });
 
     test('package grants apply to MCP and HTTP, with document-owned snapshots across the pipeline', async () => {
-      const route = '/api/product-packages';
+      const legacyRoute = '/api/product-packages';
+      const route = '/api/v2/product-packages';
       const ids = [prefix + '-prod1', prefix + '-prod2'];
       const grants = [
         'catalog.internal_listing.view',
@@ -417,8 +418,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         packageCode,
         items: ids.map((productId) => ({ productId })),
       };
-      const read = async (token: string) =>
-        (await callTool(token, 'praetor_retrieve', { path: route })).body.result.structuredContent;
+      const read = async (token: string, path = route) =>
+        (await callTool(token, 'praetor_retrieve', { path })).body.result.structuredContent;
       const write = async (token: string) =>
         (
           await callTool<{ status: number; body: { id: string } }>(token, 'praetor_mutate', {
@@ -488,12 +489,23 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             molPercentage: '5.00',
           })),
         );
+        const legacy = { name: name + ' Legacy', items: [{ productId: ids[0], quantity: 2.5 }] };
+        expect((await read(denied, legacyRoute)).status).toBe(403);
         expect((await read(denied)).status).toBe(403);
         await grant(grants[0]);
         expect((await read(reader)).status).toBe(403);
         await grant(grants[1]);
+        expect((await send(legacyRoute, legacy)).status).toBe(403);
         expect((await send(route, data)).status).toBe(403);
         await grant(grants[2]);
+        // Existing tabs and MCP consumers keep the original contract during migration.
+        const oldCreate = await send(legacyRoute, legacy);
+        expect(oldCreate.status).toBe(201);
+        const legacyId = (oldCreate.body as { id: string }).id;
+        const legacyUrl = legacyRoute + '/' + legacyId;
+        expect(oldCreate.body).toEqual({ id: legacyId, ...legacy });
+        expect((await read(reader, legacyRoute)).body).toContainEqual(oldCreate.body);
+        expect((await send(legacyUrl, legacy, 'PUT')).status).toBe(403);
         expect((await write(reader)).isError).toBe(true);
         expect((await send(route, { ...data, items: [data.items[0], data.items[0]] })).status).toBe(
           400,
@@ -546,6 +558,42 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect((await send(url, { ...data, notes: 'Denied' }, 'PUT')).status).toBe(403);
         expect((await request(url, { headers: member, method: 'DELETE' })).status).toBe(403);
         await grant(...grants.slice(3));
+        const linkOnly = { name: legacy.name, items: [{ productId: ids[0] }] };
+        const linkedUrl = route + '/' + legacyId;
+        expect((await read(reader)).body).toContainEqual({
+          id: legacyId,
+          ...linkOnly,
+          packageCode: null,
+          notes: null,
+        });
+        const withMetadata = { ...linkOnly, packageCode: packageCode + '-OLD', notes };
+        expect((await send(linkedUrl, withMetadata, 'PUT')).status).toBe(200);
+        expect((await read(reader, legacyRoute)).body).toContainEqual(oldCreate.body);
+        const legacyUpdate = { ...legacy, items: [{ productId: ids[0], quantity: 3.75 }] };
+        const oldWrite = await callTool(writer, 'praetor_mutate', {
+          method: 'PUT',
+          path: legacyUrl,
+          body: legacyUpdate,
+        });
+        expect(oldWrite.body.result.structuredContent).toMatchObject({
+          status: 200,
+          body: { ...legacyUpdate, id: legacyId },
+        });
+        expect(
+          (
+            await send(
+              legacyUrl,
+              { ...legacy, items: [{ productId: ids[0], quantity: 2.555 }] },
+              'PUT',
+            )
+          ).status,
+        ).toBe(400);
+        expect((await read(reader)).body).toContainEqual({ ...withMetadata, id: legacyId });
+        expect((await read(reader, legacyRoute)).body).toContainEqual({
+          ...legacyUpdate,
+          id: legacyId,
+        });
+        expect((await request(legacyUrl, { headers: member, method: 'DELETE' })).status).toBe(204);
         await db.update(products).set({ isDisabled: true }).where(eq(products.id, ids[0]));
         expect(
           (await send(url, { ...data, name: 'changed', notes: 'Unavailable' }, 'PUT')).status,
@@ -801,7 +849,14 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         await db.delete(clients).where(eq(clients.id, client));
         await db
           .delete(productPackages)
-          .where(inArray(productPackages.name, [name, name + ' Copy', 'Renamed ' + prefix]));
+          .where(
+            inArray(productPackages.name, [
+              name,
+              name + ' Copy',
+              name + ' Legacy',
+              'Renamed ' + prefix,
+            ]),
+          );
         await db.delete(products).where(inArray(products.id, ids));
         await db
           .delete(rolePermissions)

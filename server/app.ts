@@ -177,7 +177,8 @@ export const buildApp = async ({ staticRoot }: { staticRoot?: string } = {}) => 
   fastify.register(documentCodeTemplatesRoutes, { prefix: '/api/document-code-templates' });
   fastify.register(revisionCodeTemplateRoutes, { prefix: '/api/revision-code-template' });
   fastify.register(brandingRoutes, { prefix: '/api/branding' });
-  fastify.register(productPackageRoutes, { prefix: '/api/product-packages' });
+  fastify.register(productPackageRoutes, { prefix: '/api/product-packages', legacy: true });
+  fastify.register(productPackageRoutes, { prefix: '/api/v2/product-packages' });
   fastify.register(productsRoutes, { prefix: '/api/products' });
   fastify.register(quoteCommunicationChannelsRoutes, {
     prefix: '/api/sales/quote-communication-channels',

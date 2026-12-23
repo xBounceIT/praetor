@@ -12,7 +12,6 @@ import {
   PACKAGE_MAX_PRODUCTS,
   PACKAGE_NOTES_MAX_LENGTH,
   packageNameSchema,
-  type ProductPackage,
 } from '../utils/packageGroup.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { badRequest } from '../utils/validation.ts';
@@ -26,7 +25,8 @@ const code = {
   description:
     'Unique case-sensitive catalog code. Required on creation. Omit on update to keep the stored code, including an unassigned legacy code.',
 };
-const body = {
+const itemList = { type: 'array', minItems: 1, maxItems: PACKAGE_MAX_PRODUCTS };
+const linksBody = {
   type: 'object',
   additionalProperties: false,
   properties: {
@@ -40,9 +40,7 @@ const body = {
         'Internal catalog notes. Omit on update to keep existing text. Null or blank clears it. Never copied to customer documents.',
     },
     items: {
-      type: 'array',
-      minItems: 1,
-      maxItems: PACKAGE_MAX_PRODUCTS,
+      ...itemList,
       description: 'Ordered links to distinct catalog products. Set quantities on document lines.',
       items: {
         type: 'object',
@@ -54,12 +52,25 @@ const body = {
   },
   required: ['name', 'items'],
 };
-const entry = {
-  ...body,
-  properties: { id, ...body.properties, packageCode: { ...code, type: ['string', 'null'] } },
-  required: ['id', ...body.required],
+// Keep the original productId/quantity contract for existing tabs and integrations.
+const legacyBody = {
+  ...linksBody,
+  properties: {
+    name: packageNameSchema,
+    items: {
+      ...itemList,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          productId: id,
+          quantity: { type: 'number', minimum: 0.01, maximum: 99999999.99 },
+        },
+        required: ['productId', 'quantity'],
+      },
+    },
+  },
 };
-const tags = ['products'];
 const errors = standardRateLimitedErrorResponses;
 
 // Reject old quantity-bearing payloads before Ajv can silently strip fields or coerce IDs.
@@ -81,19 +92,30 @@ async function validatePackage(request: FastifyRequest, reply: FastifyReply) {
     return badRequest(reply, 'Package notes must be valid text or null');
 }
 
-async function save(request: FastifyRequest, reply: FastifyReply) {
+async function save(request: FastifyRequest, reply: FastifyReply, legacy: boolean) {
   const creating = request.method === 'POST';
   const id = creating ? generatePrefixedId('pkg') : (request.params as { id: string }).id;
-  const data = request.body as Omit<ProductPackage, 'id'>;
-  const items = data.items.map(({ productId }) => ({ productId: productId.trim() }));
+  const data = request.body as Omit<packagesRepo.CatalogEntry, 'id'>;
+  const items = data.items.map(({ productId, quantity }) => ({
+    productId: productId.trim(),
+    ...(legacy && { quantity }),
+  }));
+  if (
+    legacy &&
+    items.some(({ quantity }) => quantity === undefined || Number(quantity.toFixed(2)) !== quantity)
+  )
+    return badRequest(reply, 'Use quantities with at most two decimals');
   if (new Set(items.map((item) => item.productId)).size !== items.length)
     return badRequest(reply, 'Use distinct products');
-  const notes = data.notes === undefined ? undefined : data.notes?.trim() || null;
+  const notes = legacy || data.notes === undefined ? undefined : data.notes?.trim() || null;
   const name = data.name.trim();
-  const packageCode = data.packageCode;
+  const packageCode = legacy ? undefined : data.packageCode;
   let result;
   try {
-    result = await packagesRepo.save({ id, name, packageCode, notes, items }, creating);
+    result = await packagesRepo.save(
+      { id, name, packageCode, notes, items },
+      { create: creating, legacy },
+    );
     if (result === 'missing') return reply.code(404).send({ error: 'Package not found' });
     if (result === 'unavailable') return badRequest(reply, 'One or more products are unavailable');
   } catch (error) {
@@ -118,10 +140,33 @@ async function save(request: FastifyRequest, reply: FastifyReply) {
       counts: { items: items.length },
     },
   });
-  return reply.code(creating ? 201 : 200).send(result);
+  return reply.code(creating ? 201 : 200).send(legacy ? { id, name, items } : result);
 }
 
-export default async function productPackageRoutes(app: FastifyInstance) {
+export default async function productPackageRoutes(
+  app: FastifyInstance,
+  { legacy = false }: { legacy?: boolean },
+) {
+  const body = legacy ? legacyBody : linksBody;
+  const entry = {
+    ...body,
+    properties: {
+      id,
+      ...body.properties,
+      ...(!legacy && { packageCode: { ...code, type: ['string', 'null'] } }),
+    },
+    required: ['id', ...body.required],
+  };
+  const common = {
+    tags: ['products'],
+    ...(legacy && {
+      deprecated: true,
+      description:
+        'Compatibility route for items with quantity. Use /api/v2/product-packages for product links, package codes and internal notes.',
+    }),
+  };
+  const preValidation = legacy ? undefined : validatePackage;
+  const handler = (request: FastifyRequest, reply: FastifyReply) => save(request, reply, legacy);
   app.addHook('onRequest', authenticateToken);
   app.addHook('onRequest', requireAction('catalog.internal_listing.view'));
   app.addHook('onRequest', requireAction('catalog.internal_listing.view_packages'));
@@ -130,48 +175,48 @@ export default async function productPackageRoutes(app: FastifyInstance) {
     '/',
     {
       schema: {
-        tags,
+        ...common,
         summary: 'List product packages in selection order without prices',
         response: { 200: { type: 'array', items: entry }, ...errors },
       },
     },
-    async () => packagesRepo.list(),
+    async () => packagesRepo.list(legacy),
   );
   app.post(
     '/',
     {
       onRequest: [requireAction('catalog.internal_listing.add_package')],
-      preValidation: validatePackage,
+      preValidation,
       schema: {
-        tags,
+        ...common,
         summary: 'Create product package',
-        body: { ...body, required: [...body.required, 'packageCode'] },
+        body: legacy ? body : { ...body, required: [...body.required, 'packageCode'] },
         response: { 201: entry, ...errors },
       },
     },
-    save,
+    handler,
   );
   app.put(
     '/:id',
     {
       onRequest: [requireAction('catalog.internal_listing.edit_package')],
-      preValidation: validatePackage,
+      preValidation,
       schema: {
-        tags,
+        ...common,
         summary: 'Replace product package',
         params,
         body,
         response: { 200: entry, ...errors },
       },
     },
-    save,
+    handler,
   );
   app.delete(
     '/:id',
     {
       onRequest: [requireAction('catalog.internal_listing.remove_package')],
       schema: {
-        tags,
+        ...common,
         summary: 'Delete product package',
         params,
         response: { 204: { type: 'null' }, ...errors },

@@ -18,14 +18,17 @@ listening. Correct the cause and restart the same image.
 
 The existing composite primary key allows sharing a product across packages. Keep the
 legacy quantity column to preserve stored values. Retained links keep those values through
-edits and reordering. New links store 1 to satisfy the original constraint. Catalog reads
-and new document insertions ignore the column. Existing document lines and snapshots
+edits and reordering in the new editor. New v2 links store 1 to satisfy the original constraint.
+V2 catalog reads and new document insertions ignore the column. Existing document lines and snapshots
 continue to use their own quantities, durations and prices.
 
 Check `db:ready`, health and the package list before serving traffic. Deploy the matching
-UI and refresh existing tabs before resuming writes. Update API and MCP integrations
-to omit item quantities and send a unique `packageCode` on creation. Invalid or missing
-codes on POST and quantity-bearing package writes return HTTP 400. Omit the code on PUT
+UI and refresh existing tabs to use the new editor. During the transition release,
+`/api/product-packages` still accepts and returns the original items with quantities.
+Legacy updates preserve the stored code and notes. Move REST and MCP callers to
+`/api/v2/product-packages` before retiring the original endpoint in a later release.
+V2 expects a unique `packageCode` on POST and only `productId` per item. Invalid or missing
+codes on v2 POST and quantity-bearing v2 items return HTTP 400. Omit the code on PUT
 to keep the stored value, even for legacy entries without a code. A duplicate returns 409.
 Verify code and note persistence and compare a saved document’s totals before and after upgrade.
 The previous backend rejects the newer ledger on startup.
@@ -178,9 +181,9 @@ with a corrective migration to protect new documents and grants.
 
 ### API and MCP
 
-Use `praetor_retrieve` for `GET /api/product-packages` and `praetor_mutate` with a full token for
-POST, PUT or DELETE. Each operation uses the same REST action guards. The catalog body contains
-`name` and ordered `items`, each with only a `productId` (1 to 500 distinct products).
+Use `praetor_retrieve` for `GET /api/v2/product-packages` and `praetor_mutate` with a full token for
+POST, PUT or DELETE. Each operation uses the same REST action guards. The v2 catalog body contains
+`name`, a unique `packageCode` on creation and ordered `items`, each with only a `productId` (1 to 500 distinct products).
 Set the initial quantity to 1 per product when adding the package to a new document. Adjust
 quantities and durations on the commercial lines. The optional `notes` field holds up to 2,000 characters for internal use. On PUT, omit
 it to retain the previous value or send `null` or blank text to clear it. Exclude catalog notes
