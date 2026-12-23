@@ -14,6 +14,6 @@ export const productTypes = pgTable(
   (table) => [
     index('idx_product_types_name').on(table.name),
     uniqueIndex('product_types_name_unique').on(sql`lower(${table.name})`),
-    check('product_types_cost_unit_check', sql`${table.costUnit} IN ('unit', 'hours')`),
+    check('product_types_cost_unit_check', sql`${table.costUnit} IN ('unit', 'hours', 'days')`),
   ],
 );

@@ -5,7 +5,7 @@ import { normalizeProduct } from './normalizers';
 export interface InternalProductType {
   id: string;
   name: string;
-  costUnit: 'unit' | 'hours';
+  costUnit: Product['costUnit'];
   createdAt?: number;
   updatedAt?: number;
   productCount: number;
@@ -19,7 +19,7 @@ export interface InternalProductCategory {
   createdAt?: number;
   updatedAt?: number;
   productCount: number;
-  costUnit: 'unit' | 'hours';
+  costUnit: Product['costUnit'];
   hasLinkedProducts: boolean;
 }
 
@@ -53,7 +53,7 @@ export const productsApi = {
 
   createProductType: (typeData: {
     name: string;
-    costUnit: 'unit' | 'hours';
+    costUnit: Product['costUnit'];
   }): Promise<InternalProductType> =>
     fetchApi<InternalProductType>('/products/internal-types', {
       method: 'POST',
@@ -62,7 +62,7 @@ export const productsApi = {
 
   updateProductType: (
     id: string,
-    updates: Partial<{ name: string; costUnit: 'unit' | 'hours' }>,
+    updates: Partial<{ name: string; costUnit: Product['costUnit'] }>,
   ): Promise<InternalProductType> =>
     fetchApi<InternalProductType>(`/products/internal-types/${id}`, {
       method: 'PUT',

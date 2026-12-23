@@ -23,6 +23,8 @@ import {
   documentDiscountTypeSchema,
   documentDiscountValueSchema,
 } from '../schemas/documentDiscount.ts';
+import { productCostFields, productCostResponseFields } from '../schemas/productCost.ts';
+import { resolveProductCost } from '../services/clientProductCost.ts';
 import {
   allocateDocumentCode,
   reserveDocumentCodeCounterFromCode,
@@ -42,6 +44,7 @@ import {
   calculateClientLineMol,
   withCalculatedClientLineMol,
 } from '../utils/client-line-pricing.ts';
+import type { ProductCostSnapshot } from '../utils/cost-unit.ts';
 import { isPastLocalDate } from '../utils/date.ts';
 import { getForeignKeyViolation, getUniqueViolation } from '../utils/db-errors.ts';
 import { replyDocumentCodeCollision } from '../utils/document-code-replies.ts';
@@ -108,7 +111,7 @@ import { registerRevisionHistoryRoutes } from './revision-history.ts';
 const MAX_CANDIDATE_NAME_LENGTH = 100;
 const NON_DRAFT_READ_ONLY_ERROR = 'Non-draft quotes are read-only';
 
-type IncomingQuoteItem = {
+type IncomingQuoteItem = ProductCostSnapshot & {
   packageGroup?: PackageGroup | null;
   id?: string;
   productId: string | null;
@@ -134,7 +137,7 @@ type IncomingQuoteItem = {
   durationUnit: DurationUnit;
 };
 
-type QuoteItemSnapshot = {
+type QuoteItemSnapshot = ProductCostSnapshot & {
   productCost: number;
   productMolPercentage: number | null;
   supplierQuoteId: string | null;
@@ -164,6 +167,8 @@ const indexExistingQuoteItems = (
       // the remaining commercial fields always come from the submitted candidate line.
       durationMonths: 1,
       durationUnit: 'months',
+      productCostUnit: snapshot.productCostUnit,
+      unitCostOverride: snapshot.unitCostOverride,
       productCost: snapshot.productCost,
       productMolPercentage: snapshot.productMolPercentage,
       supplierQuoteId: snapshot.supplierQuoteId,
@@ -335,6 +340,7 @@ const normalizeQuoteItems = (
       id: normalizeNullableString(item.id) ?? undefined,
       productId: productIdValue,
       packageGroup: item.packageGroup as PackageGroup | undefined | null,
+      unitCostOverride: item.unitCostOverride as number | null | undefined,
       productName: productNameResult.value,
       supplierQuoteItemId: itemSupplierQuoteItemId,
       quantity: quantityResult.value,
@@ -450,6 +456,7 @@ const resolveQuoteItemSnapshots = async (
             pricingSemanticsVersion: existingItem.pricingSemanticsVersion,
             supplierQuoteItemId: normalizedSupplierQuoteItemId,
             productCost: existingItem.productCost,
+            ...resolveProductCost(item, existingItem),
             productMolPercentage: existingItem.productMolPercentage ?? null,
             supplierQuoteId: existingItem.supplierQuoteId ?? null,
             supplierQuoteSupplierName: existingItem.supplierQuoteSupplierName ?? null,
@@ -546,6 +553,7 @@ const resolveQuoteItemSnapshots = async (
         productId: resolvedProductId,
         supplierQuoteItemId: normalizedSupplierQuoteItemId,
         productCost,
+        ...resolveProductCost(item, existingItem, productSnapshot),
         productMolPercentage: item.productMolPercentage,
         supplierQuoteId,
         supplierQuoteSupplierName,
@@ -603,7 +611,7 @@ const quoteItemSchema = {
     productName: { type: 'string' },
     quantity: { type: 'number' },
     unitPrice: clientUnitPriceSchema,
-    productCost: { type: 'number' },
+    ...productCostResponseFields,
     productMolPercentage: { type: ['number', 'null'] },
     supplierQuoteId: { type: ['string', 'null'] },
     supplierQuoteItemId: { type: ['string', 'null'] },
@@ -731,7 +739,7 @@ const quoteItemBodySchema = {
     supplierQuoteItemId: { type: 'string' },
     quantity: { type: 'number' },
     unitPrice: clientUnitPriceSchema,
-    productCost: { type: 'number' },
+    ...productCostFields,
     // Nullable so Ajv does not fold an unavailable client snapshot into 0. The resolver replaces
     // this request value with the MOL derived from the authoritative cost and sale price.
     productMolPercentage: {
@@ -838,6 +846,8 @@ const buildItemsForInsert = (items: ResolvedQuoteItem[]): clientQuotesRepo.NewCl
     productName: item.productName,
     quantity: item.quantity,
     unitPrice: item.unitPrice,
+    productCostUnit: item.productCostUnit,
+    unitCostOverride: item.unitCostOverride,
     productCost: item.productCost ?? 0,
     productMolPercentage: item.productMolPercentage ?? null,
     discount: item.discount || 0,
@@ -883,6 +893,8 @@ const buildOfferItemsFromQuoteItems = (
     productName: item.productName,
     quantity: item.quantity,
     unitPrice: item.unitPrice,
+    productCostUnit: item.productCostUnit,
+    unitCostOverride: item.unitCostOverride,
     productCost: item.productCost,
     productMolPercentage: calculateClientLineMol(item),
     discount: item.discount,
@@ -923,6 +935,8 @@ const isSameCandidateItem = (
   submitted.quantity === existing.quantity &&
   submitted.unitPrice === existing.unitPrice &&
   submitted.productCost === existing.productCost &&
+  submitted.productCostUnit === existing.productCostUnit &&
+  (submitted.unitCostOverride ?? null) === (existing.unitCostOverride ?? null) &&
   // MOL is derived from the effective cost and unitPrice. Ignore a stale stored snapshot here so
   // extending an expired candidate remains an expiration-only edit after this invariant changed.
   sameNullableValue(submitted.supplierQuoteId, existing.supplierQuoteId) &&

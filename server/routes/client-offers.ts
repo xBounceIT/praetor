@@ -23,12 +23,14 @@ import {
   documentDiscountTypeSchema,
   documentDiscountValueSchema,
 } from '../schemas/documentDiscount.ts';
+import { productCostFields } from '../schemas/productCost.ts';
 import {
   autoCreateSupplierOrdersForClientOrder,
   type CreatedSupplierOrderSummary,
   createClientOrderRows,
   logClientOrderCreated,
 } from '../services/clientOrderCreation.ts';
+import { resolveProductCosts, type CostSource } from '../services/clientProductCost.ts';
 import {
   allocateDocumentCode,
   reserveDocumentCodeCounterFromCode,
@@ -48,6 +50,7 @@ import {
   calculateClientLineMol,
   withCalculatedClientLineMol,
 } from '../utils/client-line-pricing.ts';
+import type { ProductCostSnapshot } from '../utils/cost-unit.ts';
 import { todayLocalDateOnly } from '../utils/date.ts';
 import { getUniqueViolation } from '../utils/db-errors.ts';
 import { replyDocumentCodeCollision } from '../utils/document-code-replies.ts';
@@ -68,7 +71,13 @@ import {
   validPackageGroups,
 } from '../utils/packageGroup.ts';
 import { requirePathSegment } from '../utils/path-segments.ts';
-import { ADMIN_ROLE_ID, requestHasPermission, TOP_MANAGER_ROLE_ID } from '../utils/permissions.ts';
+import {
+  ADMIN_ROLE_ID,
+  requestHasPermission,
+  TOP_MANAGER_ROLE_ID,
+  PRODUCT_LIST_PERMISSIONS,
+  hasAnyPermission,
+} from '../utils/permissions.ts';
 import {
   inheritPricingSemanticsVersions,
   LEGACY_PRICING_SEMANTICS_VERSION,
@@ -213,7 +222,7 @@ const offerItemBodySchema = {
     productName: { type: 'string' },
     quantity: { type: 'number' },
     unitPrice: clientUnitPriceSchema,
-    productCost: { type: 'number' },
+    ...productCostFields,
     // Nullable: Ajv's coerceTypes would otherwise fold a null into 0 — lying about the value and,
     // for supplierQuoteUnitPrice, feeding a phantom 0-cost into the #779 supplier-item sync.
     productMolPercentage: { type: ['number', 'null'] },
@@ -294,7 +303,7 @@ const offerRevertToDraftBodySchema = {
   additionalProperties: false,
 } as const;
 
-type OfferItemInput = {
+type OfferItemInput = ProductCostSnapshot & {
   packageGroup?: PackageGroup | null;
   id?: string;
   productId?: string;
@@ -316,7 +325,7 @@ type OfferItemInput = {
   durationUnit?: string;
 };
 
-type NormalizedOfferItem = {
+type NormalizedOfferItem = ProductCostSnapshot & {
   packageGroup?: PackageGroup | null;
   id: string | null;
   productId: string | null;
@@ -433,6 +442,7 @@ const normalizeItems = (
       id: normalizeNullableString(item.id),
       productId: item.productId || null,
       packageGroup: item.packageGroup as PackageGroup | undefined | null,
+      unitCostOverride: item.unitCostOverride as number | null | undefined,
       productName: productNameResult.value,
       quantity: quantityResult.value,
       unitPrice: unitPriceResult.value,
@@ -468,17 +478,26 @@ const normalizeItems = (
 // derives offer/accepted — those links are exempt from the fresh-link sourceable check (#812
 // round 15); any other fresh link must reference a quote the picker would offer.
 const resolveOfferItemSupplierLinks = async (
+  request: FastifyRequest,
   items: NormalizedOfferItem[],
   existingItems: clientOffersRepo.ClientOfferItem[] | null,
   inheritedItemIds: ReadonlySet<string>,
-  inheritedPricingItems: readonly { id: string; pricingSemanticsVersion?: unknown }[] = [],
+  inheritedPricingItems: readonly (CostSource & {
+    id: string;
+    pricingSemanticsVersion?: unknown;
+  })[] = [],
   preserveInheritedPricingSemantics = false,
 ): Promise<NormalizedOfferItem[]> => {
   // Retained rows keep their exact marker; added rows inherit the document contract. This makes
   // MOL correct before replaceItems persists the rows and avoids downgrading mixed documents.
-  const versionedItems = inheritPricingSemanticsVersions(
-    items,
-    existingItems?.length ? existingItems : inheritedPricingItems,
+  const sources = existingItems?.length ? existingItems : inheritedPricingItems;
+  const costSources =
+    existingItems ??
+    (requestHasPermission(request, 'sales.client_quotes.view') ? inheritedPricingItems : []);
+  const versionedItems = await resolveProductCosts(
+    inheritPricingSemanticsVersions(items, sources),
+    costSources,
+    hasAnyPermission(request.user?.permissions, PRODUCT_LIST_PERMISSIONS),
   );
   const linkedIds = versionedItems
     .map((item) => item.supplierQuoteItemId)
@@ -592,6 +611,8 @@ const buildItemsForInsert = (
       productName: item.productName,
       quantity: item.quantity,
       unitPrice: item.unitPrice,
+      productCostUnit: item.productCostUnit,
+      unitCostOverride: item.unitCostOverride,
       productCost: item.productCost,
       productMolPercentage: item.productMolPercentage,
       discount: item.discount,
@@ -618,6 +639,8 @@ const buildOrderItemsFromOfferItems = (
     productName: item.productName,
     quantity: item.quantity,
     unitPrice: item.unitPrice,
+    productCostUnit: item.productCostUnit,
+    unitCostOverride: item.unitCostOverride,
     productCost: item.productCost,
     productMolPercentage: calculateClientLineMol(item),
     discount: item.discount,
@@ -887,6 +910,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             return badRequest(reply, 'Inconsistent package group');
         }
         normalizedItems = await resolveOfferItemSupplierLinks(
+          request,
           normalizedItems,
           null,
           linkedQuote.sourcedItemIds,
@@ -1394,6 +1418,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         const existingOfferItems = await clientOffersRepo.findItemsForOffer(idResult.value);
         try {
           normalizedItemsForUpdate = await resolveOfferItemSupplierLinks(
+            request,
             normalizedItemsForUpdate,
             existingOfferItems,
             // Re-adding a line the linked quote sources stays allowed (it was inherited via the

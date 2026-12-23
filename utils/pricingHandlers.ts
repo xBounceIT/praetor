@@ -1,4 +1,8 @@
+import { HOURS_PER_DAY, isTimeCostUnit, normalizeCostOverride } from '../server/utils/cost-unit.ts';
+import { LEGACY_PRICING_SEMANTICS_VERSION } from '../server/utils/pricing-semantics.ts';
+import type { Product, SupplierUnitType } from '../types';
 import {
+  calcProductSalePriceForItem,
   calcProductMolPercentage,
   calcProductSalePrice,
   getEffectiveMol,
@@ -12,8 +16,46 @@ import {
   roundToDecimalPlaces,
 } from './numbers';
 
-const LEGACY_PRICING_SEMANTICS_VERSION = 1;
-const HOURS_PER_DAY = 8;
+// Selecting a time-based product starts in its native unit. A later unit change
+// never writes the converted cost back into productCost or changes the sale price.
+export function catalogProductPricing(product: Product, item: PricingItem) {
+  const preserveLegacyDay =
+    item.pricingSemanticsVersion === LEGACY_PRICING_SEMANTICS_VERSION && item.unitType === 'days';
+  const unitType =
+    isTimeCostUnit(product.costUnit) && !preserveLegacyDay ? product.costUnit : item.unitType;
+  const productCostUnit = product.costUnit;
+  const productCost = Number(product.costo);
+  return {
+    unitType,
+    productCostUnit,
+    productCost,
+    unitCostOverride: null,
+    productMolPercentage: product.molPercentage,
+    unitPrice: calcProductSalePriceForItem(
+      { unitType, productCostUnit, pricingSemanticsVersion: item.pricingSemanticsVersion },
+      productCost,
+      Number(product.molPercentage || 0),
+    ),
+  };
+}
+
+export const makeUnitTypeUpdater =
+  <T extends { items?: PricingItem[] }>(index: number, unitType: SupplierUnitType) =>
+  (prev: T): T => {
+    const items = [...(prev.items ?? [])];
+    const current = items[index];
+    if (!current || (current.unitType ?? 'hours') === unitType) return prev;
+    const next = { ...current, unitType };
+    if (!current.supplierQuoteItemId && isTimeCostUnit(current.productCostUnit)) {
+      next.unitCostOverride = null;
+      next.productMolPercentage = calcProductMolPercentage(
+        getEffectiveUnitCost(next),
+        Number(current.unitPrice),
+      );
+    }
+    items[index] = next;
+    return { ...prev, items };
+  };
 
 // Use the stored quantity and discount scale before solving for the price.
 export const parsePricingFactor = (value: string): number | undefined => {
@@ -30,10 +72,29 @@ export const makeCostUpdater =
     const newCost = parseOptionalNumberInputValue(value);
     const curUnitCost = getEffectiveUnitCost(cur);
     if (newCost === curUnitCost && value !== '') return prev;
+    if (!cur.supplierQuoteItemId && isTimeCostUnit(cur.productCostUnit)) {
+      const updated = [...items];
+      const next = {
+        ...cur,
+        unitCostOverride: normalizeCostOverride(
+          newCost,
+          cur.productCost ?? 0,
+          cur.productCostUnit,
+          cur.unitType,
+        ),
+      };
+      next.productMolPercentage = calcProductMolPercentage(
+        getEffectiveUnitCost(next),
+        Number(cur.unitPrice ?? 0),
+      );
+      updated[index] = next;
+      return { ...prev, items: updated };
+    }
     const newMol =
       newCost === undefined ? null : calcProductMolPercentage(newCost, Number(cur.unitPrice ?? 0));
     const storedProductCost =
       newCost !== undefined &&
+      cur.productCostUnit == null &&
       cur.unitType === 'days' &&
       cur.pricingSemanticsVersion === LEGACY_PRICING_SEMANTICS_VERSION
         ? newCost / HOURS_PER_DAY
@@ -42,9 +103,6 @@ export const makeCostUpdater =
     updated[index] = {
       ...cur,
       productMolPercentage: newMol,
-      // New lines and supplier-sourced costs store the displayed numeric value. Historical
-      // product-backed day lines retain their hourly storage contract so an edit cannot make the
-      // legacy x8 read path multiply an already-daily value again.
       ...(cur.supplierQuoteItemId
         ? { supplierQuoteUnitPrice: newCost ?? null }
         : { productCost: storedProductCost }),

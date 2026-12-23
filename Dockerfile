@@ -24,7 +24,7 @@ WORKDIR /app
 COPY --exclude=docs-site --exclude=server --exclude=docker-compose.yml . .
 COPY server/package.json ./server/package.json
 COPY server/utils/actionCatalog.ts ./server/utils/actionCatalog.ts
-COPY server/utils/invoice-math.ts server/utils/duration-unit.ts server/utils/pricing-semantics.ts server/utils/parse.ts server/utils/packageGroup.ts ./server/utils/
+COPY server/utils/cost-unit.ts server/utils/invoice-math.ts server/utils/duration-unit.ts server/utils/pricing-semantics.ts server/utils/parse.ts server/utils/packageGroup.ts ./server/utils/
 
 ARG RELEASE_TAG
 ENV VITE_API_URL=/api

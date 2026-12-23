@@ -36,6 +36,31 @@ function expanded() {
   if (!result) throw new Error('Package missing');
   return result;
 }
+test('keeps a native cost and unit for each time-based package component', () => {
+  const components = new Map(products);
+  const hourly = products.get('a');
+  const daily = products.get('b');
+  if (!hourly || !daily) throw new Error('Missing fixture');
+  components.set('a', { ...hourly, costUnit: 'hours', costo: 25.13 });
+  components.set('b', { ...daily, costUnit: 'days', costo: 100.01 });
+  const rows = expandPackage(entry, components, 2);
+  if (!rows) throw new Error('Package missing');
+  expect(rows[0]).toMatchObject({ unitType: 'days', productCostUnit: 'days', productCost: 100.01 });
+  expect(rows[1]).toMatchObject({
+    unitType: 'hours',
+    productCostUnit: 'hours',
+    productCost: 25.13,
+  });
+  expect(
+    calculatePricingTotals(
+      [
+        { ...rows[0], unitType: 'hours', quantity: 8 },
+        { ...rows[1], unitType: 'days' },
+      ],
+      0,
+    ).totalCost,
+  ).toBe(301.04);
+});
 test('insertion resolves all components or none, preserves product order and assigns independent instances', () => {
   const first = expanded();
   const second = expanded();

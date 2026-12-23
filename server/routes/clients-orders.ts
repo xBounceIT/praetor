@@ -20,14 +20,17 @@ import {
   documentDiscountTypeSchema,
   documentDiscountValueSchema,
 } from '../schemas/documentDiscount.ts';
+import { productCostFields, productCostResponseFields } from '../schemas/productCost.ts';
 import {
   autoCreateSupplierOrdersForClientOrder,
   createClientOrderRows,
   logClientOrderCreated,
 } from '../services/clientOrderCreation.ts';
+import { resolveProductCosts, type CostSource } from '../services/clientProductCost.ts';
 import { reserveDocumentCodeCounterFromCode } from '../services/documentCodes.ts';
 import { logAudit } from '../utils/audit.ts';
 import { withCalculatedClientLineMol } from '../utils/client-line-pricing.ts';
+import type { ProductCostSnapshot } from '../utils/cost-unit.ts';
 import { getForeignKeyViolation, getUniqueViolation } from '../utils/db-errors.ts';
 import { replyDocumentCodeCollision } from '../utils/document-code-replies.ts';
 import {
@@ -48,7 +51,12 @@ import {
   samePackageGroup,
 } from '../utils/packageGroup.ts';
 import { requirePathSegment } from '../utils/path-segments.ts';
-import { canViewProjectDetails, requestHasPermission } from '../utils/permissions.ts';
+import {
+  canViewProjectDetails,
+  requestHasPermission,
+  hasAnyPermission,
+  PRODUCT_LIST_PERMISSIONS,
+} from '../utils/permissions.ts';
 import {
   inheritPricingSemanticsVersions,
   LEGACY_PRICING_SEMANTICS_VERSION,
@@ -155,7 +163,7 @@ const clientOrderItemSchema = {
     productName: { type: 'string' },
     quantity: { type: 'number' },
     unitPrice: clientUnitPriceSchema,
-    productCost: { type: 'number' },
+    ...productCostResponseFields,
     productMolPercentage: { type: ['number', 'null'] },
     supplierQuoteId: { type: ['string', 'null'] },
     supplierQuoteRevisionCode: { type: ['string', 'null'] },
@@ -246,7 +254,7 @@ const clientOrderItemBodySchema = {
     productName: { type: 'string' },
     quantity: { type: 'number' },
     unitPrice: clientUnitPriceSchema,
-    productCost: { type: 'number' },
+    ...productCostFields,
     // Nullable to match the response schema (clientOrderItemSchema): the offer→order conversion
     // spreads `clientOffersRepo.mapItem` output verbatim, so these arrive as explicit `null` for
     // non-product / non-supplier lines. Declaring them nullable (instead of relying on Ajv's
@@ -326,7 +334,7 @@ const clientOrderUpdateBodySchema = {
   },
 } as const;
 
-type NormalizedOrderItem = {
+type NormalizedOrderItem = ProductCostSnapshot & {
   packageGroup?: PackageGroup | null;
   id?: string;
   productId: string | null;
@@ -420,6 +428,7 @@ const normalizeIncomingItems = (
       id: typeof item.id === 'string' ? item.id : undefined,
       productId,
       packageGroup: item.packageGroup as PackageGroup | undefined | null,
+      unitCostOverride: item.unitCostOverride as number | null | undefined,
       productName: productNameResult.value,
       quantity: quantityResult.value,
       unitPrice: unitPriceResult.value,
@@ -550,6 +559,8 @@ const buildItemsForInsert = (
     productName: item.productName,
     quantity: item.quantity,
     unitPrice: item.unitPrice,
+    productCostUnit: item.productCostUnit,
+    unitCostOverride: item.unitCostOverride,
     productCost: item.productCost,
     productMolPercentage: item.productMolPercentage,
     discount: item.discount,
@@ -617,28 +628,30 @@ const itemsMatch = (
 // Fingerprint covers every user-authored field that flows into the JSONB snapshot. MOL is omitted
 // because it is derived from cost + unitPrice; either source changing already flips the flag, while
 // an old stale/null MOL must not turn an otherwise no-op save into a new version.
-const snapshotItemFingerprint = (item: {
-  id?: string | null;
-  productId?: string | null;
-  packageGroup?: PackageGroup | null;
-  productName?: string | null;
-  quantity: number | string;
-  unitPrice: number | string;
-  productCost: number | string;
-  productMolPercentage: number | null;
-  discount: number | string | null;
-  note?: string | null;
-  unitType: string;
-  supplierQuoteId?: string | null;
-  supplierQuoteItemId?: string | null;
-  supplierQuoteSupplierName?: string | null;
-  supplierQuoteUnitPrice: number | string | null;
-  supplierSaleId?: string | null;
-  supplierSaleItemId?: string | null;
-  supplierSaleSupplierName?: string | null;
-  durationMonths?: number | null;
-  durationUnit?: string | null;
-}) =>
+const snapshotItemFingerprint = (
+  item: ProductCostSnapshot & {
+    id?: string | null;
+    productId?: string | null;
+    packageGroup?: PackageGroup | null;
+    productName?: string | null;
+    quantity: number | string;
+    unitPrice: number | string;
+    productCost: number | string;
+    productMolPercentage: number | null;
+    discount: number | string | null;
+    note?: string | null;
+    unitType: string;
+    supplierQuoteId?: string | null;
+    supplierQuoteItemId?: string | null;
+    supplierQuoteSupplierName?: string | null;
+    supplierQuoteUnitPrice: number | string | null;
+    supplierSaleId?: string | null;
+    supplierSaleItemId?: string | null;
+    supplierSaleSupplierName?: string | null;
+    durationMonths?: number | null;
+    durationUnit?: string | null;
+  },
+) =>
   [
     item.id ?? '',
     item.productId ?? '',
@@ -651,6 +664,8 @@ const snapshotItemFingerprint = (item: {
     Number(item.quantity),
     Number(item.unitPrice),
     Number(item.productCost),
+    item.productCostUnit,
+    item.unitCostOverride,
     item.discount == null ? 0 : Number(item.discount),
     normalizeNotesValue(item.note),
     item.unitType,
@@ -907,6 +922,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       );
       let linkedQuoteIdValue = linkedQuoteIdResult.value;
       let itemsForResolution = parsedItems;
+      let costSources: readonly CostSource[] = [];
       const sourceOfferSupplierQuoteItemCounts = new Map<string, number>();
       if (linkedOfferIdResult.value) {
         const offer = await clientsOrdersRepo.findOfferDetails(linkedOfferIdResult.value);
@@ -976,6 +992,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         );
         itemsForResolution = inheritPricingSemanticsVersions(parsedItems, sourceOfferItems);
         if (requestHasPermission(request, 'sales.client_offers.view')) {
+          costSources = sourceOfferItems;
           itemsForResolution = inheritPackageGroups(itemsForResolution, sourceOfferItems);
           if (!validPackageGroups(itemsForResolution))
             return badRequest(reply, 'Inconsistent package group');
@@ -991,12 +1008,20 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
       }
 
-      const normalizedItems = await resolveSupplierQuoteRefs(itemsForResolution, reply, {
-        allowedSupplierQuoteItemCounts: canCreateSupplierOrders
-          ? undefined
-          : sourceOfferSupplierQuoteItemCounts,
-        preservePricingSemanticsVersion: linkedOfferIdResult.value !== null,
-      });
+      const normalizedItems = await resolveSupplierQuoteRefs(
+        await resolveProductCosts(
+          itemsForResolution,
+          costSources,
+          hasAnyPermission(request.user?.permissions, PRODUCT_LIST_PERMISSIONS),
+        ),
+        reply,
+        {
+          allowedSupplierQuoteItemCounts: canCreateSupplierOrders
+            ? undefined
+            : sourceOfferSupplierQuoteItemCounts,
+          preservePricingSemanticsVersion: linkedOfferIdResult.value !== null,
+        },
+      );
       if (!normalizedItems) return;
       const trustedSupplierQuoteItemIds = new Set(
         normalizedItems.flatMap((item) =>
@@ -1378,11 +1403,19 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             existingItems.map((item) => [item.id, item] as const),
           );
         }
-        normalizedItems = await resolveSupplierQuoteRefs(versionedItems, reply, {
-          allowedSupplierQuoteItemCounts: canCreateSupplierOrders ? undefined : new Map(),
-          retainedSupplierItemsByLineId,
-          preservePricingSemanticsVersion: true,
-        });
+        normalizedItems = await resolveSupplierQuoteRefs(
+          await resolveProductCosts(
+            versionedItems,
+            existingItems,
+            hasAnyPermission(request.user?.permissions, PRODUCT_LIST_PERMISSIONS),
+          ),
+          reply,
+          {
+            allowedSupplierQuoteItemCounts: canCreateSupplierOrders ? undefined : new Map(),
+            retainedSupplierItemsByLineId,
+            preservePricingSemanticsVersion: true,
+          },
+        );
         if (!normalizedItems) return;
       }
 

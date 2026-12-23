@@ -94,6 +94,8 @@ const canonicalQuote = (snapshot: quoteVersionsRepo.QuoteVersionSnapshot) => {
       quantity: item.quantity,
       unitPrice: item.unitPrice,
       productCost: item.productCost,
+      productCostUnit: item.productCostUnit,
+      unitCostOverride: item.unitCostOverride ?? null,
       productMolPercentage: item.productMolPercentage,
       supplierQuoteId: item.supplierQuoteId,
       supplierQuoteItemId: item.supplierQuoteItemId,

@@ -14,6 +14,7 @@ import { useAction } from '@/contexts/actionContext';
 import { packageRemovalPatch } from '@/utils/productPackages';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
+import { isTimeCostUnit } from '../../server/utils/cost-unit';
 import { normalizeClientOfferItem } from '../../services/api/normalizers';
 import type {
   Client,
@@ -43,7 +44,6 @@ import {
   isTemporaryLineItem,
 } from '../../utils/lineItemIndex';
 import {
-  calcProductSalePrice,
   calculatePricingTotals,
   durationValueToMonths,
   EMPTY_PRICING_TOTALS,
@@ -64,6 +64,8 @@ import {
 } from '../../utils/numbers';
 import { getPaymentTermsOptions } from '../../utils/options';
 import {
+  catalogProductPricing,
+  makeUnitTypeUpdater,
   makeCostUpdater,
   makeMolUpdater,
   makeRevenueUpdater,
@@ -440,19 +442,7 @@ const useClientOffersController = ({
   };
 
   const handleUnitTypeChange = (index: number, newType: SupplierUnitType) => {
-    if (isReadOnly) return;
-    setFormData((prev) => {
-      const items = [...(prev.items || [])];
-      const item = items[index];
-      if (!item) return prev;
-      const oldType = item.unitType || 'hours';
-      if (oldType === newType) return prev;
-      items[index] = {
-        ...items[index],
-        unitType: newType,
-      };
-      return { ...prev, items };
-    });
+    if (!isReadOnly) setFormData(makeUnitTypeUpdater<Partial<ClientOffer>>(index, newType));
   };
 
   const [state, dispatch] = useReducer(clientOffersViewReducer, INITIAL_CLIENT_OFFERS_VIEW_STATE);
@@ -1217,11 +1207,8 @@ const useClientOffersController = ({
       if (field === 'productId') {
         const product = products.find((item) => item.id === value);
         if (product) {
-          const mol = product.molPercentage ? Number(product.molPercentage) : 0;
           current.productName = product.name;
-          current.unitPrice = calcProductSalePrice(Number(product.costo), mol);
-          current.productCost = Number(product.costo);
-          current.productMolPercentage = product.molPercentage;
+          Object.assign(current, catalogProductPricing(product, current));
           current.supplierQuoteId = null;
           current.supplierQuoteItemId = null;
           current.supplierQuoteSupplierName = null;
@@ -1242,10 +1229,7 @@ const useClientOffersController = ({
 
           const product = products.find((p) => p.id === current.productId);
           if (product) {
-            const mol = product.molPercentage ? Number(product.molPercentage) : 0;
-            current.unitPrice = calcProductSalePrice(Number(product.costo), mol);
-            current.productCost = Number(product.costo);
-            current.productMolPercentage = product.molPercentage;
+            Object.assign(current, catalogProductPricing(product, current));
           }
           items[index] = current;
           return { ...prev, items };
@@ -1268,6 +1252,8 @@ const useClientOffersController = ({
           current.supplierQuoteId = selectedQuote.id;
           current.supplierQuoteItemId = selectedQuoteItem.id;
           current.supplierQuoteSupplierName = selectedQuote.supplierName;
+          current.productCostUnit = null;
+          current.unitCostOverride = null;
           current.unitType = selectedQuoteItem.unitType || 'hours';
           if (product) {
             current.productCost = Number(product.costo);
@@ -2249,7 +2235,7 @@ const getClientOfferLineContext = (
   const durationUnit = normalizeDurationUnit(item.durationUnit);
   const durationValue = getDurationInputValue(item);
   const product = products.find((p) => p.id === item.productId);
-  const isSupply = product?.type === 'supply';
+  const isSupply = product?.type === 'supply' && !isTimeCostUnit(item.productCostUnit);
   const isLinkedToSupplierQuote = Boolean(item.supplierQuoteItemId);
   const linkedSupplierRef = item.supplierQuoteItemId
     ? supplierQuoteItemIndex.get(item.supplierQuoteItemId)

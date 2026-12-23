@@ -12,6 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
 import { packageRemovalPatch } from '@/utils/productPackages';
+import { isTimeCostUnit } from '../../server/utils/cost-unit';
 import type {
   Client,
   ClientOffer,
@@ -35,7 +36,6 @@ import {
   isTemporaryLineItem,
 } from '../../utils/lineItemIndex';
 import {
-  calcProductSalePriceForItem,
   calculatePricingTotals,
   durationValueToMonths,
   formatDecimal,
@@ -55,7 +55,13 @@ import {
   parseOptionalNumberInputValue,
 } from '../../utils/numbers';
 import { getPaymentTermsOptions } from '../../utils/options';
-import { makeCostUpdater, makeMolUpdater, makeUnitPriceUpdater } from '../../utils/pricingHandlers';
+import {
+  catalogProductPricing,
+  makeUnitTypeUpdater,
+  makeCostUpdater,
+  makeMolUpdater,
+  makeUnitPriceUpdater,
+} from '../../utils/pricingHandlers';
 import {
   buildProductQuickViewHref,
   buildSupplierOrderQuickViewHref,
@@ -518,14 +524,7 @@ const useClientsOrdersController = ({
       const product = activeProducts.find((p) => p.id === value);
       if (product) {
         newItems[index].productName = product.name;
-        const cost = Number(product.costo);
-        newItems[index].unitPrice = calcProductSalePriceForItem(
-          newItems[index],
-          cost,
-          product.molPercentage ? Number(product.molPercentage) : 0,
-        );
-        newItems[index].productCost = cost;
-        newItems[index].productMolPercentage = product.molPercentage;
+        Object.assign(newItems[index], catalogProductPricing(product, newItems[index]));
       }
     }
 
@@ -533,17 +532,7 @@ const useClientsOrdersController = ({
   };
 
   const handleUnitTypeChange = (index: number, newType: SupplierUnitType) => {
-    if (isReadOnly) return;
-    const item = formData.items?.[index];
-    if (!item) return;
-    const oldType = item.unitType || DEFAULT_UNIT_TYPE;
-    if (oldType === newType) return;
-    const newItems = [...(formData.items || [])];
-    newItems[index] = {
-      ...newItems[index],
-      unitType: newType,
-    };
-    setFormData((prev) => ({ ...prev, items: newItems }));
+    if (!isReadOnly) setFormData(makeUnitTypeUpdater<Partial<ClientsOrder>>(index, newType));
   };
 
   // Duration value entered in the item's chosen unit (issue #757). Stored canonically as whole
@@ -1303,7 +1292,8 @@ const OrderItemsSection: React.FC<{ controller: ClientsOrdersController }> = ({ 
             item={row}
             index={getIndex(row)}
             isSupply={
-              controller.products.find((product) => product.id === row.productId)?.type === 'supply'
+              controller.products.find((product) => product.id === row.productId)?.type ===
+                'supply' && !isTimeCostUnit(row.productCostUnit)
             }
           />
         </div>
@@ -1342,7 +1332,7 @@ const OrderItemsSection: React.FC<{ controller: ClientsOrdersController }> = ({ 
                 ? (row.supplierQuoteUnitPrice ?? undefined)
                 : row.productCost === undefined
                   ? undefined
-                  : Number(row.productCost)
+                  : getClientsOrderItemPricing(row).unitCost
             }
           />
         </div>

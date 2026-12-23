@@ -47,6 +47,7 @@ const PRODUCT_LINKED_EXISTS_CLAUSE = sql.join(
 );
 
 export type ProductSnapshot = {
+  productCostUnit: CostUnit;
   productCost: number;
   productMolPercentage: number | null;
 };
@@ -68,6 +69,7 @@ export const getSnapshots = async (
       id: products.id,
       costo: products.costo,
       molPercentage: products.molPercentage,
+      productCostUnit: products.costUnit,
     })
     .from(products)
     .where(inArray(products.id, uniqueIds));
@@ -75,6 +77,7 @@ export const getSnapshots = async (
   for (const row of rows) {
     snapshots.set(row.id, {
       productCost: parseDbNumber(row.costo, 0),
+      productCostUnit: row.productCostUnit,
       productMolPercentage: parseNullableDbNumber(row.molPercentage),
     });
   }

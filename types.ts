@@ -1,3 +1,4 @@
+import type { CostUnit, ProductCostSnapshot } from './server/utils/cost-unit';
 import type { PackageGroup } from './server/utils/packageGroup';
 // Built-in system role identifiers. Custom roles may exist in the DB (the `roles` table
 // stores arbitrary varchar(50) ids), so `UserRole` is a union of known literals plus a
@@ -627,7 +628,7 @@ export interface Product {
   description?: string;
   costo: number;
   molPercentage: number;
-  costUnit: 'unit' | 'hours';
+  costUnit: CostUnit;
   category?: string;
   subcategory?: string;
   type: string; // User-managed product types
@@ -637,7 +638,7 @@ export interface Product {
   createdAt?: number;
 }
 
-export interface QuoteItem {
+export interface QuoteItem extends ProductCostSnapshot {
   packageGroup?: PackageGroup | null;
   id: string;
   quoteId: string;
@@ -810,7 +811,7 @@ export interface QuoteRevision extends RevisionRow {
   snapshot: QuoteVersionSnapshot;
 }
 
-export interface ClientOfferItem {
+export interface ClientOfferItem extends ProductCostSnapshot {
   packageGroup?: PackageGroup | null;
   id: string;
   offerId: string;
@@ -913,7 +914,7 @@ export interface OfferRevision extends RevisionRow {
   snapshot: OfferVersionSnapshot;
 }
 
-export interface ClientsOrderItem {
+export interface ClientsOrderItem extends ProductCostSnapshot {
   packageGroup?: PackageGroup | null;
   id: string;
   orderId: string;

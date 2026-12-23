@@ -27,7 +27,11 @@ export function expandPackage(
   for (const { productId } of entry.items) {
     const product = products.get(productId);
     if (!product || product.isDisabled) return null;
-    const fields = { unitType: product.costUnit, pricingSemanticsVersion };
+    const fields = {
+      unitType: product.costUnit,
+      productCostUnit: product.costUnit,
+      pricingSemanticsVersion,
+    };
     result.push({
       ...fields,
       id: createTemporaryLineItemId(),

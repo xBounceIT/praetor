@@ -29,6 +29,7 @@ import { useAction } from '@/contexts/actionContext';
 import { duplicatePackageGroups, packageRemovalPatch } from '@/utils/productPackages';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
+import { isTimeCostUnit } from '../../server/utils/cost-unit';
 import { ApiError } from '../../services/api/client';
 import { normalizeQuote, normalizeQuoteItem } from '../../services/api/normalizers';
 import type {
@@ -65,7 +66,6 @@ import {
   isTemporaryLineItem,
 } from '../../utils/lineItemIndex';
 import {
-  calcProductSalePriceForItem,
   calculatePricingTotals,
   durationValueToMonths,
   EMPTY_PRICING_TOTALS,
@@ -86,6 +86,8 @@ import {
 } from '../../utils/numbers';
 import { getPaymentTermsOptions, includeSelectedOption } from '../../utils/options';
 import {
+  catalogProductPricing,
+  makeUnitTypeUpdater,
   makeCostUpdater,
   makeMolUpdater,
   makeRevenueUpdater,
@@ -1302,13 +1304,6 @@ const useClientQuotesController = ({
               };
             }
 
-            const cost = Number(product.costo);
-            const unitPrice = calcProductSalePriceForItem(
-              item,
-              cost,
-              product.molPercentage ? Number(product.molPercentage) : 0,
-            );
-
             return {
               ...item,
               id:
@@ -1318,9 +1313,7 @@ const useClientQuotesController = ({
               supplierQuoteSupplierName: null,
               supplierQuoteUnitPrice: null,
 
-              unitPrice,
-              productCost: Number(product.costo),
-              productMolPercentage: product.molPercentage,
+              ...catalogProductPricing(product, item),
             };
           })
         : prev.items || [];
@@ -1509,18 +1502,10 @@ const useClientQuotesController = ({
         newItems[index].supplierQuoteBaseQuantity = null;
         newItems[index].supplierQuoteBaseUnitPrice = null;
 
-        // Use standard product cost with unit type handling
         if (product.type === 'supply') {
           newItems[index].unitType = 'hours';
         }
-        const cost = Number(product.costo);
-        newItems[index].unitPrice = calcProductSalePriceForItem(
-          newItems[index],
-          cost,
-          product.molPercentage ? Number(product.molPercentage) : 0,
-        );
-        newItems[index].productCost = cost;
-        newItems[index].productMolPercentage = product.molPercentage;
+        Object.assign(newItems[index], catalogProductPricing(product, newItems[index]));
       }
     }
 
@@ -1539,14 +1524,7 @@ const useClientQuotesController = ({
           if (product.type === 'supply') {
             newItems[index].unitType = 'hours';
           }
-          const cost = Number(product.costo);
-          newItems[index].unitPrice = calcProductSalePriceForItem(
-            newItems[index],
-            cost,
-            product.molPercentage ? Number(product.molPercentage) : 0,
-          );
-          newItems[index].productCost = cost;
-          newItems[index].productMolPercentage = product.molPercentage;
+          Object.assign(newItems[index], catalogProductPricing(product, newItems[index]));
         }
         setFormData((prev) => ({ ...prev, items: newItems }));
         return;
@@ -1570,6 +1548,8 @@ const useClientQuotesController = ({
         newItems[index].supplierQuoteId = selectedQuote.id;
         newItems[index].supplierQuoteItemId = selectedQuoteItem.id;
         newItems[index].supplierQuoteSupplierName = selectedQuote.supplierName;
+        newItems[index].productCostUnit = null;
+        newItems[index].unitCostOverride = null;
         newItems[index].unitType = selectedQuoteItem.unitType || 'hours';
         if (product) {
           newItems[index].productCost = Number(product.costo);
@@ -1595,14 +1575,7 @@ const useClientQuotesController = ({
 
         const existingProduct = products.find((p) => p.id === newItems[index].productId);
         if (existingProduct) {
-          const cost = Number(existingProduct.costo);
-          newItems[index].unitPrice = calcProductSalePriceForItem(
-            newItems[index],
-            cost,
-            existingProduct.molPercentage ? Number(existingProduct.molPercentage) : 0,
-          );
-          newItems[index].productCost = cost;
-          newItems[index].productMolPercentage = existingProduct.molPercentage;
+          Object.assign(newItems[index], catalogProductPricing(existingProduct, newItems[index]));
         }
       }
     }
@@ -1742,17 +1715,7 @@ const useClientQuotesController = ({
   };
 
   const handleUnitTypeChange = (index: number, newType: SupplierUnitType) => {
-    if (isReadOnly) return;
-    const item = formData.items?.[index];
-    if (!item) return;
-    const oldType = item.unitType || 'hours';
-    if (oldType === newType) return;
-    const newItems = [...(formData.items || [])];
-    newItems[index] = {
-      ...newItems[index],
-      unitType: newType,
-    };
-    setFormData((prev) => ({ ...prev, items: newItems }));
+    if (!isReadOnly) setFormData(makeUnitTypeUpdater<Partial<Quote>>(index, newType));
   };
 
   // Duration value entered in the item's chosen unit (issue #757). Stored canonically as whole
@@ -3748,7 +3711,7 @@ const getClientQuoteLineContext = (
   const durationUnit = normalizeDurationUnit(item.durationUnit);
   const durationValue = getDurationInputValue(item);
   const product = products.find((p) => p.id === item.productId);
-  const isSupply = product?.type === 'supply';
+  const isSupply = product?.type === 'supply' && !isTimeCostUnit(item.productCostUnit);
   const isLinkedToSupplierQuote = Boolean(item.supplierQuoteItemId);
   const linkedSupplierRef = item.supplierQuoteItemId
     ? supplierQuoteItemIndex.get(item.supplierQuoteItemId)

@@ -272,6 +272,7 @@
     "isDisabled": "Product is disabled",
     "autoCalc": "Auto-calculate",
     "costPerUnit": "Cost per {{unit}}",
+    "days": "Days",
     "hour": "Hour",
     "unit": "unit",
     "measurement": "Measurement",

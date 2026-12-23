@@ -6,9 +6,10 @@ import * as productsRepo from '../repositories/productsRepo.ts';
 import * as suppliersRepo from '../repositories/suppliersRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import { logAudit } from '../utils/audit.ts';
-import type { CostUnit } from '../utils/cost-unit.ts';
+import { COST_UNITS, type CostUnit } from '../utils/cost-unit.ts';
 import { getUniqueViolation, getForeignKeyViolation } from '../utils/db-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
+import { PRODUCT_LIST_PERMISSIONS } from '../utils/permissions.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { replyError } from '../utils/replyError.ts';
 import {
@@ -48,7 +49,7 @@ const productSchema = {
     description: { type: ['string', 'null'] },
     costo: { type: 'number' },
     molPercentage: { type: 'number' },
-    costUnit: { type: 'string', enum: ['unit', 'hours'] },
+    costUnit: { type: 'string', enum: COST_UNITS },
     category: { type: ['string', 'null'] },
     subcategory: { type: ['string', 'null'] },
     type: { type: 'string' },
@@ -72,7 +73,7 @@ const productCreateBodySchema = {
     subcategory: { type: 'string' },
     type: { type: 'string' },
     supplierId: { type: 'string' },
-    costUnit: { type: 'string', enum: ['unit', 'hours'] },
+    costUnit: { type: 'string', enum: COST_UNITS },
   },
   required: ['name', 'productCode', 'costo', 'molPercentage', 'type'],
 } as const;
@@ -89,7 +90,7 @@ const productUpdateBodySchema = {
     subcategory: { type: 'string' },
     type: { type: 'string' },
     supplierId: { type: 'string' },
-    costUnit: { type: 'string', enum: ['unit', 'hours'] },
+    costUnit: { type: 'string', enum: COST_UNITS },
     isDisabled: { type: 'boolean' },
   },
 } as const;
@@ -120,13 +121,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
-        requireAnyPermission(
-          'catalog.internal_listing.view',
-          'sales.supplier_quotes.view',
-          'sales.client_offers.view',
-          'accounting.supplier_orders.view',
-          'accounting.supplier_invoices.view',
-        ),
+        requireAnyPermission(...PRODUCT_LIST_PERMISSIONS),
       ],
       schema: {
         tags: ['products'],
@@ -227,7 +222,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       // External products keep their explicitly configured unit.
       let expectedCostUnit: CostUnit = typeResult.costUnit;
       if (supplierId) {
-        const costUnitResult = validateEnum(costUnit, ['unit', 'hours'] as const, 'costUnit');
+        const costUnitResult = validateEnum(costUnit, COST_UNITS, 'costUnit');
         if (costUnitResult.ok) expectedCostUnit = costUnitResult.value;
       }
 
@@ -415,7 +410,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!isExternal && costUnitRelevantFieldsChanged && updatedType) {
         fields.costUnit = typeCostUnit ?? (await productsRepo.getCostUnitForType(updatedType));
       } else if (isExternal && body.costUnit !== undefined) {
-        const costUnitResult = validateEnum(body.costUnit, ['unit', 'hours'] as const, 'costUnit');
+        const costUnitResult = validateEnum(body.costUnit, COST_UNITS, 'costUnit');
         if (!costUnitResult.ok) return badRequest(reply, costUnitResult.message);
         fields.costUnit = costUnitResult.value;
       }
@@ -537,7 +532,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       id: { type: 'string' },
       name: { type: 'string' },
       type: { type: 'string' },
-      costUnit: { type: 'string', enum: ['unit', 'hours'] },
+      costUnit: { type: 'string', enum: COST_UNITS },
       createdAt: { type: 'number' },
       updatedAt: { type: 'number' },
       productCount: { type: 'number' },
@@ -1336,7 +1331,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     properties: {
       id: { type: 'string' },
       name: { type: 'string' },
-      costUnit: { type: 'string', enum: ['unit', 'hours'] },
+      costUnit: { type: 'string', enum: COST_UNITS },
       createdAt: { type: 'number' },
       updatedAt: { type: 'number' },
       productCount: { type: 'number' },
@@ -1377,7 +1372,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           type: 'object',
           properties: {
             name: { type: 'string' },
-            costUnit: { type: 'string', enum: ['unit', 'hours'] },
+            costUnit: { type: 'string', enum: COST_UNITS },
           },
           required: ['name', 'costUnit'],
         },
@@ -1396,7 +1391,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const nameResult = requireNonEmptyString(name, 'name');
       if (!nameResult.ok) return badRequest(reply, nameResult.message);
 
-      const costUnitResult = validateEnum(costUnit, ['unit', 'hours'] as const, 'costUnit');
+      const costUnitResult = validateEnum(costUnit, COST_UNITS, 'costUnit');
       if (!costUnitResult.ok) return badRequest(reply, costUnitResult.message);
 
       if (await productsRepo.existsProductTypeByName(nameResult.value, null)) {
@@ -1443,7 +1438,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           type: 'object',
           properties: {
             name: { type: 'string' },
-            costUnit: { type: 'string', enum: ['unit', 'hours'] },
+            costUnit: { type: 'string', enum: COST_UNITS },
           },
         },
         response: {
@@ -1468,7 +1463,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       let requestedCostUnit: CostUnit | undefined;
       if (body.costUnit !== undefined) {
-        const costUnitResult = validateEnum(body.costUnit, ['unit', 'hours'] as const, 'costUnit');
+        const costUnitResult = validateEnum(body.costUnit, COST_UNITS, 'costUnit');
         if (!costUnitResult.ok) return badRequest(reply, costUnitResult.message);
         requestedCostUnit = costUnitResult.value;
       }

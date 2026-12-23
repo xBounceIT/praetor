@@ -13,6 +13,7 @@ import { db, withDbTransaction } from '../../db/drizzle.ts';
 import pool from '../../db/index.ts';
 import {
   products,
+  productTypes,
   productPackages,
   productPackageItems,
   quotes,
@@ -376,6 +377,40 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
     });
 
+    test('daily product types use the existing HTTP and MCP catalog permissions', async () => {
+      const path = '/api/products/internal-types';
+      const body = { name: prefix + ' Daily', costUnit: 'days' };
+      const write = async (token: string) =>
+        (
+          await callTool<{ status: number; body: { id: string } }>(token, 'praetor_mutate', {
+            method: 'POST',
+            path,
+            body,
+          })
+        ).body.result;
+      const grants = ['catalog.internal_listing.create', 'catalog.internal_listing.classify'];
+      try {
+        expect(
+          (await request(path, { method: 'POST', headers: member, payload: body })).status,
+        ).toBe(403);
+        await db.insert(rolePermissions).values({ roleId: memberRole, permission: grants[0] });
+        expect((await write(writer)).structuredContent.status).toBe(403);
+        await db.insert(rolePermissions).values({ roleId: memberRole, permission: grants[1] });
+        expect((await write(reader)).isError).toBe(true);
+        expect((await write(writer)).structuredContent).toMatchObject({ status: 201, body });
+      } finally {
+        await db.delete(productTypes).where(eq(productTypes.name, body.name));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
+
     test('package grants apply to MCP and HTTP, with document-owned snapshots across the pipeline', async () => {
       const legacyRoute = '/api/product-packages';
       const route = '/api/v2/product-packages';
@@ -435,7 +470,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         ...row,
         quantity: i + 1.5,
         productName: ids[i],
-        unitType: 'unit',
+        unitType: i ? 'hours' : 'days',
         // Back-solve the two net revenues through fractional quantities, two years and 10% off.
         unitPrice: (i ? 7100 : 7000) / ((i + 1.5) * 2 * 0.9),
         discount: 10,
@@ -475,17 +510,22 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         for (const item of items)
           expect(document.items.find((line) => line.productId === item.productId)).toMatchObject({
             ...item,
+            // 99.08 / 8 = 12.385. Charging 12.39 gives 99.21% MOL, keeping 12.385 would give 99.22%.
+            productCost: item.productId === ids[0] ? 99.97 : 99.08,
+            productCostUnit: item.productId === ids[0] ? 'hours' : 'days',
+            productMolPercentage: item.productId === ids[0] ? 69.15 : 99.21,
             packageGroup: { ...item.packageGroup, collapsed },
           });
       };
       try {
         await db.insert(clients).values({ id: client, name: client });
         await db.insert(products).values(
-          ids.map((id) => ({
+          ids.map((id, i) => ({
             id,
             name: id,
+            costUnit: i ? ('days' as const) : ('hours' as const),
             productCode: id,
-            costo: '99.97',
+            costo: i ? '99.08' : '99.97',
             molPercentage: '5.00',
           })),
         );
@@ -701,6 +741,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(createdQuote.status, JSON.stringify(createdQuote.body)).toBe(201);
         const quote = createdQuote.body as Lines & { candidates: { id: string }[] };
         assertLines(quote, true);
+        // No subsequent save, conversion or revision may consult the live rate again.
+        await db
+          .update(products)
+          .set({ costUnit: 'unit', costo: '1.00' })
+          .where(inArray(products.id, ids));
         expect(
           (await send(url, { name: 'Renamed ' + prefix, items: [data.items[1]] }, 'PUT')).status,
         ).toBe(200);
@@ -769,6 +814,12 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           { headers: member },
         );
         assertUnitPrices(history.body.snapshot);
+        expect(history.body.snapshot.items.find((line) => line.productId === ids[0])).toMatchObject(
+          {
+            productCostUnit: 'hours',
+            productCost: 99.97,
+          },
+        );
         expect(history.body.snapshot.items[0].packageGroup).toEqual({
           ...items[0].packageGroup,
           collapsed: false,
@@ -779,6 +830,12 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           { headers: member },
         );
         assertUnitPrices(snapshot.body.snapshot);
+        expect(
+          snapshot.body.snapshot.items.find((line) => line.productId === ids[1]),
+        ).toMatchObject({
+          productCostUnit: 'days',
+          productCost: 99.08,
+        });
         expect(snapshot.body.snapshot.items[0].packageGroup).toEqual(items[0].packageGroup);
         const invoice = await send('/api/invoices', {
           clientId: client,

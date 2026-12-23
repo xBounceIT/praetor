@@ -3,6 +3,8 @@ import { type DbExecutor, db, runAtomically } from '../db/drizzle.ts';
 import { customerOfferItems } from '../db/schema/customerOfferItems.ts';
 import { customerOffers } from '../db/schema/customerOffers.ts';
 import { sales } from '../db/schema/sales.ts';
+import { readProductCostSnapshot } from '../utils/client-line-pricing.ts';
+import type { ProductCostSnapshot } from '../utils/cost-unit.ts';
 import { normalizeNullableDateOnly } from '../utils/date.ts';
 import { type DurationUnit, normalizeDurationUnit } from '../utils/duration-unit.ts';
 import type { PackageGroup } from '../utils/packageGroup.ts';
@@ -37,7 +39,7 @@ export type ClientOffer = {
   updatedAt: number;
 };
 
-export type ClientOfferItem = {
+export type ClientOfferItem = ProductCostSnapshot & {
   id: string;
   offerId: string;
   productId: string | null;
@@ -100,6 +102,7 @@ const mapItem = (row: typeof customerOfferItems.$inferSelect): ClientOfferItem =
   quantity: parseDbNumber(row.quantity, 0),
   unitPrice: parseDbNumber(row.unitPrice, 0),
   productCost: parseDbNumber(row.productCost, 0),
+  ...readProductCostSnapshot(row),
   productMolPercentage: parseNullableDbNumber(row.productMolPercentage),
   supplierQuoteId: row.supplierQuoteId,
   supplierQuoteItemId: row.supplierQuoteItemId,
@@ -441,7 +444,7 @@ export const rename = async (
   return row ? mapOffer(row) : null;
 };
 
-export type NewClientOfferItem = {
+export type NewClientOfferItem = ProductCostSnapshot & {
   id: string;
   productId: string | null;
   packageGroup?: PackageGroup | null;
@@ -482,6 +485,8 @@ export const insertItems = async (
           quantity: numericForDb(item.quantity),
           unitPrice: numericForDb(item.unitPrice),
           productCost: numericForDb(item.productCost),
+          productCostUnit: item.productCostUnit,
+          unitCostOverride: numericForDb(item.unitCostOverride),
           productMolPercentage: numericForDb(item.productMolPercentage),
           discount: numericForDb(item.discount),
           note: item.note,
