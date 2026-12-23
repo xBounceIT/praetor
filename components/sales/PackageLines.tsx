@@ -1,0 +1,391 @@
+import { PackagePlus, Printer, FileText } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import Modal from '@/components/shared/Modal';
+import {
+  ModalBody,
+  ModalCloseButton,
+  ModalContent,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+} from '@/components/shared/ModalLayout';
+import StandardTable, {
+  type StandardTableProps,
+  type Column,
+} from '@/components/shared/StandardTable';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { useAction } from '@/contexts/actionContext';
+import { productPackagesApi } from '@/services/api/productPackages';
+import { productsApi } from '@/services/api/products';
+import type { Product, ProductPackage } from '@/types';
+import { downloadCsv } from '@/utils/csv';
+import {
+  calculatePricingTotals,
+  formatDecimal,
+  formatNumber,
+  roundCurrency,
+} from '@/utils/numbers';
+import {
+  customerRows,
+  expandPackage,
+  type PackageLine,
+  packageSummary,
+  togglePackage,
+} from '@/utils/productPackages';
+import { toastError } from '@/utils/toast';
+
+type Expanded = NonNullable<ReturnType<typeof expandPackage>>;
+type PickerProps = {
+  onAdd: (lines: Expanded) => void;
+  version?: PackageLine['pricingSemanticsVersion'];
+};
+export function PackagePicker({ onAdd, version }: PickerProps) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [data, setData] = useState<{ entries: ProductPackage[]; products: Map<string, Product> }>();
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    Promise.all([productPackagesApi.list(), productsApi.list()])
+      .then(([entries, products]) => {
+        if (active)
+          setData({
+            entries,
+            products: new Map(
+              products
+                .filter((product) => !product.isDisabled)
+                .map((product) => [product.id, product]),
+            ),
+          });
+      })
+      .catch(() => {
+        if (active) {
+          toastError(t('crm:packages.failed'));
+          setOpen(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, t]);
+  const canView = useAction('catalog.internal_listing.view_packages');
+  const canReadCatalog = useAction('catalog.internal_listing.view');
+  if (!canView || !canReadCatalog) return null;
+  const close = () => setOpen(false);
+  const visible = data?.entries.filter((entry) =>
+    entry.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+  );
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          setSearch('');
+          setData(undefined);
+          setOpen(true);
+        }}
+      >
+        <PackagePlus />
+        {t('crm:packages.add')}
+      </Button>
+      {open && (
+        <Modal isOpen onClose={close}>
+          <ModalContent size="xl">
+            <ModalHeader>
+              <ModalTitle>{t('crm:packages.add')}</ModalTitle>
+              <ModalCloseButton onClick={close} />
+            </ModalHeader>
+            <ModalBody className="space-y-3">
+              <Input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={t('crm:packages.name')}
+                aria-label={t('crm:packages.name')}
+              />
+              {!data && <p>{t('crm:packages.loading')}</p>}
+              {visible?.length === 0 && (
+                <p className="text-sm text-muted-foreground">{t('crm:packages.empty')}</p>
+              )}
+              {data &&
+                visible?.map((entry) => {
+                  const available = entry.items.every((item) => data.products.has(item.productId));
+                  return (
+                    <div
+                      key={entry.id}
+                      className="flex items-center justify-between gap-4 rounded-md border p-4"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{entry.name}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {entry.items
+                            .map(
+                              ({ productId, quantity }) =>
+                                formatNumber(quantity) +
+                                ' × ' +
+                                (data.products.get(productId)?.name ??
+                                  t('crm:packages.unavailable')),
+                            )
+                            .join(' · ')}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!available}
+                        onClick={() => {
+                          const lines = expandPackage(entry, data.products, version);
+                          if (lines) {
+                            onAdd(lines);
+                            close();
+                          }
+                        }}
+                      >
+                        {t('common:buttons.add')}
+                      </Button>
+                    </div>
+                  );
+                })}
+            </ModalBody>
+          </ModalContent>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+type SummaryProps<T extends PackageLine> = {
+  items: T[];
+  currency: string;
+  readOnly: boolean;
+  onChange: (items: T[]) => void;
+  document: {
+    id?: string;
+    clientName?: string;
+    discount?: number;
+    discountType?: 'percentage' | 'currency';
+  };
+  invoiceTaxRate?: (item: T) => number;
+};
+export function PackageLines<T extends PackageLine>({
+  items,
+  currency,
+  readOnly,
+  onChange,
+  document: header,
+  invoiceTaxRate,
+  columns = [],
+  ...table
+}: SummaryProps<T> & StandardTableProps<T>) {
+  const { t } = useTranslation();
+  const [preview, setPreview] = useState(false);
+  const groups = packageSummary(items);
+  if (!groups.size) return <StandardTable<T> {...table} columns={columns} data={items} />;
+  const visibleItems = items.filter((item) => !item.packageGroup?.collapsed);
+  const packageColumn: Column<T> = {
+    id: 'package',
+    header: t('crm:packages.single'),
+    accessorFn: (item) => item.packageGroup?.name ?? '',
+    cell: ({ row }) =>
+      row.packageGroup ? (
+        <span className="whitespace-nowrap text-xs font-medium">
+          {groups.get(row.packageGroup.instanceId)?.index} · {row.packageGroup.name}
+        </span>
+      ) : null,
+  };
+
+  return (
+    <div className="space-y-2">
+      {[...groups.values()].map((group) => (
+        <div
+          key={group.instanceId}
+          className="flex items-center gap-4 rounded-md border bg-muted/30 px-4 py-3 text-sm"
+        >
+          <span className="min-w-0 flex-1 truncate font-medium">
+            {t('crm:packages.single')} {group.index} · {group.name}
+          </span>
+          <span className="text-muted-foreground">
+            {t('crm:packages.products')} ({group.count})
+          </span>
+          <span className="min-w-28 text-right font-semibold tabular-nums">
+            {formatDecimal(roundCurrency(group.amount))} {currency}
+          </span>
+          <label className="flex items-center gap-2 whitespace-nowrap">
+            <Switch
+              checked={group.collapsed}
+              disabled={readOnly}
+              aria-label={t('crm:packages.collapse') + ' ' + group.name + ' ' + group.index}
+              onCheckedChange={(value) => onChange(togglePackage(items, group.instanceId, value))}
+            />
+            {t('crm:packages.collapse')}
+          </label>
+        </div>
+      ))}
+      <Button type="button" variant="outline" size="sm" onClick={() => setPreview(true)}>
+        <FileText />
+        {t('crm:packages.preview')}
+      </Button>
+      {visibleItems.length > 0 && (
+        <StandardTable<T>
+          {...table}
+          columns={[packageColumn, ...columns]}
+          data={visibleItems}
+          showExport={false}
+        />
+      )}
+      {preview && (
+        <CustomerPreview
+          items={
+            invoiceTaxRate
+              ? items.map((item) => ({ ...item, taxRate: invoiceTaxRate(item) }))
+              : items
+          }
+          currency={currency}
+          header={header}
+          close={() => setPreview(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// Print only the allowlisted summary. The surrounding editor contains confidential columns.
+function CustomerPreview({
+  items,
+  currency,
+  header,
+  close,
+}: {
+  items: PackageLine[];
+  currency: string;
+  header: SummaryProps<PackageLine>['document'];
+  close: () => void;
+}) {
+  const { t } = useTranslation();
+  const canExport = useAction('access.tables.export');
+  const content = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  useEffect(
+    () => () => {
+      frameRef.current?.remove();
+    },
+    [],
+  );
+  const { rows, taxes, taxTotal } = customerRows(items);
+  const totals = calculatePricingTotals(items, header.discount || 0, header.discountType);
+  const money = (amount: number) => formatDecimal(roundCurrency(amount)) + ' ' + currency;
+  const label = (row: (typeof rows)[number]) =>
+    (row.isPackage ? t('crm:packages.single') + ' · ' : '') + row.name;
+  const total = money(totals.total + taxTotal);
+  function csv() {
+    downloadCsv(
+      [
+        [t('common:labels.product'), t('crm:packages.quantity'), t('crm:packages.amount')],
+        ...rows.map((row) => [label(row), formatNumber(row.quantity ?? 0), money(row.amount)]),
+        ...(totals.discountAmount > 0
+          ? [[t('crm:packages.discount'), '', money(-totals.discountAmount)]]
+          : []),
+        ...taxes.map(({ rate, base, tax }) => [
+          t('crm:packages.tax') + ' ' + formatNumber(rate) + '%',
+          money(base),
+          money(tax),
+        ]),
+        [t('crm:packages.total'), '', total],
+      ],
+      'praetor-' + (header.id || 'draft') + '.csv',
+    );
+  }
+  function print() {
+    if (!content.current) return;
+    frameRef.current?.remove();
+    const frame = document.createElement('iframe');
+    frameRef.current = frame;
+    frame.hidden = true;
+    document.body.append(frame);
+    const target = frame.contentDocument;
+    if (!target || !frame.contentWindow) {
+      frame.remove();
+      return;
+    }
+    const style = target.createElement('style');
+    style.textContent =
+      'body{font:12pt system-ui;color:#111;padding:1cm} table{width:100%;border-collapse:collapse;margin:2em 0} th,td{border-bottom:1px solid #ccc;padding:10px;text-align:right} th:first-child,td:first-child{text-align:left} tr{break-inside:avoid} p{text-align:right}';
+    target.head.append(style);
+    target.body.append(content.current.cloneNode(true));
+    frame.contentWindow.onafterprint = () => frame.remove();
+    frame.contentWindow.print();
+  }
+  return (
+    <Modal isOpen onClose={close}>
+      <ModalContent size="2xl">
+        <ModalHeader>
+          <ModalTitle>{t('crm:packages.preview')}</ModalTitle>
+          <ModalCloseButton onClick={close} />
+        </ModalHeader>
+        <ModalBody>
+          <div ref={content} className="space-y-5">
+            <h2 className="text-lg font-semibold">
+              {[header.clientName, header.id].filter(Boolean).join(' · ')}
+            </h2>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('common:labels.product')}</TableHead>
+                  <TableHead className="text-right">{t('crm:packages.quantity')}</TableHead>
+                  <TableHead className="text-right">{t('crm:packages.amount')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={row.id}>
+                    <TableCell className="whitespace-normal">{label(row)}</TableCell>
+                    <TableCell className="text-right">{formatNumber(row.quantity ?? 0)}</TableCell>
+                    <TableCell className="text-right">{money(row.amount)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            {totals.discountAmount > 0 && (
+              <p className="text-right text-sm">
+                {t('crm:packages.discount')} −{money(totals.discountAmount)}
+              </p>
+            )}
+            {taxes.map(({ rate, base, tax }) => (
+              <p key={rate} className="text-right text-sm">
+                {t('crm:packages.tax')} {formatNumber(rate)}% · {money(base)} · {money(tax)}
+              </p>
+            ))}
+            <p className="text-right text-lg font-semibold">
+              {t('crm:packages.total')} {total}
+            </p>
+          </div>
+        </ModalBody>
+        {canExport && (
+          <ModalFooter>
+            <Button type="button" variant="outline" onClick={csv}>
+              CSV
+            </Button>
+            <Button type="button" onClick={print}>
+              <Printer />
+              {t('crm:packages.print')}
+            </Button>
+          </ModalFooter>
+        )}
+      </ModalContent>
+    </Modal>
+  );
+}

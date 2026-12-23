@@ -1083,6 +1083,20 @@ export const cleanupDemoNamespace = async (
 
   incrementCount(
     cleanupCountsByTable,
+    'product_packages',
+    await executeDelete(client, 'product_packages', (builder) => {
+      pushTextArrayPredicate(builder, 'id', demoIds.productPackages);
+      pushDemoProductSqlPredicate(
+        builder,
+        demoIds,
+        (productIds) =>
+          `id IN (SELECT package_id FROM product_package_items WHERE product_id IN (${productIds}))`,
+      );
+    }),
+  );
+
+  incrementCount(
+    cleanupCountsByTable,
     'products',
     await executeDelete(client, 'products', (builder) => {
       pushTextArrayPredicate(builder, 'id', demoIds.products);
@@ -1269,6 +1283,17 @@ const buildVerificationSteps = (
     expected: DEMO_EXPECTED_COUNTS.clients,
   },
   { table: 'suppliers', ids: demoIds.suppliers, expected: DEMO_EXPECTED_COUNTS.suppliers },
+  {
+    table: 'product_packages',
+    ids: demoIds.productPackages,
+    expected: DEMO_EXPECTED_COUNTS.product_packages,
+  },
+  {
+    table: 'product_package_items',
+    countColumn: 'package_id',
+    ids: demoIds.productPackages,
+    expected: DEMO_EXPECTED_COUNTS.product_package_items,
+  },
   { table: 'products', ids: demoIds.products, expected: DEMO_EXPECTED_COUNTS.products },
   {
     table: 'quotes',

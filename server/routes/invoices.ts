@@ -25,7 +25,16 @@ import {
 import { type DurationUnit, defaultDurationMonthsForUnit } from '../utils/duration-unit.ts';
 import { computeInvoiceTotals, roundCurrency } from '../utils/invoice-math.ts';
 import { generatePrefixedId, ITEM_ID_PREFIXES } from '../utils/order-ids.ts';
+import {
+  type PackageGroup,
+  inheritPackageGroups,
+  packageGroupSchema,
+  assertPackageReplacement,
+  removedPackageGroupIdsSchema,
+  validPackageGroups,
+} from '../utils/packageGroup.ts';
 import { PATH_PARAMETER_MAX_LENGTH, requirePathSegment } from '../utils/path-segments.ts';
+import { requestHasPermission } from '../utils/permissions.ts';
 import {
   inheritPricingSemanticsVersions,
   type PricingSemanticsVersion,
@@ -68,6 +77,7 @@ const invoiceItemSchema = {
     invoiceId: { type: 'string' },
     productId: { type: ['string', 'null'] },
     description: { type: 'string' },
+    packageGroup: packageGroupSchema,
     unitOfMeasure: { type: 'string', enum: [...UNIT_OF_MEASURE_VALUES] },
     quantity: { type: 'number' },
     unitPrice: { type: 'number' },
@@ -144,6 +154,7 @@ const invoiceItemBodySchema = {
     id: { type: 'string' },
     productId: { type: 'string' },
     description: { type: 'string' },
+    packageGroup: packageGroupSchema,
     unitOfMeasure: { type: 'string', enum: [...UNIT_OF_MEASURE_VALUES] },
     quantity: { type: 'number' },
     unitPrice: { type: 'number' },
@@ -191,6 +202,7 @@ const invoiceCreateBodySchema = {
 const invoiceUpdateBodySchema = {
   type: 'object',
   properties: {
+    removedPackageGroupIds: removedPackageGroupIdsSchema,
     id: {
       type: 'string',
       maxLength: DOCUMENT_CODE_MAX_LENGTH,
@@ -209,6 +221,7 @@ const invoiceUpdateBodySchema = {
 } as const;
 
 type NormalizedInvoiceItemInput = {
+  packageGroup?: PackageGroup | null;
   id: string | null;
   productId: string | null;
   description: string;
@@ -226,6 +239,10 @@ const validateAndNormalizeItems = (
   items: unknown[],
   reply: FastifyReply,
 ): NormalizedInvoiceItemInput[] | null => {
+  if (!validPackageGroups(items)) {
+    badRequest(reply, 'Inconsistent package group');
+    return null;
+  }
   const normalizedItems: NormalizedInvoiceItemInput[] = [];
 
   for (let i = 0; i < items.length; i++) {
@@ -322,6 +339,7 @@ const validateAndNormalizeItems = (
     normalizedItems.push({
       id: itemIdResult.value,
       productId: productIdResult.value || null,
+      packageGroup: item.packageGroup as PackageGroup | undefined | null,
       description: descriptionResult.value,
       unitOfMeasure,
       quantity: roundCurrency(quantityResult.value),
@@ -340,6 +358,7 @@ const buildItemsForInsert = (items: NormalizedInvoiceItemInput[]): invoicesRepo.
   items.map((item) => ({
     id: generatePrefixedId(ITEM_ID_PREFIXES.invoiceItem),
     productId: item.productId,
+    packageGroup: item.packageGroup,
     description: item.description,
     unitOfMeasure: item.unitOfMeasure,
     quantity: item.quantity,
@@ -447,6 +466,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           linkedSaleIdResult.value,
         );
         normalizedItems = inheritPricingSemanticsVersions(normalizedItems, sourceOrderItems);
+        if (requestHasPermission(request, 'accounting.clients_orders.view')) {
+          normalizedItems = inheritPackageGroups(normalizedItems, sourceOrderItems);
+          if (!validPackageGroups(normalizedItems))
+            return badRequest(reply, 'Inconsistent package group');
+        }
       }
 
       const {
@@ -830,6 +854,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               ? renamedInvoice
               : await invoicesRepo.updateDraft(renamedInvoice?.id ?? idResult.value, patch, tx);
           if (!updated) return { invoice: null, items: [] };
+          if (normalizedItemsForUpdate) {
+            assertPackageReplacement(
+              await invoicesRepo.findItemsForInvoice(updated.id, tx),
+              normalizedItemsForUpdate,
+              request.body,
+            );
+          }
           const itemsOut = normalizedItemsForUpdate
             ? await invoicesRepo.replaceItems(
                 updated.id,

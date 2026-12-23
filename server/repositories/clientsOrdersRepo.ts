@@ -6,6 +6,7 @@ import { saleItems, sales } from '../db/schema/sales.ts';
 import { supplierQuotes } from '../db/schema/supplierQuotes.ts';
 import { supplierSaleItems, supplierSales } from '../db/schema/supplierSales.ts';
 import { type DurationUnit, normalizeDurationUnit } from '../utils/duration-unit.ts';
+import type { PackageGroup } from '../utils/packageGroup.ts';
 import { numericForDb, parseDbNumber, parseNullableDbNumber } from '../utils/parse.ts';
 import {
   normalizeHistoricalPricingSemanticsVersion,
@@ -38,6 +39,7 @@ export type ClientOrderItem = {
   id: string;
   orderId: string;
   productId: string | null;
+  packageGroup?: PackageGroup | null;
   productName: string;
   quantity: number;
   unitPrice: number;
@@ -91,6 +93,7 @@ const mapItem = (row: ClientOrderItemReadRow): ClientOrderItem => ({
   id: row.id,
   orderId: row.saleId,
   productId: row.productId,
+  ...(row.packageGroup ? { packageGroup: row.packageGroup } : {}),
   productName: row.productName,
   quantity: parseDbNumber(row.quantity, 0),
   unitPrice: parseDbNumber(row.unitPrice, 0),
@@ -515,6 +518,7 @@ export const restoreSnapshotOrder = async (
 export type NewClientOrderItem = {
   id: string;
   productId: string | null;
+  packageGroup?: PackageGroup | null;
   productName: string;
   quantity: number;
   unitPrice: number;
@@ -550,6 +554,7 @@ export const insertItems = async (
           id: item.id,
           saleId: orderId,
           productId: item.productId,
+          packageGroup: item.packageGroup,
           productName: item.productName,
           quantity: numericForDb(item.quantity),
           unitPrice: numericForDb(item.unitPrice),

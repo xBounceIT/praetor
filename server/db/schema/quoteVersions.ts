@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { check, index, jsonb, pgTable, timestamp, varchar } from 'drizzle-orm/pg-core';
+import type { PackageGroup } from '../../utils/packageGroup.ts';
 import type { PricingSemanticsVersion } from '../../utils/pricing-semantics.ts';
 import { quotes } from './quotes.ts';
 import { users } from './users.ts';
@@ -38,6 +39,7 @@ export interface LegacySnapshotQuoteItem {
   candidateId?: string;
   productId: string;
   productName: string;
+  packageGroup?: PackageGroup | null;
   quantity: number;
   unitPrice: number;
   productCost: number;

@@ -219,7 +219,7 @@ describe('ClientsInvoicesView modal styling', () => {
     expectSourceContainsAll(source, [
       "import StandardTable, { type Column } from '../shared/StandardTable';",
       'const columns: Column<InvoiceItem>[]',
-      '<StandardTable<InvoiceItem>',
+      '<PackageLines<InvoiceItem>',
       'persistenceKey="accounting.clientInvoices.items"',
       'createLineItemIndexResolver(controller.formData.items)',
     ]);

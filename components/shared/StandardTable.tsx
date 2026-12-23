@@ -1105,6 +1105,8 @@ export type StandardTableProps<T extends object = object> = {
   headerAction?: ReactNode;
   /** Whether users and saved views may hide columns. Defaults to true. */
   allowColumnHiding?: boolean;
+  /** Hide the internal export when the parent provides a customer-safe export. */
+  showExport?: boolean;
   /** Override the built-in visible-row CSV export (for server-generated reports). */
   onExportCsv?: () => void | Promise<void>;
   /** Disables the export action while a custom export is in progress. */
@@ -1169,6 +1171,7 @@ const useStandardTableController = <T extends object>({
   headerAction,
   allowColumnHiding = true,
   onExportCsv,
+  showExport = true,
   isExporting = false,
   showConfigurationControls = true,
   containerClassName,
@@ -2978,6 +2981,7 @@ const useStandardTableController = <T extends object>({
     headerAction,
     allowColumnHiding,
     isExporting,
+    showExport,
     hasCustomCsvExport: onExportCsv != null,
     showConfigurationControls,
     containerClassName,
@@ -3185,7 +3189,7 @@ const StandardTableToolbar = <T extends object>({
           text={t('table.clearFilters')}
         />
       )}
-      {(hasCustomCsvExport ? reportExport : tableExport) && (
+      {controller.showExport && (hasCustomCsvExport ? reportExport : tableExport) && (
         <StandardTableToolbarButton
           label={t('table.exportToCsv')}
           iconClass="fa-file-export"

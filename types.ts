@@ -1,3 +1,4 @@
+import type { PackageGroup } from './server/utils/packageGroup';
 // Built-in system role identifiers. Custom roles may exist in the DB (the `roles` table
 // stores arbitrary varchar(50) ids), so `UserRole` is a union of known literals plus a
 // `string & {}` escape hatch. This preserves autocomplete and catches typos like `'amdin'`
@@ -617,6 +618,12 @@ export interface EmailConfig {
 
 export type TrackerViewMode = 'daily' | 'weekly';
 
+export interface ProductPackage {
+  id: string;
+  name: string;
+  items: { productId: string; quantity: number }[];
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -635,6 +642,7 @@ export interface Product {
 }
 
 export interface QuoteItem {
+  packageGroup?: PackageGroup | null;
   id: string;
   quoteId: string;
   candidateId?: string;
@@ -807,6 +815,7 @@ export interface QuoteRevision extends RevisionRow {
 }
 
 export interface ClientOfferItem {
+  packageGroup?: PackageGroup | null;
   id: string;
   offerId: string;
   productId: string;
@@ -909,6 +918,7 @@ export interface OfferRevision extends RevisionRow {
 }
 
 export interface ClientsOrderItem {
+  packageGroup?: PackageGroup | null;
   id: string;
   orderId: string;
   // Null for a product-less supplier-quote line (issue #783); the API response schema returns
@@ -1231,6 +1241,7 @@ export interface WorkUnitMutationPayload {
 }
 
 export interface InvoiceItem {
+  packageGroup?: PackageGroup | null;
   id: string;
   invoiceId: string;
   productId?: string;
@@ -1567,6 +1578,7 @@ export const AUDIT_ENTITY_TYPES = [
   'mcp_token',
   'notification',
   'product',
+  'product_package',
   'product_category',
   'product_subcategory',
   'product_type',

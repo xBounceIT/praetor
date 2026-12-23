@@ -473,7 +473,7 @@ describe('<ClientsOrdersView />', () => {
     const source = await readComponentSource('accounting/ClientsOrdersView.tsx');
 
     expectSourceContainsAll(source, [
-      '<StandardTable<ClientsOrderItem>',
+      '<PackageLines<ClientsOrderItem>',
       'persistenceKey="accounting.clientOrders.items"',
       '<OrderSectionTitle>',
       'onClick={controller.addProductRow}',

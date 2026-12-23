@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { DbExecutor } from '../db/drizzle.ts';
 import * as clientOffersRepo from '../repositories/clientOffersRepo.ts';
 import * as clientQuotesRepo from '../repositories/clientQuotesRepo.ts';
@@ -89,6 +90,7 @@ const canonicalQuote = (snapshot: quoteVersionsRepo.QuoteVersionSnapshot) => {
       candidate: candidateIndex.get(item.candidateId) ?? -1,
       productId: item.productId,
       productName: item.productName,
+      packageGroup: item.packageGroup ?? null,
       quantity: item.quantity,
       unitPrice: item.unitPrice,
       productCost: item.productCost,
@@ -141,12 +143,12 @@ const canonicalSupplierQuote = (
 export const quoteRevisionContentEqual = (
   left: quoteVersionsRepo.QuoteVersionSnapshot,
   right: quoteVersionsRepo.QuoteVersionSnapshot,
-) => serialize(canonicalQuote(left)) === serialize(canonicalQuote(right));
+) => isDeepStrictEqual(canonicalQuote(left), canonicalQuote(right));
 
 export const offerRevisionContentEqual = (
   left: offerVersionsRepo.OfferVersionSnapshot,
   right: offerVersionsRepo.OfferVersionSnapshot,
-) => serialize(canonicalOffer(left)) === serialize(canonicalOffer(right));
+) => isDeepStrictEqual(canonicalOffer(left), canonicalOffer(right));
 
 export const supplierQuoteRevisionContentEqual = (
   left: supplierQuoteVersionsRepo.SupplierQuoteVersionSnapshot,

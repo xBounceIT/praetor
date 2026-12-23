@@ -5,6 +5,7 @@ import { quoteCandidates, quoteItems, quotes } from '../db/schema/quotes.ts';
 import { sales } from '../db/schema/sales.ts';
 import { normalizeNullableDateOnly } from '../utils/date.ts';
 import { type DurationUnit, normalizeDurationUnit } from '../utils/duration-unit.ts';
+import type { PackageGroup } from '../utils/packageGroup.ts';
 import { numericForDb, parseDbNumber, parseNullableDbNumber } from '../utils/parse.ts';
 import {
   normalizeHistoricalPricingSemanticsVersion,
@@ -48,6 +49,7 @@ export type ClientQuoteItem = {
   quoteId: string;
   candidateId: string;
   productId: string;
+  packageGroup?: PackageGroup | null;
   productName: string;
   quantity: number;
   unitPrice: number;
@@ -229,6 +231,7 @@ const mapItem = (row: typeof quoteItems.$inferSelect): ClientQuoteItem => ({
   // The migration backfills the default candidate with the quote id, so that is the safe read view.
   candidateId: row.candidateId ?? row.quoteId,
   productId: row.productId ?? '',
+  ...(row.packageGroup ? { packageGroup: row.packageGroup } : {}),
   productName: row.productName,
   quantity: parseDbNumber(row.quantity, 0),
   unitPrice: parseDbNumber(row.unitPrice, 0),
@@ -469,6 +472,7 @@ export const findAnyLinkedSale = async (
 };
 
 export type ExistingQuoteItemSnapshot = {
+  packageGroup?: PackageGroup | null;
   id: string;
   candidateId: string;
   productId: string | null;
@@ -492,6 +496,7 @@ export const findItemSnapshotsForQuote = async (
   const rows = await exec
     .select({
       id: quoteItems.id,
+      packageGroup: quoteItems.packageGroup,
       candidateId: QUOTE_ITEM_PROJECTION.candidateId,
       productId: quoteItems.productId,
       quantity: quoteItems.quantity,
@@ -508,6 +513,7 @@ export const findItemSnapshotsForQuote = async (
     .where(eq(quoteItems.quoteId, quoteId));
   return rows.map((row) => ({
     id: row.id,
+    ...(row.packageGroup ? { packageGroup: row.packageGroup } : {}),
     candidateId: row.candidateId,
     productId: row.productId,
     quantity: parseDbNumber(row.quantity, 0),
@@ -749,6 +755,7 @@ export type NewClientQuoteItem = {
   id: string;
   position: number;
   productId: string | null;
+  packageGroup?: PackageGroup | null;
   productName: string;
   quantity: number;
   unitPrice: number;
@@ -785,6 +792,7 @@ export const insertItems = async (
           candidateId: resolvedCandidateId,
           position: item.position,
           productId: item.productId,
+          packageGroup: item.packageGroup,
           productName: item.productName,
           quantity: numericForDb(item.quantity),
           unitPrice: numericForDb(item.unitPrice),

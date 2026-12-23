@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { OfferVersionSnapshot } from '../../db/schema/offerVersions.ts';
 import { nextRevisionNumber, offerRevisionContentEqual } from '../../services/documentRevisions.ts';
+import { inheritPackageGroups, validPackageGroups } from '../../utils/packageGroup.ts';
 
 const snapshot = (): OfferVersionSnapshot => ({
   schemaVersion: 1,
@@ -74,4 +75,45 @@ describe('document revision comparison', () => {
     expect(nextRevisionNumber(0)).toBe(1);
     expect(nextRevisionNumber(4)).toBe(5);
   });
+});
+
+test('a change in package presentation is a commercial revision', () => {
+  const a = snapshot();
+  a.items[0].packageGroup = { instanceId: crypto.randomUUID(), name: 'Original', collapsed: true };
+  const b = structuredClone(a);
+  b.items[0].packageGroup = { ...a.items[0].packageGroup, collapsed: false };
+  expect(offerRevisionContentEqual(a, b)).toBe(false);
+});
+
+test('linked creation inherits the source presentation once per matching id and respects explicit overrides', () => {
+  const group = { instanceId: crypto.randomUUID(), name: 'Source', collapsed: true };
+  const sources = ['a', 'b'].map((id) => ({ id, packageGroup: group }));
+  const lines: { id: string; packageGroup?: typeof group | null }[] = [
+    { id: 'a' },
+    { id: 'a' },
+    { id: 'b', packageGroup: null },
+    { id: 'new' },
+  ];
+  expect(inheritPackageGroups(lines, sources)).toEqual([sources[0], ...lines.slice(1)]);
+  expect(inheritPackageGroups(lines, [])).toEqual(lines);
+  const conflict = inheritPackageGroups(
+    [{ id: 'a' }, { id: 'b', packageGroup: { ...group, collapsed: false } }],
+    sources,
+  );
+  expect(validPackageGroups(conflict)).toBe(false);
+});
+
+test('JSONB object key order alone does not issue another customer revision', () => {
+  const a = snapshot();
+  a.items[0].packageGroup = { instanceId: crypto.randomUUID(), name: 'Source', collapsed: true };
+  const b = structuredClone(a);
+  b.items[0] = {
+    ...Object.fromEntries(Object.entries(b.items[0]).reverse()),
+    packageGroup: {
+      collapsed: true,
+      name: 'Source',
+      instanceId: a.items[0].packageGroup.instanceId,
+    },
+  } as (typeof b.items)[number];
+  expect(offerRevisionContentEqual(a, b)).toBe(true);
 });

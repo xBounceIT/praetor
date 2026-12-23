@@ -3,12 +3,14 @@ import {
   check,
   index,
   integer,
+  jsonb,
   numeric,
   pgTable,
   text,
   timestamp,
   varchar,
 } from 'drizzle-orm/pg-core';
+import type { PackageGroup } from '../../utils/packageGroup.ts';
 import type { PricingSemanticsVersion } from '../../utils/pricing-semantics.ts';
 import type { UnitType } from '../../utils/unit-type.ts';
 import { customerOffers } from './customerOffers.ts';
@@ -46,6 +48,7 @@ export const customerOfferItems = pgTable(
       .$type<PricingSemanticsVersion>()
       .notNull()
       .default(1),
+    packageGroup: jsonb('package_group').$type<PackageGroup>(),
   },
   (table) => [
     index('idx_customer_offer_items_offer_id').on(table.offerId),

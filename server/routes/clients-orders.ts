@@ -37,6 +37,15 @@ import {
 import { type DurationUnit, defaultDurationMonthsForUnit } from '../utils/duration-unit.ts';
 import { normalizeNullableNumber, normalizeNullableString } from '../utils/normalize.ts';
 import { generatePrefixedId, ITEM_ID_PREFIXES } from '../utils/order-ids.ts';
+import {
+  type PackageGroup,
+  inheritPackageGroups,
+  packageGroupSchema,
+  assertPackageReplacement,
+  removedPackageGroupIdsSchema,
+  validPackageGroups,
+  samePackageGroup,
+} from '../utils/packageGroup.ts';
 import { requirePathSegment } from '../utils/path-segments.ts';
 import { canViewProjectDetails, requestHasPermission } from '../utils/permissions.ts';
 import {
@@ -141,6 +150,7 @@ const clientOrderItemSchema = {
     id: { type: 'string' },
     orderId: { type: 'string' },
     productId: { type: ['string', 'null'] },
+    packageGroup: packageGroupSchema,
     productName: { type: 'string' },
     quantity: { type: 'number' },
     unitPrice: { type: 'number' },
@@ -231,6 +241,7 @@ const clientOrderItemBodySchema = {
     // of a catalog product id (issue #783). `normalizeIncomingItems` enforces that one of the
     // two is present.
     productId: { type: ['string', 'null'] },
+    packageGroup: packageGroupSchema,
     productName: { type: 'string' },
     quantity: { type: 'number' },
     unitPrice: { type: 'number' },
@@ -299,6 +310,7 @@ const clientOrderCreateBodySchema = {
 const clientOrderUpdateBodySchema = {
   type: 'object',
   properties: {
+    removedPackageGroupIds: removedPackageGroupIdsSchema,
     id: manualOrderCodeUpdateSchema,
     description: { type: ['string', 'null'] },
     linkedOfferId: { type: 'string' },
@@ -314,6 +326,7 @@ const clientOrderUpdateBodySchema = {
 } as const;
 
 type NormalizedOrderItem = {
+  packageGroup?: PackageGroup | null;
   id?: string;
   productId: string | null;
   productName: string;
@@ -340,6 +353,10 @@ const normalizeIncomingItems = (
   items: unknown[],
   reply: FastifyReply,
 ): NormalizedOrderItem[] | null => {
+  if (!validPackageGroups(items)) {
+    badRequest(reply, 'Inconsistent package group');
+    return null;
+  }
   const normalized: NormalizedOrderItem[] = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i] as Record<string, unknown>;
@@ -401,6 +418,7 @@ const normalizeIncomingItems = (
     normalized.push({
       id: typeof item.id === 'string' ? item.id : undefined,
       productId,
+      packageGroup: item.packageGroup as PackageGroup | undefined | null,
       productName: productNameResult.value,
       quantity: quantityResult.value,
       unitPrice: unitPriceResult.value,
@@ -527,6 +545,7 @@ const buildItemsForInsert = (
   items.map((item) => ({
     id: generatePrefixedId(ITEM_ID_PREFIXES.saleItem),
     productId: item.productId,
+    packageGroup: item.packageGroup,
     productName: item.productName,
     quantity: item.quantity,
     unitPrice: item.unitPrice,
@@ -555,6 +574,7 @@ const normalizeItemsForComparison = (itemsToNormalize: Array<Record<string, unkn
       const normalized = {
         id: item.id ? String(item.id) : '',
         productId: item.productId ? String(item.productId) : '',
+        packageGroup: item.packageGroup,
         productName: item.productName ? String(item.productName) : '',
         quantity: Number(item.quantity),
         unitPrice: Number(item.unitPrice),
@@ -578,6 +598,10 @@ const itemsMatch = (
     if (
       leftItem.id !== rightItem.id ||
       leftItem.productId !== rightItem.productId ||
+      !samePackageGroup(
+        leftItem.packageGroup as PackageGroup,
+        rightItem.packageGroup as PackageGroup,
+      ) ||
       leftItem.productName !== rightItem.productName ||
       leftItem.quantity !== rightItem.quantity ||
       leftItem.unitPrice !== rightItem.unitPrice ||
@@ -595,6 +619,7 @@ const itemsMatch = (
 const snapshotItemFingerprint = (item: {
   id?: string | null;
   productId?: string | null;
+  packageGroup?: PackageGroup | null;
   productName?: string | null;
   quantity: number | string;
   unitPrice: number | string;
@@ -617,6 +642,11 @@ const snapshotItemFingerprint = (item: {
     item.id ?? '',
     item.productId ?? '',
     item.productName ?? '',
+    JSON.stringify([
+      item.packageGroup?.instanceId,
+      item.packageGroup?.name,
+      item.packageGroup?.collapsed,
+    ]),
     Number(item.quantity),
     Number(item.unitPrice),
     Number(item.productCost),
@@ -665,6 +695,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       },
       tx,
     );
+    return pre.items;
   };
 
   const validateSnapshotReferences = async (
@@ -943,6 +974,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           linkedOfferIdResult.value,
         );
         itemsForResolution = inheritPricingSemanticsVersions(parsedItems, sourceOfferItems);
+        if (requestHasPermission(request, 'sales.client_offers.view')) {
+          itemsForResolution = inheritPackageGroups(itemsForResolution, sourceOfferItems);
+          if (!validPackageGroups(itemsForResolution))
+            return badRequest(reply, 'Inconsistent package group');
+        }
         if (!canCreateSupplierOrders) {
           for (const item of sourceOfferItems) {
             if (!item.supplierQuoteItemId) continue;
@@ -1612,7 +1648,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       try {
         result = await withDbTransaction(async (tx) => {
           let orderForClientValidation = existingOrder;
-          if (requiresStatusLock) {
+          if (requiresStatusLock || willReplaceItems) {
             const lockedOrder = await clientsOrdersRepo.lockExistingById(idResult.value, tx);
             if (!lockedOrder) return { order: null, items: [] };
             if (lockedOrder.status !== existingOrder.status) {
@@ -1650,8 +1686,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               return { order: null, items: [], offerClientMismatch: clientMismatch };
             }
           }
-          if (shouldSnapshot) {
-            await snapshotPreState(idResult.value, 'update', request, tx);
+          const before = shouldSnapshot
+            ? await snapshotPreState(idResult.value, 'update', request, tx)
+            : undefined;
+          if (willReplaceItems && normalizedItems) {
+            assertPackageReplacement(
+              before ?? (await clientsOrdersRepo.findItemsForOrder(idResult.value, tx)),
+              normalizedItems,
+              request.body,
+            );
           }
           const patch: clientsOrdersRepo.ClientOrderUpdate = {};
           if (description !== undefined) patch.description = description as string | null;

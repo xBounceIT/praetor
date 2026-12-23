@@ -1,12 +1,14 @@
 import type React from 'react';
 import { useCallback, useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PackageLines } from '@/components/sales/PackageLines';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useAction } from '@/contexts/actionContext';
+import { packageRemovalPatch } from '@/utils/productPackages';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import type { Client, DurationUnit, Invoice, InvoiceItem, Product } from '../../types';
 import { addDaysToDateOnly, formatDateOnlyForLocale, getLocalDateString } from '../../utils/date';
@@ -500,7 +502,10 @@ const useClientsInvoicesController = ({
     };
 
     if (editingInvoice) {
-      onUpdateInvoice(editingInvoice.id, payload);
+      onUpdateInvoice(editingInvoice.id, {
+        ...payload,
+        ...packageRemovalPatch(editingInvoice.items, roundedItems),
+      });
     } else {
       onAddInvoice(payload);
     }
@@ -1013,11 +1018,19 @@ const InvoiceItemsSection: React.FC<{ controller: ClientsInvoicesController }> =
         </Button>
       </div>
       <FieldError className="text-xs">{controller.errors.items}</FieldError>
-      <StandardTable<InvoiceItem>
+      <PackageLines<InvoiceItem>
+        items={items ?? []}
+        document={{
+          ...controller.formData,
+          id: controller.editingInvoice?.id || controller.formData.id,
+        }}
+        currency={controller.currency}
+        invoiceTaxRate={getInvoiceItemTaxRate}
+        readOnly={controller.formData.status !== 'draft'}
+        onChange={(next) => controller.setFormData((prev) => ({ ...prev, items: next }))}
         title={controller.t('accounting:clientsInvoices.items')}
         persistenceKey="accounting.clientInvoices.items"
         allowColumnHiding={false}
-        data={items}
         columns={columns}
         defaultRowsPerPage={5}
         autoRevealNewRows

@@ -12,6 +12,10 @@ import { ensureBootstrapAdmin } from '../../db/bootstrapAdmin.ts';
 import { db, withDbTransaction } from '../../db/drizzle.ts';
 import pool from '../../db/index.ts';
 import {
+  products,
+  productPackages,
+  quotes,
+  customerOffers,
   internalAssets,
   internalSubscriptions,
   inventoryOptions,
@@ -370,6 +374,312 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       else process.env.ENCRYPTION_KEY = originalEncryptionKey;
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
     });
+
+    test('package grants apply to MCP and HTTP, with document-owned snapshots across the pipeline', async () => {
+      const route = '/api/product-packages';
+      const ids = [prefix + '-prod1', prefix + '-prod2'];
+      const grants = [
+        'catalog.internal_listing.view',
+        'catalog.internal_listing.view_packages',
+        'catalog.internal_listing.add_package',
+        'catalog.internal_listing.edit_package',
+        'catalog.internal_listing.remove_package',
+        'sales.client_quotes.create',
+        'sales.client_quotes.update',
+        'sales.client_quotes.view',
+        'sales.client_quotes.transition',
+        'sales.client_quotes.promote',
+        'sales.client_quotes.history',
+        'sales.client_offers.create',
+        'sales.client_offers.view',
+        'sales.client_offers.transition',
+        'sales.client_offers.update',
+        'sales.client_offers.accept',
+        'accounting.clients_orders.create',
+        'accounting.clients_orders.update',
+        'accounting.clients_orders.accept',
+        'accounting.clients_orders.history',
+        'accounting.clients_invoices.create',
+        'accounting.clients_invoices.update',
+      ];
+      const grant = async (...permissions: string[]) =>
+        db
+          .insert(rolePermissions)
+          .values(permissions.map((permission) => ({ roleId: memberRole, permission })));
+      const quotePath = '/api/sales/client-quotes';
+      const offerPath = '/api/sales/client-offers';
+      const name = prefix + ' Package';
+      const data = {
+        name,
+        items: ids.map((productId, index) => ({ productId, quantity: index + 1.5 })),
+      };
+      const read = async (token: string) =>
+        (await callTool(token, 'praetor_retrieve', { path: route })).body.result.structuredContent;
+      const write = async (token: string) =>
+        (
+          await callTool<{ status: number; body: { id: string } }>(token, 'praetor_mutate', {
+            method: 'POST',
+            path: route,
+            body: data,
+          })
+        ).body.result;
+      const send = async (path: string, payload: object, method: 'POST' | 'PUT' = 'POST') =>
+        request(path, { headers: member, method, payload });
+      const client = prefix + '-client-pkg';
+      const items = data.items.map((row, i) => ({
+        ...row,
+        productName: ids[i],
+        unitType: 'unit',
+        unitPrice: 123.45 + i,
+        discount: 10,
+        durationMonths: 24,
+        durationUnit: 'years',
+        packageGroup: { instanceId: 'a794cd08-b5c0-4c8f-a352-263251740709', name, collapsed: true },
+      }));
+      const candidate = {
+        name: 'Base',
+        discount: 5,
+        expirationDate: '2099-12-31',
+        communicationChannelId: 'qcc_email',
+        items,
+      };
+      const createQuote = (lines: typeof items) =>
+        send(quotePath, {
+          clientId: client,
+          clientName: client,
+          candidates: [{ ...candidate, items: lines }],
+        });
+      type Lines = { id: string; items: typeof items; discount: number };
+      const withoutGroups = (doc: Lines) =>
+        doc.items.map(({ packageGroup: _group, ...line }) => line);
+      const rejectLostGroups = async (url: string, payload: object) => {
+        const res = await send(url, payload, 'PUT');
+        expect(res.status, JSON.stringify(res.body)).toBe(409);
+        expect(res.body).toMatchObject({ error: expect.stringContaining('Reload') });
+      };
+      const assertLines = (document: Lines, collapsed: boolean) => {
+        expect(document.discount).toBe(5);
+        expect(document.items).toHaveLength(2);
+        for (const item of items)
+          expect(document.items.find((line) => line.productId === item.productId)).toMatchObject({
+            ...item,
+            packageGroup: { ...item.packageGroup, collapsed },
+          });
+      };
+      try {
+        await db.insert(clients).values({ id: client, name: client });
+        await db.insert(products).values(
+          ids.map((id) => ({
+            id,
+            name: id,
+            productCode: id,
+            costo: '99.97',
+            molPercentage: '5.00',
+          })),
+        );
+        expect((await read(denied)).status).toBe(403);
+        await grant(grants[0]);
+        expect((await read(reader)).status).toBe(403);
+        await grant(grants[1]);
+        expect((await send(route, data)).status).toBe(403);
+        await grant(grants[2]);
+        expect((await write(reader)).isError).toBe(true);
+        expect((await send(route, { name, items: [data.items[0], data.items[0]] })).status).toBe(
+          400,
+        );
+        expect(
+          (await send(route, { name, items: [{ productId: ids[1], quantity: 0.001 }] })).status,
+        ).toBe(400);
+        expect((await send(route, { ...data, name: 'invalid\u0000' })).status).toBe(400);
+        const created = await write(writer);
+        expect(created.structuredContent).toMatchObject({ status: 201, body: data });
+        const id = created.structuredContent.body.id;
+        expect((await read(reader)).body).toContainEqual({ id, ...data });
+        expect((await send(route, data)).status).toBe(409);
+        expect((await send(route + '/' + id, data, 'PUT')).status).toBe(403);
+        expect(
+          (await request(route + '/' + id, { headers: member, method: 'DELETE' })).status,
+        ).toBe(403);
+        await grant(...grants.slice(3));
+        await db.update(products).set({ isDisabled: true }).where(eq(products.id, ids[0]));
+        expect((await send(route + '/' + id, { ...data, name: 'changed' }, 'PUT')).status).toBe(
+          400,
+        );
+        expect((await read(reader)).body).toContainEqual({ id, ...data });
+        await db.update(products).set({ isDisabled: false }).where(eq(products.id, ids[0]));
+        expect(
+          (
+            await createQuote([
+              items[0],
+              { ...items[1], packageGroup: { ...items[1].packageGroup, collapsed: false } },
+            ])
+          ).status,
+        ).toBe(400);
+        const createdQuote = await createQuote(items);
+        expect(createdQuote.status, JSON.stringify(createdQuote.body)).toBe(201);
+        const quote = createdQuote.body as Lines & { candidates: { id: string }[] };
+        assertLines(quote, true);
+        expect(
+          (
+            await send(
+              route + '/' + id,
+              { name: 'Renamed ' + prefix, items: [data.items[1]] },
+              'PUT',
+            )
+          ).status,
+        ).toBe(200);
+        expect(
+          (await request(route + '/' + id, { headers: member, method: 'DELETE' })).status,
+        ).toBe(204);
+        const path = quotePath + '/' + quote.id;
+        await rejectLostGroups(path, {
+          clientId: client,
+          clientName: client,
+          candidates: [{ ...candidate, id: quote.candidates[0].id, items: withoutGroups(quote) }],
+        });
+        expect((await send(path, { status: 'sent' }, 'PUT')).status).toBe(200);
+        const promoted = await send(path + '/promote', { candidateId: quote.candidates[0].id });
+        expect(promoted.status, JSON.stringify(promoted.body)).toBe(200);
+        const offer = (promoted.body as { offer: Lines }).offer;
+        assertLines(offer, true);
+        const offerUrl = offerPath + '/' + offer.id;
+        await rejectLostGroups(offerUrl, { items: withoutGroups(offer) });
+        await rejectLostGroups(offerUrl, { items: [offer.items[0], withoutGroups(offer)[1]] });
+        const detailed = offer.items.map((line) => ({
+          ...line,
+          packageGroup: { ...line.packageGroup, collapsed: false },
+        }));
+        const edited = await send(offerUrl, { items: detailed }, 'PUT');
+        expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+        assertLines(edited.body as Lines, false);
+        expect((await send(offerUrl, { status: 'sent' }, 'PUT')).status).toBe(200);
+        const accepted = await send(offerUrl, { status: 'accepted' }, 'PUT');
+        expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
+        const orders = await request<(Lines & { linkedOfferId: string })[]>('/api/clients-orders', {
+          headers: member,
+        });
+        const order = orders.body.find((o) => o.linkedOfferId === offer.id);
+        if (!order) throw new Error('No generated order');
+        assertLines(order, false);
+        const orderPath = '/api/clients-orders/' + order.id;
+        await rejectLostGroups(orderPath, { items: withoutGroups(order) });
+        const updated = await send(
+          orderPath,
+          {
+            items: order.items.map((line) => ({
+              ...line,
+              packageGroup: { ...line.packageGroup, collapsed: true },
+            })),
+          },
+          'PUT',
+        );
+        expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+        assertLines(updated.body as Lines, true);
+        const versions = await request<{ id: string }[]>(orderPath + '/versions', {
+          headers: member,
+        });
+        expect(versions.body).toHaveLength(1);
+        const history = await request<{ snapshot: Lines }>(
+          orderPath + '/versions/' + versions.body[0].id,
+          { headers: member },
+        );
+        expect(history.body.snapshot.items[0].packageGroup).toEqual({
+          ...items[0].packageGroup,
+          collapsed: false,
+        });
+        const revision = await request<{ id: string }[]>(path + '/revisions', { headers: member });
+        const snapshot = await request<{ snapshot: Lines }>(
+          path + '/revisions/' + revision.body[0].id,
+          { headers: member },
+        );
+        expect(snapshot.body.snapshot.items[0].packageGroup).toEqual(items[0].packageGroup);
+        const invoice = await send('/api/invoices', {
+          clientId: client,
+          clientName: client,
+          linkedSaleId: order.id,
+          issueDate: '2026-01-02',
+          dueDate: '2026-02-02',
+          items: (updated.body as Lines).items.map((item, i) => ({
+            ...item,
+            description: item.productName,
+            unitOfMeasure: 'unit',
+            taxRate: i ? 22 : 10,
+            packageGroup: undefined,
+          })),
+        });
+        expect(invoice.status, JSON.stringify(invoice.body)).toBe(201);
+        // Two years, 10% line discount, VAT 10% and 22% on the individual taxable lines.
+        const bases = (updated.body as Lines).items.map(
+          (item) => item.quantity * item.unitPrice * 2 * 0.9,
+        );
+        const subtotal = Number((bases[0] + bases[1]).toFixed(2));
+        const taxTotal = Number((bases[0] * 0.1 + bases[1] * 0.22).toFixed(2));
+        expect(invoice.body).toMatchObject({
+          subtotal,
+          taxTotal,
+          total: Number((subtotal + taxTotal).toFixed(2)),
+        });
+        expect((invoice.body as Lines).items.every((line) => line.packageGroup.collapsed)).toBe(
+          true,
+        );
+        const invoicePath = '/api/invoices/' + (invoice.body as Lines).id;
+        const legacyItems = withoutGroups(invoice.body as Lines);
+        await rejectLostGroups(invoicePath, { items: legacyItems });
+        await rejectLostGroups(invoicePath, {
+          items: legacyItems,
+          removedPackageGroupIds: [randomUUID()],
+        });
+        const ungrouped = await send(
+          invoicePath,
+          { items: legacyItems, removedPackageGroupIds: [items[0].packageGroup.instanceId] },
+          'PUT',
+        );
+        expect(ungrouped.status, JSON.stringify(ungrouped.body)).toBe(200);
+        expect((ungrouped.body as Lines).items.every((line) => !line.packageGroup)).toBe(true);
+        expect(ungrouped.body).toMatchObject({ subtotal, taxTotal });
+
+        // Two open editors each add a different package to the same confirmed order.
+        // Saving second must not silently drop the first addition.
+        expect((await send(orderPath, { status: 'confirmed' }, 'PUT')).status).toBe(200);
+        const addGroup = () =>
+          send(
+            orderPath,
+            {
+              items: [
+                ...(updated.body as Lines).items,
+                {
+                  ...items[0],
+                  packageGroup: { ...items[0].packageGroup, instanceId: randomUUID() },
+                },
+              ],
+            },
+            'PUT',
+          );
+        const saves = await Promise.all([addGroup(), addGroup()]);
+        expect(saves.map((save) => save.status).sort()).toEqual([200, 409]);
+        expect(saves.find((save) => save.status === 409)?.body).toMatchObject({
+          error: expect.stringContaining('Reload'),
+        });
+      } finally {
+        await db.delete(invoices).where(eq(invoices.clientId, client));
+        await db.delete(sales).where(eq(sales.clientId, client));
+        await db.delete(customerOffers).where(eq(customerOffers.clientId, client));
+        await db.delete(quotes).where(eq(quotes.clientId, client));
+        await db.delete(clients).where(eq(clients.id, client));
+        await db
+          .delete(productPackages)
+          .where(inArray(productPackages.name, [name, 'Renamed ' + prefix]));
+        await db.delete(products).where(inArray(products.id, ids));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    }, 30000);
 
     test('advertises the domain tools through MCP discovery', async () => {
       const discovery = await request<{ result: { tools: Array<{ name: string }> } }>('/api/mcp', {

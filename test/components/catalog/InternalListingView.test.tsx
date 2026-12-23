@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, mock } from 'bun:test';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { PageHeaderOutletContext } from '../../../contexts/PageHeaderOutletContext';
 import type {
   InternalProductCategory,
   InternalProductSubcategory,
@@ -9,7 +10,7 @@ import type {
 import type { Product } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { reactTest as test } from '../../helpers/reactTest';
-import { render } from '../../helpers/render';
+import { render, renderWithActions } from '../../helpers/render';
 
 installI18nMock();
 
@@ -27,6 +28,10 @@ mock.module('../../../services/api', () => ({
       listInternalSubcategories: () => Promise.resolve(subcategories),
     },
   },
+}));
+
+mock.module('../../../services/api/productPackages', () => ({
+  productPackagesApi: { list: async () => [] },
 }));
 
 const InternalListingView = (await import('../../../components/catalog/InternalListingView'))
@@ -385,4 +390,39 @@ describe('<InternalListingView /> managed catalog values', () => {
       expect(onDeleteInternalSubcategory).toHaveBeenCalledWith('Security', 'supply', 'Governance'),
     );
   });
+});
+
+test('catalog uses page line tabs, one action row, and the selected breadcrumb', async () => {
+  const user = userEvent.setup();
+  const setPageTab = mock((_label: string | undefined) => {});
+  const { unmount } = renderWithActions(
+    'catalog.internal_listing.view_packages',
+    'catalog.internal_listing.add_package',
+    'catalog.internal_listing.create',
+  )(
+    <PageHeaderOutletContext.Provider value={{ title: null, details: null, setPageTab }}>
+      <InternalListingView {...baseProps} products={products} />
+    </PageHeaderOutletContext.Provider>,
+  );
+  await settleCatalogLoad();
+  const tabs = screen.getByRole('tablist');
+  expect(tabs).toHaveAttribute('data-variant', 'line');
+  const row = tabs.closest('[data-slot="page-action-row"]');
+  if (!row) throw new Error('Missing shared page action row');
+  expect(
+    within(row as HTMLElement).getByText('crm:internalListing.addProduct'),
+  ).toBeInTheDocument();
+  expect(setPageTab).toHaveBeenLastCalledWith('crm:packages.products');
+  await user.click(screen.getByRole('tab', { name: 'crm:packages.title' }));
+  expect(screen.getByRole('tab', { name: 'crm:packages.title' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect(within(row as HTMLElement).getByText('crm:packages.create')).toBeInTheDocument();
+  expect(document.querySelectorAll('[data-slot="page-action-row"]')).toHaveLength(1);
+  expect(setPageTab).toHaveBeenLastCalledWith('crm:packages.title');
+  await user.click(screen.getByRole('tab', { name: 'crm:packages.products' }));
+  expect(setPageTab).toHaveBeenLastCalledWith('crm:packages.products');
+  unmount();
+  expect(setPageTab).toHaveBeenLastCalledWith(undefined);
 });

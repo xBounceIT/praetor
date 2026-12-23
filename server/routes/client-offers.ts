@@ -58,6 +58,14 @@ import {
 import { type DurationUnit, defaultDurationMonthsForUnit } from '../utils/duration-unit.ts';
 import { normalizeNullableNumber, normalizeNullableString } from '../utils/normalize.ts';
 import { generatePrefixedId, ITEM_ID_PREFIXES } from '../utils/order-ids.ts';
+import {
+  type PackageGroup,
+  inheritPackageGroups,
+  packageGroupSchema,
+  assertPackageReplacement,
+  removedPackageGroupIdsSchema,
+  validPackageGroups,
+} from '../utils/packageGroup.ts';
 import { requirePathSegment } from '../utils/path-segments.ts';
 import { ADMIN_ROLE_ID, requestHasPermission, TOP_MANAGER_ROLE_ID } from '../utils/permissions.ts';
 import {
@@ -200,6 +208,7 @@ const offerItemBodySchema = {
   properties: {
     id: { type: 'string' },
     productId: { type: 'string' },
+    packageGroup: packageGroupSchema,
     productName: { type: 'string' },
     quantity: { type: 'number' },
     unitPrice: { type: 'number' },
@@ -260,6 +269,7 @@ const offerCreateBodySchema = {
 const offerUpdateBodySchema = {
   type: 'object',
   properties: {
+    removedPackageGroupIds: removedPackageGroupIdsSchema,
     id: manualOfferCodeUpdateSchema,
     description: { type: ['string', 'null'] },
     clientId: { type: 'string' },
@@ -284,6 +294,7 @@ const offerRevertToDraftBodySchema = {
 } as const;
 
 type OfferItemInput = {
+  packageGroup?: PackageGroup | null;
   id?: string;
   productId?: string;
   productName?: string;
@@ -305,6 +316,7 @@ type OfferItemInput = {
 };
 
 type NormalizedOfferItem = {
+  packageGroup?: PackageGroup | null;
   id: string | null;
   productId: string | null;
   productName: string;
@@ -332,6 +344,10 @@ const normalizeItems = (
   items: OfferItemInput[],
   reply: FastifyReply,
 ): NormalizedOfferItem[] | null => {
+  if (!validPackageGroups(items)) {
+    badRequest(reply, 'Inconsistent package group');
+    return null;
+  }
   const normalizedItems: NormalizedOfferItem[] = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -415,6 +431,7 @@ const normalizeItems = (
     normalizedItems.push({
       id: normalizeNullableString(item.id),
       productId: item.productId || null,
+      packageGroup: item.packageGroup as PackageGroup | undefined | null,
       productName: productNameResult.value,
       quantity: quantityResult.value,
       unitPrice: unitPriceResult.value,
@@ -536,7 +553,7 @@ const linkedQuoteContext = async (
   linkedQuoteId: string | null | undefined,
 ): Promise<{
   sourcedItemIds: ReadonlySet<string>;
-  pricingItems: Array<{ id: string; pricingSemanticsVersion: PricingSemanticsVersion }>;
+  pricingItems: clientQuotesRepo.ExistingQuoteItemSnapshot[];
 }> => {
   if (!linkedQuoteId) {
     return {
@@ -551,10 +568,7 @@ const linkedQuoteContext = async (
         .map((snapshot) => snapshot.supplierQuoteItemId)
         .filter((id): id is string => id != null),
     ),
-    pricingItems: snapshots.map((snapshot) => ({
-      id: snapshot.id,
-      pricingSemanticsVersion: snapshot.pricingSemanticsVersion,
-    })),
+    pricingItems: snapshots,
   };
 };
 
@@ -573,6 +587,7 @@ const buildItemsForInsert = (
     return {
       id: preservedId ?? generatePrefixedId(ITEM_ID_PREFIXES.clientOfferItem),
       productId: item.productId,
+      packageGroup: item.packageGroup,
       productName: item.productName,
       quantity: item.quantity,
       unitPrice: item.unitPrice,
@@ -598,6 +613,7 @@ const buildOrderItemsFromOfferItems = (
   items.map((item) => ({
     id: generatePrefixedId(ITEM_ID_PREFIXES.saleItem),
     productId: item.productId || null,
+    packageGroup: item.packageGroup,
     productName: item.productName,
     quantity: item.quantity,
     unitPrice: item.unitPrice,
@@ -661,6 +677,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       },
       tx,
     );
+    return pre.items;
   };
 
   const findMissingSnapshotReference = async (
@@ -863,6 +880,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       // reference a pickable quote (#812 round 15).
       try {
         const linkedQuote = await linkedQuoteContext(linkedQuoteIdResult.value);
+        if (requestHasPermission(request, 'sales.client_quotes.view')) {
+          normalizedItems = inheritPackageGroups(normalizedItems, linkedQuote.pricingItems);
+          if (!validPackageGroups(normalizedItems))
+            return badRequest(reply, 'Inconsistent package group');
+        }
         normalizedItems = await resolveOfferItemSupplierLinks(
           normalizedItems,
           null,
@@ -1494,7 +1516,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           // ID-only renames cascade through the FK and don't alter snapshot content, so we
           // skip them to keep the history clean.
           if (!isIdOnlyUpdate) {
-            await snapshotPreState(idResult.value, 'update', request, tx);
+            const before = await snapshotPreState(idResult.value, 'update', request, tx);
+            if (before && normalizedItemsForUpdate)
+              assertPackageReplacement(before, normalizedItemsForUpdate, request.body);
           }
           let renamedOffer: clientOffersRepo.ClientOffer | null = null;
           if (nextIdValue && nextIdValue !== idResult.value) {

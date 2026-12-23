@@ -93,6 +93,10 @@ The shared catalog in `server/utils/actionCatalog.ts` defines all supported iden
 | `catalog.internal_listing.create` | Internal Listing · Add catalog products | — | Same ID |
 | `catalog.internal_listing.update` | Internal Listing · Edit catalog products | — | Same ID |
 | `catalog.internal_listing.delete` | Internal Listing · Remove catalog products | — | Same ID |
+| `catalog.internal_listing.view_packages` | Internal Listing · View package names, product IDs and quantities | `catalog.internal_listing.view` | 0008 · catalog view |
+| `catalog.internal_listing.add_package` | Internal Listing · Create a package | catalog view + view_packages | 0008 · catalog view + create |
+| `catalog.internal_listing.edit_package` | Internal Listing · Edit a package | catalog view + view_packages | 0008 · catalog view + update |
+| `catalog.internal_listing.remove_package` | Internal Listing · Delete a package | catalog view + view_packages | 0008 · catalog view + delete |
 | `catalog.internal_listing.classify` | Internal Listing · Manage categories, subcategories and types | `catalog.internal_listing.create` / `catalog.internal_listing.update` / `catalog.internal_listing.delete` | `catalog.internal_listing.create` / `catalog.internal_listing.update` / `catalog.internal_listing.delete` |
 | `inventory.assets.view` | Assets and user flags · View inventory assets | — | Same ID |
 | `inventory.assets.create` | Assets and user flags · Add inventory assets | — | Same ID |

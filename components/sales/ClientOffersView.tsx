@@ -2,6 +2,7 @@ import { RotateCcw } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useMemo, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PackageLines, PackagePicker } from '@/components/sales/PackageLines';
 import { LinkedRecordHeaderButton } from '@/components/shared/LinkedRecordHeaderButton';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -10,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
+import { packageRemovalPatch } from '@/utils/productPackages';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import { normalizeClientOfferItem } from '../../services/api/normalizers';
@@ -1390,7 +1392,10 @@ const useClientOffersController = ({
     try {
       if (editingOffer) {
         const { status: _status, ...updates } = payload;
-        await onUpdateOffer(editingOffer.id, updates);
+        await onUpdateOffer(editingOffer.id, {
+          ...updates,
+          ...packageRemovalPatch(editingOffer.items, updates.items ?? []),
+        });
       } else if (onAddOffer) {
         await onAddOffer(payload);
       }
@@ -1981,6 +1986,7 @@ const ClientOfferItemsSection: React.FC<{ controller: ClientOffersController }> 
       header: t('sales:clientOffers.product', { defaultValue: 'Product' }),
       minWidth: 244,
       accessorFn: (item) =>
+        (item.packageGroup && item.productName) ||
         controller.products.find((product) => product.id === item.productId)?.name ||
         item.productName ||
         '',
@@ -2153,17 +2159,44 @@ const ClientOfferItemsSection: React.FC<{ controller: ClientOffersController }> 
         <ClientOfferSectionHeading
           label={t('sales:clientOffers.items', { defaultValue: 'Items' })}
         />
-        <Button type="button" size="sm" onClick={addItem} disabled={isReadOnly}>
-          <i className="fa-solid fa-plus text-[10px]" aria-hidden="true"></i>
-          {t('sales:clientOffers.addItem', { defaultValue: 'Add item' })}
-        </Button>
+        <div className="flex items-center gap-2">
+          {controller.canViewInternalListing && !controller.isReadOnly && (
+            <PackagePicker
+              version={
+                controller.editingOffer || controller.formData.linkedQuoteId
+                  ? getDocumentPricingSemanticsVersion(items)
+                  : undefined
+              }
+              onAdd={(lines) =>
+                controller.setFormData((prev) => ({
+                  ...prev,
+                  items: [
+                    ...(prev.items ?? []),
+                    ...lines.map((line) => ({ ...line, offerId: prev.id ?? '' })),
+                  ],
+                }))
+              }
+            />
+          )}
+          <Button type="button" size="sm" onClick={addItem} disabled={isReadOnly}>
+            <i className="fa-solid fa-plus text-[10px]" aria-hidden="true"></i>
+            {t('sales:clientOffers.addItem', { defaultValue: 'Add item' })}
+          </Button>
+        </div>
       </div>
       {errors.items && <p className="ml-1 text-[10px] font-bold text-red-500">{errors.items}</p>}
-      <StandardTable<ClientOfferItem>
+      <PackageLines<ClientOfferItem>
+        items={items ?? []}
+        document={{
+          ...controller.formData,
+          id: controller.editingOffer?.id || controller.formData.id,
+        }}
+        currency={controller.currency}
+        readOnly={controller.isReadOnly}
+        onChange={(next) => controller.setFormData((prev) => ({ ...prev, items: next }))}
         title={t('sales:clientOffers.items', { defaultValue: 'Items' })}
         persistenceKey="sales.clientOffers.items"
         allowColumnHiding={false}
-        data={items ?? []}
         columns={columns}
         defaultRowsPerPage={5}
         autoRevealNewRows
