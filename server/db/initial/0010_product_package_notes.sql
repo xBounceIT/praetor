@@ -1,0 +1,1 @@
+ALTER TABLE "product_packages" ADD COLUMN "notes" varchar(2000);

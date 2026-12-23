@@ -134,11 +134,8 @@ export function PackagePicker({ onAdd, version }: PickerProps) {
                         <p className="text-sm text-muted-foreground">
                           {entry.items
                             .map(
-                              ({ productId, quantity }) =>
-                                formatNumber(quantity) +
-                                ' × ' +
-                                (data.products.get(productId)?.name ??
-                                  t('crm:packages.unavailable')),
+                              ({ productId }) =>
+                                data.products.get(productId)?.name ?? t('crm:packages.unavailable'),
                             )
                             .join(' · ')}
                         </p>

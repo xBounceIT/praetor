@@ -618,11 +618,7 @@ export interface EmailConfig {
 
 export type TrackerViewMode = 'daily' | 'weekly';
 
-export interface ProductPackage {
-  id: string;
-  name: string;
-  items: { productId: string; quantity: number }[];
-}
+export type { ProductPackage } from './server/utils/packageGroup';
 
 export interface Product {
   id: string;

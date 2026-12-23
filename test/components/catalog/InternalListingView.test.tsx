@@ -486,7 +486,13 @@ test('catalog uses page line tabs, one action row, and the selected breadcrumb',
     'aria-selected',
     'true',
   );
-  expect(within(row as HTMLElement).getByText('crm:packages.create')).toBeInTheDocument();
+  expect(screen.queryByRole('searchbox', { name: 'crm:packages.search' })).toBeNull();
+  await user.click(within(row as HTMLElement).getByText('crm:packages.create'));
+  const dialog = within(await screen.findByRole('dialog'));
+  const notes = dialog.getByLabelText('common:labels.notes');
+  expect(notes).toHaveValue('');
+  expect(notes).not.toBeRequired();
+  await user.click(dialog.getByText('common:buttons.cancel'));
   expect(document.querySelectorAll('[data-slot="page-action-row"]')).toHaveLength(1);
   expect(setPageTab).toHaveBeenLastCalledWith('crm:packages.title');
   await user.click(screen.getByRole('tab', { name: 'crm:packages.products' }));
@@ -567,12 +573,137 @@ describe('catalog row cloning', () => {
     expect(screen.getByText(source.name)).toBeVisible();
   });
 
-  test('only package creation is needed for an independent copy of ordered quantities', async () => {
-    const items = [
-      { productId: 'prod-2', quantity: 1.75 },
-      { productId: 'prod-1', quantity: 3 },
+  test('adds one searchable product per row, excludes selected links and releases removed ones', async () => {
+    const user = userEvent.setup();
+    renderWithActions(
+      view,
+      viewPackages,
+      addPackage,
+    )(<InternalListingView {...baseProps} products={products} />);
+    await settleCatalogLoad();
+    await user.click(screen.getByRole('tab', { name: 'crm:packages.title' }));
+    await user.click(screen.getByText('crm:packages.create'));
+    const dialog = within(await screen.findByRole('dialog'));
+    const add = dialog.getByText('crm:packages.addProduct');
+    const save = dialog.getByText('common:buttons.save');
+    fireEvent.change(dialog.getByLabelText(/crm:packages.name/), {
+      target: { value: 'Green kit' },
+    });
+    expect(save).toBeDisabled();
+    expect(dialog.queryByText('crm:packages.choose')).toBeNull();
+    await user.click(add);
+    expect(add).toBeDisabled();
+    await user.click(dialog.getByText('crm:packages.choose'));
+    await user.click(await screen.findByRole('option', { name: /Solar Panel/ }));
+    expect(save).toBeDisabled();
+    const code = dialog.getByLabelText(/crm:packages.code/);
+    expect(code).toBeRequired();
+    expect(code).toHaveAttribute('maxlength', '50');
+    const notes = dialog.getByLabelText('common:labels.notes');
+    expect(code.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      notes.compareDocumentPosition(dialog.getByRole('table')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    fireEvent.change(code, { target: { value: 'A B' } });
+    expect(dialog.getByText('common:validation.productCodeInvalid')).toBeVisible();
+    expect(save).toBeDisabled();
+    fireEvent.change(code, { target: { value: 'GREEN-KIT_1' } });
+    expect(save).toBeEnabled();
+    await user.click(add);
+    expect(save).toBeDisabled();
+    await user.click(dialog.getByText('crm:packages.choose'));
+    expect(screen.queryByRole('option', { name: /Solar Panel/ })).toBeNull();
+    await user.click(await screen.findByRole('option', { name: /Wind Turbine/ }));
+    expect(add).toBeDisabled();
+    await user.click(dialog.getByRole('button', { name: 'common:buttons.delete Solar Panel' }));
+    await user.click(add);
+    await user.click(dialog.getByText('crm:packages.choose'));
+    await user.click(await screen.findByRole('option', { name: /Solar Panel/ }));
+    await user.click(save);
+    expect(savePackage).toHaveBeenCalledWith({
+      id: '',
+      name: 'Green kit',
+      packageCode: 'GREEN-KIT_1',
+      items: [{ productId: 'prod-2' }, { productId: 'prod-1' }],
+    });
+  });
+
+  test('the package editor paginates its product table and focuses an appended row on page two', async () => {
+    const user = userEvent.setup();
+    const catalog = Array.from({ length: 7 }, (_, i) =>
+      buildProduct({
+        id: 'part-' + i,
+        productCode: 'KIT-00' + i,
+        name: 'Part ' + i,
+      }),
+    );
+    const items = catalog.slice(0, 5).map(({ id }) => ({ productId: id }));
+    packages = [{ id: 'kit', name: 'Solar kit', items }];
+    renderWithActions(
+      view,
+      viewPackages,
+      'catalog.internal_listing.edit_package',
+    )(<InternalListingView {...baseProps} products={catalog} />);
+    await settleCatalogLoad();
+    await showPackages();
+    await user.click(screen.getByText('Solar kit'));
+    const dialog = within(await screen.findByRole('dialog'));
+    const table = within(dialog.getByRole('table'));
+    expect(
+      table.getByRole('button', { name: 'table.filters common:labels.product' }),
+    ).toBeVisible();
+    expect(
+      table.getByRole('button', { name: 'table.filters crm:internalListing.productCode' }),
+    ).toBeVisible();
+    expect(dialog.queryByRole('searchbox')).toBeNull();
+    const add = dialog.getByText('crm:packages.addProduct');
+    await user.click(add);
+    expect(await dialog.findByText('2 / 2')).toBeVisible();
+    expect(dialog.getByText('crm:packages.choose').closest('button')).toHaveFocus();
+    await user.click(dialog.getByText('crm:packages.choose'));
+    await user.click(await screen.findByRole('option', { name: /Part 5/ }));
+    expect(table.getByText('KIT-005')).toBeVisible();
+    await user.click(dialog.getByText('buttons.previous'));
+    expect(table.getByText('KIT-000')).toBeVisible();
+    expect(table.queryByText('KIT-005')).toBeNull();
+    await user.click(dialog.getByText('buttons.next'));
+    await user.click(dialog.getByRole('button', { name: 'common:buttons.delete Part 5' }));
+    expect(await dialog.findByText('1 / 1')).toBeVisible();
+    expect(table.getByText('KIT-004')).toBeVisible();
+    await waitFor(() => expect(add).toHaveFocus());
+
+    await user.click(
+      table.getByRole('button', { name: 'table.filters crm:internalListing.productCode' }),
+    );
+    const search = await screen.findByRole('searchbox', {
+      name: 'table.search crm:internalListing.productCode',
+    });
+    await user.type(search, '003');
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'KIT-003' }));
+    await user.keyboard('{Escape}');
+    expect(table.getByText('KIT-003')).toBeVisible();
+    expect(table.queryByText('KIT-004')).toBeNull();
+
+    await user.click(add);
+    expect(dialog.getByText('crm:packages.choose').closest('button')).toHaveFocus();
+    await user.click(dialog.getByText('crm:packages.choose'));
+    expect(screen.queryByRole('option', { name: /Part 0/ })).toBeNull();
+    await user.click(await screen.findByRole('option', { name: /Part 6/ }));
+    expect(table.queryByText('KIT-006')).toBeNull();
+    await user.click(dialog.getByRole('button', { name: 'common:buttons.delete Part 3' }));
+    await user.click(dialog.getByText('common:buttons.save'));
+    expect(savePackage).toHaveBeenCalledWith({
+      id: 'kit',
+      name: 'Solar kit',
+      items: [...items.slice(0, 3), items[4], { productId: 'part-6' }],
+    });
+  });
+
+  test('only package creation is needed for an independent copy of ordered product links', async () => {
+    const items = [{ productId: 'prod-2' }, { productId: 'prod-1' }];
+    packages = [
+      { id: 'pkg1', name: 'Solar kit', packageCode: 'PV-01', notes: 'Internal only', items },
     ];
-    packages = [{ id: 'pkg1', name: 'Solar kit', items }];
     const onAddProduct = mock(async () => {});
     renderWithActions(
       view,
@@ -582,12 +713,26 @@ describe('catalog row cloning', () => {
     await settleCatalogLoad();
     expect(screen.queryByLabelText('table.rowActions')).toBeNull();
     await showPackages();
+    expect(screen.getByText('PV-01')).toBeVisible();
     const first = await openClone('Solar kit');
-    fireEvent.change(first.getByDisplayValue('3'), { target: { value: '4' } });
+    fireEvent.change(first.getByLabelText('common:labels.notes'), { target: { value: 'Discard' } });
+    fireEvent.click(first.getByRole('button', { name: 'common:buttons.delete Solar Panel' }));
     fireEvent.click(first.getByText('common:buttons.cancel'));
     expect(savePackage).not.toHaveBeenCalled();
     const dialog = await openClone('Solar kit');
-    fireEvent.change(dialog.getByDisplayValue('3'), { target: { value: '6' } });
+    const notes = dialog.getByLabelText('common:labels.notes');
+    expect(notes).toHaveValue('Internal only');
+    const code = dialog.getByLabelText(/crm:packages.code/);
+    expect(code).toHaveValue('PV-01-COPY');
+    fireEvent.change(code, { target: { value: ' PV-01 ' } });
+    expect(dialog.getByText('common:validation.productCodeUnique')).toBeVisible();
+    expect(dialog.getByText('common:buttons.save')).toBeDisabled();
+    fireEvent.change(code, { target: { value: 'PV-01-COPY' } });
+    fireEvent.change(notes, { target: { value: 'New copy' } });
+    expect(dialog.queryByRole('spinbutton')).toBeNull();
+    expect(dialog.queryByText('crm:packages.quantity')).toBeNull();
+    expect(dialog.getByRole('button', { name: 'common:buttons.delete Solar Panel' })).toBeVisible();
+    fireEvent.click(dialog.getByRole('button', { name: 'common:buttons.delete Wind Turbine' }));
     fireEvent.click(dialog.getByText('common:buttons.save'));
     await screen.findByText('Solar kit (common:buttons.copy)');
     expect(savePackage.mock.calls).toEqual([
@@ -595,13 +740,51 @@ describe('catalog row cloning', () => {
         {
           id: '',
           name: 'Solar kit (common:buttons.copy)',
-          items: [items[0], { productId: 'prod-1', quantity: 6 }],
+          packageCode: 'PV-01-COPY',
+          notes: 'New copy',
+          items: [items[1]],
         },
       ],
     ]);
-    expect(items[1].quantity).toBe(3);
+    expect(items).toEqual([{ productId: 'prod-2' }, { productId: 'prod-1' }]);
+    expect(packages[0].notes).toBe('Internal only');
     expect(screen.getByText('Solar kit')).toBeVisible();
     expect(onAddProduct).not.toHaveBeenCalled();
+  });
+
+  test('editing a legacy package keeps the note on failure and locks it while saving', async () => {
+    const source = {
+      id: 'legacy',
+      name: 'Solar kit',
+      items: [{ productId: 'prod-1' }],
+    };
+    packages = [source];
+    renderWithActions(
+      view,
+      viewPackages,
+      'catalog.internal_listing.edit_package',
+    )(<InternalListingView {...baseProps} products={products} />);
+    await settleCatalogLoad();
+    await showPackages();
+    fireEvent.click(screen.getByText('Solar kit'));
+    const dialog = within(await screen.findByRole('dialog'));
+    const notes = dialog.getByLabelText('common:labels.notes');
+    expect(notes).toHaveValue('');
+    expect(dialog.getByLabelText(/crm:packages.code/)).not.toBeRequired();
+    fireEvent.change(notes, { target: { value: 'Keep my draft' } });
+    let reject!: (reason: Error) => void;
+    savePackage.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, fail) => {
+          reject = fail;
+        }),
+    );
+    fireEvent.click(dialog.getByText('common:buttons.save'));
+    expect(savePackage).toHaveBeenCalledWith({ ...source, notes: 'Keep my draft' });
+    expect(notes).toBeDisabled();
+    await act(async () => reject(new Error('Save failed')));
+    expect(notes).toBeEnabled();
+    expect(notes).toHaveValue('Keep my draft');
   });
 
   test('requires unavailable products to be removed from a package copy', async () => {
@@ -609,11 +792,7 @@ describe('catalog row cloning', () => {
       {
         id: 'pkg1',
         name: 'Solar kit',
-        items: [
-          { productId: 'prod-1', quantity: 2 },
-          { productId: 'missing', quantity: 1 },
-          { productId: 'prod-2', quantity: 1.5 },
-        ],
+        items: [{ productId: 'prod-1' }, { productId: 'missing' }, { productId: 'prod-2' }],
       },
     ];
     renderWithActions(
@@ -634,6 +813,8 @@ describe('catalog row cloning', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'common:buttons.delete missing' }));
     expect(save).toBeDisabled();
     fireEvent.click(dialog.getByRole('button', { name: 'common:buttons.delete Solar Panel' }));
+    expect(save).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/crm:packages.code/), { target: { value: 'NEW' } });
     expect(save).toBeEnabled();
     expect(savePackage).not.toHaveBeenCalled();
     expect(packages[0].items).toHaveLength(3);
@@ -673,7 +854,7 @@ describe('catalog row cloning', () => {
   });
 
   test('edit rights alone never offer cloning in either row menu', async () => {
-    packages = [{ id: 'pkg1', name: 'Solar kit', items: [{ productId: 'prod-1', quantity: 2 }] }];
+    packages = [{ id: 'pkg1', name: 'Solar kit', items: [{ productId: 'prod-1' }] }];
     renderWithActions(
       view,
       viewPackages,

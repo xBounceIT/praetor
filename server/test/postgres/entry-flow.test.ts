@@ -14,6 +14,7 @@ import pool from '../../db/index.ts';
 import {
   products,
   productPackages,
+  productPackageItems,
   quotes,
   customerOffers,
   internalAssets,
@@ -376,7 +377,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     });
 
     test('package grants apply to MCP and HTTP, with document-owned snapshots across the pipeline', async () => {
-      const route = '/api/product-packages';
+      const legacyRoute = '/api/product-packages';
+      const route = '/api/v2/product-packages';
       const ids = [prefix + '-prod1', prefix + '-prod2'];
       const grants = [
         'catalog.internal_listing.view',
@@ -409,18 +411,21 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const quotePath = '/api/sales/client-quotes';
       const offerPath = '/api/sales/client-offers';
       const name = prefix + ' Package';
+      const notes = 'Nota interna 🧰\nVerificare disponibilità';
+      const packageCode = prefix + '_PKG';
       const data = {
         name,
-        items: ids.map((productId, index) => ({ productId, quantity: index + 1.5 })),
+        packageCode,
+        items: ids.map((productId) => ({ productId })),
       };
-      const read = async (token: string) =>
-        (await callTool(token, 'praetor_retrieve', { path: route })).body.result.structuredContent;
+      const read = async (token: string, path = route) =>
+        (await callTool(token, 'praetor_retrieve', { path })).body.result.structuredContent;
       const write = async (token: string) =>
         (
           await callTool<{ status: number; body: { id: string } }>(token, 'praetor_mutate', {
             method: 'POST',
             path: route,
-            body: data,
+            body: { ...data, notes },
           })
         ).body.result;
       const send = async (path: string, payload: object, method: 'POST' | 'PUT' = 'POST') =>
@@ -428,10 +433,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const client = prefix + '-client-pkg';
       const items = data.items.map((row, i) => ({
         ...row,
+        quantity: i + 1.5,
         productName: ids[i],
         unitType: 'unit',
         // Back-solve the two net revenues through fractional quantities, two years and 10% off.
-        unitPrice: (i ? 7100 : 7000) / (row.quantity * 2 * 0.9),
+        unitPrice: (i ? 7100 : 7000) / ((i + 1.5) * 2 * 0.9),
         discount: 10,
         durationMonths: 24,
         durationUnit: 'years',
@@ -483,35 +489,116 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             molPercentage: '5.00',
           })),
         );
+        const legacy = { name: name + ' Legacy', items: [{ productId: ids[0], quantity: 2.5 }] };
+        expect((await read(denied, legacyRoute)).status).toBe(403);
         expect((await read(denied)).status).toBe(403);
         await grant(grants[0]);
         expect((await read(reader)).status).toBe(403);
         await grant(grants[1]);
+        expect((await send(legacyRoute, legacy)).status).toBe(403);
         expect((await send(route, data)).status).toBe(403);
         await grant(grants[2]);
+        // Existing tabs and MCP consumers keep the original contract during migration.
+        const oldCreate = await send(legacyRoute, legacy);
+        expect(oldCreate.status).toBe(201);
+        const legacyId = (oldCreate.body as { id: string }).id;
+        const legacyUrl = legacyRoute + '/' + legacyId;
+        expect(oldCreate.body).toEqual({ id: legacyId, ...legacy });
+        expect((await read(reader, legacyRoute)).body).toContainEqual(oldCreate.body);
+        expect((await send(legacyUrl, legacy, 'PUT')).status).toBe(403);
         expect((await write(reader)).isError).toBe(true);
-        expect((await send(route, { name, items: [data.items[0], data.items[0]] })).status).toBe(
+        expect((await send(route, { ...data, items: [data.items[0], data.items[0]] })).status).toBe(
           400,
         );
-        expect(
-          (await send(route, { name, items: [{ productId: ids[1], quantity: 0.001 }] })).status,
-        ).toBe(400);
+        for (const invalid of [
+          [{ productId: ids[1], quantity: 2 }],
+          [{ productId: ids[1], quantity: 1 }],
+          [{ productId: [ids[1]] }],
+          [{ productId: ids[0] }, { productId: ' ' + ids[0] }],
+          [],
+          Array.from({ length: 501 }, () => ({ productId: ids[1] })),
+        ])
+          expect((await send(route, { ...data, items: invalid })).status).toBe(400);
         expect((await send(route, { ...data, name: 'invalid\u0000' })).status).toBe(400);
+        for (const invalid of [42, ['note'], 'bad\u0000note', '\ud800', 'x'.repeat(2001)]) {
+          expect((await send(route, { ...data, notes: invalid })).status).toBe(400);
+        }
+        for (const invalid of [
+          undefined,
+          null,
+          42,
+          ['code'],
+          '',
+          '  ',
+          'A B',
+          'X/Y',
+          'à',
+          'a'.repeat(51),
+        ]) {
+          expect((await send(route, { ...data, packageCode: invalid })).status).toBe(400);
+        }
         const created = await write(writer);
-        expect(created.structuredContent).toMatchObject({ status: 201, body: data });
+        expect(created.structuredContent).toMatchObject({ status: 201, body: { ...data, notes } });
         const id = created.structuredContent.body.id;
-        expect((await read(reader)).body).toContainEqual({ id, ...data });
-        expect((await send(route, data)).status).toBe(409);
-        expect((await send(route + '/' + id, data, 'PUT')).status).toBe(403);
-        expect(
-          (await request(route + '/' + id, { headers: member, method: 'DELETE' })).status,
-        ).toBe(403);
+        const url = route + '/' + id;
+        expect((await read(reader)).body).toContainEqual({ id, ...data, notes });
+        const duplicateCode = await send(route, {
+          ...data,
+          name: name + ' Copy',
+          packageCode: ' ' + packageCode + ' ',
+        });
+        expect(duplicateCode).toMatchObject({
+          status: 409,
+          body: { error: 'Package code already in use' },
+        });
+        expect(await send(route, { ...data, packageCode: packageCode + '-ALT' })).toMatchObject({
+          status: 409,
+          body: { error: 'Package name already in use' },
+        });
+        expect((await send(url, { ...data, notes: 'Denied' }, 'PUT')).status).toBe(403);
+        expect((await request(url, { headers: member, method: 'DELETE' })).status).toBe(403);
         await grant(...grants.slice(3));
+        const linkOnly = { name: legacy.name, items: [{ productId: ids[0] }] };
+        const linkedUrl = route + '/' + legacyId;
+        expect((await read(reader)).body).toContainEqual({
+          id: legacyId,
+          ...linkOnly,
+          packageCode: null,
+          notes: null,
+        });
+        const withMetadata = { ...linkOnly, packageCode: packageCode + '-OLD', notes };
+        expect((await send(linkedUrl, withMetadata, 'PUT')).status).toBe(200);
+        expect((await read(reader, legacyRoute)).body).toContainEqual(oldCreate.body);
+        const legacyUpdate = { ...legacy, items: [{ productId: ids[0], quantity: 3.75 }] };
+        const oldWrite = await callTool(writer, 'praetor_mutate', {
+          method: 'PUT',
+          path: legacyUrl,
+          body: legacyUpdate,
+        });
+        expect(oldWrite.body.result.structuredContent).toMatchObject({
+          status: 200,
+          body: { ...legacyUpdate, id: legacyId },
+        });
+        expect(
+          (
+            await send(
+              legacyUrl,
+              { ...legacy, items: [{ productId: ids[0], quantity: 2.555 }] },
+              'PUT',
+            )
+          ).status,
+        ).toBe(400);
+        expect((await read(reader)).body).toContainEqual({ ...withMetadata, id: legacyId });
+        expect((await read(reader, legacyRoute)).body).toContainEqual({
+          ...legacyUpdate,
+          id: legacyId,
+        });
+        expect((await request(legacyUrl, { headers: member, method: 'DELETE' })).status).toBe(204);
         await db.update(products).set({ isDisabled: true }).where(eq(products.id, ids[0]));
-        expect((await send(route + '/' + id, { ...data, name: 'changed' }, 'PUT')).status).toBe(
-          400,
-        );
-        expect((await read(reader)).body).toContainEqual({ id, ...data });
+        expect(
+          (await send(url, { ...data, name: 'changed', notes: 'Unavailable' }, 'PUT')).status,
+        ).toBe(400);
+        expect((await read(reader)).body).toContainEqual({ id, ...data, notes });
         await db.update(products).set({ isDisabled: false }).where(eq(products.id, ids[0]));
         expect(
           (
@@ -521,22 +608,114 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             ])
           ).status,
         ).toBe(400);
+        // Shared products are distinct links. Keep legacy data on retained links, even on reorder.
+        const second = {
+          name: name + ' Copy',
+          packageCode: packageCode.toLowerCase(),
+          items: [data.items[0]],
+        };
+        const copy = await send(route, second);
+        expect(copy.status).toBe(201);
+        expect((await read(reader)).body).toContainEqual({
+          ...second,
+          id: (copy.body as { id: string }).id,
+          notes: null,
+        });
+        expect(
+          (await send(url, { ...data, packageCode: second.packageCode, notes: 'Conflict' }, 'PUT'))
+            .status,
+        ).toBe(409);
+        expect((await send(url, { ...data, packageCode: null }, 'PUT')).status).toBe(400);
+        expect((await read(reader)).body).toContainEqual({ id, ...data, notes });
+        const links = () =>
+          db.select().from(productPackageItems).where(eq(productPackageItems.productId, ids[0]));
+        expect((await links()).map((link) => Number(link.quantity))).toEqual([1, 1]);
+        await db
+          .update(productPackageItems)
+          .set({ quantity: '2.50' })
+          .where(
+            and(eq(productPackageItems.packageId, id), eq(productPackageItems.productId, ids[0])),
+          );
+        const withQuantity = { name, items: [{ productId: ids[0], quantity: 3 }] };
+        expect((await send(url, withQuantity, 'PUT')).status).toBe(400);
+        expect(
+          (
+            await callTool(writer, 'praetor_mutate', {
+              method: 'PUT',
+              path: url,
+              body: withQuantity,
+            })
+          ).body.result.structuredContent.status,
+        ).toBe(400);
+        const reordered = { name, items: [...data.items].reverse() };
+        expect((await send(url, reordered, 'PUT')).body).toEqual({
+          id,
+          ...reordered,
+          packageCode,
+          notes,
+        });
+        expect(await links()).toContainEqual({
+          packageId: id,
+          productId: ids[0],
+          quantity: '2.50',
+          position: 1,
+        });
+        // Omitting notes must preserve the catalog value.
+        expect((await send(url, data, 'PUT')).body).toEqual({ id, ...data, notes });
+        for (const value of ['   ', '  Edited  ', null, 'à'.repeat(2000)]) {
+          const result = await send(url, { ...data, notes: value }, 'PUT');
+          const expected = { id, ...data, notes: value?.trim() || null };
+          expect(result.body).toEqual(expected);
+          expect((await read(reader)).body).toContainEqual(expected);
+        }
+        const newCode = packageCode.padEnd(50, 'X');
+        const update = await callTool(writer, 'praetor_mutate', {
+          method: 'PUT',
+          path: url,
+          body: { ...data, packageCode: ' ' + newCode + ' ', notes },
+        });
+        expect(update.body.result.structuredContent).toMatchObject({
+          status: 200,
+          body: { packageCode: newCode, notes },
+        });
+        expect((await read(reader)).body).toContainEqual({
+          ...data,
+          id,
+          packageCode: newCode,
+          notes,
+        });
+        const events = await db.select().from(auditLogs).where(eq(auditLogs.entityId, id));
+        expect(events.map((event) => event.action)).toEqual(
+          expect.arrayContaining(['product_package.created', 'product_package.updated']),
+        );
+        expect(
+          events.find((e) => e.action === 'product_package.created')?.details?.secondaryLabel,
+        ).toBe(packageCode);
+        expect(
+          events.some(
+            (e) => e.action === 'product_package.updated' && e.details?.secondaryLabel === newCode,
+          ),
+        ).toBe(true);
+        expect(JSON.stringify(events)).not.toContain('Nota interna');
         const createdQuote = await createQuote(items);
         expect(createdQuote.status, JSON.stringify(createdQuote.body)).toBe(201);
         const quote = createdQuote.body as Lines & { candidates: { id: string }[] };
         assertLines(quote, true);
         expect(
-          (
-            await send(
-              route + '/' + id,
-              { name: 'Renamed ' + prefix, items: [data.items[1]] },
-              'PUT',
-            )
-          ).status,
+          (await send(url, { name: 'Renamed ' + prefix, items: [data.items[1]] }, 'PUT')).status,
         ).toBe(200);
-        expect(
-          (await request(route + '/' + id, { headers: member, method: 'DELETE' })).status,
-        ).toBe(204);
+        expect(await links()).toHaveLength(1);
+        expect((await request(url, { headers: member, method: 'DELETE' })).status).toBe(204);
+        const [deletion] = await db
+          .select()
+          .from(auditLogs)
+          .where(and(eq(auditLogs.entityId, id), eq(auditLogs.action, 'product_package.deleted')));
+        expect(deletion?.details?.secondaryLabel).toBe(newCode);
+        expect((await read(reader)).body).toContainEqual({
+          ...second,
+          id: (copy.body as { id: string }).id,
+          notes: null,
+        });
         const path = quotePath + '/' + quote.id;
         await rejectLostGroups(path, {
           clientId: client,
@@ -670,7 +849,14 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         await db.delete(clients).where(eq(clients.id, client));
         await db
           .delete(productPackages)
-          .where(inArray(productPackages.name, [name, 'Renamed ' + prefix]));
+          .where(
+            inArray(productPackages.name, [
+              name,
+              name + ' Copy',
+              name + ' Legacy',
+              'Renamed ' + prefix,
+            ]),
+          );
         await db.delete(products).where(inArray(products.id, ids));
         await db
           .delete(rolePermissions)

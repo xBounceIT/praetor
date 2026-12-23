@@ -1,5 +1,3 @@
-import type { Product } from '@/types';
-
 function nextCopyValue(
   source: string,
   existing: Set<string>,
@@ -23,8 +21,8 @@ export function copyName(name: string, rows: { name: string }[], limit: number, 
   return nextCopyValue(name, names, limit, (n) => (n === 1 ? ` (${label})` : ` (${label} ${n})`));
 }
 
-export function copyProductCode(code: string, products: Product[]) {
+export function copyCatalogCode(code: string, existing: (string | null | undefined)[]) {
   if (!/^[a-zA-Z0-9_-]+$/.test(code)) return '';
-  const codes = new Set(products.map((row) => row.productCode.toLowerCase()));
+  const codes = new Set(existing.map((value) => value?.toLowerCase() ?? ''));
   return nextCopyValue(code, codes, 50, (n) => (n === 1 ? '-COPY' : `-COPY-${n}`));
 }

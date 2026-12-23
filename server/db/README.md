@@ -5,6 +5,36 @@ The same path supports installations that already applied asset type scoping and
 classifications. Keep a verified backup of the database, uploads and secrets together.
 Never clear the ledger. An unrelated migration history is rejected.
 
+## Package links, internal notes and codes (0010–0011)
+
+Verify a restorable backup of the database, uploads and secrets with the previous image.
+Drain writers and long transactions before starting the new backend. Startup adds nullable
+`notes` (0010) and `package_code` (0011) to `product_packages` under the migration lock.
+0011 builds a case-sensitive unique index on the code while holding the table lock.
+Allow time for an index scan of this catalog before reopening traffic. No backfill or
+reseeding is needed. Existing packages can share NULL codes. Existing notes, grants, package
+items and document snapshots stay unchanged. A failed migration or readiness probe prevents
+listening. Correct the cause and restart the same image.
+
+The existing composite primary key allows sharing a product across packages. Keep the
+legacy quantity column to preserve stored values. Retained links keep those values through
+edits and reordering in the new editor. New v2 links store 1 to satisfy the original constraint.
+V2 catalog reads and new document insertions ignore the column. Existing document lines and snapshots
+continue to use their own quantities, durations and prices.
+
+Check `db:ready`, health and the package list before serving traffic. Deploy the matching
+UI and refresh existing tabs to use the new editor. During the transition release,
+`/api/product-packages` still accepts and returns the original items with quantities.
+Legacy updates preserve the stored code and notes. Move REST and MCP callers to
+`/api/v2/product-packages` before retiring the original endpoint in a later release.
+V2 expects a unique `packageCode` on POST and only `productId` per item. Invalid or missing
+codes on v2 POST and quantity-bearing v2 items return HTTP 400. Omit the code on PUT
+to keep the stored value, even for legacy entries without a code. A duplicate returns 409.
+Verify code and note persistence and compare a saved document’s totals before and after upgrade.
+The previous backend rejects the newer ledger on startup.
+Before writes resume, restore the verified matching backup and image together if necessary.
+After writes resume, roll forward to preserve edits.
+
 ## Customer unit price precision (0009)
 
 Take and verify a matching backup before deployment. Drain writers and long transactions
@@ -151,10 +181,14 @@ with a corrective migration to protect new documents and grants.
 
 ### API and MCP
 
-Use `praetor_retrieve` for `GET /api/product-packages` and `praetor_mutate` with a full token for
-POST, PUT or DELETE. Each operation uses the same REST action guards. The catalog body contains
-`name` and ordered `items` of `productId` and positive `quantity` (two decimals, up to 500 distinct
-products). Fetch authorized product prices through the existing products API. Expand to ordinary
+Use `praetor_retrieve` for `GET /api/v2/product-packages` and `praetor_mutate` with a full token for
+POST, PUT or DELETE. Each operation uses the same REST action guards. The v2 catalog body contains
+`name`, a unique `packageCode` on creation and ordered `items`, each with only a `productId` (1 to 500 distinct products).
+Set the initial quantity to 1 per product when adding the package to a new document. Adjust
+quantities and durations on the commercial lines. The optional `notes` field holds up to 2,000 characters for internal use. On PUT, omit
+it to retain the previous value or send `null` or blank text to clear it. Exclude catalog notes
+from `packageGroup`, document lines and previews.
+Fetch authorized product prices through the existing products API. Expand to ordinary
 commercial lines with the same `packageGroup` on each member. Supply a fresh UUID `instanceId`,
 the copied `name` and `collapsed: false` for each insertion. To show a single line set `collapsed`
 to true on every member of that instance. Retain the complete item array when updating documents.
