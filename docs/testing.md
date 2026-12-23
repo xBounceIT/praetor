@@ -36,7 +36,9 @@ Starlight completes its search index.
 CI uses PostgreSQL 16 for compatibility, the same Bun version as the offline job, and a
 fresh service database. For local runs, start a **new disposable database**, never point
 these tests at an application instance or a clone with customer data. The tests require
-a loopback host and a database name ending in `_test`.
+a loopback host and a database name ending in `_test`. The startup upgrade tests also
+require `CREATEDB` on this disposable local instance. They create and remove isolated
+test databases with random names. The application does not require this privilege.
 
 ```sh
 export DB_HOST=127.0.0.1 DB_PORT=5432 DB_NAME=praetor_test DB_USER=praetor
