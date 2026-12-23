@@ -711,6 +711,160 @@ describe('GET /api/users/responsible-options', () => {
 // =========================================================================
 
 describe('POST /api/users', () => {
+  test('SSO provisioning requires both authentication update and a browser session', async () => {
+    const payload = {
+      name: 'Casey Example',
+      email: 'casey@example.test',
+      username: 'casey',
+      role: 'user',
+      authProviderId: 'keycloak',
+    };
+    for (const headers of [adminAuth(), patHeader()]) {
+      const response = await testApp.inject({
+        method: 'POST',
+        url: '/api/users',
+        headers,
+        payload,
+      });
+      expect(response.statusCode).toBe(403);
+      expect(response.json().error).toContain('bind an SSO identity');
+      getRolePermissionsMock.mockResolvedValue([
+        ...ALL_USER_PERMS,
+        'administration.authentication.update',
+      ]);
+    }
+    expect(insertUserMock).not.toHaveBeenCalled();
+  });
+
+  const assignedRolesPayload = {
+    name: 'Casey Example',
+    username: 'casey',
+    email: 'casey@example.test',
+    password: 'sample-test-value',
+    roleIds: ['manager', 'top_manager'],
+    primaryRoleId: 'manager',
+  };
+
+  test('creates the full role set and syncs a secondary top manager in the create transaction', async () => {
+    rolesFindExistingIdsMock.mockResolvedValue(new Set(assignedRolesPayload.roleIds));
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/users',
+      headers: adminAuth(),
+      payload: assignedRolesPayload,
+    });
+    expect(res.statusCode).toBe(201);
+    const user = res.json();
+    expect(user).toMatchObject({ role: 'manager', hasTopManagerRole: true, isAdminOnly: false });
+    expect(insertUserMock).toHaveBeenCalledWith(
+      expect.objectContaining({ role: 'manager', id: user.id }),
+      TX_SENTINEL,
+    );
+    expect(replaceUserRolesAndSetPrimaryMock).toHaveBeenCalledWith(
+      user.id,
+      assignedRolesPayload.roleIds,
+      'manager',
+      TX_SENTINEL,
+    );
+    expect(syncTopManagerAssignmentsForUserMock).toHaveBeenCalledWith(user.id, TX_SENTINEL);
+    expect(logAuditMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'user.created',
+        details: expect.objectContaining({ toValue: 'manager', counts: { roles: 2 } }),
+      }),
+    );
+  });
+
+  test('rejects invalid role sets, conflicting legacy fields and roles on employees before insertion', async () => {
+    rolesFindExistingIdsMock.mockResolvedValue(new Set(assignedRolesPayload.roleIds));
+    for (const fields of [
+      { primaryRoleId: 'admin' },
+      { primaryRoleId: undefined },
+      { roleIds: undefined },
+      { roleIds: [] },
+      { roleIds: ['manager', 'manager '] },
+      { roleIds: ['manager', 'unknown'] },
+      { roleIds: ['manager', ' '] },
+      { role: 'admin' },
+      { employeeType: 'internal' },
+    ]) {
+      const res = await testApp.inject({
+        method: 'POST',
+        url: '/api/users',
+        headers: adminAuth(),
+        payload: { ...assignedRolesPayload, ...fields },
+      });
+      expect(res.statusCode).toBe(400);
+    }
+    expect(insertUserMock).not.toHaveBeenCalled();
+  });
+
+  test('role sets require an interactive session and permission to update unassigned users', async () => {
+    for (const missing of [
+      'administration.user_management.update',
+      'administration.user_management_all.view',
+      '',
+    ]) {
+      getRolePermissionsMock.mockResolvedValue(ALL_USER_PERMS.filter((p) => p !== missing));
+      const res = await testApp.inject({
+        method: 'POST',
+        url: '/api/users',
+        headers: missing ? adminAuth() : patHeader(),
+        payload: assignedRolesPayload,
+      });
+      expect(res.statusCode).toBe(403);
+    }
+    expect(insertUserMock).not.toHaveBeenCalled();
+  });
+
+  test('legacy role cannot grant elevated access without the role assignment permissions', async () => {
+    rolesFindByIdMock.mockResolvedValue({
+      id: 'admin',
+      name: 'Admin',
+      isAdmin: true,
+      isSystem: true,
+    });
+    for (const missing of [
+      'administration.user_management.update',
+      'administration.user_management_all.view',
+      '',
+    ]) {
+      getRolePermissionsMock.mockResolvedValue(ALL_USER_PERMS.filter((p) => p !== missing));
+      const res = await testApp.inject({
+        method: 'POST',
+        url: '/api/users',
+        headers: missing ? adminAuth() : patHeader(),
+        payload: {
+          ...assignedRolesPayload,
+          roleIds: undefined,
+          primaryRoleId: undefined,
+          role: 'admin',
+        },
+      });
+      expect(res.statusCode).toBe(403);
+    }
+    expect(insertUserMock).not.toHaveBeenCalled();
+  });
+
+  for (const malformed of [
+    { roleIds: 'manager' },
+    { primaryRoleId: ['manager'] },
+    { username: 'a'.repeat(101) },
+    { name: 'a'.repeat(256) },
+  ]) {
+    test(`rejects malformed ${Object.keys(malformed)[0]} before insertion`, async () => {
+      rolesFindExistingIdsMock.mockResolvedValue(new Set(assignedRolesPayload.roleIds));
+      const res = await testApp.inject({
+        method: 'POST',
+        url: '/api/users',
+        headers: adminAuth(),
+        payload: { ...assignedRolesPayload, ...malformed },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(insertUserMock).not.toHaveBeenCalled();
+    });
+  }
+
   test('201 creates app_user with a short password', async () => {
     rolesFindByIdMock.mockResolvedValue({
       id: 'user',

@@ -620,7 +620,18 @@ export type TimeEntryDraft = Omit<
   notes: string;
 };
 
+export interface UserRoleAssignment {
+  roleIds: string[];
+  primaryRoleId: string;
+}
+
+export interface SsoUserIdentity {
+  authProviderId: string;
+  authSubject?: string;
+}
+
 export interface PublicSsoProvider {
+  bindOnFirstLogin?: boolean;
   autoRedirect?: boolean;
   id: string;
   name: string;

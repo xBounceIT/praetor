@@ -5,6 +5,7 @@ import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { admin } from 'better-auth/plugins/admin';
 import { type DbExecutor, db } from '../db/drizzle.ts';
 import * as schema from '../db/schema/betterAuth.ts';
+import { users } from '../db/schema/users.ts';
 import * as authRepo from '../repositories/authRepo.ts';
 import * as usersRepo from '../repositories/usersRepo.ts';
 import { logAudit } from '../utils/audit.ts';
@@ -18,6 +19,7 @@ import {
   MIN_PASSWORD_LENGTH,
   readAuthConfig,
 } from './config.ts';
+import { bindPendingOidcUser, isPendingOidcSubject } from './oidcBinding.ts';
 
 const authSchema = {
   user: schema.authUser,
@@ -26,6 +28,7 @@ const authSchema = {
   verification: schema.authVerification,
   rateLimit: schema.authRateLimit,
   ssoProvider: schema.authSsoProvider,
+  praetorUser: users,
 };
 
 export const authConfiguration = () => (config ??= readAuthConfig());
@@ -33,11 +36,12 @@ let config: ReturnType<typeof readAuthConfig> | undefined;
 
 export const publicSsoProviders = () => {
   const { providers, autoRedirectProviderId } = authConfiguration();
-  return providers.map(({ id, name, protocol }) => ({
-    id,
-    name,
-    protocol,
-    ...(id === autoRedirectProviderId && { autoRedirect: true }),
+  return providers.map((provider) => ({
+    id: provider.id,
+    name: provider.name,
+    protocol: provider.protocol,
+    ...(provider.protocol === 'oidc' && provider.bindOnFirstLogin && { bindOnFirstLogin: true }),
+    ...(provider.id === autoRedirectProviderId && { autoRedirect: true }),
   }));
 };
 
@@ -132,6 +136,26 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
     logger: { disabled: true },
     plugins: [
       admin(),
+      {
+        id: 'praetor-oidc-binding',
+        // Map the existing application table so the resolver can pin a subject in its transaction.
+        schema: {
+          praetorUser: {
+            fields: {
+              name: { type: 'string' },
+              role: { type: 'string' },
+              avatarInitials: { type: 'string' },
+              username: { type: 'string' },
+              employeeType: { type: 'string' },
+              isDisabled: { type: 'boolean' },
+              authMethod: { type: 'string' },
+              authProviderId: { type: 'string', required: false },
+              authIssuer: { type: 'string', required: false },
+              authSubject: { type: 'string', required: false },
+            },
+          },
+        },
+      },
       sso({
         providersLimit: 0,
         defaultSSO,
@@ -142,22 +166,32 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
           enableInResponseToValidation: true,
           requireTimestamps: true,
         },
-        resolveUser: async ({ protocol, providerId, accountKey, providerReference }) => {
+        resolveUser: async (input, { database }) => {
+          const { protocol, providerId, accountKey, providerReference } = input;
           const provider = providers.find((item) => item.id === providerId);
           if (
             providerReference.source.type !== 'configured' ||
             provider?.protocol !== protocol ||
-            provider.issuer !== accountKey.issuer
+            provider.issuer !== accountKey.issuer ||
+            (protocol === 'oidc' && isPendingOidcSubject(accountKey.accountId))
           )
             return { action: 'reject', code: 'identity_not_authorized' };
 
-          const user = await authRepo.findSsoUser(
+          let user: { id: string } | null = await authRepo.findSsoUser(
             protocol,
             providerId,
             accountKey.issuer,
             accountKey.accountId,
             exec,
           );
+          if (
+            !user &&
+            input.protocol === 'oidc' &&
+            provider.protocol === 'oidc' &&
+            provider.bindOnFirstLogin
+          ) {
+            user = await bindPendingOidcUser(input, database);
+          }
           return user
             ? { action: 'link', userId: user.id, profile: 'preserve' }
             : { action: 'reject', code: 'identity_not_authorized' };

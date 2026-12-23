@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../app.ts';
-import { authConfiguration, provisionAuthUser } from '../../auth/betterAuth.ts';
+import { authConfiguration, getAuth, provisionAuthUser } from '../../auth/betterAuth.ts';
+import { bindPendingOidcUser, pendingOidcSubject } from '../../auth/oidcBinding.ts';
 import { ensureBootstrapAdmin } from '../../db/bootstrapAdmin.ts';
 import { db, withDbTransaction } from '../../db/drizzle.ts';
 import pool from '../../db/index.ts';
@@ -70,6 +71,7 @@ const fixtureProvider = {
   ...privateProviderDefaults,
   id: 'auth-fixture',
   name: 'Local fixture',
+  bindOnFirstLogin: true,
   trustPrivateEndpoints: true,
 };
 const privateProvidersWithoutTrust = [
@@ -2048,11 +2050,183 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     expect(response.cookies).toEqual([]);
   });
 
+  test('creates a local account and its custom roles together, with a selectable default', async () => {
+    const admin = await signIn('u1');
+    const username = `${prefix}-local`;
+    const email = loginEmail(username);
+    const payload = {
+      name: 'Local Roles',
+      username,
+      password,
+      email,
+      roleIds: [memberRole, reviewerRole],
+      primaryRoleId: reviewerRole,
+    };
+    const post = (overrides: object) =>
+      request<{ id: string }>('/api/users', {
+        method: 'POST',
+        headers: admin,
+        payload: { ...payload, ...overrides },
+      });
+    expect((await post({ primaryRoleId: 'admin' })).status).toBe(400);
+    expect((await post({ email: loginEmail(ownerId) })).status).toBe(400);
+    expect(await db.select().from(users).where(eq(users.username, username))).toHaveLength(0);
+    const created = await post({});
+    expect(created.status).toBe(201);
+    const { id } = created.body;
+    try {
+      const rolesPath = `/api/users/${id}/roles`;
+      const read = () =>
+        request<{ roleIds: string[]; primaryRoleId: string }>(rolesPath, { headers: admin });
+      const saved = await read();
+      expect(saved.body.roleIds.sort()).toEqual(payload.roleIds);
+      expect(saved.body.primaryRoleId).toBe(reviewerRole);
+      const session = await signIn(username);
+      expect((await request('/api/auth/me', { headers: session })).body).toMatchObject({
+        id,
+        role: reviewerRole,
+      });
+      const change = (roleId: string) =>
+        request('/api/auth/switch-role', { method: 'POST', headers: session, payload: { roleId } });
+      expect((await change('admin')).status).toBe(403);
+      expect((await change(memberRole)).status).toBe(200);
+      expect((await read()).body.primaryRoleId).toBe(reviewerRole);
+      const update = (primaryRoleId: string) =>
+        request(rolesPath, {
+          method: 'PUT',
+          headers: admin,
+          payload: { roleIds: payload.roleIds, primaryRoleId },
+        });
+      expect((await update('admin')).status).toBe(400);
+      expect((await read()).body.primaryRoleId).toBe(reviewerRole);
+      expect((await update(memberRole)).status).toBe(200);
+      expect((await read()).body.primaryRoleId).toBe(memberRole);
+    } finally {
+      await db.delete(users).where(eq(users.id, id));
+      await request('/api/auth/sign-out', { method: 'POST', headers: admin });
+    }
+  });
+
+  test('reserves only explicit OIDC accounts and atomically pins one verified subject', async () => {
+    const admin = await signIn('u1');
+    const username = `${prefix}-pending`;
+    const email = loginEmail(username);
+    const payload = {
+      name: 'Pending Account',
+      username,
+      email,
+      roleIds: [reviewerRole, memberRole],
+      primaryRoleId: memberRole,
+      authProviderId: fixtureProvider.id,
+    };
+    for (const invalid of [
+      { password },
+      { authSubject: '' },
+      { authSubject: pendingOidcSubject('u1') },
+      { primaryRoleId: 'admin' },
+      { authProviderId: privateProvidersWithoutTrust[0].id },
+      { username: email.toUpperCase() },
+    ]) {
+      const rejected = await request('/api/users', {
+        method: 'POST',
+        headers: admin,
+        payload: { ...payload, ...invalid },
+      });
+      expect(rejected.status).toBe(400);
+    }
+    const created = await request<{ id: string }>('/api/users', {
+      method: 'POST',
+      headers: admin,
+      payload,
+    });
+    expect(created.status).toBe(201);
+    const { id } = created.body;
+    try {
+      expect(created.body).toMatchObject({ authMethod: 'oidc', role: memberRole });
+      expect(created.body).not.toHaveProperty('authSubject');
+      expect(await db.select().from(authAccount).where(eq(authAccount.userId, id))).toHaveLength(0);
+      const local = await request('/api/auth/sign-in/email', {
+        method: 'POST',
+        payload: { email, password },
+      });
+      expect(local.status).toBe(401);
+
+      const { adapter } = await getAuth().$context;
+      const identity = (
+        claims: Record<string, unknown> = {},
+        providerId = fixtureProvider.id,
+        issuer = fixtureProvider.issuer,
+        sub = randomUUID(),
+      ) => ({
+        providerId,
+        accountKey: { issuer, accountId: sub },
+        verifiedIdTokenClaims: {
+          iss: issuer,
+          sub,
+          email: email.toUpperCase(),
+          email_verified: true,
+          preferred_username: username,
+          ...claims,
+        },
+      });
+      const bind = (...args: Parameters<typeof identity>) =>
+        adapter.transaction((database) => bindPendingOidcUser(identity(...args), database));
+      for (const invalid of [
+        { email_verified: false },
+        { email_verified: 'true' },
+        { email: loginEmail(ownerId) },
+        { preferred_username: 'someone-else' },
+        { preferred_username: undefined },
+        { iss: 'wrong' },
+        { sub: 'wrong' },
+      ])
+        expect(await bind(invalid)).toBeNull();
+      expect(await bind({}, 'other')).toBeNull();
+      expect(await bind({}, fixtureProvider.id, 'https://other.example.test')).toBeNull();
+      expect(await bind({ email: loginEmail(ownerId), preferred_username: ownerId })).toBeNull();
+      await db.update(users).set({ isDisabled: true }).where(eq(users.id, id));
+      expect(await bind()).toBeNull();
+      await db.update(users).set({ isDisabled: false }).where(eq(users.id, id));
+      await expect(
+        adapter.transaction(async (database) => {
+          expect(await bindPendingOidcUser(identity(), database)).toEqual({ id });
+          throw new Error('Simulated account link failure');
+        }),
+      ).rejects.toThrow('Simulated account link failure');
+      const [pending] = await db.select().from(users).where(eq(users.id, id));
+      expect(pending.authSubject).toBe(pendingOidcSubject(id));
+      const subjects = [randomUUID(), randomUUID()];
+      const results = await Promise.all(
+        subjects.map((subject) => bind({}, fixtureProvider.id, fixtureProvider.issuer, subject)),
+      );
+      expect(results.filter(Boolean)).toEqual([{ id }]);
+      expect(await bind()).toBeNull();
+      const [stored] = await db.select().from(users).where(eq(users.id, id));
+      const assigned = await db.select().from(userRoles).where(eq(userRoles.userId, id));
+      expect(assigned.map((row) => row.roleId).sort()).toEqual([memberRole, reviewerRole]);
+      expect(stored).toMatchObject({
+        authSubject: subjects[results.findIndex(Boolean)],
+        authIssuer: fixtureProvider.issuer,
+        authProviderId: fixtureProvider.id,
+        role: memberRole,
+      });
+    } finally {
+      await db.delete(users).where(eq(users.id, id));
+      await request('/api/auth/sign-out', { method: 'POST', headers: admin });
+    }
+  });
+
   test('publishes only configured provider labels and protects administration and sign-out', async () => {
     const providers = await request('/api/auth/providers');
     expect(providers.headers.get('cache-control')).toBe('no-store');
     expect(providers.body).toEqual([
-      { id: fixtureProvider.id, name: fixtureProvider.name, protocol: 'oidc', autoRedirect: true },
+      {
+        id: fixtureProvider.id,
+        name: fixtureProvider.name,
+        protocol: 'oidc',
+        bindOnFirstLogin: true,
+        autoRedirect: true,
+      },
       ...privateProvidersWithoutTrust.map(({ id, name, protocol }) => ({ id, name, protocol })),
     ]);
     const payload = {

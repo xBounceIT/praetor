@@ -1,6 +1,13 @@
 import type React from 'react';
 import api from '../../services/api';
-import type { Role, User, WorkUnit, WorkUnitMutationPayload } from '../../types';
+import type {
+  Role,
+  SsoUserIdentity,
+  UserRoleAssignment,
+  User,
+  WorkUnit,
+  WorkUnitMutationPayload,
+} from '../../types';
 import { getErrorMessage } from '../../utils/errors';
 import { TOP_MANAGER_ROLE_ID } from '../../utils/permissions';
 import { toastError } from '../../utils/toast';
@@ -23,9 +30,9 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
     name: string,
     username: string,
     password: string | undefined,
-    role: string,
+    role: string | UserRoleAssignment,
     email: string,
-    identity?: { authProviderId: string; authSubject: string },
+    identity?: SsoUserIdentity,
   ) => {
     try {
       const user = await api.users.create(name, username, password, role, email, identity);

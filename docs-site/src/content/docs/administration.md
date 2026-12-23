@@ -63,9 +63,21 @@ L’ID deve corrispondere esattamente. Se è vuoto, sconosciuto o contiene un UR
 
 Apri `/#/login` per scegliere un provider o usare un account amministrativo locale esistente. Dopo la disconnessione, un annullamento o un errore, Praetor offre l’accesso manuale senza riprovare automaticamente. Le sessioni attive restano valide. Durante l’accesso Praetor conserva nella stessa scheda la vista richiesta e l’eventuale `filterId`. Se il browser blocca il salvataggio dei dati nella scheda, usa l’accesso manuale. Restano validi i vincoli sulle identità associate e i permessi delle singole viste.
 
-Quando crei un utente SSO, seleziona il provider e inserisci l'identificativo dell'IdP (OIDC `sub` o SAML NameID). L'operazione richiede i permessi di creazione utente e modifica dell'autenticazione. L'indirizzo email identifica l'account Praetor. I ruoli si assegnano in Praetor. Una directory aziendale può integrarsi tramite l'IdP configurato.
-
 L'eventuale autenticazione a più fattori per l'accesso SSO è gestita dal provider di identità.
+
+#### Aggiungere un utente
+
+In **Amministrazione → Gestione Utenti → Aggiungi Utente**, nel menu **Metodo di autenticazione** scegli **Locale** per impostare una password o **Single sign-on** per usare l’identità aziendale. Per SSO servono una sessione interattiva e i permessi `administration.user_management.create` e `administration.authentication.update`. Se sono configurati più provider, seleziona quello dell’utente.
+
+Per entrambi i metodi spunta uno o più **Ruoli assegnati** e scegli il **Ruolo principale** tra quelli selezionati. Il principale è predefinito a ogni nuovo accesso. Per rimuoverlo scegli prima un altro ruolo principale. Utente e ruoli vengono salvati insieme.
+
+Per assegnare più ruoli in creazione servono la sessione browser, la visibilità del catalogo ruoli e i permessi `administration.user_management.create`, `administration.user_management.update` e `administration.user_management_all.view`. Un nuovo utente non appartiene ancora a un Competence Center condiviso. Con il solo permesso di creazione o un token API personale puoi assegnare unicamente il ruolo base `user`. Gli altri ruoli richiedono gli stessi permessi anche se assegnati singolarmente.
+
+Con un provider OIDC abilitato al collegamento al primo accesso, inserisci nome, cognome, email di accesso verificata, nome utente esatto del provider e ruoli. Seleziona **Aggiungi**. L’utente deve accedere tramite quel provider. Praetor non crea una password locale e conserva i ruoli scelti dall’amministratore.
+
+**Configurazione per Keycloak.** Usa un realm gestito dall’organizzazione in cui gli utenti non possano scegliere, modificare o riutilizzare il nome utente di un’altra persona. Disabilita la registrazione libera e la modifica del nome utente. Verifica l’indirizzo email prima di creare l’account e usa un nome utente distinto dall’email. Il client OIDC deve includere nel token ID firmato `preferred_username`, `email`, `email_verified` (booleano vero) e il normale `sub` stabile. Verifica i mapper degli scope `profile` ed `email`. Aggiungi `"bindOnFirstLogin": true` all’oggetto del provider in `BETTER_AUTH_SSO_PROVIDERS` sul server e riavvia Praetor. Non occorrono permessi amministrativi Keycloak.
+
+Al primo accesso Praetor controlla il provider, l’issuer, il nome utente (incluse le maiuscole) e l’email verificata. Se corrispondono a un account SSO predisposto e attivo, Praetor registra il `sub` per gli accessi successivi. In caso di rifiuto verifica i dati e i claim nel token ID. La sola email non consente mai il collegamento. Se non puoi garantire questi requisiti, lascia disattivata l’opzione e indica il `sub` durante la creazione. SAML continua a richiedere il NameID firmato.
 
 ### Sessioni nel browser
 
