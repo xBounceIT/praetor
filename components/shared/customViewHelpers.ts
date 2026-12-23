@@ -1,3 +1,5 @@
+import { createBrowserUuid } from '../../utils/browserUuid';
+
 export type SortState = { colId: string; px: 'asc' | 'desc'; legacyColId?: string } | null;
 export type FilterState = Record<string, string[]>;
 
@@ -47,27 +49,13 @@ export const decodeLegacyFilterValue = (
 // payload from being JSON-parsed and persisted to localStorage.
 export const IMPORT_PAYLOAD_MAX_BYTES = 100_000;
 
-// `crypto.randomUUID()` is gated to secure contexts (HTTPS / localhost), so it
-// throws on plain-HTTP LAN IPs. Fall back to `getRandomValues` (available in
-// non-secure contexts) and finally to `Math.random()`. Used only as a local
-// table-state key, no security guarantees needed beyond uniqueness.
 export const generateViewId = (): string => {
-  if (typeof crypto !== 'undefined') {
-    if (typeof crypto.randomUUID === 'function') {
-      try {
-        return crypto.randomUUID();
-      } catch {}
-    }
-    if (typeof crypto.getRandomValues === 'function') {
-      const bytes = new Uint8Array(16);
-      crypto.getRandomValues(bytes);
-      bytes[6] = (bytes[6] & 0x0f) | 0x40;
-      bytes[8] = (bytes[8] & 0x3f) | 0x80;
-      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-    }
+  try {
+    return createBrowserUuid();
+  } catch {
+    // Only local table state can use a non-UUID key without Web Crypto.
+    return `view-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   }
-  return `view-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 };
 
 export const isValidImportedView = (

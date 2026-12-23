@@ -141,3 +141,20 @@ test('only the last removed member of a known instance acknowledges group remova
     removedPackageGroupIds: [a[0].packageGroup.instanceId],
   });
 });
+
+test('insertion and duplication keep UUIDs on browsers without randomUUID', () => {
+  const original = Object.getOwnPropertyDescriptor(crypto, 'randomUUID');
+  Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+  try {
+    const lines = expanded();
+    const copy = duplicatePackageGroups(lines);
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    expect(lines[0].packageGroup.instanceId).toMatch(uuid);
+    expect(copy[0].packageGroup.instanceId).toMatch(uuid);
+    expect(copy[0].packageGroup.instanceId).not.toBe(lines[0].packageGroup.instanceId);
+    expect(copy[1].packageGroup.instanceId).toBe(copy[0].packageGroup.instanceId);
+  } finally {
+    if (original) Object.defineProperty(crypto, 'randomUUID', original);
+    else Reflect.deleteProperty(crypto, 'randomUUID');
+  }
+});

@@ -1,5 +1,6 @@
 import type { PackageGroup } from '@/server/utils/packageGroup';
 import type { Product, ProductPackage } from '@/types';
+import { createBrowserUuid } from './browserUuid';
 import { createTemporaryLineItemId } from './lineItemIndex';
 import {
   calcProductSalePriceForItem,
@@ -21,7 +22,7 @@ export function expandPackage(
   products: Map<string, Product>,
   pricingSemanticsVersion?: PricingItem['pricingSemanticsVersion'],
 ) {
-  const group = { instanceId: crypto.randomUUID(), name: entry.name, collapsed: false };
+  const group = { instanceId: createBrowserUuid(), name: entry.name, collapsed: false };
   const result = [];
   for (const { productId, quantity } of entry.items) {
     const product = products.get(productId);
@@ -54,7 +55,7 @@ export function duplicatePackageGroups<T extends PackageLine>(items: T[]): T[] {
   return items.map((item) => {
     const group = item.packageGroup;
     if (!group) return item;
-    const instanceId = ids.get(group.instanceId) ?? crypto.randomUUID();
+    const instanceId = ids.get(group.instanceId) ?? createBrowserUuid();
     ids.set(group.instanceId, instanceId);
     return { ...item, packageGroup: { ...group, instanceId } };
   });
