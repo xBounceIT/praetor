@@ -1,4 +1,16 @@
-import { and, asc, desc, eq, getTableColumns, isNull, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNull,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { type DbExecutor, db, runAtomically } from '../db/drizzle.ts';
 import { customerOffers } from '../db/schema/customerOffers.ts';
 import { quoteCandidates, quoteItems, quotes } from '../db/schema/quotes.ts';
@@ -492,9 +504,15 @@ export type ExistingQuoteItemSnapshot = ProductCostSnapshot & {
   pricingSemanticsVersion: PricingSemanticsVersion;
 };
 
-export const findItemSnapshotsForQuote = async (
-  quoteId: string,
-  exec: DbExecutor = db,
+export const findItemSnapshotsForQuote = (quoteId: string, exec: DbExecutor = db) =>
+  findItemSnapshots(eq(quoteItems.quoteId, quoteId), exec);
+
+export const findCopiedItemSnapshots = (ids: string[]) =>
+  findItemSnapshots(inArray(quoteItems.id, ids), db);
+
+const findItemSnapshots = async (
+  filter: SQL,
+  exec: DbExecutor,
 ): Promise<ExistingQuoteItemSnapshot[]> => {
   const rows = await exec
     .select({
@@ -515,7 +533,7 @@ export const findItemSnapshotsForQuote = async (
       unitCostOverride: quoteItems.unitCostOverride,
     })
     .from(quoteItems)
-    .where(eq(quoteItems.quoteId, quoteId));
+    .where(filter);
   return rows.map((row) => ({
     id: row.id,
     ...(row.packageGroup ? { packageGroup: row.packageGroup } : {}),

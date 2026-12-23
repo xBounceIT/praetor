@@ -491,7 +491,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           clientName: client,
           candidates: [{ ...candidate, items: lines }],
         });
-      type Lines = { id: string; items: typeof items; discount: number };
+      type Lines = {
+        id: string;
+        items: ((typeof items)[number] & { id: string })[];
+        discount: number;
+      };
       const withoutGroups = (doc: Lines) =>
         doc.items.map(({ packageGroup: _group, ...line }) => line);
       const rejectLostGroups = async (url: string, payload: object) => {
@@ -746,6 +750,27 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           .update(products)
           .set({ costUnit: 'unit', costo: '1.00' })
           .where(inArray(products.id, ids));
+        // Duplicating a quote or a variant assigns new row IDs without repricing the copy.
+        const copiedItems = quote.items.map(({ id, ...line }) => ({
+          ...line,
+          copiedFromItemId: id,
+        }));
+        const readQuote = 'sales.client_quotes.view';
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, readQuote)),
+          );
+        expect((await createQuote(copiedItems)).status).toBe(400);
+        await grant(readQuote);
+        const duplicate = await createQuote(copiedItems);
+        expect(duplicate.status, JSON.stringify(duplicate.body)).toBe(201);
+        assertLines(duplicate.body as Lines, true);
+        const mismatched = copiedItems.map((item, i) => ({
+          ...item,
+          copiedFromItemId: copiedItems[1 - i].copiedFromItemId,
+        }));
+        expect((await createQuote(mismatched)).status).toBe(400);
         expect(
           (await send(url, { name: 'Renamed ' + prefix, items: [data.items[1]] }, 'PUT')).status,
         ).toBe(200);

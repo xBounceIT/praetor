@@ -67,6 +67,7 @@ import {
   samePackageGroup,
 } from '../utils/packageGroup.ts';
 import { requirePathSegment } from '../utils/path-segments.ts';
+import { requestHasPermission } from '../utils/permissions.ts';
 import {
   CURRENT_PRICING_SEMANTICS_VERSION,
   type PricingSemanticsVersion,
@@ -112,6 +113,7 @@ const MAX_CANDIDATE_NAME_LENGTH = 100;
 const NON_DRAFT_READ_ONLY_ERROR = 'Non-draft quotes are read-only';
 
 type IncomingQuoteItem = ProductCostSnapshot & {
+  copiedFromItemId?: string;
   packageGroup?: PackageGroup | null;
   id?: string;
   productId: string | null;
@@ -338,6 +340,7 @@ const normalizeQuoteItems = (
     const durationMonths = durationMonthsResult.value ?? defaultDurationMonthsForUnit(durationUnit);
     result.push({
       id: normalizeNullableString(item.id) ?? undefined,
+      copiedFromItemId: normalizeNullableString(item.copiedFromItemId) ?? undefined,
       productId: productIdValue,
       packageGroup: item.packageGroup as PackageGroup | undefined | null,
       unitCostOverride: item.unitCostOverride as number | null | undefined,
@@ -399,11 +402,19 @@ const calculateQuoteTotals = (
 };
 
 const resolveQuoteItemSnapshots = async (
+  request: FastifyRequest,
   items: IncomingQuoteItem[],
   existingItemsById?: Map<string, IncomingQuoteItem & QuoteItemSnapshot>,
   documentPricingSemanticsVersion: PricingSemanticsVersion = CURRENT_PRICING_SEMANTICS_VERSION,
 ): Promise<ResolvedQuoteItem[]> => {
+  // Duplicates have fresh line IDs. Only a quote reader may reuse another row's cost.
+  const copyIds = items.flatMap((item) => (item.copiedFromItemId ? [item.copiedFromItemId] : []));
+  const copied =
+    copyIds.length && requestHasPermission(request, 'sales.client_quotes.view')
+      ? indexExistingQuoteItems(await clientQuotesRepo.findCopiedItemSnapshots(copyIds))
+      : undefined;
   const itemsNeedingRecalc = items.filter((item) => {
+    if (item.copiedFromItemId) return false;
     if (!existingItemsById || !item.id) return true;
     const existingItem = existingItemsById.get(item.id);
     if (!existingItem) return true;
@@ -439,6 +450,19 @@ const resolveQuoteItemSnapshots = async (
     const normalizedSupplierQuoteItemId = normalizeNullableString(item.supplierQuoteItemId);
     let resolvedProductId = item.productId;
     const existingItem = existingItemsById && item.id ? existingItemsById.get(item.id) : undefined;
+
+    const source = item.copiedFromItemId ? copied?.get(item.copiedFromItemId) : undefined;
+    if (
+      item.copiedFromItemId &&
+      (!source ||
+        existingItem ||
+        source.supplierQuoteItemId ||
+        normalizedSupplierQuoteItemId ||
+        !source.productId ||
+        source.productId !== item.productId)
+    ) {
+      throw new Error('Invalid source for copied quote item');
+    }
 
     if (existingItemsById && item.id) {
       const isUnchanged =
@@ -533,7 +557,7 @@ const resolveQuoteItemSnapshots = async (
     }
 
     const productSnapshot = resolvedProductId ? productSnapshots.get(resolvedProductId) : undefined;
-    if (!productSnapshot && !normalizedSupplierQuoteItemId) {
+    if (!productSnapshot && !source && !normalizedSupplierQuoteItemId) {
       throw new Error(`items productId "${resolvedProductId}" is invalid`);
     }
 
@@ -541,19 +565,20 @@ const resolveQuoteItemSnapshots = async (
     const productCost =
       allowManualProductCost && item.productCost !== null
         ? item.productCost
-        : (productSnapshot?.productCost ?? 0);
+        : (source?.productCost ?? productSnapshot?.productCost ?? 0);
     resolvedItems.push(
       withCalculatedClientLineMol({
         ...item,
         pricingSemanticsVersion:
           existingItem?.pricingSemanticsVersion ??
+          source?.pricingSemanticsVersion ??
           (existingItemsById
             ? documentPricingSemanticsVersion
             : (supplierPricingSemanticsVersion ?? documentPricingSemanticsVersion)),
         productId: resolvedProductId,
         supplierQuoteItemId: normalizedSupplierQuoteItemId,
         productCost,
-        ...resolveProductCost(item, existingItem, productSnapshot),
+        ...resolveProductCost(item, existingItem ?? source, productSnapshot),
         productMolPercentage: item.productMolPercentage,
         supplierQuoteId,
         supplierQuoteSupplierName,
@@ -733,6 +758,11 @@ const quoteItemBodySchema = {
   type: 'object',
   properties: {
     id: { type: 'string' },
+    copiedFromItemId: {
+      type: ['string', 'null'],
+      description:
+        'Source item for a duplicated catalog line. Requires quote read access and the same product. Preserves its original cost and unit.',
+    },
     productId: { type: ['string', 'null'] },
     packageGroup: packageGroupSchema,
     productName: { type: 'string' },
@@ -1105,6 +1135,7 @@ const prepareCandidateBody = async (
   let resolvedItems: ResolvedQuoteItem[];
   try {
     resolvedItems = await resolveQuoteItemSnapshots(
+      reply.request,
       itemResult.items,
       existingItemsById,
       documentPricingSemanticsVersion,
@@ -2588,6 +2619,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
         try {
           normalizedItems = await resolveQuoteItemSnapshots(
+            request,
             incomingItems,
             existingItemsById,
             pricingSemanticsVersionForDocument(existingSnapshots),

@@ -639,6 +639,8 @@ export interface Product {
 }
 
 export interface QuoteItem extends ProductCostSnapshot {
+  // Request-only source for a duplicate. Null means the user explicitly chose new pricing.
+  copiedFromItemId?: string | null;
   packageGroup?: PackageGroup | null;
   id: string;
   quoteId: string;

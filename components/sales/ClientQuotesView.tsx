@@ -308,6 +308,17 @@ const getPrimaryCandidateIndex = (quote: Quote, candidates: QuoteCandidate[]) =>
   return Math.max(activeStateIndex, 0);
 };
 
+const duplicateQuoteItem = (item: QuoteItem): QuoteItem => ({
+  ...item,
+  id: createTemporaryLineItemId(),
+  copiedFromItemId:
+    item.copiedFromItemId !== undefined
+      ? item.copiedFromItemId
+      : item.productId && !item.supplierQuoteItemId && !isTemporaryLineItem(item)
+        ? item.id
+        : undefined,
+});
+
 const buildDuplicatedClientQuoteDraft = (quote: Quote) => {
   const expirationDate = addMonthsToDateOnly(getLocalDateString(), 1);
   const sourceCandidates = quoteCandidatesForForm(quote);
@@ -326,8 +337,7 @@ const buildDuplicatedClientQuoteDraft = (quote: Quote) => {
       createdAt: 0,
       updatedAt: 0,
       items: duplicatePackageGroups(candidate.items).map((item) => ({
-        ...item,
-        id: createTemporaryLineItemId(),
+        ...duplicateQuoteItem(item),
         quoteId: '',
         candidateId,
         supplierQuoteId: null,
@@ -845,10 +855,7 @@ const useClientQuotesController = ({
       position: nextIndex,
       state: 'active',
       items: duplicateCurrent
-        ? duplicatePackageGroups(source?.items || []).map((item) => ({
-            ...item,
-            id: makeCandidateDraftId(),
-          }))
+        ? duplicatePackageGroups(source?.items || []).map(duplicateQuoteItem)
         : [],
       createdAt: 0,
       updatedAt: 0,
@@ -1314,6 +1321,7 @@ const useClientQuotesController = ({
               supplierQuoteUnitPrice: null,
 
               ...catalogProductPricing(product, item),
+              copiedFromItemId: null,
             };
           })
         : prev.items || [];
@@ -1490,6 +1498,9 @@ const useClientQuotesController = ({
     const newItems = [...(formData.items || [])];
     newItems[index] = { ...newItems[index], [field]: value };
 
+    if (field === 'productId' || field === 'supplierQuoteItemId') {
+      newItems[index].copiedFromItemId = null;
+    }
     if (field === 'productId') {
       const product = activeProducts.find((p) => p.id === value);
       if (product) {

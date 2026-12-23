@@ -29802,6 +29802,11 @@
                         "id": {
                           "type": "string"
                         },
+                        "copiedFromItemId": {
+                          "type": "string",
+                          "description": "Source item for a duplicated catalog line. Requires quote read access and the same product. Preserves its original cost and unit.",
+                          "nullable": true
+                        },
                         "productId": {
                           "type": [
                             "string",
@@ -29940,6 +29945,11 @@
                             "properties": {
                               "id": {
                                 "type": "string"
+                              },
+                              "copiedFromItemId": {
+                                "type": "string",
+                                "description": "Source item for a duplicated catalog line. Requires quote read access and the same product. Preserves its original cost and unit.",
+                                "nullable": true
                               },
                               "productId": {
                                 "type": [
@@ -30865,6 +30875,11 @@
                         "id": {
                           "type": "string"
                         },
+                        "copiedFromItemId": {
+                          "type": "string",
+                          "description": "Source item for a duplicated catalog line. Requires quote read access and the same product. Preserves its original cost and unit.",
+                          "nullable": true
+                        },
                         "productId": {
                           "type": [
                             "string",
@@ -31003,6 +31018,11 @@
                             "properties": {
                               "id": {
                                 "type": "string"
+                              },
+                              "copiedFromItemId": {
+                                "type": "string",
+                                "description": "Source item for a duplicated catalog line. Requires quote read access and the same product. Preserves its original cost and unit.",
+                                "nullable": true
                               },
                               "productId": {
                                 "type": [
