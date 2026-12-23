@@ -5,6 +5,12 @@ sidebar:
   order: 5
 ---
 
+## Clonare un prodotto o un pacchetto
+
+In **Catalogo → Listino Interno**, fai clic destro sulla riga in **Prodotti** o **Pacchetti** e scegli **Clona**. Puoi usare anche il menu con i tre puntini. L’azione è disponibile se puoi vedere e creare elementi di quel tipo.
+
+Il modulo propone un nome distinto e, per i prodotti, un nuovo codice. Puoi cambiarli prima di salvare. Se manca un codice valido, inseriscilo. Per un pacchetto, controlla i prodotti e le quantità e sostituisci o rimuovi i prodotti non disponibili. La copia usa gli stessi prodotti del listino. Il salvataggio crea una nuova voce e lascia invariato l’originale. Con **Annulla** scarti la copia.
+
 ## Pacchetti del listino
 
 In **Catalogo → Listino Interno → Pacchetti**, scegli **Nuovo pacchetto**, assegna un nome e seleziona i prodotti con le rispettive quantità. Puoi cercare per nome o codice prodotto. Per modificare o eliminare un pacchetto usa le azioni della riga. Se un prodotto è disabilitato, sostituiscilo o rimuovilo prima di riutilizzare il pacchetto. Il listino non consente di eliminare prodotti ancora inclusi in un pacchetto.

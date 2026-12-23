@@ -5,6 +5,12 @@ sidebar:
   order: 5
 ---
 
+## Clone a product or package
+
+In **Catalog → Internal Listing**, right-click a row under **Products** or **Packages** and select **Clone**. You can also use the three-dot menu. You need permission to view and create entries of that kind.
+
+The form suggests a unique name and, for products, a new code. You can change both before saving. Enter a code if there is no valid suggestion. For a package, review the products and quantities and replace or remove unavailable products. The copy references the same catalog products. Saving creates a new entry and leaves the original unchanged. Select **Cancel** to discard the copy.
+
 ## Catalog packages
 
 Go to **Catalog → Internal Listing → Packages**, choose **New package**, enter a name and select products and quantities. Search by name or product code. Use the row actions to edit or delete a package. Replace or remove a disabled product before using the package again. You cannot delete a product while a package still uses it.

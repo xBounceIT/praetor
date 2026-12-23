@@ -245,6 +245,7 @@
     "invalid": "Scegli fino a 500 prodotti disponibili con quantità positive e al massimo due decimali."
   },
   "internalListing": {
+    "clone": "Clona",
     "title": "Listino Interno",
     "subtitle": "Gestisci gli articoli del listino interno",
     "addProduct": "Aggiungi Nuovo Prodotto",
