@@ -602,7 +602,6 @@ const ExternalEmployeesView: React.FC<ExternalEmployeesViewProps> = ({
       {/* Header */}
       <PageHeader
         title={t('externalEmployees.title')}
-        subtitle={t('externalEmployees.subtitle')}
         primaryAction={
           canCreateEmployees && (
             <HeaderAddButton actionSize="tall" onClick={openAddModal}>

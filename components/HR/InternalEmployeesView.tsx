@@ -635,7 +635,6 @@ const InternalEmployeesView: React.FC<InternalEmployeesViewProps> = ({
       {/* Header */}
       <PageHeader
         title={t('internalEmployees.title')}
-        subtitle={t('internalEmployees.subtitle')}
         primaryAction={
           canCreateEmployees && (
             <HeaderAddButton actionSize="tall" onClick={openAddModal}>

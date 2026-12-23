@@ -4320,7 +4320,6 @@ const ClientQuotesHeader: React.FC<{ controller: ClientQuotesController }> = ({ 
   return (
     <PageHeader
       title={t('sales:clientQuotes.quotesTitle')}
-      subtitle={t('sales:clientQuotes.quotesSubtitle')}
       primaryAction={
         <HeaderAddButton ref={controller.createQuoteButton} onClick={openAddModal}>
           {t('sales:clientQuotes.createNewQuote')}

@@ -504,12 +504,7 @@ const SupplierInvoicesLayout: React.FC<{ controller: SupplierInvoicesController 
 
 const SupplierInvoicesHeader: React.FC<{ controller: SupplierInvoicesController }> = ({
   controller,
-}) => (
-  <PageHeader
-    title={controller.t('accounting:supplierInvoices.title')}
-    subtitle={controller.t('accounting:supplierInvoices.subtitle')}
-  />
-);
+}) => <PageHeader title={controller.t('accounting:supplierInvoices.title')} />;
 
 const SupplierInvoiceModal: React.FC<{ controller: SupplierInvoicesController }> = ({
   controller,

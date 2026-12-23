@@ -75,7 +75,7 @@ export function AppSidebar({
       mobileCloseLabel={t('common:buttons.close')}
       {...props}
     >
-      <SidebarHeader className={isMobile ? 'pr-12' : 'h-22 shrink-0 justify-center'}>
+      <SidebarHeader className={isMobile ? 'pr-12' : 'h-16 shrink-0 justify-center'}>
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton

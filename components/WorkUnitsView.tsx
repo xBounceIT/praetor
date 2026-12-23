@@ -531,10 +531,9 @@ const WorkUnitsHeader: React.FC<{
 
   return (
     <PageHeader
-      title={t('hr:competenceCenters.title')}
-      subtitle={
-        <div className="flex flex-wrap items-center gap-2">
-          {t('hr:competenceCenters.subtitle')}{' '}
+      title={
+        <span className="inline-flex items-center gap-2">
+          {t('hr:competenceCenters.title')}
           {workUnitCount > 0 && (
             <Badge
               variant="secondary"
@@ -544,7 +543,7 @@ const WorkUnitsHeader: React.FC<{
               {workUnitCount}
             </Badge>
           )}
-        </div>
+        </span>
       }
       primaryAction={
         canCreate && (

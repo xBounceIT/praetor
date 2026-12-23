@@ -1936,7 +1936,6 @@ const ClientDeleteDialog: React.FC<{ controller: ClientsController }> = ({ contr
 const ClientsHeader: React.FC<{ controller: ClientsController }> = ({ controller }) => (
   <PageHeader
     title={controller.t('crm:clients.title')}
-    subtitle={controller.t('crm:clients.subtitle')}
     primaryAction={
       controller.canCreateClients && (
         <ButtonGroup>

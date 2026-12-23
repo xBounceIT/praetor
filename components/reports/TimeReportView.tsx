@@ -571,7 +571,7 @@ const TimeReportView = ({
 
   return (
     <div className="mx-auto max-w-5xl space-y-8" data-testid="time-report-layout">
-      <PageHeader title={t('timeReport.title')} subtitle={t('timeReport.description')} />
+      <PageHeader title={t('timeReport.title')} />
 
       {error && (
         <Alert variant="destructive">

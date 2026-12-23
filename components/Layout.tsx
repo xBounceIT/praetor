@@ -119,6 +119,7 @@ export interface LayoutProps {
 interface LayoutHeaderProps {
   sectionLabel?: string;
   pageTitle: string;
+  pageTab?: string;
   setPageTitleOutlet: (outlet: HTMLSpanElement | null) => void;
   setPageHeaderOutlet: (outlet: HTMLDivElement | null) => void;
   todayLabel: string;
@@ -134,6 +135,7 @@ interface LayoutHeaderProps {
 const LayoutHeader: React.FC<LayoutHeaderProps> = ({
   sectionLabel,
   pageTitle,
+  pageTab,
   setPageTitleOutlet,
   setPageHeaderOutlet,
   todayLabel,
@@ -148,7 +150,7 @@ const LayoutHeader: React.FC<LayoutHeaderProps> = ({
   const { t } = useTranslation('layout');
 
   return (
-    <header className="relative z-40 flex min-h-22 flex-col justify-center px-4 py-3 md:pr-8">
+    <header className="relative z-40 flex min-h-16 flex-col justify-center px-4 py-3 md:pr-8">
       <div className="flex items-center gap-2 md:gap-3">
         <SidebarTrigger
           aria-label={t('sidebar.toggle')}
@@ -160,17 +162,27 @@ const LayoutHeader: React.FC<LayoutHeaderProps> = ({
         />
         <div className="grid min-w-0 flex-1 items-center gap-x-3 gap-y-0.5 md:grid-cols-[minmax(0,1fr)_auto]">
           <Breadcrumb aria-label={t('header.breadcrumb')} className="min-w-0">
-            <BreadcrumbList className="flex-nowrap text-sidebar-foreground/75">
+            <BreadcrumbList className="gap-y-0.5 text-sidebar-foreground/75 max-sm:text-xs">
               {sectionLabel && sectionLabel !== pageTitle && (
                 <>
                   <BreadcrumbItem className="min-w-0 wrap-anywhere">{sectionLabel}</BreadcrumbItem>
                   <BreadcrumbSeparator />
                 </>
               )}
+              {pageTab && (
+                <>
+                  <BreadcrumbItem className="min-w-0 wrap-anywhere">{pageTitle}</BreadcrumbItem>
+                  <BreadcrumbSeparator />
+                </>
+              )}
               <BreadcrumbItem className="min-w-0">
                 <BreadcrumbPage className="wrap-anywhere text-sidebar-foreground">
-                  <span ref={setPageTitleOutlet} className="peer empty:hidden" />
-                  <span className="hidden peer-empty:inline">{pageTitle}</span>
+                  {pageTab ?? (
+                    <>
+                      <span ref={setPageTitleOutlet} className="peer empty:hidden" />
+                      <span className="hidden peer-empty:inline">{pageTitle}</span>
+                    </>
+                  )}
                 </BreadcrumbPage>
               </BreadcrumbItem>
             </BreadcrumbList>
@@ -489,10 +501,11 @@ const Layout: React.FC<LayoutProps> = ({
 }) => {
   const { t, i18n } = useTranslation(['layout', 'hr']);
   const { themeScope, shadcnThemeClassName } = useLayoutTheme();
+  const [activeTabLabel, setPageTab] = useState<string>();
   const [titleOutlet, setPageTitleOutlet] = useState<HTMLSpanElement | null>(null);
   const [detailsOutlet, setPageHeaderOutlet] = useState<HTMLDivElement | null>(null);
   const pageHeaderOutlet = useMemo(
-    () => ({ title: titleOutlet, details: detailsOutlet }),
+    () => ({ title: titleOutlet, details: detailsOutlet, setPageTab }),
     [titleOutlet, detailsOutlet],
   );
   const canvasScrollRef = useRef<HTMLDivElement>(null);
@@ -514,9 +527,11 @@ const Layout: React.FC<LayoutProps> = ({
     buildPermission('notifications', 'view'),
   );
 
+  const pageTab = activeRoute && !isNotFound ? activeTabLabel : undefined;
   let pageTitle = t('notFound');
   if (!isNotFound) {
     if (activeView === 'docs') pageTitle = t('docsHub.title');
+    else if (activeRoute && pageTab) pageTitle = activeRoute.label;
     else if (activeRoute) {
       pageTitle =
         activeView === 'projects/detail'
@@ -558,6 +573,7 @@ const Layout: React.FC<LayoutProps> = ({
         <LayoutHeader
           sectionLabel={isNotFound ? undefined : sectionLabel}
           pageTitle={pageTitle}
+          pageTab={pageTab}
           setPageTitleOutlet={setPageTitleOutlet}
           setPageHeaderOutlet={setPageHeaderOutlet}
           todayLabel={todayLabel}

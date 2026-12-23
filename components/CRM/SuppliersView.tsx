@@ -1105,7 +1105,6 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
 
       <PageHeader
         title={t('crm:suppliers.title')}
-        subtitle={t('crm:suppliers.subtitle')}
         primaryAction={
           canCreateSuppliers && (
             <ButtonGroup>

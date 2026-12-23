@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
 
 import { Button } from '@/components/ui/button';
-import { Empty, EmptyMedia } from '@/components/ui/empty';
+import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty';
 
 export interface NotFoundProps {
   onReturn: () => void;
@@ -17,7 +17,6 @@ const NotFound: React.FC<NotFoundProps> = ({ onReturn }) => {
     <>
       <PageHeader
         title={t('notFound.title')}
-        subtitle={t('notFound.message')}
         primaryAction={
           <Button size="lg" onClick={onReturn}>
             <House aria-hidden="true" />
@@ -40,6 +39,7 @@ const NotFound: React.FC<NotFoundProps> = ({ onReturn }) => {
             />
           </EmptyMedia>
         </div>
+        <EmptyDescription>{t('notFound.message')}</EmptyDescription>
       </Empty>
     </>
   );

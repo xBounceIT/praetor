@@ -830,7 +830,6 @@ const RolesView: React.FC<RolesViewProps> = ({
     <div className="space-y-6">
       <PageHeader
         title={t('administration:roles.title')}
-        subtitle={t('administration:roles.subtitle')}
         primaryAction={
           canCreateRoles && (
             <HeaderAddButton actionSize="wide" onClick={openCreateModal}>

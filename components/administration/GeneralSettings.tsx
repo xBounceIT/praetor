@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { usePageTab } from '@/contexts/PageHeaderOutletContext';
 import { cn } from '@/lib/utils';
 import api from '../../services/api';
 import type {
@@ -342,17 +343,21 @@ const GeneralSettingsTabs: React.FC<{
 }> = ({ activeTab, onTabChange }) => {
   const { t } = useTranslation('settings');
 
+  const selected = TABS.find(({ id }) => id === activeTab);
+  usePageTab(selected && t(selected.labelKey));
+
   return (
-    <div className="flex border-b border-border gap-8">
+    <div className="flex gap-5 overflow-x-auto border-b border-border sm:gap-8">
       {TABS.map(({ id, Icon, labelKey }) => {
         const isActive = activeTab === id;
         return (
           <button
             key={id}
             type="button"
+            aria-pressed={isActive}
             onClick={() => onTabChange(id)}
             className={cn(
-              'pb-4 text-sm font-bold transition-colors relative inline-flex items-center gap-2',
+              'pb-4 text-sm font-bold transition-colors relative inline-flex shrink-0 items-center gap-2',
               isActive ? 'text-praetor' : 'text-muted-foreground hover:text-foreground',
             )}
           >
@@ -1211,7 +1216,7 @@ const GeneralSettings: React.FC<GeneralSettingsProps> = ({
 
   return (
     <div className="max-w-4xl mx-auto space-y-8">
-      <PageHeader title={t('general.pageTitle')} subtitle={t('general.pageSubtitle')} />
+      <PageHeader title={t('general.pageTitle')} />
 
       <GeneralSettingsTabs activeTab={activeTab} onTabChange={handleTabChange} />
 
