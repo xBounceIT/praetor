@@ -85,7 +85,7 @@ export default async function (fastify: FastifyInstance) {
       schema: {
         ...publicDocumentation('List configured SSO providers'),
         description:
-          'Returns id, name and protocol. Only the provider selected for automatic sign-in includes autoRedirect: true. This preference grants no access.',
+          'Returns id, name and protocol. OIDC providers supporting first login binding include bindOnFirstLogin: true. Only the provider selected for automatic sign-in includes autoRedirect: true. This preference grants no access.',
       },
     },
     async (_request, reply) => {

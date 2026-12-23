@@ -428,10 +428,13 @@ describe('<UserManagement />', () => {
     expect(updates).not.toHaveProperty('email');
   });
 
-  const openCreateUserModal = async () => {
+  const openCreateUserModal = async (
+    overrides: Partial<ComponentProps<typeof UserManagement>> = {},
+  ) => {
     const user = userEvent.setup();
     const { onAddUser } = renderUserManagement({
       permissions: [updatePermission, deletePermission, createPermission],
+      ...overrides,
     });
     await user.click(screen.getByText('hr:workforce.addUser'));
     const firstNameInput = await screen.findByPlaceholderText('e.g. Alice');
@@ -455,6 +458,211 @@ describe('<UserManagement />', () => {
     await user.type(firstNameInput, 'Anna-Maria');
 
     expect(usernameInput.value).toBe('annamaria');
+  });
+
+  const ssoOptions = {
+    permissions: [createPermission, 'administration.authentication.update'],
+    ssoProviders: [
+      { id: 'keycloak', protocol: 'oidc' as const, name: 'Keycloak', bindOnFirstLogin: true },
+    ],
+  };
+
+  const methodSelect = () => screen.getByRole('combobox', { name: /authMethod.methodLabel/ });
+  const chooseMethod = async (
+    user: ReturnType<typeof userEvent.setup>,
+    method: 'local' | 'sso',
+  ) => {
+    await user.click(methodSelect());
+    await user.click(
+      await screen.findByRole('option', { name: `hr:workforce.authMethod.${method}` }),
+    );
+  };
+
+  const roleOptions = {
+    ...ssoOptions,
+    permissions: [
+      ...ssoOptions.permissions,
+      updatePermission,
+      'administration.user_management_all.view',
+    ],
+    roles: ['user', 'manager', 'custom'].map((id) => ({
+      id,
+      name: id,
+      isAdmin: false,
+      isSystem: id !== 'custom',
+      permissions: [],
+    })),
+  };
+
+  const choosePrimary = async (user: ReturnType<typeof userEvent.setup>) => {
+    const initial = screen.getByRole('checkbox', { name: 'user' });
+    expect(initial).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: 'custom' }));
+    await user.click(screen.getByRole('combobox', { name: /workforce.primaryRole/ }));
+    expect(screen.queryByRole('option', { name: 'manager' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('option', { name: 'custom' }));
+    expect(screen.getByRole('checkbox', { name: 'custom' })).toBeDisabled();
+    expect(initial).toBeEnabled();
+  };
+
+  for (const method of ['local', 'sso'] as const) {
+    test(`creates a ${method} user with assigned roles and resets the primary on reopen`, async () => {
+      const { user, firstNameInput, usernameInput, onAddUser } =
+        await openCreateUserModal(roleOptions);
+      await choosePrimary(user);
+      if (method === 'sso') await chooseMethod(user, 'sso');
+      else
+        fireEvent.change(screen.getByLabelText(/hr:workforce.password/), {
+          target: { value: 'pw' },
+        });
+      fireEvent.change(firstNameInput, { target: { value: 'Alex' } });
+      fireEvent.change(screen.getByPlaceholderText('e.g. Smith'), { target: { value: 'Smith' } });
+      fireEvent.change(screen.getByPlaceholderText('e.g. alice.smith@example.com'), {
+        target: { value: 'alex@example.test' },
+      });
+      fireEvent.change(usernameInput, { target: { value: 'alex' } });
+      await user.click(screen.getByRole('button', { name: 'common:buttons.add' }));
+      expect(onAddUser).toHaveBeenCalledWith(
+        'Alex Smith',
+        'alex',
+        method === 'sso' ? undefined : 'pw',
+        { roleIds: ['user', 'custom'], primaryRoleId: 'custom' },
+        'alex@example.test',
+        method === 'sso' ? { authProviderId: 'keycloak' } : undefined,
+      );
+      await user.click(screen.getByText('hr:workforce.addUser'));
+      expect(screen.getByRole('checkbox', { name: 'user' })).toBeDisabled();
+      expect(screen.getByRole('checkbox', { name: 'custom' })).not.toBeChecked();
+    });
+  }
+
+  test('keeps the single-role creation path for scoped operators', async () => {
+    await openCreateUserModal({
+      ...roleOptions,
+      permissions: [createPermission, updatePermission],
+    });
+    expect(screen.queryByRole('checkbox', { name: 'custom' })).not.toBeInTheDocument();
+    const choices = screen.getByRole('combobox', { name: /workforce.role/ });
+    await userEvent.setup().click(choices);
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(screen.getByRole('option', { name: 'user' })).toBeVisible();
+  });
+
+  test('ignores a late role response after switching the edited user', async () => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers<{ roleIds: string[]; primaryRoleId: string }>();
+    usersApiMock.getRoles.mockImplementationOnce(() => pending.promise);
+    const { onUpdateUserRoles } = renderUserManagement({ ...roleOptions, currentUserId: 'other' });
+    await user.click(getRowFor('Alice Admin'));
+    await user.click(screen.getByRole('button', { name: 'common:buttons.cancel' }));
+    await user.click(getRowFor('Bob Brown'));
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'user' })).toBeChecked());
+    pending.resolve({ roleIds: ['custom'], primaryRoleId: 'custom' });
+    await user.click(screen.getByRole('checkbox', { name: 'manager' }));
+    await user.click(screen.getByRole('button', { name: 'hr:workforce.saveChanges' }));
+    expect(onUpdateUserRoles).toHaveBeenCalledWith('u2', ['user', 'manager'], 'user');
+  });
+
+  test('submits a pending creation once and keeps a reopened form independent', async () => {
+    const pending = Promise.withResolvers<{ success: boolean }>();
+    const { user, firstNameInput, usernameInput, onAddUser } = await openCreateUserModal({
+      ...roleOptions,
+      onAddUser: mock(() => pending.promise),
+    });
+    await chooseMethod(user, 'sso');
+    fireEvent.change(firstNameInput, { target: { value: 'Alex' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. Smith'), { target: { value: 'Smith' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. alice.smith@example.com'), {
+      target: { value: 'alex@example.test' },
+    });
+    fireEvent.change(usernameInput, { target: { value: 'alex' } });
+    const add = screen.getByRole('button', { name: 'common:buttons.add' });
+    await user.dblClick(add);
+    expect(onAddUser).toHaveBeenCalledTimes(1);
+    expect(add).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'common:buttons.cancel' }));
+    await user.click(screen.getByText('hr:workforce.addUser'));
+    const next = screen.getByPlaceholderText('e.g. Alice');
+    pending.resolve({ success: true });
+    await user.type(next, 'Taylor');
+    expect(next).toBeVisible();
+    expect(next).toHaveValue('Taylor');
+  });
+
+  test('still changes and removes a former primary role in edit mode', async () => {
+    const user = userEvent.setup();
+    const { onUpdateUserRoles } = renderUserManagement(roleOptions);
+    await user.click(getRowFor('Bob Brown'));
+    await screen.findByRole('checkbox', { name: 'user' });
+    await choosePrimary(user);
+    await user.click(screen.getByRole('checkbox', { name: 'user' }));
+    await user.click(screen.getByRole('button', { name: 'hr:workforce.saveChanges' }));
+    expect(onUpdateUserRoles).toHaveBeenCalledWith('u2', ['custom'], 'custom');
+  });
+
+  test('only offers SSO when the operator can bind identities', async () => {
+    await openCreateUserModal({ ssoProviders: ssoOptions.ssoProviders });
+    expect(
+      screen.queryByRole('combobox', { name: /authMethod.methodLabel/ }),
+    ).not.toBeInTheDocument();
+    expect(document.getElementById('create-user-password')).toBeInTheDocument();
+  });
+
+  test('clears the local password and submits only the SSO provider with the selected profile', async () => {
+    const { user, firstNameInput, usernameInput, onAddUser } =
+      await openCreateUserModal(ssoOptions);
+    expect(methodSelect()).toHaveTextContent('hr:workforce.authMethod.local');
+    await user.type(screen.getByLabelText(/hr:workforce.password/), 'hidden');
+    await chooseMethod(user, 'sso');
+    expect(document.getElementById('create-user-password')).not.toBeInTheDocument();
+    expect(document.getElementById('create-user-subject')).not.toBeInTheDocument();
+    expect(document.getElementById('create-user-provider')).not.toBeInTheDocument();
+    await chooseMethod(user, 'local');
+    expect(screen.getByLabelText(/hr:workforce.password/)).toHaveValue('');
+    await chooseMethod(user, 'sso');
+    fireEvent.change(firstNameInput, { target: { value: 'Alex' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. Smith'), { target: { value: 'Smith' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. alice.smith@example.com'), {
+      target: { value: 'alex@example.test' },
+    });
+    fireEvent.change(usernameInput, { target: { value: 'alex@example.test' } });
+    await user.click(screen.getByRole('button', { name: 'common:buttons.add' }));
+    expect(onAddUser).not.toHaveBeenCalled();
+    expect(usernameInput).toHaveAccessibleDescription('hr:workforce.authMethod.distinctUsername');
+    fireEvent.change(usernameInput, { target: { value: 'alex' } });
+    await user.click(screen.getByRole('button', { name: 'common:buttons.add' }));
+    expect(onAddUser).toHaveBeenCalledWith(
+      'Alex Smith',
+      'alex',
+      undefined,
+      'user',
+      'alex@example.test',
+      { authProviderId: 'keycloak' },
+    );
+    await user.click(screen.getByText('hr:workforce.addUser'));
+    expect(methodSelect()).toHaveTextContent('hr:workforce.authMethod.local');
+  });
+
+  test('requires a choice for multiple providers and keeps explicit subjects on manual providers', async () => {
+    const { user, onAddUser } = await openCreateUserModal({
+      ...ssoOptions,
+      ssoProviders: [
+        ...ssoOptions.ssoProviders,
+        { id: 'partner', name: 'Partner', protocol: 'saml' },
+      ],
+    });
+    await chooseMethod(user, 'sso');
+    await user.click(screen.getByRole('button', { name: 'common:buttons.add' }));
+    expect(screen.getByText('hr:workforce.authMethod.providerRequired')).toBeInTheDocument();
+    expect(onAddUser).not.toHaveBeenCalled();
+    const select = screen.getByRole('combobox', { name: /authMethod.providerLabel/ });
+    await user.click(select);
+    await user.click(await screen.findByRole('option', { name: 'Partner' }));
+    expect(screen.getByLabelText('hr:workforce.authMethod.subject')).toBeRequired();
+    await user.click(select);
+    await user.click(await screen.findByRole('option', { name: 'Keycloak' }));
+    expect(document.getElementById('create-user-subject')).not.toBeInTheDocument();
+    expect(document.getElementById('create-user-password')).not.toBeInTheDocument();
   });
 
   test('creates a local user with a short password after correcting blank and oversized values', async () => {
