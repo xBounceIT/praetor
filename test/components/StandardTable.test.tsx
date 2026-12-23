@@ -3056,6 +3056,30 @@ describe('<StandardTable />', () => {
     }
   });
 
+  test('AutoFit keeps a capped decimal editor beside its unit while expanding text', async () => {
+    const css = await Bun.file(new URL('../../src/index.css', import.meta.url)).text();
+    render(
+      <>
+        <style>{`.max-w-20 { max-width: 80px; } ${css.replace(/\s+/g, ' ')}`}</style>
+        <table data-auto-fit>
+          <tbody>
+            <tr>
+              <td className="standard-table-value-cell">
+                <Input aria-label="Duration" inputMode="decimal" className="max-w-20" />
+                <span>/ Months</span>
+              </td>
+              <td className="standard-table-value-cell">
+                <span className="max-w-20">Description</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </>,
+    );
+    expect(getComputedStyle(screen.getByLabelText('Duration')).maxWidth).toBe('80px');
+    expect(getComputedStyle(screen.getByText('Description')).maxWidth).toBe('none');
+  });
+
   test('shares font size with mounted tables and tables rendered later', () => {
     const { unmount } = render(
       <div>

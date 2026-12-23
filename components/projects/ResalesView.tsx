@@ -1051,6 +1051,7 @@ const useResalesController = ({
       id: 'notes',
       header: t('resales.columns.notes'),
       accessorKey: 'notes',
+      minWidth: 164,
       disableFiltering: true,
       cell: ({ row }) => (
         <Input

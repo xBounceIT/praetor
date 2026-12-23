@@ -99,7 +99,9 @@ describe('sales modal styling', () => {
       ]);
       expect((source.match(/max-w-\[5rem\] flex-none/g) ?? []).length).toBeGreaterThanOrEqual(3);
       expect((source.match(/outline-none text-right/g) ?? []).length).toBeGreaterThanOrEqual(5);
-      expect((source.match(/minWidth: 174/g) ?? []).length).toBeGreaterThanOrEqual(2);
+      expect(
+        (source.match(/minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH/g) ?? []).length,
+      ).toBeGreaterThanOrEqual(2);
       expect((source.match(/placeholder="0,00"/g) ?? []).length).toBeGreaterThanOrEqual(4);
       expect(source).toContain('placeholder="0"');
       expect(source).toContain('quantity: Number.NaN');
@@ -138,7 +140,9 @@ describe('sales modal styling', () => {
       'getDurationInputValue(item)',
       "defaultValue: 'List Price'",
     ]);
-    expect((source.match(/minWidth: 174/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(
+      (source.match(/minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH/g) ?? []).length,
+    ).toBeGreaterThanOrEqual(2);
     expectSourceOmitsAll(source, ['showColumnSettings={false}']);
   });
 });

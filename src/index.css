@@ -525,7 +525,8 @@ tr[data-standard-table-font-size] [data-slot="button"][data-size="icon-sm"] {
   }
 }
 
-/* Keep nested labels and chip groups on one line in the intrinsic layout. */
+/* Let labels expand in the intrinsic layout, but keep decimal editors capped
+   so a non-shrinking input leaves space for its unit or currency. */
 table[data-auto-fit] .standard-table-value-cell,
 table[data-auto-fit]
   .standard-table-value-cell
@@ -538,7 +539,7 @@ table[data-auto-fit]
     [style*="max-width"],
     [style*="ellipsis"],
     .flex-wrap
-  ) {
+  ):not(input[data-slot="input"][inputmode="decimal"]) {
   max-width: none !important;
   overflow: visible !important;
   text-overflow: clip !important;
