@@ -1161,7 +1161,7 @@ const ResalesLayout: React.FC<{ controller: ResalesController }> = ({ controller
       onValueChange={controller.handleTabChange}
       className="space-y-6"
     >
-      <PageTabsBar action={<ResalesTabAction controller={controller} />}>
+      <PageTabsBar action={<ResalesTabActions controller={controller} />}>
         <TabsTrigger value="archive" className="flex-none rounded-none">
           <ShoppingCart className="size-4" aria-hidden="true" />
           {controller.t('resales.tabs.archive')}
@@ -1187,35 +1187,41 @@ const ResalesLayout: React.FC<{ controller: ResalesController }> = ({ controller
   </div>
 );
 
-const ResalesTabAction: React.FC<{ controller: ResalesController }> = ({ controller }) => {
-  if (!controller.canCreate) return null;
-  const isArchive = controller.selectedTab === 'archive';
+const ResalesTabActions: React.FC<{ controller: ResalesController }> = ({ controller }) => {
+  if (controller.selectedTab === 'activities') {
+    return controller.canCreate ? (
+      <HeaderAddButton onClick={controller.openCreateActivity}>
+        {controller.t('resales.addActivity')}
+      </HeaderAddButton>
+    ) : null;
+  }
+
   return (
-    <HeaderAddButton
-      onClick={isArchive ? controller.openCreateResale : controller.openCreateActivity}
-    >
-      {isArchive ? controller.t('resales.addResale') : controller.t('resales.addActivity')}
-    </HeaderAddButton>
+    <div className="flex items-center gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="lg"
+        className="rounded-lg"
+        ref={controller.categoryTriggerRef}
+        onClick={controller.openCategoryModal}
+        disabled={!controller.canCreate && !controller.canUpdate && !controller.canDelete}
+      >
+        <Settings2 className="size-4" />
+        {controller.t('resales.manageCategories')}
+      </Button>
+      {controller.canCreate && (
+        <HeaderAddButton onClick={controller.openCreateResale}>
+          <span className="whitespace-nowrap">{controller.t('resales.addResale')}</span>
+        </HeaderAddButton>
+      )}
+    </div>
   );
 };
 
 const ResalesArchiveTab: React.FC<{ controller: ResalesController }> = ({ controller }) => (
   <TabsContent value="archive" className="mt-0 space-y-6">
-    <PageHeader
-      title={controller.t('resales.title')}
-      actions={
-        <Button
-          type="button"
-          variant="outline"
-          ref={controller.categoryTriggerRef}
-          onClick={controller.openCategoryModal}
-          disabled={!controller.canCreate && !controller.canUpdate && !controller.canDelete}
-        >
-          <Settings2 className="size-4" />
-          {controller.t('resales.manageCategories')}
-        </Button>
-      }
-    />
+    <PageHeader title={controller.t('resales.title')} />
 
     <StandardTable<Resale>
       title={controller.t('resales.directory')}

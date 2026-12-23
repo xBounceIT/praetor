@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'bun:test';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -81,6 +81,12 @@ const renderResalesView = (resales: Resale[] = [], permissions = ['projects.resa
     ),
   );
 
+const getTabRow = () => {
+  const row = screen.getByRole('tablist').closest<HTMLElement>('[data-slot="page-action-row"]');
+  if (!row) throw new Error('Missing tab action row');
+  return within(row);
+};
+
 describe('ResalesView wiring', () => {
   test('renders Rivendite and disabled Attività tabs until a resale row is selected', async () => {
     const user = userEvent.setup();
@@ -90,6 +96,9 @@ describe('ResalesView wiring', () => {
     const activitiesTab = screen.getByRole('tab', { name: 'resales.tabs.activities' });
     expect(activitiesTab).toHaveAttribute('disabled');
     expect(screen.getByText('resales.title')).toBeDefined();
+    const categories = getTabRow().getByRole('button', { name: 'resales.manageCategories' });
+    expect(categories.hasAttribute('disabled')).toBe(true);
+    expect(screen.queryAllByRole('button', { name: 'resales.addResale' }).length).toBe(0);
 
     const resaleRow = screen.getByText('CO-1').closest('tr');
     expect(resaleRow).not.toBeNull();
@@ -97,27 +106,43 @@ describe('ResalesView wiring', () => {
 
     expect(activitiesTab).not.toHaveAttribute('disabled');
     expect(screen.getByText('License renewal')).toBeDefined();
-    expect(screen.queryByRole('button', { name: 'resales.addActivity' })).toBeNull();
+    expect(screen.queryAllByRole('button', { name: 'resales.addActivity' }).length).toBe(0);
   });
 
-  test('keeps the current resale creation action on the tab row and opens the corresponding form', async () => {
+  test('groups archive actions on the tab row and switches to add activity on selection', async () => {
     const user = userEvent.setup();
     renderResalesView([resale], ['projects.resales.view', 'projects.resales.create']);
 
-    const tabRow = screen.getByRole('tablist').closest('[data-slot="page-action-row"]');
-    const addResale = screen.getByRole('button', { name: 'resales.addResale' });
-    expect(tabRow).toContainElement(addResale);
+    const tabRow = getTabRow();
+    const categories = tabRow.getByRole('button', { name: 'resales.manageCategories' });
+    const addResale = tabRow.getByRole('button', { name: 'resales.addResale' });
+    expect(categories.nextElementSibling?.textContent).toBe('resales.addResale');
     await user.click(addResale);
     expect(await screen.findByRole('heading', { name: 'resales.createTitle' })).toBeVisible();
     await user.keyboard('{Escape}');
 
     await user.click(screen.getByText('CO-1'));
-    expect(screen.queryByRole('button', { name: 'resales.addResale' })).toBeNull();
-    const addActivity = screen.getByRole('button', { name: 'resales.addActivity' });
-    expect(tabRow).toContainElement(addActivity);
+    expect(screen.queryAllByRole('button', { name: 'resales.manageCategories' }).length).toBe(0);
+    expect(screen.queryAllByRole('button', { name: 'resales.addResale' }).length).toBe(0);
+    const addActivity = tabRow.getByRole('button', { name: 'resales.addActivity' });
     await user.click(addActivity);
     expect(await screen.findByRole('dialog')).toBeVisible();
   });
+
+  test.each(['update', 'delete'])(
+    'keeps categories available with %s but no create permission',
+    async (action) => {
+      const user = userEvent.setup();
+      renderResalesView([], ['projects.resales.view', `projects.resales.${action}`]);
+
+      const categories = getTabRow().getByRole('button', { name: 'resales.manageCategories' });
+      expect(screen.queryAllByRole('button', { name: 'resales.addResale' }).length).toBe(0);
+      await user.click(categories);
+      expect(
+        await screen.findByRole('heading', { name: 'resales.manageCategories' }),
+      ).toBeVisible();
+    },
+  );
 
   test('opens the activities tab after a resale is created', async () => {
     const source = await readSource();
