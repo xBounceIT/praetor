@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.29
 
 # Install frontend and documentation dependencies from the manifests only.
-FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS frontend-deps
+FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS frontend-deps
 WORKDIR /temp
 COPY package.json bun.lock ./
 RUN --mount=type=cache,id=praetor-spa-deps,target=/var/cache/bun,sharing=locked \
@@ -9,7 +9,7 @@ RUN --mount=type=cache,id=praetor-spa-deps,target=/var/cache/bun,sharing=locked 
     && mkdir -p node_modules/.vite node_modules/.vite-temp
 
 # User docs have no dependency on application source or Vite build arguments.
-FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS docs-builder
+FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS docs-builder
 WORKDIR /app
 COPY package.json ./
 COPY docs-site/ ./docs-site/
@@ -19,7 +19,7 @@ RUN --mount=type=bind,from=frontend-deps,source=/temp/node_modules,target=/app/n
     bun run docs:user
 
 # Build and smoke-test the SPA without rebuilding the user docs.
-FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS builder
+FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS builder
 WORKDIR /app
 COPY --exclude=docs-site --exclude=server --exclude=docker-compose.yml . .
 COPY server/package.json ./server/package.json
@@ -35,13 +35,13 @@ RUN --mount=type=bind,from=frontend-deps,source=/temp/node_modules,target=/app/n
     bun scripts/stamp-release-version.mjs && bun run vite build && bun scripts/verify-production-build.mjs dist
 
 # Install the API dependencies independently of the SPA and docs.
-FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS server-deps
+FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS server-deps
 WORKDIR /temp
 COPY server/package.json server/bun.lock ./
 RUN --mount=type=cache,id=praetor-server-deps,target=/var/cache/bun,sharing=locked \
     BUN_INSTALL_CACHE_DIR=/var/cache/bun bun install --frozen-lockfile
 
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS release
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS release
 WORKDIR /app/server
 ENV NODE_ENV=production UPLOAD_PATH=/app/uploads
 
