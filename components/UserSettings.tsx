@@ -15,7 +15,6 @@ import {
   RefreshCw,
   Save,
   Search,
-  Shield,
   SlidersHorizontal,
   Sun,
   SunMoon,
@@ -28,15 +27,6 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { useTranslation } from 'react-i18next';
 import { siModelcontextprotocol } from 'simple-icons';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
 import { CopyButton } from '@/components/ui/copy-button';
 import {
   Dialog,
@@ -48,7 +38,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldSeparator,
+  FieldSet,
+} from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import {
   InputGroup,
@@ -891,7 +888,7 @@ const LoadedUserSettings: React.FC<UserSettingsProps> = (props) => {
   return (
     <div className="grid min-h-0 content-start overflow-y-auto md:grid-cols-[14rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
       <UserSettingsNavigation controller={controller} />
-      <div key={controller.activeTab} className="min-w-0 p-3 sm:p-6 md:overflow-y-auto">
+      <div key={controller.activeTab} className="min-w-0 space-y-5 p-4 sm:p-6 md:overflow-y-auto">
         <UserSettingsActivePanel controller={controller} />
       </div>
     </div>
@@ -1051,121 +1048,112 @@ const UserSettingsActivePanel: React.FC<{ controller: UserSettingsController }> 
   return null;
 };
 
+const SettingsHeading = ({ title, description }: { title: string; description?: string }) => (
+  <hgroup className="space-y-1">
+    <h3 className="text-base font-semibold">{title}</h3>
+    {description && <FieldDescription>{description}</FieldDescription>}
+  </hgroup>
+);
+
 const PreferencesSettingsPanel: React.FC<{ controller: UserSettingsController }> = ({
   controller,
 }) => {
   const { defaultTableRowsPerPage, handleRowsPerPageChange, isSavingRowsPerPage, t } = controller;
 
   return (
-    <Card className="gap-0 overflow-hidden rounded-lg border-border bg-background py-0">
-      <CardHeader className="border-b border-border bg-muted/40 px-6 py-4 [.border-b]:pb-4">
-        <CardTitle className="flex items-center gap-3 text-base">
-          <SlidersHorizontal aria-hidden="true" className="size-4 text-praetor" />
-          {t('preferences.title')}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="p-6">
-        <Field className="max-w-sm">
-          <FieldLabel htmlFor="default-table-rows-per-page">
-            {t('preferences.defaultRowsPerPage')}
-          </FieldLabel>
-          <Select
-            value={defaultTableRowsPerPage?.toString() ?? USE_TABLE_DEFAULT}
-            onValueChange={(value) => void handleRowsPerPageChange(value)}
-            disabled={isSavingRowsPerPage}
+    <>
+      <SettingsHeading title={t('preferences.title')} />
+      <Field className="max-w-sm">
+        <FieldLabel htmlFor="default-table-rows-per-page">
+          {t('preferences.defaultRowsPerPage')}
+        </FieldLabel>
+        <Select
+          value={defaultTableRowsPerPage?.toString() ?? USE_TABLE_DEFAULT}
+          onValueChange={(value) => void handleRowsPerPageChange(value)}
+          disabled={isSavingRowsPerPage}
+        >
+          <SelectTrigger
+            id="default-table-rows-per-page"
+            aria-describedby="default-table-rows-per-page-description"
+            className="w-full"
           >
-            <SelectTrigger
-              id="default-table-rows-per-page"
-              aria-describedby="default-table-rows-per-page-description"
-              className="w-full"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={USE_TABLE_DEFAULT}>{t('preferences.useTableDefault')}</SelectItem>
-              {TABLE_PAGE_SIZES.map((size) => (
-                <SelectItem key={size} value={String(size)}>
-                  {size}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <FieldDescription id="default-table-rows-per-page-description">
-            {t('preferences.defaultRowsPerPageDescription')}
-          </FieldDescription>
-        </Field>
-      </CardContent>
-    </Card>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={USE_TABLE_DEFAULT}>{t('preferences.useTableDefault')}</SelectItem>
+            {TABLE_PAGE_SIZES.map((size) => (
+              <SelectItem key={size} value={String(size)}>
+                {size}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <FieldDescription id="default-table-rows-per-page-description">
+          {t('preferences.defaultRowsPerPageDescription')}
+        </FieldDescription>
+      </Field>
+    </>
   );
 };
 
 const ProfileSettingsPanel: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <Card className="gap-0 overflow-hidden rounded-lg border-border bg-background py-0">
-    <CardHeader className="border-b border-border bg-muted/40 px-6 py-4 [.border-b]:pb-4">
-      <CardTitle className="flex items-center gap-3 text-base">
-        <User aria-hidden="true" className="size-4 text-praetor" />
-        {controller.t('userProfile.title')}
-      </CardTitle>
-      <CardDescription>{controller.t('userProfile.description')}</CardDescription>
-    </CardHeader>
-    <form onSubmit={controller.handleSave}>
-      <CardContent className="space-y-6 p-6">
-        {controller.loginEmail && (
-          <Field>
-            <FieldLabel htmlFor="profile-login-email">
-              {controller.t('userProfile.loginEmail')}
-            </FieldLabel>
-            <Input id="profile-login-email" value={controller.loginEmail} readOnly />
-          </Field>
-        )}
-        {!controller.isLocalAuth && (
-          <LockedSettingsBanner
-            icon={<Lock aria-hidden="true" className="size-4" />}
-            message={controller.t('userProfile.lockedBanner', {
-              provider: controller.identityProviderLabel,
-            })}
-          />
-        )}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <Field>
-            <FieldLabel htmlFor="profile-full-name" required={controller.isLocalAuth}>
-              {controller.t('userProfile.fullName')}
-            </FieldLabel>
-            <Input
-              id="profile-full-name"
-              type="text"
-              value={controller.fullName}
-              onChange={(event) => controller.setFullName(event.target.value)}
-              disabled={!controller.isLocalAuth}
-              readOnly={!controller.isLocalAuth}
-              aria-readonly={!controller.isLocalAuth}
-              required={controller.isLocalAuth}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="profile-email" required={controller.isLocalAuth}>
-              {controller.t('userProfile.email')}
-            </FieldLabel>
-            <Input
-              id="profile-email"
-              type="email"
-              value={controller.email}
-              onChange={(event) => controller.setEmail(event.target.value)}
-              disabled={!controller.isLocalAuth}
-              readOnly={!controller.isLocalAuth}
-              aria-readonly={!controller.isLocalAuth}
-              required={controller.isLocalAuth}
-            />
-          </Field>
-        </div>
-      </CardContent>
-      {controller.isLocalAuth && (
-        <CardFooter className="justify-end border-t border-border px-6 py-4 [.border-t]:pt-4">
-          <ProfileSaveButton controller={controller} />
-        </CardFooter>
+  <>
+    <SettingsHeading
+      title={controller.t('userProfile.title')}
+      description={controller.t('userProfile.description')}
+    />
+    <form onSubmit={controller.handleSave} className="grid gap-4">
+      {controller.loginEmail && (
+        <Field>
+          <FieldLabel htmlFor="profile-login-email">
+            {controller.t('userProfile.loginEmail')}
+          </FieldLabel>
+          <Input id="profile-login-email" value={controller.loginEmail} readOnly />
+        </Field>
       )}
+      {!controller.isLocalAuth && (
+        <LockedSettingsBanner
+          icon={<Lock aria-hidden="true" className="size-4" />}
+          message={controller.t('userProfile.lockedBanner', {
+            provider: controller.identityProviderLabel,
+          })}
+        />
+      )}
+      <FieldGroup className="grid-cols-1 md:grid-cols-2">
+        <Field>
+          <FieldLabel htmlFor="profile-full-name" required={controller.isLocalAuth}>
+            {controller.t('userProfile.fullName')}
+          </FieldLabel>
+          <Input
+            id="profile-full-name"
+            type="text"
+            value={controller.fullName}
+            onChange={(event) => controller.setFullName(event.target.value)}
+            disabled={!controller.isLocalAuth}
+            readOnly={!controller.isLocalAuth}
+            aria-readonly={!controller.isLocalAuth}
+            required={controller.isLocalAuth}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="profile-email" required={controller.isLocalAuth}>
+            {controller.t('userProfile.email')}
+          </FieldLabel>
+          <Input
+            id="profile-email"
+            type="email"
+            value={controller.email}
+            onChange={(event) => controller.setEmail(event.target.value)}
+            disabled={!controller.isLocalAuth}
+            readOnly={!controller.isLocalAuth}
+            aria-readonly={!controller.isLocalAuth}
+            required={controller.isLocalAuth}
+          />
+        </Field>
+      </FieldGroup>
+      {controller.isLocalAuth && <ProfileSaveButton controller={controller} />}
     </form>
-  </Card>
+  </>
 );
 
 const LockedSettingsBanner: React.FC<{ icon: React.ReactNode; message: string }> = ({
@@ -1188,186 +1176,140 @@ const ProfileSaveButton: React.FC<{ controller: UserSettingsController }> = ({ c
       ? { Icon: Check, iconClass: undefined, label: controller.t('general.changesSaved') }
       : { Icon: Save, iconClass: undefined, label: controller.t('general.saveChanges') };
   return (
-    <Button type="submit" disabled={controller.isSaving || !controller.hasChanges}>
+    <Button
+      type="submit"
+      className="justify-self-end"
+      disabled={controller.isSaving || !controller.hasChanges}
+    >
       <state.Icon aria-hidden="true" className={state.iconClass} />
       {state.label}
     </Button>
   );
 };
 
+const SettingsOption = ({
+  selected,
+  onSelect,
+  icon,
+  title,
+  description,
+}: {
+  selected: boolean;
+  onSelect: () => void;
+  icon: React.ReactNode;
+  title: string;
+  description: string;
+}) => (
+  <Button
+    type="button"
+    variant="ghost"
+    aria-pressed={selected}
+    onClick={onSelect}
+    className="h-auto w-full justify-start gap-3 px-3 py-2.5 text-left whitespace-normal aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+  >
+    {icon}
+    <span className="min-w-0 flex-1">
+      <span className="block font-semibold">{title}</span>
+      <span className="block text-sm font-normal text-foreground/70">{description}</span>
+    </span>
+    {selected && <Check aria-hidden="true" />}
+  </Button>
+);
+
 const AppearanceSettingsPanel: React.FC<{ controller: UserSettingsController }> = ({
   controller,
 }) => (
-  <Card className="gap-0 overflow-hidden rounded-lg bg-background py-0">
-    <CardHeader className="border-b bg-muted/40 px-6 py-4 [.border-b]:pb-4">
-      <CardTitle className="flex items-center gap-3 text-base">
-        <Palette aria-hidden="true" className="size-4 text-praetor" />
-        {controller.t('appearance.title')}
-      </CardTitle>
-      <CardDescription>{controller.t('appearance.description')}</CardDescription>
-    </CardHeader>
-    <CardContent className="p-6">
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {THEMES.map((theme) => (
-          <ThemeOptionCard key={theme} controller={controller} theme={theme} />
-        ))}
-      </div>
-    </CardContent>
-  </Card>
-);
-
-const ThemeOptionCard: React.FC<{ controller: UserSettingsController; theme: Theme }> = ({
-  controller,
-  theme,
-}) => {
-  const isSelected = controller.currentTheme === theme;
-  const option = THEME_OPTION_META[theme];
-  return (
-    <Card
-      role="button"
-      tabIndex={0}
-      aria-pressed={isSelected}
-      onClick={() => controller.handleThemeChange(theme)}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          controller.handleThemeChange(theme);
-        }
-      }}
-      className={cn(
-        'flex-row items-start gap-3 p-4 cursor-pointer transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        isSelected && 'border-primary ring-2 ring-primary/40',
-      )}
-    >
-      <div className="relative shrink-0">
-        <div className={cn('size-10 overflow-hidden rounded-full', option.swatchClassName)}>
-          <ThemeSwatchContent option={option} />
-        </div>
-        {isSelected && <SelectedOptionCheck />}
-      </div>
-      <div className="min-w-0">
-        <h4 className="font-semibold text-foreground">
-          {controller.t(`appearance.${theme}.name`)}
-        </h4>
-        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          {controller.t(`appearance.${theme}.description`)}
-        </p>
-      </div>
-    </Card>
-  );
-};
-
-const SelectedOptionCheck: React.FC = () => (
-  <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full border-2 border-background bg-primary text-primary-foreground">
-    <Check aria-hidden="true" className="size-2.5" strokeWidth={3} />
-  </span>
+  <>
+    <SettingsHeading
+      title={controller.t('appearance.title')}
+      description={controller.t('appearance.description')}
+    />
+    <div className="space-y-1">
+      {THEMES.map((theme) => {
+        const option = THEME_OPTION_META[theme];
+        return (
+          <SettingsOption
+            key={theme}
+            selected={controller.currentTheme === theme}
+            onSelect={() => controller.handleThemeChange(theme)}
+            icon={
+              <span
+                className={cn(
+                  'size-10 shrink-0 overflow-hidden rounded-full',
+                  option.swatchClassName,
+                )}
+              >
+                <ThemeSwatchContent option={option} />
+              </span>
+            }
+            title={controller.t(`appearance.${theme}.name`)}
+            description={controller.t(`appearance.${theme}.description`)}
+          />
+        );
+      })}
+    </div>
+  </>
 );
 
 const LanguageSettingsPanel: React.FC<{ controller: UserSettingsController }> = ({
   controller,
 }) => (
-  <Card className="gap-0 overflow-hidden rounded-lg bg-background py-0">
-    <CardHeader className="border-b bg-muted/40 px-6 py-4 [.border-b]:pb-4">
-      <CardTitle className="flex items-center gap-3 text-base">
-        <Languages aria-hidden="true" className="size-4 text-praetor" />
-        {controller.t('language.title')}
-      </CardTitle>
-      <CardDescription>{controller.t('language.description')}</CardDescription>
-    </CardHeader>
-    <CardContent className="p-6">
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {LANGUAGE_OPTIONS.map((option) => (
-          <LanguageOptionCard key={option.value} controller={controller} option={option} />
-        ))}
-      </div>
-    </CardContent>
-  </Card>
+  <>
+    <SettingsHeading
+      title={controller.t('language.title')}
+      description={controller.t('language.description')}
+    />
+    <div className="space-y-1">
+      {LANGUAGE_OPTIONS.map((option) => (
+        <SettingsOption
+          key={option.value}
+          selected={controller.language === option.value}
+          onSelect={() => controller.handleLanguageChange(option.value)}
+          icon={
+            <span className="flex size-10 shrink-0 items-center justify-center">{option.icon}</span>
+          }
+          title={controller.t(option.titleKey)}
+          description={controller.t(option.descriptionKey)}
+        />
+      ))}
+    </div>
+  </>
 );
-
-const LanguageOptionCard: React.FC<{
-  controller: UserSettingsController;
-  option: (typeof LANGUAGE_OPTIONS)[number];
-}> = ({ controller, option }) => {
-  const active = controller.language === option.value;
-  return (
-    <Card
-      role="button"
-      tabIndex={0}
-      aria-pressed={active}
-      onClick={() => controller.handleLanguageChange(option.value)}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          controller.handleLanguageChange(option.value);
-        }
-      }}
-      className={cn(
-        'flex-row items-start gap-3 p-4 cursor-pointer transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        active && 'border-primary ring-2 ring-primary/40',
-      )}
-    >
-      <div className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        {option.icon}
-        {active && <SelectedOptionCheck />}
-      </div>
-      <div className="min-w-0">
-        <h4 className="font-semibold text-foreground">{controller.t(option.titleKey)}</h4>
-        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          {controller.t(option.descriptionKey)}
-        </p>
-      </div>
-    </Card>
-  );
-};
 
 const SecuritySettingsPanel: React.FC<{ controller: UserSettingsController }> = ({
   controller,
 }) => (
-  <div className="space-y-6">
-    <PasswordSettingsCard controller={controller} />
-    <PersonalAccessTokenCard controller={controller} />
-  </div>
-);
-
-const PasswordSettingsCard: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <Card className="gap-0 overflow-hidden rounded-lg border-border bg-background py-0">
-    <CardHeader className="border-b border-border bg-muted/40 px-6 py-4 [.border-b]:pb-4">
-      <CardTitle className="flex items-center gap-3 text-base">
-        <Lock aria-hidden="true" className="size-4 text-praetor" />
-        {controller.t('password.title')}
-      </CardTitle>
-      <CardDescription>{controller.t('password.description')}</CardDescription>
-    </CardHeader>
+  <>
+    <SettingsHeading
+      title={controller.t('password.title')}
+      description={controller.t('password.description')}
+    />
     {controller.isLocalAuth ? (
-      <form onSubmit={controller.handlePasswordUpdate}>
-        <CardContent className="space-y-6 p-6">
-          {controller.passwordError && (
-            <div className="flex items-center gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-4 text-sm font-medium text-destructive animate-in fade-in slide-in-from-top-2">
-              <AlertCircle aria-hidden="true" className="size-4" />
-              {controller.passwordError}
-            </div>
-          )}
-          <PasswordFields controller={controller} />
-        </CardContent>
-        <CardFooter className="justify-end border-t border-border px-6 py-4 [.border-t]:pt-4">
-          <PasswordSubmitButton controller={controller} />
-        </CardFooter>
+      <form onSubmit={controller.handlePasswordUpdate} className="grid gap-4">
+        {controller.passwordError && (
+          <div className="flex items-center gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-4 text-sm font-medium text-destructive animate-in fade-in slide-in-from-top-2">
+            <AlertCircle aria-hidden="true" className="size-4" />
+            {controller.passwordError}
+          </div>
+        )}
+        <PasswordFields controller={controller} />
+        <PasswordSubmitButton controller={controller} />
       </form>
     ) : (
-      <CardContent className="p-6">
-        <LockedSettingsBanner
-          icon={<Lock aria-hidden="true" className="size-4" />}
-          message={controller.t('password.lockedBanner', {
-            provider: controller.identityProviderLabel,
-          })}
-        />
-      </CardContent>
+      <LockedSettingsBanner
+        icon={<Lock aria-hidden="true" className="size-4" />}
+        message={controller.t('password.lockedBanner', {
+          provider: controller.identityProviderLabel,
+        })}
+      />
     )}
-  </Card>
+    <FieldSeparator />
+    <PersonalAccessTokenSettings controller={controller} />
+  </>
 );
 
 const PasswordFields: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+  <FieldGroup className="grid-cols-1 md:grid-cols-2">
     <Field>
       <FieldLabel htmlFor="security-current-password" required>
         {controller.t('password.currentPassword')}
@@ -1407,7 +1349,7 @@ const PasswordFields: React.FC<{ controller: UserSettingsController }> = ({ cont
         required
       />
     </Field>
-  </div>
+  </FieldGroup>
 );
 
 const PasswordSubmitButton: React.FC<{ controller: UserSettingsController }> = ({ controller }) => {
@@ -1419,6 +1361,7 @@ const PasswordSubmitButton: React.FC<{ controller: UserSettingsController }> = (
   return (
     <Button
       type="submit"
+      className="justify-self-end"
       disabled={
         controller.isSavingPassword ||
         !controller.currentPassword ||
@@ -1432,44 +1375,39 @@ const PasswordSubmitButton: React.FC<{ controller: UserSettingsController }> = (
   );
 };
 
-const PersonalAccessTokenCard: React.FC<{ controller: UserSettingsController }> = ({
+const PersonalAccessTokenSettings: React.FC<{ controller: UserSettingsController }> = ({
   controller,
 }) => (
-  <Card className="gap-0 overflow-hidden rounded-lg border-border bg-background py-0">
-    <CardHeader className="border-b border-border bg-muted/40 px-6 py-4 [.border-b]:pb-4">
-      <CardTitle className="flex items-center gap-3 text-base">
-        <Shield aria-hidden="true" className="size-4 text-praetor" />
-        {controller.t('security.personalAccessToken.title')}
-      </CardTitle>
-      <CardDescription>{controller.t('security.personalAccessToken.description')}</CardDescription>
-      <CardAction>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={controller.handleRenewPersonalAccessToken}
-          disabled={controller.isLoadingToken || controller.isRenewingToken}
-        >
-          <RefreshCw
-            aria-hidden="true"
-            className={controller.isRenewingToken ? 'animate-spin' : undefined}
-          />
-          {controller.isRenewingToken
-            ? controller.t('security.personalAccessToken.renewing')
-            : controller.t('security.personalAccessToken.renew')}
-        </Button>
-      </CardAction>
-    </CardHeader>
-    <CardContent className="space-y-4 p-6">
-      {controller.tokenError && (
-        <div className="rounded-md border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive">
-          {controller.tokenError}
-        </div>
-      )}
-      <PersonalAccessTokenField controller={controller} />
-      <PersonalAccessTokenMetadata controller={controller} />
-    </CardContent>
-  </Card>
+  <>
+    <div className="flex flex-col items-start gap-3 sm:flex-row sm:justify-between">
+      <SettingsHeading
+        title={controller.t('security.personalAccessToken.title')}
+        description={controller.t('security.personalAccessToken.description')}
+      />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={controller.handleRenewPersonalAccessToken}
+        disabled={controller.isLoadingToken || controller.isRenewingToken}
+      >
+        <RefreshCw
+          aria-hidden="true"
+          className={controller.isRenewingToken ? 'animate-spin' : undefined}
+        />
+        {controller.isRenewingToken
+          ? controller.t('security.personalAccessToken.renewing')
+          : controller.t('security.personalAccessToken.renew')}
+      </Button>
+    </div>
+    {controller.tokenError && (
+      <div className="rounded-md border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive">
+        {controller.tokenError}
+      </div>
+    )}
+    <PersonalAccessTokenField controller={controller} />
+    <PersonalAccessTokenMetadata controller={controller} />
+  </>
 );
 
 const PersonalAccessTokenField: React.FC<{ controller: UserSettingsController }> = ({
@@ -1530,28 +1468,23 @@ const PersonalAccessTokenMetadata: React.FC<{ controller: UserSettingsController
 };
 
 const McpSettingsPanel: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <section className="overflow-hidden rounded-lg border border-border bg-background shadow-sm">
-    <div className="border-b border-border bg-muted/40 px-6 py-4">
-      <div className="flex items-center gap-3">
-        <McpIcon className="size-4 text-praetor" />
-        <h3 className="font-semibold text-foreground">{controller.t('mcp.title')}</h3>
+  <>
+    <SettingsHeading
+      title={controller.t('mcp.title')}
+      description={controller.t('mcp.description')}
+    />
+    {controller.mcpError && (
+      <div className="flex items-center gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-4 text-sm font-medium text-destructive">
+        <i className="fa-solid fa-circle-exclamation"></i>
+        {controller.mcpError}
       </div>
-      <p className="mt-1 text-sm text-muted-foreground">{controller.t('mcp.description')}</p>
-    </div>
-    <div className="p-6 space-y-6">
-      {controller.mcpError && (
-        <div className="flex items-center gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-4 text-sm font-medium text-destructive">
-          <i className="fa-solid fa-circle-exclamation"></i>
-          {controller.mcpError}
-        </div>
-      )}
-      <McpEndpointField controller={controller} />
-      <McpSetupPromptField controller={controller} />
-      <McpTokenCreateForm controller={controller} />
-      <McpRawTokenNotice controller={controller} />
-      <McpTokenList controller={controller} />
-    </div>
-  </section>
+    )}
+    <McpEndpointField controller={controller} />
+    <McpSetupPromptField controller={controller} />
+    <McpTokenCreateForm controller={controller} />
+    <McpRawTokenNotice controller={controller} />
+    <McpTokenList controller={controller} />
+  </>
 );
 
 const McpEndpointField: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
@@ -1707,9 +1640,7 @@ const McpTokenList: React.FC<{ controller: UserSettingsController }> = ({ contro
         {controller.t('mcp.loading')}
       </div>
     ) : controller.mcpTokens.length === 0 ? (
-      <div className="rounded-md border border-dashed border-border p-6 text-sm text-muted-foreground">
-        {controller.t('mcp.empty')}
-      </div>
+      <div className="text-sm text-muted-foreground">{controller.t('mcp.empty')}</div>
     ) : (
       controller.mcpTokens.map((token) => (
         <McpTokenRow key={token.id} controller={controller} token={token} />
@@ -1724,10 +1655,10 @@ const McpTokenRow: React.FC<{ controller: UserSettingsController; token: McpToke
 }) => {
   const isRevoking = controller.revokingMcpTokenId === token.id;
   return (
-    <div className="flex flex-col justify-between gap-4 rounded-md border border-border p-4 md:flex-row md:items-center">
+    <div className="flex flex-col justify-between gap-4 border-t pt-3 md:flex-row md:items-center">
       <div>
         <div className="flex flex-wrap items-center gap-2">
-          <p className="font-semibold text-foreground">{token.name}</p>
+          <p className="font-semibold wrap-anywhere text-foreground">{token.name}</p>
           <span
             className="inline-flex items-center rounded-md border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
             data-scope={token.scope}
@@ -1783,25 +1714,18 @@ const McpTokenRow: React.FC<{ controller: UserSettingsController; token: McpToke
 };
 
 const RilSettingsPanel: React.FC<{ controller: UserSettingsController }> = ({ controller }) => (
-  <Card className="gap-0 overflow-hidden rounded-lg bg-background py-0">
-    <CardHeader className="border-b bg-muted/40 px-6 py-4 [.border-b]:pb-4">
-      <CardTitle className="flex items-center gap-3 text-base">
-        <CalendarDays aria-hidden="true" className="size-4 text-praetor" />
-        {controller.t('ril.title')}
-      </CardTitle>
-      <CardDescription>{controller.t('ril.description')}</CardDescription>
-    </CardHeader>
-    <CardContent className="p-6">
-      <fieldset className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {controller.rilWeekdayDefs.map(({ key, label }) => (
-          <RilWeekdayTransferField key={key} controller={controller} dayKey={key} label={label} />
-        ))}
-      </fieldset>
-      <FieldDescription className="mt-4">
-        {controller.t('ril.weekdayDefaultsHint')}
-      </FieldDescription>
-    </CardContent>
-  </Card>
+  <>
+    <SettingsHeading
+      title={controller.t('ril.title')}
+      description={controller.t('ril.description')}
+    />
+    <FieldSet className="grid grid-cols-1 sm:grid-cols-2">
+      {controller.rilWeekdayDefs.map(({ key, label }) => (
+        <RilWeekdayTransferField key={key} controller={controller} dayKey={key} label={label} />
+      ))}
+    </FieldSet>
+    <FieldDescription>{controller.t('ril.weekdayDefaultsHint')}</FieldDescription>
+  </>
 );
 
 const RilWeekdayTransferField: React.FC<{
