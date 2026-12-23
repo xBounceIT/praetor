@@ -70,6 +70,7 @@ const onRenewPersonalAccessToken = mock(() =>
 
 const renderSettings = (
   overrides: {
+    rilTransferOptions?: string[];
     authMethod?: UserAuthMethod;
     authProviderName?: string | null;
     onUpdate?: (updates: Partial<Settings>) => Promise<void>;
@@ -80,6 +81,7 @@ const renderSettings = (
   render(
     <UserSettings
       settings={settings}
+      rilTransferOptions={overrides.rilTransferOptions}
       authMethod={overrides.authMethod}
       authProviderName={overrides.authProviderName}
       onUpdate={overrides.onUpdate ?? onUpdate}
@@ -218,6 +220,44 @@ describe('<UserSettings /> profile form', () => {
       'Alice (editing)',
     );
   });
+});
+
+test('shows the active settings directly under accessible headings without nested cards', async () => {
+  renderSettings({ rilTransferOptions: ['Office'] });
+  const dialog = screen.getByRole('dialog');
+
+  for (const section of [
+    'userProfile',
+    'appearance',
+    'language',
+    'preferences',
+    'security',
+    'mcp',
+    'ril',
+  ]) {
+    const button = screen.getByRole('button', { name: `${section}.title` });
+    await act(async () => fireEvent.click(button));
+    expect(button).toHaveAttribute('aria-current', 'true');
+    const headings =
+      section === 'security'
+        ? ['password.title', 'security.personalAccessToken.title']
+        : [`${section}.title`];
+    for (const name of headings) {
+      expect(screen.getByRole('heading', { level: 3, name })).toBeVisible();
+    }
+    expect(dialog.querySelector('[data-slot="card"]')).toBeNull();
+  }
+});
+
+test('theme and language choices are native buttons that expose the selected option', () => {
+  renderSettings();
+  fireEvent.click(screen.getByRole('button', { name: 'appearance.title' }));
+  expect(screen.getByRole('button', { pressed: true }).tagName).toBe('BUTTON');
+
+  fireEvent.click(screen.getByRole('button', { name: 'language.title' }));
+  const english = screen.getByRole('button', { name: /language.english/, pressed: true });
+  expect(english.tagName).toBe('BUTTON');
+  expect(screen.getByRole('button', { name: /language.italian/, pressed: false })).toBeVisible();
 });
 
 test('an SSO user can save the default rows per page from Preferences', async () => {
@@ -737,7 +777,7 @@ describe('<UserSettings /> non-local auth', () => {
     expect(onUpdate).not.toHaveBeenCalled();
   });
 
-  test('Security tab: replaces the password card with a lock banner; PAT card still renders', async () => {
+  test('Security tab: shows the lock banner instead of password fields and keeps the PAT available', async () => {
     renderSettings({ authMethod: 'saml', authProviderName: 'Corporate SSO' });
 
     fireEvent.click(screen.getByText('security.title'));
