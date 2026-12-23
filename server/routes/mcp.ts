@@ -901,18 +901,29 @@ const buildServer = (fastify: FastifyInstance) => {
     'praetor_list_clients',
     {
       title: 'List Clients',
-      description: 'List CRM clients visible to the authenticated user.',
+      description:
+        'List visible CRM clients. With CRM detail access, includes classificationId and classification. Discover choices via praetor_retrieve at /api/clients/classifications. Use classificationId in client writes via praetor_mutate.',
+      inputSchema: z.object({
+        classificationId: z
+          .string()
+          .min(1)
+          .max(50)
+          .regex(/^[a-z0-9-]+$/)
+          .optional(),
+      }),
       annotations: { readOnlyHint: true },
     },
-    async (ctx) => {
+    async ({ classificationId }, ctx) => {
       const user = requireUser(ctx);
       const denied = enforceAny(user, CLIENT_LIST_PERMISSIONS);
       if (denied) return denied;
       const canViewClientDetails = hasPermission(user, 'crm.clients.view');
+      if (classificationId && !canViewClientDetails)
+        return toolError('Client details permission required');
       const clients = await clientsRepo.list(
         hasPermission(user, 'crm.clients_all.view')
-          ? { canViewAllClients: true }
-          : { canViewAllClients: false, userId: user.id },
+          ? { canViewAllClients: true, classificationId }
+          : { canViewAllClients: false, userId: user.id, classificationId },
       );
       return jsonResult({
         clients: clients.map((client) =>

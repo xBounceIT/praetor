@@ -1,5 +1,15 @@
 {
   "clients": {
+    "classification": "Classification",
+    "configuration": "Configuration",
+    "searchClassifications": "Search classifications",
+    "defaultClassification": "Default",
+    "optionName": "Name",
+    "deleteClassification": "Delete classification",
+    "duplicateClassification": "This classification already exists.",
+    "classificationInUse": "Reassign the clients using this classification before deleting it.",
+    "classificationLoadError": "Could not load classifications.",
+    "classificationSaveError": "Could not save the change. Please try again.",
     "tableHeaders": {
       "name": "Name",
       "clientCode": "Code",

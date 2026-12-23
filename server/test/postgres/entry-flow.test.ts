@@ -22,6 +22,7 @@ import {
   authRateLimit,
   authSession,
   authUser,
+  clientClassifications,
   clients,
   invoices,
   notifications,
@@ -1258,6 +1259,162 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       }
       expect((await callTool(writer, name, args)).body.result.structuredContent.status).toBe(403);
       expect((await fetch(origin + '/api/branding/logo')).status).toBe(404);
+    });
+
+    test('client classifications preserve IDs, client scope and permissions across HTTP and MCP', async () => {
+      const path = '/api/clients/classifications';
+      const grants = ['crm.clients.view', 'crm.clients.create', 'crm.clients.update'];
+      const send = (method: 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) =>
+        request<{ id: string; name: string }>(url, { method, headers: member, payload });
+      const mcpList = async (classificationId?: string) =>
+        (
+          await callTool<{ clients: Array<{ id: string; classificationId?: string }> }>(
+            reader,
+            'praetor_list_clients',
+            { classificationId },
+          )
+        ).body.result;
+      const current = '/api/clients/' + clientId;
+      const optionName = prefix + '-é';
+      const clientCode = prefix + '-crm';
+      const row = { name: 'New', clientCode, fiscalCode: clientCode };
+      let optionId: string | undefined;
+      try {
+        expect((await request(path, { headers: member })).status).toBe(403);
+        expect(
+          (await request('/api/clients?classificationId=lead', { headers: member })).status,
+        ).toBe(403);
+        expect(
+          (await mcpList()).structuredContent.clients.find((c) => c.id === clientId),
+        ).not.toHaveProperty('classificationId');
+        expect((await mcpList('lead')).isError).toBe(true);
+        await db.insert(rolePermissions).values({ roleId: memberRole, permission: grants[0] });
+        const options = await request(path, { headers: member });
+        expect(options.body).toContainEqual({ id: 'lead', name: 'Lead', isDefault: true });
+        expect(
+          (await callTool(reader, 'praetor_retrieve', { path })).body.result.structuredContent.body,
+        ).toEqual(options.body);
+        expect((await send('POST', path, { name: optionName })).status).toBe(403);
+        expect((await send('PUT', current, { classificationId: 'partner' })).status).toBe(403);
+        await db
+          .insert(rolePermissions)
+          .values(grants.slice(1).map((permission) => ({ roleId: memberRole, permission })));
+        expect(
+          (await callTool(reader, 'praetor_mutate', { method: 'DELETE', path: path + '/partner' }))
+            .body.result.isError,
+        ).toBe(true);
+        expect(
+          (await callTool(denied, 'praetor_mutate', { method: 'DELETE', path: path + '/partner' }))
+            .body.result.structuredContent.status,
+        ).toBe(403);
+        expect(await send('DELETE', path + '/lead')).toMatchObject({
+          status: 409,
+          body: { errorCode: 'default' },
+        });
+        for (const name of ['   ', 'x'.repeat(121), 'a\nb', 'a\0b', 42, [optionName]])
+          expect((await send('POST', path, { name })).status).toBe(400);
+        const created = await send('POST', path, { name: ' ' + optionName + ' ' });
+        expect(created).toMatchObject({
+          status: 201,
+          body: { name: optionName, isDefault: false },
+        });
+        optionId = created.body.id;
+        expect((await send('POST', path, { name: optionName.toUpperCase() })).status).toBe(409);
+        expect(
+          (await send('POST', '/api/clients', { ...row, classificationId: 'missing' })).status,
+        ).toBe(400);
+        expect(
+          await send('POST', '/api/clients', { ...row, classificationId: optionId }),
+        ).toMatchObject({
+          status: 201,
+          body: { classificationId: optionId, classification: optionName },
+        });
+        const clientPath =
+          '/api/clients/' + (await mcpList(optionId)).structuredContent.clients[0].id;
+        for (const classificationId of [null, '', ['partner'], ['partner', 'lead']]) {
+          expect((await send('PUT', clientPath, { classificationId })).status).toBe(400);
+        }
+        expect((await send('PUT', clientPath, { classificationId: 'missing' })).status).toBe(400);
+        expect(await send('PUT', clientPath, { isDisabled: true })).toMatchObject({
+          status: 200,
+          body: { classificationId: optionId },
+        });
+        const renamed = await callTool(writer, 'praetor_mutate', {
+          method: 'PUT',
+          path: path + '/' + optionId,
+          body: { name: prefix },
+        });
+        expect(renamed.body.result.structuredContent).toMatchObject({
+          status: 200,
+          body: { id: optionId, name: prefix },
+        });
+        const filtered = await request<Array<{ id: string; classificationId?: string }>>(
+          '/api/clients?classificationId=' + optionId,
+          {
+            headers: member,
+          },
+        );
+        expect(filtered.body).toEqual([
+          expect.objectContaining({
+            classificationId: optionId,
+            classification: prefix,
+            isDisabled: true,
+          }),
+        ]);
+        expect((await mcpList(optionId)).structuredContent.clients).toEqual(filtered.body);
+        expect(await send('DELETE', path + '/' + optionId)).toMatchObject({
+          status: 409,
+          body: { errorCode: 'in_use' },
+        });
+        expect(await send('PUT', clientPath, { classificationId: 'partner' })).toMatchObject({
+          status: 200,
+          body: { classification: 'Partner' },
+        });
+        expect((await send('DELETE', path + '/' + optionId)).status).toBe(200);
+        expect((await send('DELETE', path + '/' + optionId)).status).toBe(404);
+        const bulk = await send('POST', '/api/clients/bulk', {
+          clients: [
+            { ...row, clientCode: clientCode + '2', fiscalCode: clientCode + '2' },
+            {
+              ...row,
+              clientCode: clientCode + '3',
+              fiscalCode: clientCode + '3',
+              classificationId: optionId,
+            },
+          ],
+        });
+        expect(bulk.body).toMatchObject({
+          results: [
+            { success: true, client: { classificationId: 'lead', classification: 'Lead' } },
+            { success: false, errors: [{ field: 'classificationId', code: 'unknown_option' }] },
+          ],
+        });
+        const audit = await db
+          .select({ action: auditLogs.action })
+          .from(auditLogs)
+          .where(eq(auditLogs.entityId, optionId));
+        expect(audit.map((event) => event.action)).toEqual(
+          expect.arrayContaining([
+            'client.classification.created',
+            'client.classification.updated',
+            'client.classification.deleted',
+          ]),
+        );
+      } finally {
+        await db
+          .delete(clients)
+          .where(inArray(clients.clientCode, [clientCode, clientCode + '2', clientCode + '3']));
+        if (optionId)
+          await db.delete(clientClassifications).where(eq(clientClassifications.id, optionId));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
     });
 
     test('MCP business workflows persist through the same REST routes used by the UI', async () => {

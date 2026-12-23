@@ -320,8 +320,8 @@ export const DEMO_USER_IDS = DEMO_USERS.map((user) => user.id);
 export const DEMO_USERNAMES = DEMO_USERS.map((user) => user.username);
 
 export const COMPATIBILITY_DEFAULT_CLIENTS = [
-  { id: 'c1', clientCode: 'ACME-001', fiscalCode: 'IT20000000001' },
-  { id: 'c2', clientCode: 'GTECH-001', fiscalCode: 'IT20000000002' },
+  { id: 'c1', classificationId: 'lead', clientCode: 'ACME-001', fiscalCode: 'IT20000000001' },
+  { id: 'c2', classificationId: 'lead', clientCode: 'GTECH-001', fiscalCode: 'IT20000000002' },
 ] as const;
 
 export const COMPATIBILITY_DEFAULTS = {

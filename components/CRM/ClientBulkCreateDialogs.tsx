@@ -9,6 +9,7 @@ import type {
   BulkClientCreateInput,
   BulkClientCreateResponse,
   BulkClientError,
+  ClientConfigurationOption,
   ClientProfileOptionsByCategory,
 } from '../../types';
 import {
@@ -153,10 +154,12 @@ const BulkClientDraftTable = ({
 );
 
 export function ClientBulkCreateDialog({
+  classifications,
   profileOptions,
   onClose,
   onCreateBulk,
 }: {
+  classifications?: ClientConfigurationOption[];
   profileOptions: ClientProfileOptionsByCategory;
   onClose: () => void;
   onCreateBulk: CreateBulkClients;
@@ -212,6 +215,7 @@ export function ClientBulkCreateDialog({
     [errors, isSubmitting, patchRow],
   );
 
+  const defaultClassificationId = classifications?.find((item) => item.isDefault)?.id;
   const selectColumn = useCallback(
     (
       field: keyof BulkClientCreateInput,
@@ -228,7 +232,9 @@ export function ClientBulkCreateDialog({
         <div className="min-w-48 space-y-1">
           <SelectControl
             options={options}
-            value={String(row[field] ?? '')}
+            value={String(
+              row[field] ?? (field === 'classificationId' ? defaultClassificationId : '') ?? '',
+            )}
             onChange={(value) => patchRow(row._rowId, field, Array.isArray(value) ? '' : value)}
             searchable={searchable}
             placeholder={t('crm:clients.bulk.optionalValue')}
@@ -242,7 +248,7 @@ export function ClientBulkCreateDialog({
         </div>
       ),
     }),
-    [errors, isSubmitting, patchRow, t],
+    [defaultClassificationId, errors, isSubmitting, patchRow, t],
   );
 
   const columns = useMemo<Column<ClientDraftRow>[]>(
@@ -262,6 +268,9 @@ export function ClientBulkCreateDialog({
         ],
         false,
       ),
+      ...(classifications
+        ? [selectColumn('classificationId', t('crm:clients.classification'), classifications)]
+        : []),
       textColumn(
         'fiscalCode',
         `${t('crm:clients.fiscalCode')} *`,
@@ -348,7 +357,7 @@ export function ClientBulkCreateDialog({
         ),
       },
     ],
-    [errors, isSubmitting, profileOptions, selectColumn, t, textColumn],
+    [classifications, errors, isSubmitting, profileOptions, selectColumn, t, textColumn],
   );
 
   const addRow = () => {

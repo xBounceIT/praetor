@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getTableColumns } from 'drizzle-orm';
-import { DEMO_ASSET_SCOPES } from '../../db/demoSeedManifest.ts';
+import { COMPATIBILITY_DEFAULT_CLIENTS, DEMO_ASSET_SCOPES } from '../../db/demoSeedManifest.ts';
 import {
   internalAssets,
   internalSubscriptions,
@@ -82,4 +82,13 @@ test('demo assets use type lookups in the corresponding register', () => {
   const rows = parseInsertValuesBlocks(SEED_SQL, 'internal_assets');
   expect(Object.fromEntries(rows.map((row) => [row.id, row.placement]))).toEqual(DEMO_ASSET_SCOPES);
   for (const row of rows) expect(row.type).toContain("scope = '" + row.placement + "'");
+});
+
+test('demo compatibility clients use the stable classification default', () => {
+  const rows = parseInsertValuesBlocks(SEED_SQL, 'clients');
+  for (const client of COMPATIBILITY_DEFAULT_CLIENTS) {
+    expect(rows.find((row) => row.id === client.id)?.classification_id).toBe(
+      client.classificationId,
+    );
+  }
 });

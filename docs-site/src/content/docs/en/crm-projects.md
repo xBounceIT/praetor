@@ -15,6 +15,12 @@ In master-data tables, contact references are available in dedicated columns. Su
 
 Customer and supplier records can contain multiple contacts, each with a required name and optional role, email, and phone. The first contact is the primary contact and supplies the contact-person, email, and phone columns in the directory; when it is removed, the next contact becomes primary. The contact list may also be left empty.
 
+### Customer classification
+
+Each customer has one **Classification**. Existing customers, new records and Excel imports start with **Lead**. Choose a different value on the customer form or per row when adding multiple customers. Filter the **Classification** column to see a group of customers. The CSV contains classification names and follows the current filters and visible columns.
+
+With permission to view and update customers, open **Configuration → Classification** next to the add button. Search for a value or click **Add**, enter the name in the new row and click **Save**. Renaming a value updates its label for every linked customer. The default stays protected after a rename. Before confirming deletion of another value, reassign all customers using it, including disabled customers.
+
 ### Creating multiple clients and suppliers
 
 The arrow beside **Add New Client** opens two actions for users who can create clients:

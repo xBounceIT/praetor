@@ -1,6 +1,8 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
+  index,
   jsonb,
   pgTable,
   text,
@@ -21,11 +23,29 @@ export type StoredContact = {
   phone?: string;
 };
 
+export const DEFAULT_CLASSIFICATION_ID = 'lead';
+
+export const clientClassifications = pgTable(
+  'client_classifications',
+  {
+    id: varchar('id', { length: 50 }).primaryKey(),
+    name: varchar('name', { length: 120 }).notNull(),
+  },
+  (table) => [
+    check('chk_client_classifications_name', sql`length(trim(${table.name})) > 0`),
+    uniqueIndex('idx_client_classifications_name').on(sql`lower(trim(${table.name}))`),
+  ],
+);
+
 export const clients = pgTable(
   'clients',
   {
     id: varchar('id', { length: 50 }).primaryKey(),
     name: varchar('name', { length: 255 }).notNull(),
+    classificationId: varchar('classification_id', { length: 50 })
+      .notNull()
+      .default(DEFAULT_CLASSIFICATION_ID)
+      .references(() => clientClassifications.id, { onDelete: 'restrict' }),
     isDisabled: boolean('is_disabled').default(false),
     isOwnCompany: boolean('is_own_company').notNull().default(false),
     createdAt: timestamp('created_at').default(sql`CURRENT_TIMESTAMP`),
@@ -59,6 +79,7 @@ export const clients = pgTable(
     addressLine: text('address_line'),
   },
   (table) => ({
+    classification: index('idx_clients_classification').on(table.classificationId),
     fiscalCodeUnique: uniqueIndex('idx_clients_fiscal_code_unique')
       .on(sql`LOWER(${table.fiscalCode})`)
       .where(sql`${table.fiscalCode} IS NOT NULL AND ${table.fiscalCode} <> ''`),

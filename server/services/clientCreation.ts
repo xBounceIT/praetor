@@ -11,6 +11,7 @@ import {
 } from '../utils/validation.ts';
 
 export const BULK_CLIENT_FIELDS = [
+  'classificationId',
   'clientCode',
   'name',
   'type',
@@ -364,6 +365,7 @@ export const validateClientCreateInput = (
     ok: true,
     value: {
       id: '',
+      classificationId: input.classificationId as string | undefined,
       name: name.value,
       type,
       contacts,

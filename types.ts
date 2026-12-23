@@ -267,7 +267,15 @@ export interface AppBranding {
   logoUrl: string | null;
 }
 
+export interface ClientConfigurationOption {
+  id: string;
+  name: string;
+  isDefault: boolean;
+}
+
 export interface Client {
+  classificationId?: string;
+  classification?: string;
   id: string;
   name: string;
   createdAt?: number;
@@ -309,6 +317,7 @@ export interface ClientContact {
 }
 
 export interface BulkClientCreateInput {
+  classificationId?: string;
   clientCode?: string;
   name?: string;
   type?: string;
@@ -1596,6 +1605,7 @@ export const AUDIT_ENTITY_TYPES = [
   'client',
   'client_offer',
   'client_order',
+  'client_classification',
   'client_profile_option',
   'client_quote',
   'email_config',

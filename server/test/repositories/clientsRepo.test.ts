@@ -44,16 +44,16 @@ const baseRow = {
   created_at: '2026-01-15T00:00:00Z',
 };
 
-// Schema column declaration order for builder INSERT/RETURNING (.returning() with no
-// projection returns all schema columns in declaration order):
+// INSERT returns the schema columns and the resolved classification name.
 //
-// id, name, is_disabled, is_own_company, created_at, type, contact_name, client_code, email, phone,
+// id, name, classification_id, is_disabled, is_own_company, created_at, type, contact_name, client_code, email, phone,
 // address, description, ateco_code, website, sector, number_of_employees, revenue,
 // fiscal_code, vat_number, tax_code, office_count_range, contacts, address_country,
 // address_state, address_cap, address_province, address_civic_number, address_line
 const POSITIONAL_CLIENT_ROW: readonly unknown[] = [
   'c-1',
   'Acme',
+  'lead',
   false,
   false, // is_own_company
   new Date('2026-01-15T00:00:00Z'),
@@ -80,6 +80,7 @@ const POSITIONAL_CLIENT_ROW: readonly unknown[] = [
   'RM',
   '10',
   'Via Roma',
+  'Lead',
 ];
 
 describe('mapClientRow', () => {

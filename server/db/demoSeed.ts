@@ -316,7 +316,7 @@ export const insertCompatibilityDefaults = async (
   const clientsResult = await executeStatement(
     client,
     `INSERT INTO clients (
-       id,
+       id, classification_id,
        name,
        is_disabled,
        created_at,
@@ -345,7 +345,7 @@ export const insertCompatibilityDefaults = async (
        address_line
      ) VALUES
         (
-          'c1',
+          'c1', 'lead',
           'Acme Corp',
           FALSE,
           '2024-01-15 09:30:00',
@@ -374,7 +374,7 @@ export const insertCompatibilityDefaults = async (
           'Via Dante'
         ),
         (
-          'c2',
+          'c2', 'lead',
           'Global Tech',
           FALSE,
           '2024-03-05 14:15:00',

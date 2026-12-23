@@ -25,6 +25,7 @@ import {
   IMPORT_WORKSHEET_NAME,
 } from '../../../utils/entityImportWorkbook';
 import { installI18nMock } from '../../helpers/i18n';
+import { LineDeleteConfirmStub } from '../../helpers/lineItemDeleteConfirm';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
 import { render } from '../../helpers/render';
 import { toastMock } from '../../helpers/toastMock';
@@ -56,10 +57,30 @@ const profileOption: ClientProfileOption = {
   usageCount: 0,
 };
 
+// Bun shares module mocks across suites. Bind the same confirmation fixture in isolation.
+mock.module('../../../components/shared/DeleteConfirmModal', () => ({
+  default: LineDeleteConfirmStub,
+}));
+
 mock.module('../../../services/api', () => ({
   default: {
     clients: {
       listAllProfileOptions,
+      listClassifications: async () => [
+        { id: 'lead', name: 'Lead', isDefault: true },
+        { id: 'partner', name: 'Partner', isDefault: false },
+        ...Array.from({ length: 9 }, (_, index) => ({
+          id: 'test-' + index,
+          name: 'Test ' + index,
+          isDefault: false,
+        })),
+      ],
+      saveClassification: async (name: string, id?: string) => ({
+        id: id ?? 'new',
+        name,
+        isDefault: id === 'lead',
+      }),
+      deleteClassification: async () => undefined,
     },
   },
 }));
@@ -198,6 +219,104 @@ describe('<ClientsView /> address columns', () => {
       }
     });
   }
+});
+
+describe('client classifications', () => {
+  beforeEach(() => localStorage.clear());
+
+  test('hides classification data and controls without CRM detail access', async () => {
+    renderClientsView({
+      permissions: ['crm.clients_all.view', 'crm.clients.create', 'crm.clients.update'],
+      clients: [{ id: 'a', name: 'Acme', classificationId: 'partner', classification: 'Partner' }],
+    });
+    expect(screen.getByText('Acme')).toBeVisible();
+    expect(screen.queryAllByText('Partner').length).toBe(0);
+    expect(
+      screen.queryByRole('button', { name: 'crm:clients.configuration' }),
+    ).not.toBeInTheDocument();
+    await openAddClientModal();
+    expect(
+      screen.queryByRole('combobox', { name: /crm:clients.classification/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  test('uses one configured classification and sends its ID on create', async () => {
+    const props = renderClientsView({ permissions: ['crm.clients.view', 'crm.clients.create'] });
+    expect(screen.queryByRole('button', { name: 'crm:clients.configuration' })).toBeNull();
+    const user = await openAddClientModal();
+    const select = await screen.findByRole('combobox', { name: /crm:clients.classification/ });
+    await waitFor(() => expect(select).toHaveTextContent('Lead'));
+    await user.click(select);
+    await user.click(await screen.findByRole('option', { name: 'Partner' }));
+    await fillRequiredClientFields(user);
+    await submitClientForm(user);
+    expect(props.onAddClient).toHaveBeenCalledWith(
+      expect.objectContaining({ classificationId: 'partner' }),
+    );
+  });
+
+  test('keeps the draft in filtered results, protects the default and reflects renames immediately', async () => {
+    renderClientsView({
+      clients: [
+        { id: 'a', name: 'Acme', classificationId: 'partner', classification: 'Partner' },
+        { id: 'b', name: 'Beta', classificationId: 'lead', classification: 'Lead' },
+      ],
+    });
+    const user = userEvent.setup();
+    const actions = within(document.querySelector('[data-slot="page-action-row"]') as HTMLElement);
+    const configure = actions.getByRole('button', { name: 'crm:clients.configuration' });
+    expect(configure.closest('[data-slot="page-action-row"]')).toContainElement(
+      screen.getByRole('button', { name: 'crm:clients.addClient' }),
+    );
+    await waitFor(() => expect(configure.hasAttribute('disabled')).toBe(false));
+    await user.click(
+      screen.getByRole('button', { name: 'table.filters crm:clients.classification' }),
+    );
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Partner' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('Beta')).toBeNull();
+    await user.click(configure);
+    const modal = within(await screen.findByRole('dialog'));
+    expect(modal.getAllByRole('tab')).toHaveLength(1);
+    const row = (name: string) => within(modal.getByText(name).closest('li') as HTMLElement);
+    expect(row('Lead').getByRole('button', { name: 'common:buttons.delete' })).toBeDisabled();
+    await user.click(modal.getByRole('button', { name: 'common:buttons.next' }));
+    expect(modal.getAllByRole('listitem')).toHaveLength(1);
+    await user.click(modal.getByRole('button', { name: 'common:buttons.add' }));
+    expect(modal.getAllByRole('listitem').length).toBe(10);
+    expect(modal.getByRole('textbox')).toHaveFocus();
+    await user.click(modal.getByRole('button', { name: 'common:buttons.cancel' }));
+    expect(modal.getAllByRole('listitem').length).toBe(1);
+    expect(modal.getByText('Test 8')).toBeVisible();
+    const search = modal.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'zz' } });
+    expect(modal.queryByText('Lead')).toBeNull();
+    await user.click(modal.getByRole('button', { name: 'common:buttons.add' }));
+    const draft = modal.getByRole('textbox');
+    expect(draft).toHaveFocus();
+    fireEvent.change(draft, { target: { value: 'Prospect' } });
+    fireEvent.change(search, { target: { value: '' } });
+    expect(draft).toHaveValue('Prospect');
+    await user.click(modal.getByRole('button', { name: 'common:buttons.save' }));
+    await modal.findByText('Prospect');
+    await user.click(row('Prospect').getByRole('button', { name: 'common:buttons.delete' }));
+    await screen.findByText('crm:clients.deleteClassification');
+    expect(modal.getByText('Prospect')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('line-delete-cancel'));
+    expect(modal.getByText('Prospect')).toBeInTheDocument();
+    await user.click(row('Prospect').getByRole('button', { name: 'common:buttons.delete' }));
+    fireEvent.click(screen.getByTestId('line-delete-confirm-btn'));
+    await waitFor(() => expect(modal.queryByText('Prospect') === null).toBe(true));
+    await user.click(row('Partner').getByRole('button', { name: 'common:buttons.edit' }));
+    const rename = modal.getByRole('textbox');
+    fireEvent.change(rename, { target: { value: 'Referral' } });
+    await user.keyboard('{Enter}');
+    await modal.findByText('Referral');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog') === null).toBe(true));
+    expect(screen.getByText('Referral')).toBeVisible();
+    expect(screen.queryByText('Beta')).toBeNull();
+  });
 });
 
 describe('<ClientsView /> bulk creation actions', () => {
