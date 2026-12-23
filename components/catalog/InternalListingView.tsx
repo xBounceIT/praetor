@@ -1,4 +1,4 @@
-import { Box, PackageOpen } from 'lucide-react';
+import { Ban, Box, Copy, PackageOpen, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
 import { usePageTab } from '@/contexts/PageHeaderOutletContext';
+import { copyName, copyProductCode } from '@/utils/catalogCopy';
 import { useLatestRef } from '../../hooks/useLatestRef';
 import api from '../../services/api';
 import type {
@@ -223,6 +224,12 @@ const useInternalListingController = ({
 }: InternalListingViewProps) => {
   const { t, i18n } = useTranslation(['crm', 'common']);
 
+  const canCreate = useAction('catalog.internal_listing.create');
+  const canEdit = useAction('catalog.internal_listing.update');
+  const canDelete = useAction('catalog.internal_listing.delete');
+  const canClassify = useAction('catalog.internal_listing.classify');
+  const [savingProduct, setSavingProduct] = useState(false);
+
   // A quick-view deep link arrives as a product id. Resolve it to a *visible*
   // column value — the "Codice" (productCode) column, falling back to the name —
   // so the table opens with the native column filter active (a highlighted,
@@ -269,6 +276,8 @@ const useInternalListingController = ({
     isSavingSubcategory,
     formData,
   } = state;
+
+  const canSaveProduct = !savingProduct && (editingProduct ? canEdit : canCreate);
 
   const costUnitByProductType = useMemo(
     () => new Map(productTypes.map(({ name, costUnit }) => [name, costUnit])),
@@ -369,14 +378,8 @@ const useInternalListingController = ({
         categories: [],
         subcategories: [],
         formData: {
-          name: '',
-          productCode: '',
-          description: '',
-          costo: undefined,
-          molPercentage: undefined,
+          ...EMPTY_FORM_DATA,
           costUnit: defaultTypeCostUnit,
-          category: '',
-          subcategory: '',
           type: defaultTypeName,
         },
         errors: {},
@@ -392,7 +395,8 @@ const useInternalListingController = ({
     }
   };
 
-  const openEditModal = (product: Product) => {
+  const openProductModal = (product: Product, mode: 'edit' | 'clone') => {
+    const clone = mode === 'clone';
     // Look up cost unit from product types, fallback to the product's current value
     const typeData = productTypes.find((t) => t.name === product.type);
     const typeName = product.type || (productTypes[0]?.name ?? '');
@@ -400,12 +404,14 @@ const useInternalListingController = ({
     dispatch({
       type: 'merge',
       patch: {
-        editingProduct: product,
+        editingProduct: clone ? null : product,
         categories: [],
         subcategories: [],
         formData: {
-          name: product.name || '',
-          productCode: product.productCode || '',
+          name: clone
+            ? copyName(product.name, products, 255, t('common:buttons.copy'))
+            : product.name,
+          productCode: clone ? copyProductCode(product.productCode, products) : product.productCode,
           description: product.description || '',
           costo: product.costo || 0,
           molPercentage: product.molPercentage || 0,
@@ -433,6 +439,7 @@ const useInternalListingController = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canSaveProduct) return;
     dispatch({ type: 'merge', patch: { errors: {}, serverError: null } });
 
     const newErrors: Record<string, string> = {};
@@ -477,20 +484,13 @@ const useInternalListingController = ({
       return;
     }
 
+    setSavingProduct(true);
     try {
       const { costUnit: _costUnit, ...productPayload } = formData;
       if (editingProduct) {
-        await onUpdateProduct(editingProduct.id, {
-          ...productPayload,
-          costo: formData.costo !== undefined ? formData.costo : undefined,
-          molPercentage: formData.molPercentage !== undefined ? formData.molPercentage : undefined,
-        });
+        await onUpdateProduct(editingProduct.id, productPayload);
       } else {
-        await onAddProduct({
-          ...productPayload,
-          costo: formData.costo !== undefined ? formData.costo : undefined,
-          molPercentage: formData.molPercentage !== undefined ? formData.molPercentage : undefined,
-        });
+        await onAddProduct(productPayload);
       }
       dispatch({ type: 'merge', patch: { isModalOpen: false } });
     } catch (err: unknown) {
@@ -514,7 +514,13 @@ const useInternalListingController = ({
           patch: { serverError: err instanceof Error ? err.message : 'An error occurred' },
         });
       }
+    } finally {
+      setSavingProduct(false);
     }
+  };
+
+  const closeProductModal = () => {
+    if (!savingProduct) dispatch({ type: 'merge', patch: { isModalOpen: false } });
   };
 
   const confirmDelete = (product: Product) => {
@@ -969,6 +975,13 @@ const useInternalListingController = ({
     : null;
 
   return {
+    canClassify,
+    canCreate,
+    canDelete,
+    canEdit,
+    canSaveProduct,
+    closeProductModal,
+    savingProduct,
     categories,
     categoryError,
     categoryOptions,
@@ -1020,7 +1033,8 @@ const useInternalListingController = ({
     newTypeName,
     onUpdateProduct,
     openAddModal,
-    openEditModal,
+    openEditModal: (product: Product) => openProductModal(product, 'edit'),
+    openCloneModal: (product: Product) => openProductModal(product, 'clone'),
     pricing,
     productFilterId,
     productToDelete,
@@ -1039,7 +1053,10 @@ const useInternalListingController = ({
 
 type InternalListingController = ReturnType<typeof useInternalListingController>;
 
-const InternalListingView: React.FC<InternalListingViewProps> = (props) => {
+const InternalListingView: React.FC<InternalListingViewProps> = (props) =>
+  useAction('catalog.internal_listing.view') ? <InternalListingContent {...props} /> : null;
+
+const InternalListingContent: React.FC<InternalListingViewProps> = (props) => {
   const controller = useInternalListingController(props);
   if (!useAction('catalog.internal_listing.view_packages')) {
     return <InternalListingLayout controller={controller} standalone />;
@@ -1058,14 +1075,15 @@ const InternalListingTabs = ({ controller }: { controller: InternalListingContro
   const [actionOutlet, setActionOutlet] = useState<HTMLDivElement | null>(null);
   const productsLabel = controller.t('crm:packages.products');
   const packagesLabel = controller.t('crm:packages.title');
-  const canCreate = useAction('catalog.internal_listing.create');
   usePageTab(tab === 'products' ? productsLabel : packagesLabel);
 
   return (
     <Tabs value={tab} onValueChange={setTab} className="space-y-6">
       <PageTabsBar
         actionRef={setActionOutlet}
-        action={tab === 'products' && canCreate && <AddProductButton controller={controller} />}
+        action={
+          tab === 'products' && controller.canCreate && <AddProductButton controller={controller} />
+        }
       >
         <TabsTrigger value="products" className="flex-none rounded-none">
           <Box className="size-4" aria-hidden="true" />
@@ -1104,7 +1122,9 @@ const InternalListingLayout = ({
     <InternalListingDeleteDialog controller={controller} />
     <PageHeader
       title={controller.t('crm:internalListing.title')}
-      primaryAction={standalone && <AddProductButton controller={controller} />}
+      primaryAction={
+        standalone && controller.canCreate && <AddProductButton controller={controller} />
+      }
     />
     <InternalListingProductsTable controller={controller} />
   </div>
@@ -1648,26 +1668,25 @@ const renderInternalListingSubcategoryActions = (
 const InternalListingProductModal: React.FC<{ controller: InternalListingController }> = ({
   controller,
 }) => (
-  <Modal
-    isOpen={controller.isModalOpen}
-    onClose={() => controller.dispatch({ type: 'merge', patch: { isModalOpen: false } })}
-  >
+  <Modal isOpen={controller.isModalOpen} onClose={controller.closeProductModal}>
     <ModalContent size="2xl" className="max-h-[90vh]">
       <form onSubmit={controller.handleSubmit} className="flex min-h-0 flex-1 flex-col">
         <ModalHeader>
           <ModalTitle className="gap-3">
             <span className="flex size-10 items-center justify-center rounded-md bg-muted text-primary">
-              <i
-                className={`fa-solid ${controller.editingProduct ? 'fa-pen-to-square' : 'fa-plus'}`}
-                aria-hidden="true"
-              ></i>
+              {controller.editingProduct ? (
+                <Pencil className="size-5" />
+              ) : (
+                <Plus className="size-5" />
+              )}
             </span>
             {controller.editingProduct
               ? controller.t('crm:internalListing.editProductTitle')
               : controller.t('crm:internalListing.addProductTitle')}
           </ModalTitle>
           <ModalCloseButton
-            onClick={() => controller.dispatch({ type: 'merge', patch: { isModalOpen: false } })}
+            onClick={controller.closeProductModal}
+            disabled={controller.savingProduct}
           />
         </ModalHeader>
         <ModalBody className="flex-1 space-y-8">
@@ -1684,11 +1703,12 @@ const InternalListingProductModal: React.FC<{ controller: InternalListingControl
           <Button
             type="button"
             variant="outline"
-            onClick={() => controller.dispatch({ type: 'merge', patch: { isModalOpen: false } })}
+            onClick={controller.closeProductModal}
+            disabled={controller.savingProduct}
           >
             {controller.t('common:buttons.cancel')}
           </Button>
-          <Button type="submit">
+          <Button type="submit" disabled={!controller.canSaveProduct}>
             {controller.editingProduct
               ? controller.t('crm:internalListing.updateProduct')
               : controller.t('crm:internalListing.saveProduct')}
@@ -1716,6 +1736,7 @@ const InternalListingProductDetailsSection: React.FC<{ controller: InternalListi
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       <InternalListingTextField
         label={controller.t('crm:internalListing.productName')}
+        maxLength={255}
         value={controller.formData.name || ''}
         error={controller.errors.name}
         placeholder={controller.t('crm:internalListing.productNamePlaceholder')}
@@ -1728,6 +1749,7 @@ const InternalListingProductDetailsSection: React.FC<{ controller: InternalListi
       />
       <InternalListingTextField
         label={controller.t('crm:internalListing.productCode')}
+        maxLength={50}
         value={controller.formData.productCode || ''}
         error={controller.errors.productCode}
         hint={controller.t('crm:internalListing.productCodeHint')}
@@ -1763,15 +1785,17 @@ const InternalListingTextField: React.FC<{
   error?: string;
   hint?: string;
   label: string;
+  maxLength: number;
   onChange: (value: string) => void;
   placeholder: string;
   required?: boolean;
   value: string;
-}> = ({ error, hint, label, onChange, placeholder, required = false, value }) => (
+}> = ({ error, hint, label, maxLength, onChange, placeholder, required = false, value }) => (
   <div className="space-y-1.5">
     <FieldLabel required={required}>{label}</FieldLabel>
     <Input
       type="text"
+      maxLength={maxLength}
       value={value}
       onChange={(event) => onChange(event.target.value)}
       placeholder={placeholder}
@@ -1815,7 +1839,7 @@ const InternalListingTypeSelect: React.FC<{ controller: InternalListingControlle
     <div className="space-y-1.5">
       <InternalListingFieldHeader
         manageLabel={controller.t('common:buttons.manage')}
-        onClick={handleOpenManageTypes}
+        onClick={controller.canClassify ? handleOpenManageTypes : undefined}
       >
         {controller.t('crm:internalListing.type')} <RequiredMark />
       </InternalListingFieldHeader>
@@ -1844,7 +1868,7 @@ const InternalListingCategorySelect: React.FC<{ controller: InternalListingContr
     <div className="space-y-1.5">
       <InternalListingFieldHeader
         manageLabel={controller.t('common:buttons.manage')}
-        onClick={handleOpenManageCategories}
+        onClick={controller.canClassify ? handleOpenManageCategories : undefined}
       >
         {controller.t('crm:internalListing.category')}
       </InternalListingFieldHeader>
@@ -1888,7 +1912,7 @@ const InternalListingSubcategorySelect: React.FC<{ controller: InternalListingCo
     <div className="space-y-1.5">
       <InternalListingFieldHeader
         manageLabel={controller.t('common:buttons.manage')}
-        onClick={handleOpenManageSubcategories}
+        onClick={controller.canClassify ? handleOpenManageSubcategories : undefined}
         manageDisabled={!controller.formData.category}
       >
         {controller.t('crm:internalListing.subcategory')}
@@ -2047,7 +2071,7 @@ const InternalListingProductsTable: React.FC<{ controller: InternalListingContro
         ? 'bg-zinc-50/50 grayscale opacity-75 hover:bg-zinc-100'
         : 'hover:bg-zinc-50/50'
     }
-    onRowClick={controller.openEditModal}
+    onRowClick={controller.canEdit ? controller.openEditModal : undefined}
     initialFilterState={controller.tableInitialFilterState}
     suppressSavedView={Boolean(controller.productFilterId)}
     columns={getInternalListingProductColumns(controller)}
@@ -2228,61 +2252,47 @@ const renderInternalListingProductActions = (
   product: Product,
 ) => (
   <div className="flex justify-end gap-2">
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="inline-flex">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={(event) => {
-              event.stopPropagation();
-              controller.onUpdateProduct(product.id, { isDisabled: !product.isDisabled });
-            }}
-            aria-label={
-              product.isDisabled
-                ? controller.t('crm:internalListing.enableProduct')
-                : controller.t('crm:internalListing.disableProduct')
-            }
-            className={`p-2 rounded-lg transition-colors ${
-              product.isDisabled
-                ? 'text-praetor hover:bg-emerald-50'
-                : 'text-amber-700 hover:text-amber-600 hover:bg-amber-50'
-            }`}
-          >
-            <i
-              className={`fa-solid ${product.isDisabled ? 'fa-rotate-left' : 'fa-ban'}`}
-              aria-hidden="true"
-            ></i>
-          </Button>
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>
-        {product.isDisabled
-          ? controller.t('crm:internalListing.enableProduct')
-          : controller.t('crm:internalListing.disableProduct')}
-      </TooltipContent>
-    </Tooltip>
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="inline-flex">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={(event) => {
-              event.stopPropagation();
-              controller.confirmDelete(product);
-            }}
-            aria-label={controller.t('common:buttons.delete')}
-            className="p-2 text-red-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-          >
-            <i className="fa-solid fa-trash-can" aria-hidden="true"></i>
-          </Button>
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>{controller.t('crm:internalListing.deleteProductTooltip')}</TooltipContent>
-    </Tooltip>
+    {controller.canCreate && (
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label={controller.t('crm:internalListing.clone')}
+        onClick={() => controller.openCloneModal(product)}
+      >
+        <Copy className="size-3.5" />
+      </Button>
+    )}
+    {controller.canEdit && (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        onClick={() => controller.onUpdateProduct(product.id, { isDisabled: !product.isDisabled })}
+        aria-label={
+          product.isDisabled
+            ? controller.t('crm:internalListing.enableProduct')
+            : controller.t('crm:internalListing.disableProduct')
+        }
+      >
+        {product.isDisabled ? (
+          <RotateCcw className="size-3.5 text-primary" />
+        ) : (
+          <Ban className="size-3.5 text-amber-600" />
+        )}
+      </Button>
+    )}
+    {controller.canDelete && (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        onClick={() => controller.confirmDelete(product)}
+        aria-label={controller.t('crm:internalListing.deleteProductTooltip')}
+      >
+        <Trash2 className="size-3.5 text-destructive" />
+      </Button>
+    )}
   </div>
 );
 

@@ -245,6 +245,7 @@
     "invalid": "Choose up to 500 available products with positive quantities and at most two decimal places."
   },
   "internalListing": {
+    "clone": "Clone",
     "title": "Internal Listing",
     "subtitle": "Manage internal catalog items",
     "addProduct": "Add New Product",

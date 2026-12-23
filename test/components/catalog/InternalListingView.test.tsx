@@ -7,12 +7,19 @@ import type {
   InternalProductSubcategory,
   InternalProductType,
 } from '../../../services/api/products';
-import type { Product } from '../../../types';
+import type { Product, ProductPackage } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { reactTest as test } from '../../helpers/reactTest';
-import { render, renderWithActions } from '../../helpers/render';
+import { renderWithActions } from '../../helpers/render';
 
 installI18nMock();
+const render = renderWithActions(
+  'catalog.internal_listing.view',
+  'catalog.internal_listing.create',
+  'catalog.internal_listing.update',
+  'catalog.internal_listing.delete',
+  'catalog.internal_listing.classify',
+);
 
 // InternalListingView loads product types / categories on mount; stub the API so
 // the view renders without real network calls.
@@ -30,8 +37,10 @@ mock.module('../../../services/api', () => ({
   },
 }));
 
+let packages: ProductPackage[] = [];
+const savePackage = mock(async (draft: ProductPackage) => ({ ...draft, id: 'pkg-copy' }));
 mock.module('../../../services/api/productPackages', () => ({
-  productPackagesApi: { list: async () => [] },
+  productPackagesApi: { list: async () => packages, save: savePackage },
 }));
 
 const InternalListingView = (await import('../../../components/catalog/InternalListingView'))
@@ -71,6 +80,8 @@ const products: Product[] = [
 ];
 
 afterEach(() => {
+  packages = [];
+  savePackage.mockClear();
   productTypes = [];
   categories = [];
   subcategories = [];
@@ -452,6 +463,7 @@ test('catalog uses page line tabs, one action row, and the selected breadcrumb',
   const user = userEvent.setup();
   const setPageTab = mock((_label: string | undefined) => {});
   const { unmount } = renderWithActions(
+    'catalog.internal_listing.view',
     'catalog.internal_listing.view_packages',
     'catalog.internal_listing.add_package',
     'catalog.internal_listing.create',
@@ -481,4 +493,200 @@ test('catalog uses page line tabs, one action row, and the selected breadcrumb',
   expect(setPageTab).toHaveBeenLastCalledWith('crm:packages.products');
   unmount();
   expect(setPageTab).toHaveBeenLastCalledWith(undefined);
+});
+
+describe('catalog row cloning', () => {
+  const view = 'catalog.internal_listing.view';
+  const create = 'catalog.internal_listing.create';
+  const viewPackages = 'catalog.internal_listing.view_packages';
+  const addPackage = 'catalog.internal_listing.add_package';
+  const openClone = async (label: string) => {
+    fireEvent.contextMenu(screen.getByText(label), { clientX: 120, clientY: 100 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'crm:internalListing.clone' }));
+    return within(await screen.findByRole('dialog'));
+  };
+  const showPackages = async () => {
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'crm:packages.title' }));
+    await screen.findByText('Solar kit');
+  };
+
+  test('a creator can cancel, change and save a product copy without copying metadata or updating the source', async () => {
+    const source = buildProduct({
+      description: 'Panel details',
+      category: 'Energy',
+      subcategory: 'Solar',
+      supplierId: 'private-id',
+      supplierName: 'Private supplier',
+      createdAt: 123,
+      isDisabled: true,
+    });
+    const onAddProduct = mock(async (_product: Partial<Product>) => {});
+    const onUpdateProduct = mock(async () => {});
+    renderWithActions(
+      view,
+      create,
+    )(
+      <InternalListingView
+        {...baseProps}
+        products={[
+          source,
+          buildProduct({ id: 'another', name: 'Other', productCode: 'SP-100-COPY' }),
+        ]}
+        onAddProduct={onAddProduct}
+        onUpdateProduct={onUpdateProduct}
+      />,
+    );
+    await settleCatalogLoad();
+    const first = await openClone(source.name);
+    expect(first.getByText('crm:internalListing.addProductTitle')).toBeVisible();
+    expect(first.getByDisplayValue('Panel details')).toBeVisible();
+    expect(first.queryByText('Private supplier')).toBeNull();
+    fireEvent.click(first.getByText('common:buttons.cancel'));
+    expect(onAddProduct).not.toHaveBeenCalled();
+    const dialog = await openClone(source.name);
+    const name = dialog.getByDisplayValue('Solar Panel (common:buttons.copy)');
+    fireEvent.change(name, { target: { value: 'New panel' } });
+    fireEvent.click(dialog.getByText('crm:internalListing.saveProduct'));
+    await settleCatalogLoad();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(onAddProduct.mock.calls).toEqual([
+      [
+        {
+          name: 'New panel',
+          productCode: 'SP-100-COPY-2',
+          description: 'Panel details',
+          type: 'supply',
+          category: 'Energy',
+          subcategory: 'Solar',
+          costo: 50,
+          molPercentage: 20,
+        },
+      ],
+    ]);
+    expect(onUpdateProduct).not.toHaveBeenCalled();
+    expect(screen.getByText(source.name)).toBeVisible();
+  });
+
+  test('only package creation is needed for an independent copy of ordered quantities', async () => {
+    const items = [
+      { productId: 'prod-2', quantity: 1.75 },
+      { productId: 'prod-1', quantity: 3 },
+    ];
+    packages = [{ id: 'pkg1', name: 'Solar kit', items }];
+    const onAddProduct = mock(async () => {});
+    renderWithActions(
+      view,
+      viewPackages,
+      addPackage,
+    )(<InternalListingView {...baseProps} products={products} onAddProduct={onAddProduct} />);
+    await settleCatalogLoad();
+    expect(screen.queryByLabelText('table.rowActions')).toBeNull();
+    await showPackages();
+    const first = await openClone('Solar kit');
+    fireEvent.change(first.getByDisplayValue('3'), { target: { value: '4' } });
+    fireEvent.click(first.getByText('common:buttons.cancel'));
+    expect(savePackage).not.toHaveBeenCalled();
+    const dialog = await openClone('Solar kit');
+    fireEvent.change(dialog.getByDisplayValue('3'), { target: { value: '6' } });
+    fireEvent.click(dialog.getByText('common:buttons.save'));
+    await screen.findByText('Solar kit (common:buttons.copy)');
+    expect(savePackage.mock.calls).toEqual([
+      [
+        {
+          id: '',
+          name: 'Solar kit (common:buttons.copy)',
+          items: [items[0], { productId: 'prod-1', quantity: 6 }],
+        },
+      ],
+    ]);
+    expect(items[1].quantity).toBe(3);
+    expect(screen.getByText('Solar kit')).toBeVisible();
+    expect(onAddProduct).not.toHaveBeenCalled();
+  });
+
+  test('requires unavailable products to be removed from a package copy', async () => {
+    packages = [
+      {
+        id: 'pkg1',
+        name: 'Solar kit',
+        items: [
+          { productId: 'prod-1', quantity: 2 },
+          { productId: 'missing', quantity: 1 },
+          { productId: 'prod-2', quantity: 1.5 },
+        ],
+      },
+    ];
+    renderWithActions(
+      view,
+      viewPackages,
+      addPackage,
+    )(
+      <InternalListingView
+        {...baseProps}
+        products={[buildProduct({ isDisabled: true }), products[1]]}
+      />,
+    );
+    await showPackages();
+    const dialog = await openClone('Solar kit');
+    const save = dialog.getByText('common:buttons.save');
+    expect(save).toBeDisabled();
+    expect(dialog.getByText('crm:packages.invalid')).toBeVisible();
+    fireEvent.click(dialog.getByRole('button', { name: 'common:buttons.delete missing' }));
+    expect(save).toBeDisabled();
+    fireEvent.click(dialog.getByRole('button', { name: 'common:buttons.delete Solar Panel' }));
+    expect(save).toBeEnabled();
+    expect(savePackage).not.toHaveBeenCalled();
+    expect(packages[0].items).toHaveLength(3);
+  });
+
+  test('create grants cannot expose catalog data without view permission', async () => {
+    const { container } = renderWithActions(
+      create,
+      viewPackages,
+      addPackage,
+    )(<InternalListingView {...baseProps} products={products} />);
+    await settleCatalogLoad();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  test('a rejected create keeps the draft open, with repeated saves blocked in flight', async () => {
+    let reject!: (reason: Error) => void;
+    const pending = new Promise<void>((_resolve, fail) => {
+      reject = fail;
+    });
+    const onAddProduct = mock(() => pending);
+    renderWithActions(
+      view,
+      create,
+    )(<InternalListingView {...baseProps} products={products} onAddProduct={onAddProduct} />);
+    await settleCatalogLoad();
+    const dialog = await openClone('Solar Panel');
+    const save = dialog.getByText('crm:internalListing.saveProduct');
+    fireEvent.click(save);
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(onAddProduct).toHaveBeenCalledTimes(1);
+    await act(async () => reject(new Error('Product code must be unique')));
+    expect(dialog.getByText('common:validation.productCodeUnique')).toBeVisible();
+    expect(save).toBeEnabled();
+    expect(dialog.getByDisplayValue('SP-100-COPY')).toBeVisible();
+  });
+
+  test('edit rights alone never offer cloning in either row menu', async () => {
+    packages = [{ id: 'pkg1', name: 'Solar kit', items: [{ productId: 'prod-1', quantity: 2 }] }];
+    renderWithActions(
+      view,
+      viewPackages,
+      'catalog.internal_listing.update',
+      'catalog.internal_listing.edit_package',
+    )(<InternalListingView {...baseProps} products={products} />);
+    await settleCatalogLoad();
+    for (const label of ['Solar Panel', 'Solar kit']) {
+      if (label === 'Solar kit') await showPackages();
+      fireEvent.contextMenu(screen.getByText(label));
+      const menu = await screen.findByRole('menu');
+      expect(within(menu).queryByText('crm:internalListing.clone')).toBeNull();
+      fireEvent.keyDown(menu, { key: 'Escape' });
+    }
+  });
 });

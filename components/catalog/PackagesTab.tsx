@@ -1,4 +1,4 @@
-import { Pencil, Trash2 } from 'lucide-react';
+import { Copy, Pencil, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -23,6 +23,7 @@ import { Input } from '@/components/ui/input';
 import { useAction } from '@/contexts/actionContext';
 import { productPackagesApi } from '@/services/api/productPackages';
 import type { Product, ProductPackage } from '@/types';
+import { copyName } from '@/utils/catalogCopy';
 import { formatNumber, parseNumberInputValue } from '@/utils/numbers';
 import { toastError } from '@/utils/toast';
 
@@ -42,6 +43,7 @@ export function PackagesTab({ products, actionOutlet }: Props) {
   const display = (id: string) => byId.get(id)?.name ?? id;
   const allowed =
     draft &&
+    (draft.id ? canEdit : canCreate) &&
     draft.name.trim() &&
     draft.items.length > 0 &&
     draft.items.length <= 500 &&
@@ -188,6 +190,26 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                     <Pencil />
                   </Button>
                 )}
+                {canCreate && (
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={t('crm:internalListing.clone')}
+                    onClick={() =>
+                      setDraft({
+                        id: '',
+                        name: copyName(row.name, rows, 150, t('common:buttons.copy')),
+                        items: row.items.map(({ productId, quantity }) => ({
+                          productId,
+                          quantity,
+                        })),
+                      })
+                    }
+                  >
+                    <Copy className="size-3.5" />
+                  </Button>
+                )}
                 {canDelete && (
                   <Button
                     size="icon-sm"
@@ -278,7 +300,25 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                           </span>
                         )}
                       </span>
+                      {!available(productId) && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="ml-auto"
+                          aria-label={t('common:buttons.delete') + ' ' + display(productId)}
+                          onClick={() =>
+                            setDraft({
+                              ...draft,
+                              items: draft.items.filter((item) => item.productId !== productId),
+                            })
+                          }
+                        >
+                          <X />
+                        </Button>
+                      )}
                       <ValidatedNumberInput
+                        disabled={!available(productId)}
                         className="w-24 text-right"
                         aria-label={t('crm:packages.quantity') + ' ' + display(productId)}
                         value={quantity || ''}
