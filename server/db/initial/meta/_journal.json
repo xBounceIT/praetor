@@ -36,6 +36,20 @@
       "when": 1798034042308,
       "tag": "0004_report_access_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798036655877,
+      "tag": "0005_repair_asset_type_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798036657737,
+      "tag": "0006_normalize_classification_names",
+      "breakpoints": true
     }
   ]
 }

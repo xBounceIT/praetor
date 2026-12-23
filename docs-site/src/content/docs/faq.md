@@ -23,7 +23,7 @@ Effettua di nuovo l'accesso. Le sessioni scadono per proteggere i dati quando l'
 
 ## L'inizializzazione del database si interrompe
 
-Per questa versione serve un database PostgreSQL vuoto. Il primo avvio crea lo schema e l'amministratore. Ai riavvii Praetor verifica il registro e salta le migrazioni già applicate. Se il database contiene dati di una versione precedente, conserva i dati e i volumi e configura un nuovo database. Non cancellare il registro. Se l'avvio è stato interrotto, controlla i log, correggi la causa e riavvia la stessa versione.
+Per aggiornare dalla v0.14.0 alla v0.14.1, mantieni il database, i volumi e i segreti esistenti. Dopo aver fermato le scritture e verificato il backup, avvia la nuova versione. Praetor applica automaticamente le migrazioni prima di accettare richieste. Se l’avvio si interrompe, controlla i log, correggi la causa e riavvia la stessa versione. Non cancellare il registro delle migrazioni. Solo una nuova installazione richiede un database vuoto e crea il primo amministratore.
 
 ## La documentazione tecnica è ancora disponibile?
 

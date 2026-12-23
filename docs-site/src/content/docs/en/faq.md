@@ -23,7 +23,7 @@ Sign in again. Sessions expire to protect data when the application is left idle
 
 ## Database initialization stops
 
-This release requires an empty PostgreSQL database. First startup creates the schema and administrator. On restart, Praetor checks the ledger and skips recorded migrations. If the database belongs to a previous release, keep its data and volumes intact and configure a new database. Never clear the ledger. After an interrupted startup, check the logs, correct the cause and restart the same version.
+To upgrade from v0.14.0 to v0.14.1, keep the existing database, volumes and secrets. After stopping writes and verifying your backup, start the new version. Praetor applies pending migrations automatically before accepting requests. If startup stops, check the logs, correct the cause and restart the same version. Never clear the migration ledger. Only a fresh installation needs an empty database and creates the first administrator.
 
 ## Is technical documentation still available?
 

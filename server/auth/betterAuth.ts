@@ -19,7 +19,7 @@ import {
   MIN_PASSWORD_LENGTH,
   readAuthConfig,
 } from './config.ts';
-import { bindPendingOidcUser, isPendingOidcSubject } from './oidcBinding.ts';
+import { bindPendingOidcUser } from './oidcBinding.ts';
 
 const authSchema = {
   user: schema.authUser,
@@ -172,8 +172,7 @@ const createAuth = (exec: DbExecutor, provisionedUserId?: string) => {
           if (
             providerReference.source.type !== 'configured' ||
             provider?.protocol !== protocol ||
-            provider.issuer !== accountKey.issuer ||
-            (protocol === 'oidc' && isPendingOidcSubject(accountKey.accountId))
+            provider.issuer !== accountKey.issuer
           )
             return { action: 'reject', code: 'identity_not_authorized' };
 

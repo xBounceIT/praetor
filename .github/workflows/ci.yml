@@ -117,7 +117,16 @@ jobs:
           fi
 
   db-migrations:
-    name: PostgreSQL Migrations & API Contracts
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Preserve the existing check name for branch protection.
+          - check: PostgreSQL Migrations & API Contracts
+            image: postgres:16
+          - check: PostgreSQL 18 Migrations & API Contracts
+            image: postgres:18-alpine
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
@@ -129,7 +138,7 @@ jobs:
       LOG_LEVEL: fatal
     services:
       postgres:
-        image: postgres:16
+        image: ${{ matrix.image }}
         env:
           POSTGRES_USER: praetor
           POSTGRES_PASSWORD: ci-postgres-password
@@ -170,8 +179,21 @@ jobs:
         working-directory: server
         run: bun run db:ready
 
-      - name: Verify PostgreSQL and persisted API contracts
+      - name: Check out the released v0.14.0 server
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 949c597e7bc067c5390ad00ab9b78667515c72ee
+          path: previous-release
+          persist-credentials: false
+
+      - name: Install release server dependencies
+        working-directory: previous-release/server
+        run: bun install --frozen-lockfile
+
+      - name: Verify PostgreSQL, automatic upgrade and persisted API contracts
         working-directory: server
+        env:
+          PRAETOR_V0140_SERVER: ${{ github.workspace }}/previous-release/server
         run: bun run test:postgres
 
       - name: Refresh canonical demo data on migrated schema

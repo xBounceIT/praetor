@@ -1,4 +1,5 @@
 import { and, eq, gt, ne, sql } from 'drizzle-orm';
+import { pendingOidcSubject } from '../auth/oidcBinding.ts';
 import { type DbExecutor, db } from '../db/drizzle.ts';
 import { authSession, authUser } from '../db/schema/betterAuth.ts';
 import { type UserAuthMethod, users } from '../db/schema/users.ts';
@@ -25,6 +26,9 @@ export const findSsoUser = async (
       ),
     )
     .limit(1);
+  // v0.14.0 allowed subjects with this prefix. Only the reservation for
+  // this particular account must never authenticate as an IdP identity.
+  if (user && protocol === 'oidc' && subject === pendingOidcSubject(user.id)) return null;
   return user ?? null;
 };
 

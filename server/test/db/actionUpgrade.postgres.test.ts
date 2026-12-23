@@ -116,6 +116,55 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
     });
   }, 90000);
 
+  test('preserves equivalent classification names and their assignments from #1202', async () => {
+    await inDisposableDatabase(async (db, database) => {
+      await installPrevious(db, 5);
+      // Both forms were distinct under 0002, including in locales that lowercase É.
+      await db.query("INSERT INTO client_classifications(id,name) VALUES ('a',$1),('b',$2)", [
+        'Café',
+        'CAFE\u0301',
+      ]);
+      await db.query(`INSERT INTO clients(id,name,classification_id)
+        VALUES ('one','One','a'),('two','Two','b')`);
+      const assigned = async () =>
+        (
+          await db.query(`SELECT c.id, c.classification_id, k.name FROM clients c
+          JOIN client_classifications k ON c.classification_id=k.id
+          WHERE c.id IN ('one', 'two') ORDER BY c.id`)
+        ).rows;
+      const before = await assigned();
+      start(database);
+      expect(await assigned()).toEqual(before);
+      const duplicate = { code: '23505', constraint: 'idx_client_classifications_name' };
+      await expect(
+        db.query("INSERT INTO client_classifications(id,name) VALUES ('c',' CAFÉ ')"),
+      ).rejects.toMatchObject(duplicate);
+      await db.query("UPDATE client_classifications SET name='Tea' WHERE id='a'");
+      await expect(
+        db.query("UPDATE client_classifications SET name='Café' WHERE id='a'"),
+      ).rejects.toMatchObject(duplicate);
+      await db.query("UPDATE client_classifications SET name='Coffee' WHERE id='b'");
+      await db.query("INSERT INTO client_classifications(id,name) VALUES ('c','Café')");
+      const other = new pg.Client({ ...getPostgresTestConfig(), database });
+      await other.connect();
+      try {
+        await db.query("BEGIN; INSERT INTO client_classifications(id,name) VALUES ('d','Thé')");
+        const competing = other
+          .query("INSERT INTO client_classifications(id,name) VALUES ('e',$1)", ['THE\u0301'])
+          .catch((error: unknown) => error);
+        await db.query('COMMIT');
+        expect(await competing).toMatchObject(duplicate);
+      } finally {
+        await other.end();
+      }
+      start(database);
+      expect(await assigned()).toEqual([
+        { id: 'one', classification_id: 'a', name: 'Tea' },
+        { id: 'two', classification_id: 'b', name: 'Coffee' },
+      ]);
+    });
+  }, 90000);
+
   for (const [version, count] of [
     ['v0.14.0', 1],
     ['#1200', 3],

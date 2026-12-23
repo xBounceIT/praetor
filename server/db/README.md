@@ -5,19 +5,24 @@ The same path supports installations that already applied asset type scoping and
 classifications. Keep a verified backup of the database, uploads and secrets together.
 Never clear the ledger. An unrelated migration history is rejected.
 
-## Upgrade to granular actions
+## Upgrading from v0.14.0 to v0.14.1
 
 1. Drain old replicas and stop writes before starting the new image. An old process would
-   still use the old permission rules. Keep demo seeding disabled.
+   still use the old permission rules. Keep the existing Compose project, volumes,
+   configuration and secrets. Keep demo seeding disabled.
 2. Startup takes the existing advisory lock and applies pending migrations by hash.
    On v0.14.0 the asset type migration first creates a concurrent index and upgrades
    register references. Classification defaults to Lead on previously unclassified clients.
-   The action expansion and nullable AI history scope then run transactionally with the ledger.
+   The action expansion, nullable AI history scope, index repair and classification
+   name normalization then run transactionally with the ledger.
    Existing role assignments and explicit grants are retained. See the
    [mapping](../../docs/rbac-actions.md) for the new grants and financial visibility policy.
    Restart skips recorded migrations, including after an administrator revokes a grant.
-3. Verify health, sign-in, the active role and project visibility before restoring traffic.
-   Roll forward on failure. A previous image rejects newer ledger hashes. For downgrade,
+3. No manual migrations or bootstrap credentials are needed. Check health, sign-in,
+   the active role, project visibility, inventory history and client counts before
+   restoring traffic. Deploy the matching UI and refresh open tabs. If startup fails,
+   correct the cause and restart the same image. Prefer a forward fix once writes resume.
+   A previous image rejects newer ledger hashes. For downgrade,
    stop writes and restore the matching pre-upgrade backup, image, uploads and secrets
    together, reconciling later writes before switching traffic.
 
@@ -54,18 +59,14 @@ See [testing](../../docs/testing.md) for PostgreSQL, HTTP and demo data checks.
 
 ## Upgrade to scoped asset types (0001)
 
-Take a restorable backup of the baseline database. Drain old writers before migration,
-then run `bun run db:migrate` and `bun run db:ready` with the new server. Deploy the
-matching UI and refresh open sessions. Update catalog API/MCP clients to include
-`scope` for type reads and writes. The old image rejects the new migration ledger.
-For rollback, stop writes and restore the matching database and image together,
-reconciling any later edits first. Prefer a follow-up migration after writes resume.
+Update catalog API/MCP clients to include `scope` for type reads and writes.
 
 The migration builds the asset type lookup index concurrently. It then updates
 the catalog and only relinks assets that need a distinct type in the other register.
 Allow time for the index build, the catalog lock and the affected row updates.
-If an interrupted index build leaves an invalid index, repair it before retrying.
-The remaining backfill and ledger update are transactional.
+The remaining backfill and ledger update are transactional. On retry after an
+interrupted build, migration 0005 rebuilds an invalid `idx_internal_assets_type`
+automatically. Only that recovery path blocks asset writes for a full index rebuild.
 
 PCs, phones, monitors, SIMs and Office licenses keep their personal IDs. Servers,
 NAS and UPS units keep their internal IDs. Custom types follow existing placements.
@@ -86,12 +87,18 @@ WHERE o.kind IS DISTINCT FROM 'type'
 
 ## Client classifications (0002)
 
-Back up the database and verify the backup before upgrading. Drain writers, apply
-`bun run db:migrate` and run `bun run db:ready` with the new server before switching
-the UI. The additive migration seeds six options, assigns the constant default ID
+The additive migration seeds six options, assigns the constant default ID
 `lead` to all existing clients (including disabled and own-company rows), and
 indexes and validates the foreign key. The constant default avoids rewriting
 client rows. Allow a maintenance window for the table lock, index build and scan.
+
+Migration 0006 uses canonical decomposition before lowercasing on UTF-8 databases.
+This makes `É` and `é` conflict even with the C locale. The upgrade from v0.14.0
+builds a unique index on the normalized names. If an intermediate build already
+stored equivalent names, startup retains the original index, names, IDs and client
+links. Only those databases use an indexed trigger to serialize equivalent inserts
+and renames at the application's default READ COMMITTED isolation level.
+Other server encodings retain the original index and local case rules.
 
 Compare the client count with the backup before accepting traffic. Immediately
 after migration the second count should be zero.

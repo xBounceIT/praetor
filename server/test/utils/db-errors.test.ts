@@ -77,6 +77,11 @@ describe('getForeignKeyViolation', () => {
     expect(getForeignKeyViolation(err)).toBe(err);
   });
 
+  test('recognizes a wrapped PostgreSQL RESTRICT violation', () => {
+    const err = makeDbError('23001', 'internal_assets_type_inventory_options_id_fk');
+    expect(getForeignKeyViolation(wrap(err, 2))).toBe(err);
+  });
+
   test('returns null for unique-violation SQLSTATE', () => {
     expect(getForeignKeyViolation(makeDbError('23505'))).toBeNull();
   });
