@@ -1,4 +1,5 @@
 import { packageGroupSchema } from '../utils/packageGroup.ts';
+import { clientUnitPriceSchema } from './clientUnitPrice.ts';
 export const clientOfferItemSchema = {
   type: 'object',
   properties: {
@@ -8,7 +9,7 @@ export const clientOfferItemSchema = {
     packageGroup: packageGroupSchema,
     productName: { type: 'string' },
     quantity: { type: 'number' },
-    unitPrice: { type: 'number' },
+    unitPrice: clientUnitPriceSchema,
     productCost: { type: 'number' },
     productMolPercentage: { type: ['number', 'null'] },
     supplierQuoteId: { type: ['string', 'null'] },

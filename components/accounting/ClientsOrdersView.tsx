@@ -1767,7 +1767,7 @@ const OrderItemSalePriceField: React.FC<{
           }
         }}
         disabled={controller.isReadOnly}
-        className={compactInputClass}
+        className="field-sizing-content h-9 w-auto min-w-[5rem] max-w-[24ch] flex-none text-right font-medium"
       />
       <span className="shrink-0 text-[9px] font-medium text-muted-foreground">
         {controller.currency}

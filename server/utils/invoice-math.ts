@@ -1,4 +1,5 @@
 import { effectiveDurationMultiplier } from './duration-unit.ts';
+import { numericForDb } from './parse.ts';
 import type { PricingSemanticsVersion } from './pricing-semantics.ts';
 
 type ItemMath = {
@@ -24,8 +25,7 @@ const shiftDecimal = (value: number, decimalPlaces: number): number => {
   return Number(`${coefficient}e${Number(exponent) + decimalPlaces}`);
 };
 
-// Round a finite value to an explicit decimal scale. The frontend mirrors this helper in
-// `utils/numbers.ts` so both layers agree on persisted prices and rendered totals.
+// Shared with the frontend via utils/numbers.ts. Round a finite value to an explicit scale.
 export const roundToDecimalPlaces = (value: number, decimalPlaces: number): number => {
   if (!Number.isFinite(value)) return value;
 
@@ -42,22 +42,47 @@ export const roundToDecimalPlaces = (value: number, decimalPlaces: number): numb
 export const roundCurrency = (value: number): number =>
   roundToDecimalPlaces(value, CURRENCY_DECIMAL_PLACES);
 
+// Subtract stored percentages as integer basis points. A tiny error in
+// 1 - 99.99 / 100 is magnified when solving for a price from a net amount.
+export const remainingBasisPoints = (percentage: number) => {
+  const basisPoints = Math.round(percentage * 100);
+  // Preserve finer percentages supplied by callers before persistence.
+  return percentage === basisPoints / 100 ? 10_000 - basisPoints : (1 - percentage / 100) * 10_000;
+};
+
+export const customerDiscountFactor = (discount: number) => remainingBasisPoints(discount) / 10_000;
+
 // Preserve fractional cents until every line multiplier has been applied. Currency rounding is a
 // document-boundary operation; doing it at unit level compounds the error for large quantities.
 export const getDiscountedLineTotal = (item: ItemMath): number => {
-  const quantity = item.quantity ?? 0;
-  const unitPrice = item.unitPrice ?? 0;
-  const discount = Math.min(100, Math.max(0, item.discount ?? 0));
+  const quantity = Number(item.quantity) || 0;
+  const unitPrice = Number(item.unitPrice) || 0;
+  const discount = Math.min(100, Math.max(0, Number(item.discount) || 0));
   const duration = effectiveDurationMultiplier(
     item.durationUnit,
     item.durationMonths,
     item.pricingSemanticsVersion,
   );
-  const discountedUnitPrice = unitPrice * (1 - discount / 100);
-  const calculationUnitPrice = item.legacyDiscountRounding
-    ? roundCurrency(discountedUnitPrice)
-    : discountedUnitPrice;
-  return quantity * calculationUnitPrice * duration;
+  const factor =
+    item.legacyDiscountRounding === undefined
+      ? customerDiscountFactor(discount)
+      : 1 - discount / 100;
+  const discountedUnitPrice = unitPrice * factor;
+  // Supplier lines explicitly select one of the two historical discount rules.
+  if (item.legacyDiscountRounding) return quantity * roundCurrency(discountedUnitPrice) * duration;
+  const net = quantity * discountedUnitPrice * duration;
+  if (item.legacyDiscountRounding === false || !Number.isFinite(net)) return net;
+
+  // Recover a whole-cent input only when dividing it back gives this very same
+  // unit price. E.g. 41.15 * 3 is 123.44999999999999, which flips a half-cent
+  // VAT or discount tie. Never round a genuinely fractional line before summing.
+  const amount = Math.round(net * 100) / 100;
+  if (net === amount || amount === 0) return net;
+  const implied = amount / (quantity * duration * factor);
+  if (implied === unitPrice) return amount;
+  // Only tiny unit prices can exceed the database writer's 20 decimal places.
+  if (implied > 0 && implied < 0.001 && Number(numericForDb(implied)) === unitPrice) return amount;
+  return net;
 };
 
 export const getDocumentDiscountAmount = (
@@ -69,6 +94,27 @@ export const getDocumentDiscountAmount = (
   return discountType === 'currency'
     ? Math.min(nonNegativeDiscount, subtotal)
     : subtotal * (Math.min(nonNegativeDiscount, 100) / 100);
+};
+
+export const getCustomerDocumentAmounts = (
+  subtotal: number,
+  discount: number,
+  discountType: 'percentage' | 'currency' = 'percentage',
+) => {
+  // For whole-cent inputs, apply the percentage in basis points. Subtracting
+  // 10% from 2.05 in floating point yields 1.844999... instead of 1.845.
+  if (discountType === 'percentage' && discount > 0 && discount < 100) {
+    const cents = Math.round(subtotal * 100);
+    const basisPoints = Math.round(discount * 100);
+    if (subtotal === cents / 100 && discount === basisPoints / 100) {
+      return {
+        discountAmount: (cents * basisPoints) / 1_000_000,
+        total: (cents * (10_000 - basisPoints)) / 1_000_000,
+      };
+    }
+  }
+  const discountAmount = getDocumentDiscountAmount(subtotal, discount, discountType);
+  return { discountAmount, total: subtotal - discountAmount };
 };
 
 export const computeInvoiceTotals = (

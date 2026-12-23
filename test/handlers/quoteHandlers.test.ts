@@ -882,10 +882,11 @@ describe('makeQuoteHandlers', () => {
       clientId: 'c1',
       clientName: 'Acme',
       paymentTerms: '30',
-      discount: 0,
+      discount: 25.56,
+      discountType: 'currency',
       linkedQuoteId: 'q1',
       notes: 'note',
-      items: [{ id: 'orig', productId: 'p1', quantity: 1, unitPrice: 10 }],
+      items: [{ id: 'orig', productId: 'p1', quantity: 6, unitPrice: 7000 / 6 }],
     };
 
     await ctx.handlers.createClientsOrderFromOffer(offer as never);
@@ -893,6 +894,11 @@ describe('makeQuoteHandlers', () => {
     const callArg = apiMocks.clientsOrdersCreate.mock.calls[0][0] as Record<string, unknown>;
     expect(callArg.linkedOfferId).toBe('of-1');
     expect(callArg.status).toBe('draft');
+    expect(callArg).toMatchObject({
+      discount: 25.56,
+      discountType: 'currency',
+      items: [{ unitPrice: 7000 / 6 }],
+    });
     const items = callArg.items as Array<Record<string, unknown>>;
     expect(items[0].id).toBe('orig');
     expect(items[0].orderId).toBe('');
@@ -1071,10 +1077,11 @@ describe('makeQuoteHandlers', () => {
       clientId: 'c1',
       clientName: 'Acme',
       paymentTerms: '30',
-      discount: 0,
+      discount: 25.56,
+      discountType: 'currency',
       expirationDate: '2099-12-31',
       notes: 'Legacy accepted quote',
-      items: [{ id: 'item-1', quoteId: 'q-legacy', quantity: 1, unitPrice: 100 }],
+      items: [{ id: 'item-1', quoteId: 'q-legacy', quantity: 6, unitPrice: 7000 / 6 }],
     };
     const ctx = buildHandlers({ quotes: [quote] });
 
@@ -1084,6 +1091,11 @@ describe('makeQuoteHandlers', () => {
     const payload = apiMocks.clientOffersCreate.mock.calls[0][0] as Record<string, unknown>;
     expect(payload.linkedQuoteId).toBe('q-legacy');
     expect(payload.status).toBe('draft');
+    expect(payload).toMatchObject({
+      discount: 25.56,
+      discountType: 'currency',
+      items: [{ unitPrice: 7000 / 6 }],
+    });
     expect((payload.items as Array<Record<string, unknown>>)[0].id).toBe('item-1');
     expect(ctx.clientOffers.get()[0].id).toBe('of-legacy');
     expect(ctx.quotes.get()[0].linkedOfferId).toBe('of-legacy');

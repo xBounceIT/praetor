@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { calcProductSalePrice, type PricingItem } from '../../utils/numbers';
+import {
+  calcProductSalePrice,
+  calculatePricingTotals,
+  getItemPricingContext,
+  type PricingItem,
+  roundCurrency,
+} from '../../utils/numbers';
 import {
   makeCostUpdater,
   makeMolUpdater,
@@ -220,14 +226,64 @@ describe('makeRevenueUpdater', () => {
     expect(next.items?.[0].productMolPercentage).toBe(40);
   });
 
-  test('rounds the derived unit price to persisted currency precision', () => {
-    const state: FormState = { items: [baseItem({ productCost: 10, quantity: 3 })] };
-    const next = makeRevenueUpdater<FormState>(0, '100')(state);
-    const updated = next.items?.[0];
+  test.each([
+    [6, 1, 0, '7000', 7000],
+    [12, 1, 0, '7100', 7100],
+    [3, 1, 0, '100', 100],
+    [2.75, 12, 17.25, '1.234,56', 1234.56],
+    [1000000, 24, 0, '0,01', 0.01],
+    [1.25, 3, 99.99, '52,15', 52.15],
+    [6, 1, 0, '12,345', 12.35],
+  ] as const)(
+    'retains the entered cents for quantity %s, months %s, discount %s and revenue %s',
+    (quantity, durationMonths, discount, value, expected) => {
+      const state = { items: [baseItem({ quantity, durationMonths, discount, productCost: 10 })] };
+      const [item] = makeRevenueUpdater<typeof state>(0, value)(state).items;
+      expect(roundCurrency(getItemPricingContext(item).netRevenue)).toBe(expected);
+      expect(calculatePricingTotals([item], 0)).toMatchObject({
+        subtotal: expected,
+        total: expected,
+        margin: roundCurrency(expected - quantity * durationMonths * 10),
+      });
+    },
+  );
 
-    expect(updated?.unitPrice).toBe(33.33);
-    expect(updated?.productMolPercentage).toBe(70);
-    expect((updated?.unitPrice ?? 0) * 3).toBeCloseTo(99.99, 10);
+  test('resolves a cent-exact inverse before a global half-cent tie, but keeps real sub-cent lines', () => {
+    const state = { items: [baseItem({ quantity: 3 })] };
+    const { items } = makeRevenueUpdater<typeof state>(0, '123,45')(state);
+    expect(getItemPricingContext(items[0]).netRevenue).toBe(123.45);
+    expect(calculatePricingTotals(items, 10).total).toBe(111.11);
+    const small = makeRevenueUpdater<typeof state>(0, '2,05')(state);
+    expect(calculatePricingTotals(small.items, 10)).toMatchObject({
+      discountAmount: 0.21,
+      totalDiscountAmount: 0.21,
+      total: 1.85,
+    });
+    const third = makeRevenueUpdater<typeof state>(0, '100')(state).items[0];
+    const partial = { ...third, quantity: 1 };
+    expect(calculatePricingTotals([partial, partial, partial], 0).total).toBe(100);
+  });
+
+  test('keeps the gross price accurate at the highest reversible line discount', () => {
+    const state = { items: [baseItem({ quantity: 1, discount: 99.99 })] };
+    const { items } = makeRevenueUpdater<typeof state>(0, '8999999,99')(state);
+    expect(calculatePricingTotals(items, 0)).toMatchObject({
+      grossSubtotal: 89_999_999_900,
+      total: 8_999_999.99,
+    });
+  });
+
+  test('uses the unrounded price when repricing, without locking revenue to the previous entry', () => {
+    const state = { items: [baseItem({ quantity: 6, productCost: 800 })] };
+    const edited = makeRevenueUpdater<typeof state>(0, '7000')(state);
+    expect(edited.items[0].productMolPercentage).toBe(31.43);
+    expect(calculatePricingTotals(edited.items, 2).total).toBe(6860);
+    expect(calculatePricingTotals(edited.items, 25.56, 'currency').total).toBe(6974.44);
+    const changed = makeCostUpdater<typeof state>(0, '700')(edited);
+    expect(calculatePricingTotals(changed.items, 0).total).toBe(7000);
+    expect(calculatePricingTotals([{ ...changed.items[0], quantity: 3 }], 0).total).toBe(3500);
+    const manual = makeUnitPriceUpdater<typeof state>(0, '1166,67')(changed);
+    expect(calculatePricingTotals(manual.items, 0).total).toBe(7000.02);
   });
 
   test('clears sale price and MOL when revenue is cleared', () => {
@@ -249,6 +305,17 @@ describe('makeRevenueUpdater', () => {
 });
 
 describe('makeMolUpdater', () => {
+  test.each([
+    ['98', 40000],
+    ['99', 80000],
+    ['99,99', 8000000],
+  ] as const)('derives a stable sale price at %s percent MOL', (mol, expected) => {
+    const state = { items: [baseItem({ quantity: 10000, productCost: 800 })] };
+    const { items } = makeMolUpdater<typeof state>(0, mol)(state);
+    expect(items[0].unitPrice).toBe(expected);
+    expect(calculatePricingTotals(items, 0).total).toBe(expected * 10000);
+  });
+
   test('updates productMolPercentage and recalculates unitPrice from existing cost', () => {
     const state: FormState = { items: [baseItem({ productCost: 100, productMolPercentage: 0 })] };
     const next = makeMolUpdater<FormState>(0, '25')(state);

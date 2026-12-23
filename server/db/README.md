@@ -5,6 +5,22 @@ The same path supports installations that already applied asset type scoping and
 classifications. Keep a verified backup of the database, uploads and secrets together.
 Never clear the ledger. An unrelated migration history is rejected.
 
+## Customer unit price precision (0009)
+
+Take and verify a matching backup before deployment. Drain writers and long transactions
+before starting the new backend. Startup applies 0009 under the existing migration lock.
+Changing the four customer item price columns from numeric(15,2) to numeric removes the
+fixed scale. PostgreSQL takes exclusive table locks for the metadata changes. Range checks
+enforce the previous integer bound for new writes without scanning existing rows.
+There is no backfill or change to old prices, revisions, supplier items or currency totals.
+
+Deploy the matching UI and refresh open tabs before resuming writes. Old editors can
+round calculated prices. API consumers copying lines must retain fractional cents.
+Check readiness and reload a six-unit quote with net revenue 7000.00. The unit price
+should retain the precision of 7000 / 6. Before writes resume, a rollback requires
+restoring the matching pre-upgrade database and image together. After new writes,
+roll forward to preserve the new precision and all intervening edits.
+
 ## Upgrading from v0.14.0 to v0.14.1
 
 1. Drain old replicas and stop writes before starting the new image. An old process would

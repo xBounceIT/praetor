@@ -108,6 +108,15 @@ describe('<ClientsInvoicesView /> duration unit (issue #757)', () => {
     expect(within(dialog).getAllByText(YEARS_TAXABLE_LINE_TOTAL).length).toBeGreaterThan(0);
   });
 
+  test('the invoice summary adds separately rounded taxable and VAT amounts', async () => {
+    const invoice = buildInvoice('INV-FRACTIONAL', 'years');
+    invoice.items[0] = { ...invoice.items[0], unitPrice: 0.025 / 6, taxRate: 22 };
+    const dialog = await openEditModal(invoice);
+    expect(within(dialog).getAllByText('0,03 EUR').length).toBeGreaterThan(0);
+    expect(within(dialog).getByText('0,01 EUR')).toBeInTheDocument();
+    expect(within(dialog).getByText('0,04 EUR')).toBeInTheDocument();
+  });
+
   test('normalizes a blank years duration to the canonical month unit before saving', async () => {
     const onUpdateInvoice = mock((_id: string, _data: Partial<Invoice>) => {});
     const invoice = buildInvoice('INV-BLANK-DURATION', 'months');

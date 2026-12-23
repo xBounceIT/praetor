@@ -180,6 +180,65 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
     );
   }
 
+  for (const [version, count] of [
+    ['v0.14.0', 1],
+    ['#1208', 9],
+  ] as const) {
+    test(
+      'preserves ' + version + ' prices and stores fractional cents throughout the customer flow',
+      async () => {
+        await inDisposableDatabase(async (db, database) => {
+          await installPrevious(db, count);
+          await db.query(`
+          INSERT INTO clients(id,name) VALUES ('c','Client');
+          INSERT INTO quotes(id,client_id,client_name,expiration_date,communication_channel_id)
+            VALUES ('q','c','Client',CURRENT_DATE,'qcc_email');
+          INSERT INTO quote_items(id,quote_id,product_name,quantity,unit_price)
+            VALUES ('line','q','Service',6,1166.67);
+          INSERT INTO customer_offers(id,linked_quote_id,client_id,client_name,expiration_date)
+            VALUES ('o','q','c','Client',CURRENT_DATE);
+          INSERT INTO customer_offer_items(id,offer_id,product_name,quantity,unit_price)
+            VALUES ('line','o','Service',6,1166.67);
+          INSERT INTO sales(id,linked_offer_id,client_id,client_name) VALUES ('s','o','c','Client');
+          INSERT INTO sale_items(id,sale_id,product_name,quantity,unit_price)
+            VALUES ('line','s','Service',6,1166.67);
+          INSERT INTO invoices(id,linked_sale_id,client_id,client_name,issue_date,due_date)
+            VALUES ('i','s','c','Client',CURRENT_DATE,CURRENT_DATE);
+          INSERT INTO invoice_items(id,invoice_id,description,quantity,unit_price)
+            VALUES ('line','i','Service',6,1166.67);
+        `);
+          const tables = ['quote_items', 'customer_offer_items', 'sale_items', 'invoice_items'];
+          const files = async () =>
+            (
+              await db.query(
+                'SELECT relname,relfilenode FROM pg_class WHERE relname = ANY($1) ORDER BY relname',
+                [tables],
+              )
+            ).rows;
+          const before = await files();
+          start(database);
+          expect(await files()).toEqual(before);
+          for (const table of tables) {
+            const old = await db.query(`SELECT unit_price FROM ${table} WHERE id='line'`);
+            expect(old.rows).toEqual([{ unit_price: '1166.67' }]);
+            await db.query(`UPDATE ${table} SET unit_price=$1 WHERE id='line'`, [7000 / 6]);
+          }
+          start(database);
+          for (const table of tables) {
+            const result = await db.query(
+              `SELECT round(quantity * unit_price, 2) AS net FROM ${table} WHERE id='line'`,
+            );
+            expect(result.rows).toEqual([{ net: '7000.00' }]);
+            await expect(
+              db.query(`UPDATE ${table} SET unit_price=10000000000000 WHERE id='line'`),
+            ).rejects.toMatchObject({ code: '23514' });
+          }
+        });
+      },
+      90000,
+    );
+  }
+
   test('preserves equivalent classification names and their assignments from #1202', async () => {
     await inDisposableDatabase(async (db, database) => {
       await installPrevious(db, 5);

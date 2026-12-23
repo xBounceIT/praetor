@@ -5,6 +5,7 @@ import { getTableColumns, getTableName } from 'drizzle-orm';
 import { type AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { DEMO_USERS } from '../../db/demoSeedManifest.ts';
 import * as schema from '../../db/schema/index.ts';
+import { clientUnitPriceSchema } from '../../schemas/clientUnitPrice.ts';
 import { computeInvoiceTotals } from '../../utils/invoice-math.ts';
 import {
   type ParsedRow,
@@ -75,6 +76,26 @@ describe('seed.sql stays aligned with the complete Drizzle schema', () => {
 });
 
 describe('seed.sql commercial document ownership is relationally coherent', () => {
+  test.each(
+    [schema.quoteItems, schema.customerOfferItems, schema.saleItems, schema.invoiceItems].map(
+      (definition) => ({ table: getTableName(definition), definition }),
+    ),
+  )(
+    'seeded customer prices fit the API and retain fractional cents in PostgreSQL ($table)',
+    ({ table, definition }) => {
+      const rows =
+        table === 'invoice_items'
+          ? parseInsertValuesBlocks(SEED_SQL, table)
+          : parseSelectValuesBlocks(SEED_SQL, table).flatMap((block) => block.rows);
+      expect(rows.length).toBeGreaterThan(0);
+      expect(definition.unitPrice.getSQLType()).toBe('numeric');
+      for (const row of rows) {
+        expect(Number(row.unit_price)).toBeGreaterThanOrEqual(0);
+        expect(Number(row.unit_price)).toBeLessThanOrEqual(clientUnitPriceSchema.maximum);
+      }
+    },
+  );
+
   test('client documents keep the same client throughout each linked chain', () => {
     for (const offer of offers.values()) {
       const quoteId = nullableId(offer.linked_quote_id);

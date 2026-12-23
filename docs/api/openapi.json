@@ -28478,7 +28478,9 @@
                             "type": "number"
                           },
                           "unitPrice": {
-                            "type": "number"
+                            "type": "number",
+                            "maximum": 9999999999999.99,
+                            "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
                             "type": "number"
@@ -28679,7 +28681,9 @@
                                   "type": "number"
                                 },
                                 "unitPrice": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "maximum": 9999999999999.99,
+                                  "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                                 },
                                 "productCost": {
                                   "type": "number"
@@ -29114,7 +29118,9 @@
                               "type": "number"
                             },
                             "unitPrice": {
-                              "type": "number"
+                              "type": "number",
+                              "maximum": 9999999999999.99,
+                              "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                             },
                             "productCost": {
                               "type": "number"
@@ -29315,7 +29321,9 @@
                                     "type": "number"
                                   },
                                   "unitPrice": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "maximum": 9999999999999.99,
+                                    "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                                   },
                                   "productCost": {
                                     "type": "number"
@@ -29725,7 +29733,9 @@
                           "type": "number"
                         },
                         "unitPrice": {
-                          "type": "number"
+                          "type": "number",
+                          "maximum": 9999999999999.99,
+                          "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                         },
                         "productCost": {
                           "type": "number"
@@ -29854,7 +29864,9 @@
                                 "type": "number"
                               },
                               "unitPrice": {
-                                "type": "number"
+                                "type": "number",
+                                "maximum": 9999999999999.99,
+                                "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                               },
                               "productCost": {
                                 "type": "number"
@@ -30161,7 +30173,9 @@
                             "type": "number"
                           },
                           "unitPrice": {
-                            "type": "number"
+                            "type": "number",
+                            "maximum": 9999999999999.99,
+                            "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
                             "type": "number"
@@ -30362,7 +30376,9 @@
                                   "type": "number"
                                 },
                                 "unitPrice": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "maximum": 9999999999999.99,
+                                  "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                                 },
                                 "productCost": {
                                   "type": "number"
@@ -30728,7 +30744,9 @@
                           "type": "number"
                         },
                         "unitPrice": {
-                          "type": "number"
+                          "type": "number",
+                          "maximum": 9999999999999.99,
+                          "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                         },
                         "productCost": {
                           "type": "number"
@@ -30857,7 +30875,9 @@
                                 "type": "number"
                               },
                               "unitPrice": {
-                                "type": "number"
+                                "type": "number",
+                                "maximum": 9999999999999.99,
+                                "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                               },
                               "productCost": {
                                 "type": "number"
@@ -31152,7 +31172,9 @@
                             "type": "number"
                           },
                           "unitPrice": {
-                            "type": "number"
+                            "type": "number",
+                            "maximum": 9999999999999.99,
+                            "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
                             "type": "number"
@@ -31353,7 +31375,9 @@
                                   "type": "number"
                                 },
                                 "unitPrice": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "maximum": 9999999999999.99,
+                                  "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                                 },
                                 "productCost": {
                                   "type": "number"
@@ -31964,7 +31988,9 @@
                                 "type": "number"
                               },
                               "unitPrice": {
-                                "type": "number"
+                                "type": "number",
+                                "maximum": 9999999999999.99,
+                                "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                               },
                               "productCost": {
                                 "type": "number"
@@ -32165,7 +32191,9 @@
                                       "type": "number"
                                     },
                                     "unitPrice": {
-                                      "type": "number"
+                                      "type": "number",
+                                      "maximum": 9999999999999.99,
+                                      "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                                     },
                                     "productCost": {
                                       "type": "number"
@@ -32466,7 +32494,9 @@
                                 "type": "number"
                               },
                               "unitPrice": {
-                                "type": "number"
+                                "type": "number",
+                                "maximum": 9999999999999.99,
+                                "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                               },
                               "productCost": {
                                 "type": "number"
@@ -32908,7 +32938,9 @@
                             "type": "number"
                           },
                           "unitPrice": {
-                            "type": "number"
+                            "type": "number",
+                            "maximum": 9999999999999.99,
+                            "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
                             "type": "number"
@@ -33109,7 +33141,9 @@
                                   "type": "number"
                                 },
                                 "unitPrice": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "maximum": 9999999999999.99,
+                                  "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                                 },
                                 "productCost": {
                                   "type": "number"
@@ -33987,7 +34021,9 @@
                             "type": "number"
                           },
                           "unitPrice": {
-                            "type": "number"
+                            "type": "number",
+                            "maximum": 9999999999999.99,
+                            "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
                             "type": "number"
@@ -34188,7 +34224,9 @@
                                   "type": "number"
                                 },
                                 "unitPrice": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "maximum": 9999999999999.99,
+                                  "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                                 },
                                 "productCost": {
                                   "type": "number"
@@ -35307,7 +35345,9 @@
                             "type": "number"
                           },
                           "unitPrice": {
-                            "type": "number"
+                            "type": "number",
+                            "maximum": 9999999999999.99,
+                            "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
                             "type": "number"
@@ -35746,7 +35786,9 @@
                               "type": "number"
                             },
                             "unitPrice": {
-                              "type": "number"
+                              "type": "number",
+                              "maximum": 9999999999999.99,
+                              "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                             },
                             "productCost": {
                               "type": "number"
@@ -36146,7 +36188,9 @@
                           "type": "number"
                         },
                         "unitPrice": {
-                          "type": "number"
+                          "type": "number",
+                          "maximum": 9999999999999.99,
+                          "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                         },
                         "productCost": {
                           "type": "number"
@@ -36425,7 +36469,9 @@
                             "type": "number"
                           },
                           "unitPrice": {
-                            "type": "number"
+                            "type": "number",
+                            "maximum": 9999999999999.99,
+                            "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
                             "type": "number"
@@ -36777,7 +36823,9 @@
                           "type": "number"
                         },
                         "unitPrice": {
-                          "type": "number"
+                          "type": "number",
+                          "maximum": 9999999999999.99,
+                          "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                         },
                         "productCost": {
                           "type": "number"
@@ -37068,7 +37116,9 @@
                             "type": "number"
                           },
                           "unitPrice": {
-                            "type": "number"
+                            "type": "number",
+                            "maximum": 9999999999999.99,
+                            "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
                             "type": "number"
@@ -37678,7 +37728,9 @@
                             "type": "number"
                           },
                           "unitPrice": {
-                            "type": "number"
+                            "type": "number",
+                            "maximum": 9999999999999.99,
+                            "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
                             "type": "number"
@@ -38560,7 +38612,9 @@
                             "type": "number"
                           },
                           "unitPrice": {
-                            "type": "number"
+                            "type": "number",
+                            "maximum": 9999999999999.99,
+                            "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
                             "type": "number"
@@ -40292,7 +40346,9 @@
                               "type": "number"
                             },
                             "unitPrice": {
-                              "type": "number"
+                              "type": "number",
+                              "maximum": 9999999999999.99,
+                              "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                             },
                             "productCost": {
                               "type": "number"
@@ -40708,7 +40764,9 @@
                           "type": "number"
                         },
                         "unitPrice": {
-                          "type": "number"
+                          "type": "number",
+                          "maximum": 9999999999999.99,
+                          "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                         },
                         "productCost": {
                           "type": "number"
@@ -40969,7 +41027,9 @@
                             "type": "number"
                           },
                           "unitPrice": {
-                            "type": "number"
+                            "type": "number",
+                            "maximum": 9999999999999.99,
+                            "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
                             "type": "number"
@@ -41331,7 +41391,9 @@
                           "type": "number"
                         },
                         "unitPrice": {
-                          "type": "number"
+                          "type": "number",
+                          "maximum": 9999999999999.99,
+                          "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                         },
                         "productCost": {
                           "type": "number"
@@ -41610,7 +41672,9 @@
                             "type": "number"
                           },
                           "unitPrice": {
-                            "type": "number"
+                            "type": "number",
+                            "maximum": 9999999999999.99,
+                            "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
                             "type": "number"
@@ -42624,7 +42688,9 @@
                             "type": "number"
                           },
                           "unitPrice": {
-                            "type": "number"
+                            "type": "number",
+                            "maximum": 9999999999999.99,
+                            "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "productCost": {
                             "type": "number"
@@ -43030,7 +43096,9 @@
                               "type": "number"
                             },
                             "unitPrice": {
-                              "type": "number"
+                              "type": "number",
+                              "maximum": 9999999999999.99,
+                              "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                             },
                             "discount": {
                               "type": "number"
@@ -43336,7 +43404,9 @@
                           "type": "number"
                         },
                         "unitPrice": {
-                          "type": "number"
+                          "type": "number",
+                          "maximum": 9999999999999.99,
+                          "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                         },
                         "discount": {
                           "type": "number"
@@ -43492,7 +43562,9 @@
                             "type": "number"
                           },
                           "unitPrice": {
-                            "type": "number"
+                            "type": "number",
+                            "maximum": 9999999999999.99,
+                            "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "discount": {
                             "type": "number"
@@ -43777,7 +43849,9 @@
                           "type": "number"
                         },
                         "unitPrice": {
-                          "type": "number"
+                          "type": "number",
+                          "maximum": 9999999999999.99,
+                          "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                         },
                         "discount": {
                           "type": "number"
@@ -43946,7 +44020,9 @@
                             "type": "number"
                           },
                           "unitPrice": {
-                            "type": "number"
+                            "type": "number",
+                            "maximum": 9999999999999.99,
+                            "description": "Unit sale price before discounts. Preserve fractional cents when copying a line. Round monetary totals only after applying quantity, duration and discounts."
                           },
                           "discount": {
                             "type": "number"

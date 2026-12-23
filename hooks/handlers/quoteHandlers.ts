@@ -353,6 +353,7 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
         clientName: quote.clientName,
         paymentTerms: quote.paymentTerms,
         discount: quote.discount,
+        discountType: quote.discountType,
         status: 'draft',
         expirationDate,
         notes: quote.notes,
@@ -415,6 +416,7 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
           orderId: '',
         })),
         discount: offer.discount,
+        discountType: offer.discountType,
         notes: offer.notes,
       };
 

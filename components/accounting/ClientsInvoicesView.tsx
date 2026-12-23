@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useAction } from '@/contexts/actionContext';
 import { packageRemovalPatch } from '@/utils/productPackages';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
+import { computeInvoiceTotals } from '../../server/utils/invoice-math';
 import type { Client, DurationUnit, Invoice, InvoiceItem, Product } from '../../types';
 import { addDaysToDateOnly, formatDateOnlyForLocale, getLocalDateString } from '../../utils/date';
 import {
@@ -22,6 +23,7 @@ import {
   durationValueToMonths,
   formatDecimal,
   getDurationInputValue,
+  getDiscountedLineTotal,
   getEffectiveDurationMultiplier,
   isFiniteNumber,
   isPositiveFiniteNumber,
@@ -76,14 +78,14 @@ const CLIENT_INVOICE_ITEM_NUMBER_INPUT_CLASSNAME =
 const getLineGross = (item: InvoiceItem) =>
   Number(item.quantity || 0) * Number(item.unitPrice || 0) * getEffectiveDurationMultiplier(item);
 
-const getLineTaxable = (item: InvoiceItem) =>
-  getLineGross(item) * (1 - Number(item.discount || 0) / 100);
-
 const getInvoiceItemTaxRate = (item: InvoiceItem) =>
   item.taxRate ?? (isTemporaryLineItem(item) ? DEFAULT_TAX_RATE : 0);
 
 const getLineTotal = (item: InvoiceItem) =>
-  getLineTaxable(item) * (1 + getInvoiceItemTaxRate(item) / 100);
+  getDiscountedLineTotal(item) * (1 + getInvoiceItemTaxRate(item) / 100);
+
+const calculateTotals = (items: InvoiceItem[]) =>
+  computeInvoiceTotals(items.map((item) => ({ ...item, taxRate: getInvoiceItemTaxRate(item) })));
 
 const normalizeUnitOfMeasure = (
   unitOfMeasure?: InvoiceItem['unitOfMeasure'],
@@ -319,21 +321,6 @@ const useClientsInvoicesController = ({
     });
   }, []);
 
-  const calculateTotals = useCallback((items: InvoiceItem[]) => {
-    let subtotal = 0;
-    let taxTotal = 0;
-
-    items.forEach((item) => {
-      const taxable = getLineTaxable(item);
-      subtotal += taxable;
-      taxTotal += (taxable * getInvoiceItemTaxRate(item)) / 100;
-    });
-
-    const total = subtotal + taxTotal;
-
-    return { subtotal, taxTotal, total };
-  }, []);
-
   const handleClientChange = (clientId: string) => {
     const client = clients.find((item) => item.id === clientId);
     setFormData((prev) => ({
@@ -489,7 +476,7 @@ const useClientsInvoicesController = ({
       };
     });
 
-    const { subtotal, taxTotal, total } = calculateTotals(roundedItems);
+    const { subtotal, taxTotal, total } = computeInvoiceTotals(roundedItems);
     const payload = {
       ...formData,
       ...(!canTransition || (!canPay && formData.status === 'paid') ? { status: undefined } : {}),
@@ -523,12 +510,12 @@ const useClientsInvoicesController = ({
     }
   };
 
-  const { subtotal, taxTotal, total } = calculateTotals(formData.items || []);
+  const { taxTotal, total } = calculateTotals(formData.items || []);
   const totalDiscount = (formData.items || []).reduce(
     (sum, item) => sum + getLineGross(item) * (Number(item.discount || 0) / 100),
     0,
   );
-  const grossSubtotal = subtotal + totalDiscount;
+  const grossSubtotal = (formData.items || []).reduce((sum, item) => sum + getLineGross(item), 0);
 
   const columns = useMemo(
     () => [
@@ -1252,7 +1239,7 @@ const InvoiceItemNumberField: React.FC<{
         value={value}
         formatDecimals={2}
         onValueChange={onValueChange}
-        className={CLIENT_INVOICE_ITEM_NUMBER_INPUT_CLASSNAME}
+        className="field-sizing-content h-9 w-auto min-w-[5rem] max-w-[24ch] flex-none text-right font-medium"
       />
       <span className="shrink-0 text-xs font-medium text-muted-foreground">{suffix}</span>
     </div>

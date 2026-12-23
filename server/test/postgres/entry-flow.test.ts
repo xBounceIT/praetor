@@ -430,7 +430,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         ...row,
         productName: ids[i],
         unitType: 'unit',
-        unitPrice: 123.45 + i,
+        // Back-solve the two net revenues through fractional quantities, two years and 10% off.
+        unitPrice: (i ? 7100 : 7000) / (row.quantity * 2 * 0.9),
         discount: 10,
         durationMonths: 24,
         durationUnit: 'years',
@@ -456,6 +457,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const res = await send(url, payload, 'PUT');
         expect(res.status, JSON.stringify(res.body)).toBe(409);
         expect(res.body).toMatchObject({ error: expect.stringContaining('Reload') });
+      };
+      const assertUnitPrices = (document: Lines) => {
+        for (const { productId, unitPrice } of items) {
+          expect(document.items).toContainEqual(expect.objectContaining({ productId, unitPrice }));
+        }
       };
       const assertLines = (document: Lines, collapsed: boolean) => {
         expect(document.discount).toBe(5);
@@ -583,6 +589,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           orderPath + '/versions/' + versions.body[0].id,
           { headers: member },
         );
+        assertUnitPrices(history.body.snapshot);
         expect(history.body.snapshot.items[0].packageGroup).toEqual({
           ...items[0].packageGroup,
           collapsed: false,
@@ -592,6 +599,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           path + '/revisions/' + revision.body[0].id,
           { headers: member },
         );
+        assertUnitPrices(snapshot.body.snapshot);
         expect(snapshot.body.snapshot.items[0].packageGroup).toEqual(items[0].packageGroup);
         const invoice = await send('/api/invoices', {
           clientId: client,
@@ -599,26 +607,19 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           linkedSaleId: order.id,
           issueDate: '2026-01-02',
           dueDate: '2026-02-02',
-          items: (updated.body as Lines).items.map((item, i) => ({
+          items: (updated.body as Lines).items.map((item) => ({
             ...item,
             description: item.productName,
             unitOfMeasure: 'unit',
-            taxRate: i ? 22 : 10,
+            taxRate: item.productId === ids[0] ? 10 : 22,
             packageGroup: undefined,
           })),
         });
         expect(invoice.status, JSON.stringify(invoice.body)).toBe(201);
         // Two years, 10% line discount, VAT 10% and 22% on the individual taxable lines.
-        const bases = (updated.body as Lines).items.map(
-          (item) => item.quantity * item.unitPrice * 2 * 0.9,
-        );
-        const subtotal = Number((bases[0] + bases[1]).toFixed(2));
-        const taxTotal = Number((bases[0] * 0.1 + bases[1] * 0.22).toFixed(2));
-        expect(invoice.body).toMatchObject({
-          subtotal,
-          taxTotal,
-          total: Number((subtotal + taxTotal).toFixed(2)),
-        });
+        const invoiceTotals = { subtotal: 14100, taxTotal: 2262, total: 16362 };
+        expect(invoice.body).toMatchObject(invoiceTotals);
+        assertUnitPrices(invoice.body as Lines);
         expect((invoice.body as Lines).items.every((line) => line.packageGroup.collapsed)).toBe(
           true,
         );
@@ -636,7 +637,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         );
         expect(ungrouped.status, JSON.stringify(ungrouped.body)).toBe(200);
         expect((ungrouped.body as Lines).items.every((line) => !line.packageGroup)).toBe(true);
-        expect(ungrouped.body).toMatchObject({ subtotal, taxTotal });
+        expect(ungrouped.body).toMatchObject(invoiceTotals);
+        assertUnitPrices(ungrouped.body as Lines);
 
         // Two open editors each add a different package to the same confirmed order.
         // Saving second must not silently drop the first addition.

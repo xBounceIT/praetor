@@ -13,6 +13,7 @@ import * as orderVersionsRepo from '../repositories/orderVersionsRepo.ts';
 import * as productsRepo from '../repositories/productsRepo.ts';
 import * as projectsRepo from '../repositories/projectsRepo.ts';
 import * as supplierQuotesRepo from '../repositories/supplierQuotesRepo.ts';
+import { clientUnitPriceSchema } from '../schemas/clientUnitPrice.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import {
   createDocumentDiscountConstraint,
@@ -153,7 +154,7 @@ const clientOrderItemSchema = {
     packageGroup: packageGroupSchema,
     productName: { type: 'string' },
     quantity: { type: 'number' },
-    unitPrice: { type: 'number' },
+    unitPrice: clientUnitPriceSchema,
     productCost: { type: 'number' },
     productMolPercentage: { type: ['number', 'null'] },
     supplierQuoteId: { type: ['string', 'null'] },
@@ -244,7 +245,7 @@ const clientOrderItemBodySchema = {
     packageGroup: packageGroupSchema,
     productName: { type: 'string' },
     quantity: { type: 'number' },
-    unitPrice: { type: 'number' },
+    unitPrice: clientUnitPriceSchema,
     productCost: { type: 'number' },
     // Nullable to match the response schema (clientOrderItemSchema): the offer→order conversion
     // spreads `clientOffersRepo.mapItem` output verbatim, so these arrive as explicit `null` for

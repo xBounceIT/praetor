@@ -861,6 +861,17 @@ describe('<ClientOffersView /> editable revenue', () => {
       expect(within(dialog).getAllByText('360,00 EUR').length).toBeGreaterThan(0);
     });
 
+    fireEvent.change(revenueInput, { target: { value: '7000' } });
+    fireEvent.blur(revenueInput);
+    expect(revenueInput).toHaveValue('7.000,00');
+    expect(salePriceInput).toHaveValue('1.458,33');
+    expect(costInput).toHaveValue('60,00');
+    expect(molInput).toHaveValue('95,89');
+    expect(within(dialog).getAllByText('6.640,00 EUR').length).toBeGreaterThan(0);
+
+    fireEvent.change(quantityInput, { target: { value: '2,754' } });
+    expect(quantityInput).toHaveValue('2,75');
+
     fireEvent.change(quantityInput, { target: { value: '' } });
     expect(revenueInput).toBeDisabled();
   });

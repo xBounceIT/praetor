@@ -308,6 +308,56 @@ describe('POST /api/invoices', () => {
     );
   });
 
+  test('rejects unit prices above the previous integer range before writing', async () => {
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/invoices',
+      headers: authHeader(),
+      payload: { ...validBody, items: [{ ...validBody.items[0], unitPrice: 10_000_000_000_000 }] },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  test('rejects a large derived price whose VAT overflows the invoice total', async () => {
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/invoices',
+      headers: authHeader(),
+      payload: {
+        ...validBody,
+        items: [{ ...validBody.items[0], unitPrice: 8_000_000, quantity: 1100, taxRate: 22 }],
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  test('taxes the full line without rounding the fractional unit price', async () => {
+    createMock.mockResolvedValue(SAMPLE_INVOICE);
+    insertItemsMock.mockResolvedValue([SAMPLE_ITEM]);
+    const unitPrice = 7000 / 6;
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/invoices',
+      headers: authHeader(),
+      payload: {
+        ...validBody,
+        items: [{ ...validBody.items[0], quantity: 6, unitPrice, taxRate: 22 }],
+      },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(createMock).toHaveBeenCalledWith(
+      expect.objectContaining({ subtotal: 7000, taxTotal: 1540, total: 8540 }),
+      TX_SENTINEL,
+    );
+    expect(insertItemsMock).toHaveBeenCalledWith(
+      'inv-1',
+      [expect.objectContaining({ unitPrice })],
+      TX_SENTINEL,
+    );
+  });
+
   test('201 inherits the invoice code source from the linked order quote when available', async () => {
     findClientOrderExistingMock.mockResolvedValue({
       id: 'ORD_26_0045_manual',
@@ -952,6 +1002,22 @@ describe('PUT /api/invoices/:id', () => {
       TX_SENTINEL,
     );
     expect(findItemsForInvoiceMock).toHaveBeenCalled();
+    expect(replaceItemsMock).not.toHaveBeenCalled();
+  });
+
+  test('rejects overflow on a draft replacement before overwriting prices', async () => {
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/invoices/inv-1',
+      headers: authHeader(),
+      payload: {
+        items: [
+          { description: 'Service', unitOfMeasure: 'unit', unitPrice: 8_000_000, quantity: 1250 },
+        ],
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(updateMock).not.toHaveBeenCalled();
     expect(replaceItemsMock).not.toHaveBeenCalled();
   });
 
