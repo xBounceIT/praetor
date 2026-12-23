@@ -2182,9 +2182,13 @@ ON CONFLICT (id) DO UPDATE SET
     location = EXCLUDED.location;
 
 -- Independent synthetic inventory, refreshed only on demo databases.
+-- Restore missing defaults on a demo refresh. Respect existing names and IDs.
+INSERT INTO inventory_options (id, kind, scope, name) VALUES
+    ('pc','type','personal','PC'), ('nas','type','internal','NAS')
+ON CONFLICT DO NOTHING;
 INSERT INTO internal_assets (id, code, type, brand, model, placement, user_id, destination, effective_on, warranty_until, amount) VALUES
-    ('dm_ast01','DEMO-PC-01','pc','Orion','Air 14','personal','u3',NULL,CURRENT_DATE - 60,CURRENT_DATE + 14,940.00),
-    ('dm_ast02','DEMO-NAS-01','nas','Atlas','Vault 4','internal',NULL,'Lab 01',CURRENT_DATE - 90,CURRENT_DATE + 180,680.00);
+    ('dm_ast01','DEMO-PC-01',(SELECT id FROM inventory_options WHERE scope = 'personal' AND (id = 'pc' OR lower(trim(name)) = 'pc') ORDER BY (id = 'pc') DESC LIMIT 1),'Orion','Air 14','personal','u3',NULL,CURRENT_DATE - 60,CURRENT_DATE + 14,940.00),
+    ('dm_ast02','DEMO-NAS-01',(SELECT id FROM inventory_options WHERE scope = 'internal' AND (id = 'nas' OR lower(trim(name)) = 'nas') ORDER BY (id = 'nas') DESC LIMIT 1),'Atlas','Vault 4','internal',NULL,'Lab 01',CURRENT_DATE - 90,CURRENT_DATE + 180,680.00);
 
 INSERT INTO internal_subscriptions (id, product, supplier, type, expires_on, amount, billing_frequency) VALUES
     ('dm_sub01','Cloud Desk','Orion Demo','ongoing',CURRENT_DATE + 10,120.00,'monthly');

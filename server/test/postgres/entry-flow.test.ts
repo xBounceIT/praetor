@@ -366,6 +366,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           'praetor_save_subscription',
           'praetor_inventory_directory',
           'praetor_save_inventory_option',
+          'praetor_delete_asset_type',
           'praetor_set_user_flag',
           'praetor_retrieve',
           'praetor_mutate',
@@ -442,6 +443,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             id: key,
             code: key,
             userId: [ownerId, ownerId, reviewerId, null, null][i],
+            type: i === 4 ? 'server' : 'pc',
             placement: i === 4 ? ('internal' as const) : ('personal' as const),
           })),
         );
@@ -481,6 +483,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(hidden.body).toEqual((await get(assets + '/' + id('missing'))).body);
         for (const suffix of [
           '/assets',
+          '/types?scope=personal',
           '/subscriptions',
           '/assets/' + id('A') + '/history',
           '/assets/' + id('C') + '/history',
@@ -527,7 +530,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const option = { kind: 'flag', name: id('F'), active: true };
         for (const [tool, args] of [
           ['praetor_inventory_directory', { kind: 'people' }],
-          ['praetor_inventory_directory', { kind: 'type' }],
+          ['praetor_inventory_directory', { kind: 'type', scope: 'personal' }],
           ['praetor_inventory_directory', { kind: 'recipient' }],
           ['praetor_asset_history', { id: id('A') }],
           ['praetor_list_subscriptions', {}],
@@ -655,10 +658,20 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           .insert(rolePermissions)
           .values(permissions.map((permission) => ({ roleId, permission })));
       const option = (kind: string, name: string) =>
-        change('praetor_save_inventory_option', { kind, name, active: true }, 201);
+        change(
+          'praetor_save_inventory_option',
+          { kind, name, active: true, ...(kind === 'type' ? { scope: 'personal' } : {}) },
+          201,
+        );
       try {
         expect((await callTool(reader, 'praetor_list_assets')).body.result.isError).toBe(true);
         await grant(memberRole, grants.slice(0, 1));
+        const internal = { kind: 'type', scope: 'internal', active: true, name: names[0] };
+        const remove = (id: string, scope: string, version = 1) => ({
+          target: { id, version },
+          scope,
+        });
+        await change('praetor_delete_asset_type', remove('server', 'internal'), 403);
         const base = {
           code: assetCode,
           type: 'pc',
@@ -681,6 +694,95 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         );
         await grant(memberRole, grants.slice(1));
         const type = await option('type', names[0]);
+        const unused = await change('praetor_save_inventory_option', internal, 201);
+        await change('praetor_save_inventory_option', internal, 409);
+        const catalog = async (query: string) => {
+          const { body } = await request<{
+            catalog: { id: string; kind: string; scope: string | null }[];
+          }>('/api/inventory/assets' + query, { headers: member });
+          return body.catalog.filter((o) => o.kind === 'type');
+        };
+        expect(await catalog('')).toEqual([]);
+        const internalTypes = await catalog('?scope=internal');
+        expect(internalTypes.every((o) => o.scope === 'internal')).toBe(true);
+        expect(internalTypes.map((o) => o.id)).toContain(unused);
+        const personalTypes = await catalog('?scope=personal');
+        expect(personalTypes.every((o) => o.scope === 'personal')).toBe(true);
+        expect(personalTypes.map((o) => o.id)).toContain(type);
+        await change(
+          'praetor_save_inventory_option',
+          { ...internal, target: { id: type, version: 1 }, name: 'Wrong' },
+          409,
+        );
+        await change('praetor_delete_asset_type', remove(type, 'internal'), 409);
+        await change('praetor_delete_asset_type', remove(unused, 'internal', 2), 409);
+        await change('praetor_save_asset', { asset: { ...base, type: unused } }, 400);
+        const types = (query: string) =>
+          request('/api/inventory/types' + query, { headers: member });
+        expect((await types('')).status).toBe(400);
+        expect((await types('?scope=personal&limit=51')).status).toBe(400);
+        expect((await types('?scope=internal&limit=1')).body).toMatchObject({
+          items: [{ scope: 'internal' }],
+          total: 5,
+        });
+        expect((await types('?scope=internal&limit=1&offset=5')).body).toMatchObject({
+          items: [],
+          total: 5,
+        });
+        const query = '?scope=internal&limit=1&search=%20MCP-TYP%20';
+        expect((await types(query)).body).toMatchObject({
+          items: [{ id: unused, scope: 'internal' }],
+          total: 1,
+        });
+        expect((await types(query + '&offset=1')).body).toEqual({ items: [], total: 1 });
+        expect((await types('?scope=personal&search=mcp-typ')).body).toMatchObject({
+          items: [{ id: type, scope: 'personal' }],
+          total: 1,
+        });
+        expect((await types('?scope=internal&search=%25')).body).toEqual({ items: [], total: 0 });
+        expect((await types('?scope=internal&search=' + 'x'.repeat(101))).status).toBe(400);
+        expect(
+          (
+            await list('praetor_inventory_directory', {
+              kind: 'type',
+              scope: 'internal',
+              search: assetCode,
+            })
+          ).items,
+        ).toMatchObject([{ id: unused }]);
+        await db
+          .update(inventoryOptions)
+          .set({ active: false })
+          .where(eq(inventoryOptions.id, unused));
+        await change(
+          'praetor_save_asset',
+          { asset: { ...base, type: unused, placement: 'internal' } },
+          400,
+        );
+        await change(
+          'praetor_save_inventory_option',
+          { ...internal, target: { id: unused, version: 1 } },
+          200,
+        );
+        await change('praetor_delete_asset_type', remove(unused, 'internal', 2), 200);
+        expect(
+          (
+            await list('praetor_inventory_directory', {
+              kind: 'type',
+              scope: 'internal',
+              search: assetCode,
+            })
+          ).items,
+        ).toEqual([]);
+        expect(
+          (await callTool(reader, 'praetor_inventory_directory', { kind: 'type' })).body.result
+            .isError,
+        ).toBe(true);
+        await change(
+          'praetor_save_inventory_option',
+          { kind: 'type', name: names[0], active: true },
+          400,
+        );
         const flagId = await option('flag', names[1]);
         const recipientId = await option('recipient', names[2]);
         const flags = { userId: ownerId, flagId, enabled: true };
@@ -696,10 +798,23 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const directory = await list('praetor_inventory_directory', { kind: 'people' });
         expect(directory.items).toMatchObject([{ id: ownerId, flagIds: [flagId] }]);
         expect(
-          (await list('praetor_inventory_directory', { kind: 'type', search: assetCode })).items,
+          (
+            await list('praetor_inventory_directory', {
+              kind: 'type',
+              scope: 'personal',
+              search: assetCode,
+            })
+          ).items,
         ).toMatchObject([{ id: type }]);
         const asset = { ...base, type };
         const id = await change('praetor_save_asset', { asset }, 201);
+        const blocked = await request('/api/inventory/options/' + type, {
+          method: 'DELETE',
+          headers: member,
+          payload: { scope: 'personal', version: 1 },
+        });
+        expect(blocked).toMatchObject({ status: 409, body: { errorCode: 'typeInUse' } });
+        await change('praetor_delete_asset_type', remove(flagId, 'personal'), 409);
         const second = { ...asset, code: assetCode + '-2' };
         await change('praetor_save_asset', { asset: second }, 201);
         const filters = { type, available: true, expiry: 'expired', limit: 1 };
@@ -718,7 +833,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         for (const [tool, args] of [
           ['praetor_save_asset', { asset }],
           ['praetor_move_asset', move(1, ownerId)],
-          ['praetor_save_inventory_option', { kind: 'type', name: names[0], active: true }],
+          [
+            'praetor_save_inventory_option',
+            { kind: 'type', name: names[0], scope: 'personal', active: true },
+          ],
+          ['praetor_delete_asset_type', { target: { id: type, version: 1 }, scope: 'personal' }],
           ['praetor_set_user_flag', flags],
         ] as const) {
           const result = await callTool(reader, tool, args);
@@ -750,11 +869,14 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect((await list('praetor_list_assets', { id })).items).toEqual([]);
         expect((await list('praetor_asset_history', { id })).items).toEqual([]);
         await change('praetor_move_asset', move(4), 200, denied);
-        await change(
-          'praetor_move_asset',
-          { target: { id, version: 5 }, effectiveOn, placement: 'transferred', recipientId },
-          200,
-        );
+        const transfer = {
+          target: { id, version: 5 },
+          effectiveOn,
+          placement: 'transferred',
+          recipientId,
+        };
+        await change('praetor_move_asset', transfer, 400);
+        await change('praetor_move_asset', { ...transfer, type: 'server' }, 200);
         await change(
           'praetor_save_inventory_option',
           {
@@ -843,6 +965,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           [id, 'internal_asset.updated'],
           [flagId, 'inventory_flag.assigned'],
           [recipientId, 'inventory_option.updated'],
+          [unused, 'inventory_option.deleted'],
           [serviceId, 'internal_subscription.updated'],
         ]) {
           expect(events).toContainEqual(expect.objectContaining({ entityId, action }));
@@ -1416,6 +1539,14 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       );
       expect((await list()).body.assets.some((row) => row.id === created.body.id)).toBe(false);
       expect((await request(path + url + '/history', { headers: member })).status).toBe(404);
+      // An asset outside the caller's visibility still prevents deleting its type.
+      expect(
+        await request(path + '/options/pc', {
+          method: 'DELETE',
+          headers: member,
+          payload: { scope: 'personal', version: 1 },
+        }),
+      ).toMatchObject({ status: 409, body: { errorCode: 'typeInUse' } });
       expect((await put(url, { ...asset, version: 2 })).status).toBe(404);
       expect((await put(url, { ...asset, userId: null, version: 2 }, reviewer)).status).toBe(200);
       expect((await put(url, { ...asset, version: 2 })).status).toBe(409);
@@ -1450,12 +1581,14 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       } = await post('/options', recipient);
       const transfer = {
         ...asset,
+        type: 'nas',
         userId: null,
         placement: 'transferred',
         recipientId,
         version: 3,
       };
       expect((await put(url, { ...transfer, recipientId: flagId })).status).toBe(400);
+      expect((await put(url, { ...transfer, type: 'pc' })).status).toBe(400);
       expect((await put(url, transfer)).status).toBe(200);
       expect(
         (

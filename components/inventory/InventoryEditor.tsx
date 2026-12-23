@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   inventoryApi,
   placements,
   terms,
   type Asset,
+  type AssetScope,
+  type CatalogOption,
   type Subscription,
   type AssetDirectory,
   type InventoryPage,
@@ -46,7 +48,35 @@ export default function InventoryEditor({
   const [amount, setAmount] = useState(initial.amount?.toString() ?? '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const register =
+    'code' in draft ? (draft.placement === 'personal' ? 'personal' : 'internal') : null;
+  const [destinationTypes, setDestinationTypes] = useState<CatalogOption[] | null>();
+  const moving = register !== null && view !== 'inventory/' + register;
+  useEffect(() => {
+    if (!moving || !register || destinationTypes !== undefined) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load(scope: AssetScope) {
+      const types: CatalogOption[] = [];
+      try {
+        while (!signal.aborted) {
+          const { items, total } = await inventoryApi.types(scope, 50, types.length, signal);
+          if (signal.aborted) return;
+          types.push(...items);
+          if (!items.length || types.length >= total) {
+            setDestinationTypes(types);
+            return;
+          }
+        }
+      } catch {
+        if (!signal.aborted) setDestinationTypes(null);
+      }
+    }
+    void load(register);
+    return () => controller.abort();
+  }, [moving, register, destinationTypes]);
   const disabled = readOnly || busy;
+  const waitingForTypes = moving && !destinationTypes;
   const title =
     'code' in draft
       ? draft.id
@@ -178,8 +208,13 @@ export default function InventoryEditor({
     }
   }
   const activeOptions = (kind: 'recipient' | 'type', current: string | null) =>
-    directory.catalog
-      .filter((o) => o.kind === kind && (o.active || o.id === current))
+    (kind === 'type' && moving ? (destinationTypes ?? []) : directory.catalog)
+      .filter(
+        (o) =>
+          o.kind === kind &&
+          (kind !== 'type' || o.scope === register) &&
+          (o.active || o.id === current),
+      )
       .map((o) => {
         const name =
           kind === 'recipient' && 'code' in initial && initial.recipientId === o.id
@@ -204,7 +239,7 @@ export default function InventoryEditor({
             {t(readOnly ? 'close' : 'cancel')}
           </Button>
           {!readOnly && (
-            <Button type="submit" form="inventory-edit" disabled={busy}>
+            <Button type="submit" form="inventory-edit" disabled={busy || waitingForTypes}>
               {t('save')}
             </Button>
           )}
@@ -216,11 +251,29 @@ export default function InventoryEditor({
         className="space-y-5"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!disabled) void submit();
+          if (!disabled && !waitingForTypes) void submit();
         }}
       >
         {'code' in draft ? (
           <>
+            {moving &&
+              !draft.type &&
+              (destinationTypes === null ? (
+                <div role="alert">
+                  {t('loadError')}{' '}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setDestinationTypes(undefined)}
+                  >
+                    {t('retry')}
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {t(destinationTypes ? 'chooseDestinationType' : 'common:states.loading')}
+                </p>
+              ))}
             <div className={grid}>
               {input('code', draft.code, true, 100)}
               {select(
@@ -228,6 +281,7 @@ export default function InventoryEditor({
                 draft.type,
                 activeOptions('type', draft.type),
                 (type) => setDraft({ ...draft, type }),
+                true,
                 true,
               )}
               {input('brand', draft.brand, false, 100)}
@@ -252,15 +306,24 @@ export default function InventoryEditor({
                     ),
                   })),
                   (v) => {
-                    if (v !== draft.placement)
+                    if (v !== draft.placement) {
+                      const switchRegister =
+                        (v === 'personal') !== (draft.placement === 'personal');
+                      setError('');
                       setDraft({
                         ...draft,
                         placement: v as Asset['placement'],
+                        type: switchRegister
+                          ? moving && 'code' in initial
+                            ? initial.type
+                            : ''
+                          : draft.type,
                         userId: null,
                         recipientId: null,
                         destination: null,
                         effectiveOn: getLocalDateString(),
                       });
+                    }
                   },
                   true,
                 )}

@@ -47,12 +47,26 @@ describe('internal inventory', () => {
       people: [],
       assets: [],
       catalog: [
-        { id: 'pc', version: 1, kind: 'type' as const, active: false, name: 'PC' },
-        { id: 'custom', version: 1, kind: 'type' as const, active: true, name: 'Dock' },
+        {
+          id: 'pc',
+          version: 1,
+          kind: 'type' as const,
+          scope: 'personal' as const,
+          active: false,
+          name: 'PC',
+        },
+        {
+          id: 'custom',
+          version: 1,
+          kind: 'type' as const,
+          scope: 'internal' as const,
+          active: true,
+          name: 'Dock',
+        },
       ],
     };
     expect(newItem('inventory/personal', directory)).toMatchObject({
-      type: 'custom',
+      type: '',
       placement: 'personal',
       userId: null,
       amount: null,

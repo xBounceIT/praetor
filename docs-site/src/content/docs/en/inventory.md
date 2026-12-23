@@ -7,7 +7,7 @@ Use the column header filters to search and select values across all pages. **Al
 
 ## User assets
 
-Open **Inventory → User assets** and select **New asset**. Enter a unique asset ID. PCs, phones, SIMs, monitors and Office licenses share one register. Use **Configuration → Asset types** to add more categories. Search by ID, model or serial number and filter by type, assignee or warranty date.
+Open **Inventory → User assets** and select **New asset**. Enter a unique asset ID. PCs, phones, SIMs, monitors and Office licenses share one register. Use **Configuration → User asset types** to add more categories. Search by ID, model or serial number and filter by type, assignee or warranty date.
 
 Select an enabled Praetor account in your scope or leave the asset **Available**. To issue, reassign or return equipment, edit the assignee, check the effective date and save. **History** shows the previous and new placement, effective date and person who recorded the change. Names outside your scope are hidden. Removing an account automatically releases its equipment.
 
@@ -19,9 +19,17 @@ Use **Configuration → Flag catalog** to add or rename options. Open **Flags by
 
 ## Internal assets
 
-Select **Internal use** and enter a location for shared equipment. To transfer an asset, create an organization in **Configuration → Recipients**, edit the asset, choose **Transferred** and select the recipient. History preserves the name at transfer time even after renaming or deactivation.
+Use **Configuration → Internal asset types** for shared or transferred equipment such as servers, NAS devices and UPS units. Select **Internal use** and enter a location for shared equipment. To transfer an asset, create an organization in **Configuration → Recipients**, edit the asset, choose **Transferred** and select the recipient. History preserves the name at transfer time even after renaming or deactivation.
 
-Change an asset’s placement to move it between views while keeping its ID and history. No customer, project or placeholder user is required.
+To move an asset between **User assets** and **Internal assets**, change its placement and select a type from the destination register. Its ID and history stay the same.
+
+## Manage asset types
+
+Open **Configuration** in the relevant register. Both catalogs can use the same name independently. Choose 5, 10, 20 or 50 rows per page and use the arrows to navigate. **Search types** filters the entire register by name as you type.
+
+Select **Add** to enter a name in a new row at the top of the first page. The search stays visible even if the name does not match the filter. Choose **Rename** to edit an existing row. Select **Save** or press Enter to confirm, or use **Cancel** or Escape to return to the list. If the search is unchanged, you return to the previous page.
+
+**Delete** requires confirmation. If the type is in use, assign another type to every linked asset first, including transferred equipment. Ask someone with access to update assets outside your visibility. Previously disabled types retain their links. You can rename them, reactivate them or delete them once unused.
 
 ## Subscriptions
 
@@ -52,10 +60,14 @@ Tools at `/api/mcp` use the current permissions of the role bound to the token a
 | Search assets, retrieve a record and read its history | `praetor_list_assets`, `praetor_get_asset`, `praetor_asset_history` |
 | Create or replace an asset and record a movement | `praetor_save_asset`, `praetor_move_asset` |
 | Search by product or supplier, read or save a subscription | `praetor_list_subscriptions`, `praetor_save_subscription` |
-| Find people and catalog entries, save an option or change a personal flag | `praetor_inventory_directory`, `praetor_save_inventory_option`, `praetor_set_user_flag` |
+| Find people and catalog entries, save an option or change a personal flag | `praetor_inventory_directory`, `praetor_save_inventory_option`, `praetor_delete_asset_type`, `praetor_set_user_flag` |
 
 Use `search` or `id` in lists. Pages default to 25 items, up to 50 with `limit`. Pass `nextOffset` as `offset` until it is null. Use `expiry` with `expired`, `soon`, `later` or `none` for warranties and subscriptions. Set `active` to `true` for active subscriptions only. Asset filters include `placement`, `type`, `userId`, `recipientId` and `available` for available or assigned personal assets.
 
 Look up IDs using the directory with `kind` set to `people`, `type`, `flag` or `recipient`. Omit `target` to create. For replacements, supply the current `id` and `version` in `target` and send the complete record. Omitted optional fields are cleared. Read the current version again after a conflict.
+
+For asset types, always supply `scope` as `personal` or `internal` when querying the directory or saving an option. After confirmation, use `praetor_delete_asset_type` with `scope` and `target` to delete an unused type. When changing registers with `praetor_move_asset`, include the new `type`.
+
+For REST, use `GET /api/inventory/types?scope=personal&limit=10&offset=0` for the paginated catalog. The optional `search` parameter matches part of the name before counting and paging. Supply the same `scope` to `GET /api/inventory/assets` for the register and its types. Include `scope` in the request body when creating, editing or deleting types at `/api/inventory/options`. Send `version` when updating or deleting at `/{id}`. A `409 typeInUse` error leaves the type and assets unchanged.
 
 To move an asset while retaining all other details, call `praetor_move_asset` with `target`, `effectiveOn` in `YYYY-MM-DD` format and `placement`. Use `personal` with `userId` to assign or omit the person to release. Use `internal` with an optional `destination` for shared equipment or `transferred` with `recipientId` to transfer it. To set a personal flag, send `userId`, `flagId` and `enabled`. Changes use the REST operations with their validation, audit and movement history.

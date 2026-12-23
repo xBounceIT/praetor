@@ -2,7 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getTableColumns } from 'drizzle-orm';
-import { internalAssets, internalSubscriptions } from '../../db/schema/inventory.ts';
+import { DEMO_ASSET_SCOPES } from '../../db/demoSeedManifest.ts';
+import {
+  internalAssets,
+  internalSubscriptions,
+  inventoryOptions,
+} from '../../db/schema/inventory.ts';
 import { projects } from '../../db/schema/projects.ts';
 import { users } from '../../db/schema/users.ts';
 import { parseInsertValuesBlocks } from './seedSqlParsing.ts';
@@ -59,6 +64,7 @@ describe('seed.sql user inserts stay in sync with the users schema', () => {
 });
 
 for (const [table, definition] of Object.entries({
+  inventory_options: inventoryOptions,
   internal_assets: internalAssets,
   internal_subscriptions: internalSubscriptions,
 })) {
@@ -71,3 +77,9 @@ for (const [table, definition] of Object.entries({
     ).toEqual([]);
   });
 }
+
+test('demo assets use type lookups in the corresponding register', () => {
+  const rows = parseInsertValuesBlocks(SEED_SQL, 'internal_assets');
+  expect(Object.fromEntries(rows.map((row) => [row.id, row.placement]))).toEqual(DEMO_ASSET_SCOPES);
+  for (const row of rows) expect(row.type).toContain("scope = '" + row.placement + "'");
+});
