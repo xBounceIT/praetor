@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as auditLogsRepo from '../repositories/auditLogsRepo.ts';
 import * as siemRepo from '../repositories/siemRepo.ts';
@@ -276,6 +277,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/siem/test',
     {
+      preHandler: requireAction('administration.logs.test'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         authenticateToken,
@@ -309,6 +311,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/siem/enable',
     {
+      preHandler: requireAction('administration.logs.forward'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         authenticateToken,
@@ -343,6 +346,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/siem/disable',
     {
+      preHandler: requireAction('administration.logs.forward'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         authenticateToken,

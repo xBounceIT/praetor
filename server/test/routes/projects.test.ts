@@ -215,6 +215,12 @@ const HAPPY_USER = {
 };
 
 const MANAGE_PERMS = [
+  'projects.manage.transition',
+  'projects.manage.link',
+  'projects.assignments.tasks',
+  'projects.assignments.projects',
+  'projects.economics.view',
+  'projects.economics.edit',
   'projects.manage.view',
   'projects.manage.create',
   'projects.manage.update',
@@ -414,7 +420,11 @@ describe('GET /api/projects', () => {
   });
 
   test('200: RIL viewer can list scoped projects for RIL order codes', async () => {
-    getRolePermissionsMock.mockResolvedValue(['timesheets.ril.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.ril.save',
+      'timesheets.ril.discard',
+      'timesheets.ril.view',
+    ]);
     listForUserMock.mockResolvedValue([]);
 
     const res = await testApp.inject({
@@ -429,7 +439,11 @@ describe('GET /api/projects', () => {
   });
 
   test('200: RIL viewer can list projects for an explicitly selected managed user', async () => {
-    getRolePermissionsMock.mockResolvedValue(['timesheets.ril.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.ril.save',
+      'timesheets.ril.discard',
+      'timesheets.ril.view',
+    ]);
     listForUserMock.mockResolvedValue([]);
 
     const res = await testApp.inject({
@@ -446,6 +460,7 @@ describe('GET /api/projects', () => {
 
   test('200: redacts target-user projects without manage_all even with detail access', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'projects.economics.view',
       'projects.manage.view',
       'projects.details.view',
       'timesheets.tracker_all.view',
@@ -466,7 +481,11 @@ describe('GET /api/projects', () => {
   });
 
   test('200: manage_all detail viewers receive full target-user projects', async () => {
-    getRolePermissionsMock.mockResolvedValue(['projects.manage_all.view', 'projects.details.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'projects.economics.view',
+      'projects.manage_all.view',
+      'projects.details.view',
+    ]);
     listForUserMock.mockResolvedValue([SAMPLE_PROJECT]);
 
     const res = await testApp.inject({
@@ -482,7 +501,11 @@ describe('GET /api/projects', () => {
   });
 
   test('403: RIL viewer cannot list projects for an unmanaged user', async () => {
-    getRolePermissionsMock.mockResolvedValue(['timesheets.ril.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.ril.save',
+      'timesheets.ril.discard',
+      'timesheets.ril.view',
+    ]);
     isUserManagedByMock.mockResolvedValue(false);
 
     const res = await testApp.inject({
@@ -517,7 +540,11 @@ describe('GET /api/projects', () => {
 
 describe('GET /api/projects/:id', () => {
   test('200: returns full details for an assigned scoped viewer', async () => {
-    getRolePermissionsMock.mockResolvedValue(['projects.manage.view', 'projects.details.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'projects.economics.view',
+      'projects.manage.view',
+      'projects.details.view',
+    ]);
     findByIdMock.mockResolvedValue(SAMPLE_PROJECT);
 
     const res = await testApp.inject({
@@ -532,7 +559,11 @@ describe('GET /api/projects/:id', () => {
   });
 
   test('200: manage_all viewers bypass the assignment lookup', async () => {
-    getRolePermissionsMock.mockResolvedValue(['projects.manage_all.view', 'projects.details.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'projects.economics.view',
+      'projects.manage_all.view',
+      'projects.details.view',
+    ]);
     isProjectAssignedToUserMock.mockResolvedValue(false);
     findByIdMock.mockResolvedValue(SAMPLE_PROJECT);
 
@@ -560,7 +591,11 @@ describe('GET /api/projects/:id', () => {
   });
 
   test('403: rejects scoped viewers when the project is not assigned', async () => {
-    getRolePermissionsMock.mockResolvedValue(['projects.manage.view', 'projects.details.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'projects.economics.view',
+      'projects.manage.view',
+      'projects.details.view',
+    ]);
     isProjectAssignedToUserMock.mockResolvedValue(false);
 
     const res = await testApp.inject({
@@ -588,7 +623,11 @@ describe('GET /api/projects/:id', () => {
 
 describe('GET /api/projects/ril-catalog', () => {
   test('200: returns the lightweight catalog for the current user', async () => {
-    getRolePermissionsMock.mockResolvedValue(['timesheets.ril.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.ril.save',
+      'timesheets.ril.discard',
+      'timesheets.ril.view',
+    ]);
     listRilCatalogForUserMock.mockResolvedValue([{ id: 'p-1', name: 'Website', orderId: 'ORD-1' }]);
 
     const res = await testApp.inject({
@@ -606,7 +645,11 @@ describe('GET /api/projects/ril-catalog', () => {
   });
 
   test('200: returns a managed user catalog after hierarchy validation', async () => {
-    getRolePermissionsMock.mockResolvedValue(['timesheets.ril.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.ril.save',
+      'timesheets.ril.discard',
+      'timesheets.ril.view',
+    ]);
     listRilCatalogForUserMock.mockResolvedValue([]);
 
     const res = await testApp.inject({
@@ -621,7 +664,11 @@ describe('GET /api/projects/ril-catalog', () => {
   });
 
   test('403: rejects an unmanaged user catalog', async () => {
-    getRolePermissionsMock.mockResolvedValue(['timesheets.ril.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.ril.save',
+      'timesheets.ril.discard',
+      'timesheets.ril.view',
+    ]);
     isUserManagedByMock.mockResolvedValue(false);
 
     const res = await testApp.inject({
@@ -636,7 +683,11 @@ describe('GET /api/projects/ril-catalog', () => {
   });
 
   test('400: requires an explicit user id', async () => {
-    getRolePermissionsMock.mockResolvedValue(['timesheets.ril.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.ril.save',
+      'timesheets.ril.discard',
+      'timesheets.ril.view',
+    ]);
 
     const res = await testApp.inject({
       method: 'GET',
@@ -664,7 +715,12 @@ describe('GET /api/projects/ril-catalog', () => {
 
 describe('GET /api/projects/order-options', () => {
   test('200: scoped project creators only see options for assigned clients', async () => {
-    getRolePermissionsMock.mockResolvedValue(['projects.manage.create']);
+    getRolePermissionsMock.mockResolvedValue([
+      'projects.manage.link',
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.manage.create',
+    ]);
     listConfirmedProjectOptionsMock.mockResolvedValue([
       {
         id: 'co-1',
@@ -756,7 +812,10 @@ describe('GET /api/projects/order-options', () => {
   });
 
   test('403: users without project manage permissions cannot list project order options', async () => {
-    getRolePermissionsMock.mockResolvedValue(['accounting.clients_orders.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'accounting.clients_orders.history',
+      'accounting.clients_orders.view',
+    ]);
 
     const res = await testApp.inject({
       method: 'GET',
@@ -807,7 +866,12 @@ describe('POST /api/projects', () => {
   });
 
   test('201: redacts advanced fields for creators without detail access', async () => {
-    getRolePermissionsMock.mockResolvedValue(['projects.manage.create']);
+    getRolePermissionsMock.mockResolvedValue([
+      'projects.manage.link',
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.manage.create',
+    ]);
     createMock.mockResolvedValue({
       ...SAMPLE_PROJECT,
       orderId: 'co-1',
@@ -1437,7 +1501,12 @@ describe('POST /api/projects', () => {
   });
 
   test('403: scoped creator cannot create under unassigned client', async () => {
-    getRolePermissionsMock.mockResolvedValue(['projects.manage.create']);
+    getRolePermissionsMock.mockResolvedValue([
+      'projects.manage.link',
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.manage.create',
+    ]);
     isClientAssignedToUserMock.mockResolvedValue(false);
 
     const res = await testApp.inject({
@@ -1574,7 +1643,13 @@ describe('PUT /api/projects/:id', () => {
   });
 
   test('200: redacts advanced fields for updaters without detail access', async () => {
-    getRolePermissionsMock.mockResolvedValue(['projects.manage.update']);
+    getRolePermissionsMock.mockResolvedValue([
+      'projects.manage.transition',
+      'projects.manage.link',
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.manage.update',
+    ]);
     lockClientIdByIdMock.mockResolvedValue('c-1');
     updateMock.mockResolvedValue({
       ...SAMPLE_PROJECT,
@@ -2514,6 +2589,10 @@ describe('PUT /api/projects/:id', () => {
 
   test('403: scoped updater cannot move project under unassigned client', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'projects.manage.transition',
+      'projects.manage.link',
+      'projects.economics.view',
+      'projects.economics.edit',
       'projects.manage.update',
       'projects.manage_all.view',
     ]);
@@ -2565,7 +2644,13 @@ describe('GET /api/projects/:id/users', () => {
   });
 
   test('403: scoped assignment editor cannot edit unassigned project', async () => {
-    getRolePermissionsMock.mockResolvedValue(['projects.assignments.update']);
+    getRolePermissionsMock.mockResolvedValue([
+      'projects.assignments.tasks',
+      'projects.assignments.projects',
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.assignments.update',
+    ]);
     isProjectAssignedToUserMock.mockResolvedValue(false);
 
     const res = await testApp.inject({
@@ -2629,6 +2714,10 @@ describe('POST /api/projects/:id/users', () => {
   // The assignments view+update markers bypass membership consistently with the task endpoints.
   test('200: assignments view+update saves even when not a member', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'projects.assignments.tasks',
+      'projects.assignments.projects',
+      'projects.economics.view',
+      'projects.economics.edit',
       'projects.assignments.view',
       'projects.assignments.update',
     ]);

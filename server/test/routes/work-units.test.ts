@@ -114,6 +114,7 @@ const HAPPY_USER = {
 };
 
 const ALL_PERMS = [
+  'hr.work_units.assign',
   'hr.work_units.view',
   'hr.work_units.create',
   'hr.work_units.update',
@@ -418,7 +419,7 @@ describe('PUT /api/work-units/:id', () => {
   });
 
   test('200 scoped updater can mutate a unit they manage', async () => {
-    getRolePermissionsMock.mockResolvedValue(['hr.work_units.update']);
+    getRolePermissionsMock.mockResolvedValue(['hr.work_units.assign', 'hr.work_units.update']);
     isUserManagerOfUnitMock.mockResolvedValue(true);
     lockByIdMock.mockResolvedValue(true);
     updateFieldsMock.mockResolvedValue(undefined);
@@ -436,7 +437,7 @@ describe('PUT /api/work-units/:id', () => {
   });
 
   test('200 scoped updater can retain themselves and assign a managed user as manager', async () => {
-    getRolePermissionsMock.mockResolvedValue(['hr.work_units.update']);
+    getRolePermissionsMock.mockResolvedValue(['hr.work_units.assign', 'hr.work_units.update']);
     isUserManagerOfUnitMock.mockResolvedValue(true);
     listManagedUserIdsMock.mockResolvedValue(['u2']);
     lockByIdMock.mockResolvedValue(true);
@@ -454,7 +455,7 @@ describe('PUT /api/work-units/:id', () => {
   });
 
   test('403 scoped updater cannot assign an out-of-scope manager', async () => {
-    getRolePermissionsMock.mockResolvedValue(['hr.work_units.update']);
+    getRolePermissionsMock.mockResolvedValue(['hr.work_units.assign', 'hr.work_units.update']);
     isUserManagerOfUnitMock.mockResolvedValue(true);
     listManagedUserIdsMock.mockResolvedValue(['u2']);
 
@@ -470,7 +471,7 @@ describe('PUT /api/work-units/:id', () => {
   });
 
   test('403 scoped updater cannot remove themselves from the manager list', async () => {
-    getRolePermissionsMock.mockResolvedValue(['hr.work_units.update']);
+    getRolePermissionsMock.mockResolvedValue(['hr.work_units.assign', 'hr.work_units.update']);
     isUserManagerOfUnitMock.mockResolvedValue(true);
     listManagedUserIdsMock.mockResolvedValue(['u2']);
 
@@ -486,7 +487,11 @@ describe('PUT /api/work-units/:id', () => {
   });
 
   test('403 scoped updater cannot mutate a unit they do not manage', async () => {
-    getRolePermissionsMock.mockResolvedValue(['hr.work_units.update', 'hr.work_units_all.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'hr.work_units.assign',
+      'hr.work_units.update',
+      'hr.work_units_all.view',
+    ]);
     isUserManagerOfUnitMock.mockResolvedValue(false);
 
     const res = await testApp.inject({
@@ -638,7 +643,11 @@ describe('POST /api/work-units/:id/users', () => {
   });
 
   test('403 scoped updater cannot replace members of a unit they do not manage', async () => {
-    getRolePermissionsMock.mockResolvedValue(['hr.work_units.update', 'hr.work_units_all.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'hr.work_units.assign',
+      'hr.work_units.update',
+      'hr.work_units_all.view',
+    ]);
     isUserManagerOfUnitMock.mockResolvedValue(false);
 
     const res = await testApp.inject({

@@ -146,6 +146,13 @@ const HAPPY_USER = {
 };
 
 const FULL_PERMS = [
+  'sales.client_quotes.channels',
+  'sales.supplier_quotes.upload',
+  'sales.supplier_quotes.download',
+  'sales.supplier_quotes.detach',
+  'sales.supplier_quotes.history',
+  'sales.supplier_quotes.restore',
+  'sales.supplier_quotes.retitle',
   'sales.supplier_quotes.view',
   'sales.supplier_quotes.update',
   'sales.supplier_quotes.delete',

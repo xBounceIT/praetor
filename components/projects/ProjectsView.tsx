@@ -23,6 +23,7 @@ import {
   DEFAULT_BILLING_TYPE,
   toStoredBillingType,
 } from '@/utils/billing';
+import { canEditEconomics, canReadEconomics } from '../../server/utils/actionCatalog';
 import { projectsApi } from '../../services/api/projects';
 import { tasksApi } from '../../services/api/tasks';
 import type {
@@ -360,10 +361,9 @@ const useProjectsController = ({
   const canCreateProjectsForAnyClient = hasPermission(permissions, 'projects.manage_all.create');
   const canUpdateProjects = hasScopedActionPermission(permissions, 'projects.manage', 'update');
   const canDeleteProjects = hasScopedActionPermission(permissions, 'projects.manage', 'delete');
-  const canManageAssignments = hasPermission(
-    permissions,
-    buildPermission('projects.assignments', 'update'),
-  );
+  const canManageAssignments =
+    permissions.includes('projects.assignments.projects') &&
+    hasPermission(permissions, buildPermission('projects.assignments', 'update'));
 
   const [state, dispatch] = useReducer(projectsViewReducer, initialOrder, (order) =>
     order && canViewCommissions && canCreateProjects
@@ -546,7 +546,9 @@ const useProjectsController = ({
         billingFrequency: task.billingFrequency,
         monthlyEffort: task.monthlyEffort ? parseFloat(task.monthlyEffort) : undefined,
         duration: task.duration ? parseFloat(task.duration) : undefined,
-        revenue: task.revenue ? parseFloat(task.revenue) : undefined,
+        ...(canEditEconomics(permissions) && {
+          revenue: task.revenue ? parseFloat(task.revenue) : undefined,
+        }),
         notes: task.notes.trim() || undefined,
       });
     }
@@ -561,7 +563,7 @@ const useProjectsController = ({
       billingFrequency,
       startDate: startDate || null,
       endDate: endDate || null,
-      revenue: persistedRevenue,
+      ...(canEditEconomics(permissions) && { revenue: persistedRevenue }),
       // Guaranteed non-empty by the `!tipo` validation guard above.
       tipo: tipo as ProjectTipo,
       status,
@@ -997,31 +999,37 @@ const useProjectsController = ({
       ),
     },
     ...(canViewProjectDetails(permissions)
-      ? ([
-          {
-            header: t('projects:projects.linkedOrder'),
-            id: 'orderId',
-            accessorFn: (row) => (row.orderId ? formatProjectOrderId(row.orderId) : null),
-            defaultHidden: true,
-            disableFiltering: true,
-          },
-          {
-            header: t('projects:projects.offerReference'),
-            id: 'offerId',
-            accessorFn: (row) => formatDocumentCode(row.offerId, row.offerRevisionCode),
-            defaultHidden: true,
-            disableFiltering: true,
-          },
-          {
-            header: `${t('projects:projects.plannedRevenue')} (${currency})`,
-            accessorKey: 'revenue',
-            defaultHidden: true,
-            disableFiltering: true,
-            align: 'right',
-            filterFormat: (value) => formatDraftNumber(Number(value), 2),
-            cell: ({ row }) => (row.revenue == null ? '—' : formatDraftNumber(row.revenue, 2)),
-          },
-        ] satisfies Column<Project>[])
+      ? (
+          [
+            {
+              header: t('projects:projects.linkedOrder'),
+              id: 'orderId',
+              accessorFn: (row) => (row.orderId ? formatProjectOrderId(row.orderId) : null),
+              defaultHidden: true,
+              disableFiltering: true,
+            },
+            {
+              header: t('projects:projects.offerReference'),
+              id: 'offerId',
+              accessorFn: (row) => formatDocumentCode(row.offerId, row.offerRevisionCode),
+              defaultHidden: true,
+              disableFiltering: true,
+            },
+            {
+              header: `${t('projects:projects.plannedRevenue')} (${currency})`,
+              accessorKey: 'revenue',
+              defaultHidden: true,
+              disableFiltering: true,
+              align: 'right',
+              filterFormat: (value) => formatDraftNumber(Number(value), 2),
+              cell: ({ row }) => (row.revenue == null ? '—' : formatDraftNumber(row.revenue, 2)),
+            },
+          ] satisfies Column<Project>[]
+        ).filter(
+          (col) =>
+            canReadEconomics(permissions) ||
+            !('accessorKey' in col && col.accessorKey === 'revenue'),
+        )
       : []),
     {
       header: t('projects:projects.tableHeaders.progress'),
@@ -1487,27 +1495,29 @@ const ProjectOfferRevenueFields: React.FC<{ controller: ProjectsController }> = 
         <FieldError className="text-xs">{controller.errors.offerId}</FieldError>
       </div>
     )}
-    <Field>
-      <FieldLabel htmlFor="project-revenue">
-        {`${controller.t('projects:projects.projectRevenue')} (${controller.currency})`}
-      </FieldLabel>
-      <ValidatedNumberInput
-        id="project-revenue"
-        min="0"
-        placeholder="0,00"
-        value={
-          controller.revenueSource === 'manual' ? controller.revenue : controller.displayedRevenue
-        }
-        formatDecimals={2}
-        readOnly={controller.revenueSource !== 'manual'}
-        onValueChange={(value) => controller.dispatch({ type: 'setRevenue', value })}
-      />
-      {controller.revenueHintBySource[controller.revenueSource] && (
-        <FieldDescription className="text-xs">
-          {controller.revenueHintBySource[controller.revenueSource]}
-        </FieldDescription>
-      )}
-    </Field>
+    {canEditEconomics(controller.permissions) && (
+      <Field>
+        <FieldLabel htmlFor="project-revenue">
+          {`${controller.t('projects:projects.projectRevenue')} (${controller.currency})`}
+        </FieldLabel>
+        <ValidatedNumberInput
+          id="project-revenue"
+          min="0"
+          placeholder="0,00"
+          value={
+            controller.revenueSource === 'manual' ? controller.revenue : controller.displayedRevenue
+          }
+          formatDecimals={2}
+          readOnly={controller.revenueSource !== 'manual'}
+          onValueChange={(value) => controller.dispatch({ type: 'setRevenue', value })}
+        />
+        {controller.revenueHintBySource[controller.revenueSource] && (
+          <FieldDescription className="text-xs">
+            {controller.revenueHintBySource[controller.revenueSource]}
+          </FieldDescription>
+        )}
+      </Field>
+    )}
   </div>
 );
 
@@ -1559,6 +1569,7 @@ const ProjectStatusField: React.FC<{ controller: ProjectsController }> = ({ cont
   <div className="grid gap-4 md:grid-cols-2">
     <SelectControl
       id="project-status"
+      disabled={!controller.permissions.includes('projects.manage.transition')}
       options={controller.translatedStatusOptions}
       value={controller.status}
       onChange={(value) =>
@@ -1606,7 +1617,13 @@ const ProjectDraftTasksTable: React.FC<{ controller: ProjectsController }> = ({ 
     <StandardTable<DraftTask>
       title={controller.t('projects:projects.projectTasks')}
       data={controller.draftTasks}
-      columns={controller.draftTaskColumns}
+      columns={
+        canEditEconomics(controller.permissions)
+          ? controller.draftTaskColumns
+          : controller.draftTaskColumns.filter(
+              (col) => col.id !== 'revenue' && col.id !== 'totalRevenue',
+            )
+      }
       defaultRowsPerPage={5}
       emptyState={
         <span className="text-xs italic text-muted-foreground">

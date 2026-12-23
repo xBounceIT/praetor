@@ -9,61 +9,15 @@ export type UserRole = KnownUserRole | (string & {});
 // `utils/permissions.ts`. Custom permissions can technically be stored in the DB, so this
 // type mirrors the `UserRole` pattern: a literal union of the canonical set plus a
 // `string & {}` escape hatch.
-export type KnownPermissionResource =
-  | 'timesheets.tracker'
-  | 'timesheets.ril'
-  | 'timesheets.recurring'
-  | 'timesheets.tracker_all'
-  | 'timesheets.expired_projects'
-  | 'crm.clients'
-  | 'crm.clients_all'
-  | 'crm.suppliers'
-  | 'crm.suppliers_all'
-  | 'sales.client_quotes'
-  | 'sales.client_offers'
-  | 'sales.supplier_quotes'
-  | 'inventory.own_assets'
-  | 'inventory.assets'
-  | 'inventory.catalog'
-  | 'inventory.subscriptions'
-  | 'catalog.internal_listing'
-  | 'accounting.clients_orders'
-  | 'accounting.clients_invoices'
-  | 'accounting.supplier_orders'
-  | 'accounting.supplier_invoices'
-  | 'projects.manage'
-  | 'projects.manage_all'
-  | 'projects.details'
-  | 'projects.resales'
-  | 'projects.tasks'
-  | 'projects.tasks_all'
-  | 'projects.rules'
-  | 'projects.assignments'
-  | 'hr.internal'
-  | 'hr.external'
-  | 'hr.costs'
-  | 'hr.costs_all'
-  | 'hr.employee_assignments'
-  | 'hr.work_units'
-  | 'hr.work_units_all'
-  | 'reports.ai_reporting'
-  | 'reports.time_report'
-  | 'reports.time_report_all'
-  | 'reports.cost'
-  | 'administration.authentication'
-  | 'administration.general'
-  | 'administration.user_management'
-  | 'administration.user_management_all'
-  | 'administration.email'
-  | 'administration.roles'
-  | 'administration.logs'
-  | 'administration.webhooks'
-  | 'settings'
-  | 'docs.api'
-  | 'docs.frontend'
-  | 'notifications';
-export type KnownPermissionAction = 'view' | 'create' | 'update' | 'delete';
-export type KnownPermission = `${KnownPermissionResource}.${KnownPermissionAction}`;
+export type KnownPermission = import('./server/utils/actionCatalog').ActionId;
+type ResourceOf<T> = T extends `${infer A}.${infer B}.${string}`
+  ? `${A}.${B}`
+  : T extends `${infer A}.${string}`
+    ? A
+    : never;
+export type KnownPermissionResource = ResourceOf<KnownPermission>;
+type VerbOf<T> = T extends `${string}.${infer B}` ? VerbOf<B> : T;
+export type KnownPermissionAction = VerbOf<KnownPermission>;
 export type Permission = KnownPermission | (string & {});
 export type EmployeeType = 'app_user' | 'internal' | 'external';
 export type UserAuthMethod = 'local' | 'oidc' | 'saml';

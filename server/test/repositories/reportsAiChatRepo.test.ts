@@ -21,7 +21,7 @@ describe('constants', () => {
 describe('listSessionsForUser', () => {
   test('binds userId, isArchived=false, and limit=50', async () => {
     exec.enqueue({ rows: [] });
-    await repo.listSessionsForUser('user-1', testDb);
+    await repo.listSessionsForUser('user-1', { key: 'scope', allowLegacy: false }, testDb);
     expect(exec.calls[0].params).toContain('user-1');
     expect(exec.calls[0].params).toContain(false);
     expect(exec.calls[0].params).toContain(50);
@@ -31,13 +31,21 @@ describe('listSessionsForUser', () => {
     const created = new Date(1);
     const updated = new Date(2);
     exec.enqueue({ rows: [['s1', 'Hello', created, updated]] });
-    const result = await repo.listSessionsForUser('user-1', testDb);
+    const result = await repo.listSessionsForUser(
+      'user-1',
+      { key: 'scope', allowLegacy: false },
+      testDb,
+    );
     expect(result).toEqual([{ id: 's1', title: 'Hello', createdAt: 1, updatedAt: 2 }]);
   });
 
   test('null timestamps coerce to 0', async () => {
     exec.enqueue({ rows: [['s1', 'Hello', null, null]] });
-    const [result] = await repo.listSessionsForUser('user-1', testDb);
+    const [result] = await repo.listSessionsForUser(
+      'user-1',
+      { key: 'scope', allowLegacy: false },
+      testDb,
+    );
     expect(result).toEqual({ id: 's1', title: 'Hello', createdAt: 0, updatedAt: 0 });
   });
 });
@@ -45,9 +53,15 @@ describe('listSessionsForUser', () => {
 describe('createSession', () => {
   test('inserts with [id, userId, title, isArchived=false]', async () => {
     exec.enqueue({ rows: [] });
-    await repo.createSession('s1', 'user-1', 'My Title', testDb);
+    await repo.createSession(
+      's1',
+      'user-1',
+      'My Title',
+      { key: 'scope', allowLegacy: false },
+      testDb,
+    );
     expect(exec.calls[0].sql).toContain('insert into "report_chat_sessions"');
-    expect(exec.calls[0].params).toEqual(['s1', 'user-1', 'My Title', false]);
+    expect(exec.calls[0].params).toEqual(['s1', 'user-1', 'My Title', 'scope', false]);
   });
 });
 
@@ -58,15 +72,17 @@ describe('archiveSession', () => {
     [null, false],
   ] as const)('returns %s when rowCount is %s', async (rowCount, expected) => {
     exec.enqueue({ rows: [], rowCount });
-    expect(await repo.archiveSession('s1', 'user-1', testDb)).toBe(expected);
+    expect(
+      await repo.archiveSession('s1', 'user-1', { key: 'scope', allowLegacy: false }, testDb),
+    ).toBe(expected);
   });
 
   test('binds isArchived=true followed by [id, userId] for the where clause', async () => {
     exec.enqueue({ rows: [], rowCount: 1 });
-    await repo.archiveSession('s1', 'user-1', testDb);
+    await repo.archiveSession('s1', 'user-1', { key: 'scope', allowLegacy: false }, testDb);
     expect(exec.calls[0].sql).toContain('update "report_chat_sessions"');
     expect(exec.calls[0].sql).toContain('"is_archived"');
-    expect(exec.calls[0].params).toEqual([true, 's1', 'user-1']);
+    expect(exec.calls[0].params).toEqual([true, 's1', 'scope', 'user-1']);
   });
 });
 
@@ -77,31 +93,49 @@ describe('renameSession', () => {
     [null, false],
   ] as const)('returns %s when rowCount is %s', async (rowCount, expected) => {
     exec.enqueue({ rows: [], rowCount });
-    expect(await repo.renameSession('s1', 'user-1', 'Renamed chat', testDb)).toBe(expected);
+    expect(
+      await repo.renameSession(
+        's1',
+        'user-1',
+        'Renamed chat',
+        { key: 'scope', allowLegacy: false },
+        testDb,
+      ),
+    ).toBe(expected);
   });
 
   test('updates only an active session owned by the user', async () => {
     exec.enqueue({ rows: [], rowCount: 1 });
-    await repo.renameSession('s1', 'user-1', 'Renamed chat', testDb);
+    await repo.renameSession(
+      's1',
+      'user-1',
+      'Renamed chat',
+      { key: 'scope', allowLegacy: false },
+      testDb,
+    );
     expect(exec.calls[0].sql).toContain('update "report_chat_sessions"');
-    expect(exec.calls[0].params).toEqual(['Renamed chat', 's1', 'user-1', false]);
+    expect(exec.calls[0].params).toEqual(['Renamed chat', 's1', 'scope', 'user-1', false]);
   });
 });
 
 describe('sessionExistsForUser', () => {
   test('returns true when at least one row matches', async () => {
     exec.enqueue({ rows: [[1]] });
-    expect(await repo.sessionExistsForUser('s1', 'user-1', testDb)).toBe(true);
+    expect(
+      await repo.sessionExistsForUser('s1', 'user-1', { key: 'scope', allowLegacy: false }, testDb),
+    ).toBe(true);
   });
 
   test('returns false when no row matches', async () => {
     exec.enqueue({ rows: [] });
-    expect(await repo.sessionExistsForUser('s1', 'user-1', testDb)).toBe(false);
+    expect(
+      await repo.sessionExistsForUser('s1', 'user-1', { key: 'scope', allowLegacy: false }, testDb),
+    ).toBe(false);
   });
 
   test('binds [id, userId] for the where clause', async () => {
     exec.enqueue({ rows: [] });
-    await repo.sessionExistsForUser('s1', 'user-1', testDb);
+    await repo.sessionExistsForUser('s1', 'user-1', { key: 'scope', allowLegacy: false }, testDb);
     expect(exec.calls[0].params).toContain('s1');
     expect(exec.calls[0].params).toContain('user-1');
   });
@@ -110,25 +144,45 @@ describe('sessionExistsForUser', () => {
 describe('getActiveSessionForUser', () => {
   test('returns null when no row found', async () => {
     exec.enqueue({ rows: [] });
-    const result = await repo.getActiveSessionForUser('s1', 'user-1', testDb);
+    const result = await repo.getActiveSessionForUser(
+      's1',
+      'user-1',
+      { key: 'scope', allowLegacy: false },
+      testDb,
+    );
     expect(result).toBeNull();
   });
 
   test('returns first row', async () => {
     exec.enqueue({ rows: [['Hello']] });
-    const result = await repo.getActiveSessionForUser('s1', 'user-1', testDb);
+    const result = await repo.getActiveSessionForUser(
+      's1',
+      'user-1',
+      { key: 'scope', allowLegacy: false },
+      testDb,
+    );
     expect(result).toEqual({ title: 'Hello' });
   });
 
   test('coerces null title to empty string', async () => {
     exec.enqueue({ rows: [[null]] });
-    const result = await repo.getActiveSessionForUser('s1', 'user-1', testDb);
+    const result = await repo.getActiveSessionForUser(
+      's1',
+      'user-1',
+      { key: 'scope', allowLegacy: false },
+      testDb,
+    );
     expect(result).toEqual({ title: '' });
   });
 
   test('filters on is_archived=false (bound as a param) and binds [id, userId]', async () => {
     exec.enqueue({ rows: [] });
-    await repo.getActiveSessionForUser('s1', 'user-1', testDb);
+    await repo.getActiveSessionForUser(
+      's1',
+      'user-1',
+      { key: 'scope', allowLegacy: false },
+      testDb,
+    );
     expect(exec.calls[0].params).toContain('s1');
     expect(exec.calls[0].params).toContain('user-1');
     expect(exec.calls[0].params).toContain(false);

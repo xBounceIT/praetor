@@ -4,7 +4,12 @@ import type { GeneralSettings, Project, TimeEntry, User } from '../../../types';
 import * as rilExport from '../../../utils/rilExport';
 import { installApiMock } from '../../helpers/api';
 import { installI18nMock } from '../../helpers/i18n';
-import { render } from '../../helpers/render';
+import { renderWithActions } from '../../helpers/render';
+const render = renderWithActions(
+  'access.tables.export',
+  'timesheets.ril.save',
+  'timesheets.ril.discard',
+);
 
 installI18nMock();
 const api = installApiMock();

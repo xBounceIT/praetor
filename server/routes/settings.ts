@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { TABLE_PAGE_SIZES, type TablePageSize } from '../db/schema/settings.ts';
+import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requireSessionAuth } from '../middleware/auth.ts';
 import * as mcpTokensRepo from '../repositories/mcpTokensRepo.ts';
 import * as personalAccessTokensRepo from '../repositories/personalAccessTokensRepo.ts';
@@ -214,6 +215,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/',
     {
+      preHandler: requireAction('settings.update'),
       onRequest: [authenticateToken],
       schema: {
         tags: ['settings'],
@@ -295,6 +297,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/mcp-tokens',
     {
+      preHandler: requireAction('access.mcp.issue'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         authenticateToken,
@@ -303,6 +306,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['settings'],
         summary: 'Create current user MCP token (session-only)',
+        description:
+          'Requires access.mcp.issue and access.mcp.view. Full scope also requires access.mcp.write. Role grants and token scope are checked on every request.',
         body: mcpTokenCreateBodySchema,
         response: {
           201: mcpTokenCreateResponseSchema,
@@ -320,6 +325,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const scopeResult = optionalEnum(scope, mcpTokensRepo.MCP_TOKEN_SCOPES, 'scope');
       if (!scopeResult.ok) return badRequest(reply, scopeResult.message);
 
+      if (
+        !request.user.permissions.includes('access.mcp.view') ||
+        ((scopeResult.value ?? 'full') === 'full' &&
+          !request.user.permissions.includes('access.mcp.write'))
+      )
+        return reply.code(403).send({ error: 'MCP scope not permitted' });
       const activeTokens = await mcpTokensRepo.listForUser(request.user.id);
       if (activeTokens.length >= MAX_ACTIVE_MCP_TOKENS_PER_USER) {
         return replyError(request, reply, {
@@ -430,6 +441,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/personal-access-token/renew',
     {
+      preHandler: requireAction('access.personal.renew'),
       onRequest: [authenticateToken, requireSessionAuth],
       schema: {
         tags: ['settings'],

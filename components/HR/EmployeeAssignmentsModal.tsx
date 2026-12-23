@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Pagination, PaginationContent, PaginationItem } from '@/components/ui/pagination';
+import { useAction } from '@/contexts/actionContext';
 import { cn } from '@/lib/utils';
 import { useLatestRef } from '../../hooks/useLatestRef';
 import { usersApi } from '../../services/api/users';
@@ -661,6 +662,8 @@ const EmployeeAssignmentsModal: React.FC<EmployeeAssignmentsModalProps> = ({
   isOpen,
   onClose,
 }) => {
+  const canAssignProjects = useAction('projects.assignments.projects');
+  const canAssignTasks = useAction('projects.assignments.tasks');
   const { t } = useTranslation(['hr', 'common']);
   const [state, dispatch] = useReducer(
     employeeAssignmentsReducer,
@@ -753,8 +756,8 @@ const EmployeeAssignmentsModal: React.FC<EmployeeAssignmentsModalProps> = ({
       await usersApi.updateAssignments(
         user.id,
         assignments.clientIds,
-        assignments.projectIds,
-        assignments.taskIds,
+        canAssignProjects ? assignments.projectIds : undefined,
+        canAssignTasks ? assignments.taskIds : undefined,
       );
       onClose();
     } catch (err) {
@@ -828,44 +831,48 @@ const EmployeeAssignmentsModal: React.FC<EmployeeAssignmentsModalProps> = ({
                   }
                   onToggle={(id) => toggleAssignment('client', id)}
                 />
-                <AssignmentColumn
-                  title={t('hr:workforce.projects')}
-                  searchLabel={t('hr:workforce.searchProjects')}
-                  searchValue={projectSearch}
-                  items={visibleProjectItems}
-                  selectedIds={assignments.projectIds}
-                  emptyMessage={t('hr:workforce.noProjectsFound')}
-                  previousLabel={previousLabel}
-                  nextLabel={nextLabel}
-                  paginationLabel={paginationLabel}
-                  page={pages.project}
-                  formatSelectedCountLabel={formatSelectedCountLabel}
-                  formatShowingLabel={formatShowingLabel}
-                  onSearchChange={(value) => dispatch({ type: 'setProjectSearch', value })}
-                  onPageChange={(value) =>
-                    dispatch({ type: 'setPage', assignmentType: 'project', value })
-                  }
-                  onToggle={(id) => toggleAssignment('project', id)}
-                />
-                <AssignmentColumn
-                  title={t('hr:workforce.tasks')}
-                  searchLabel={t('hr:workforce.searchTasks')}
-                  searchValue={taskSearch}
-                  items={visibleTaskItems}
-                  selectedIds={assignments.taskIds}
-                  emptyMessage={t('hr:workforce.noTasksFound')}
-                  previousLabel={previousLabel}
-                  nextLabel={nextLabel}
-                  paginationLabel={paginationLabel}
-                  page={pages.task}
-                  formatSelectedCountLabel={formatSelectedCountLabel}
-                  formatShowingLabel={formatShowingLabel}
-                  onSearchChange={(value) => dispatch({ type: 'setTaskSearch', value })}
-                  onPageChange={(value) =>
-                    dispatch({ type: 'setPage', assignmentType: 'task', value })
-                  }
-                  onToggle={(id) => toggleAssignment('task', id)}
-                />
+                {canAssignProjects && (
+                  <AssignmentColumn
+                    title={t('hr:workforce.projects')}
+                    searchLabel={t('hr:workforce.searchProjects')}
+                    searchValue={projectSearch}
+                    items={visibleProjectItems}
+                    selectedIds={assignments.projectIds}
+                    emptyMessage={t('hr:workforce.noProjectsFound')}
+                    previousLabel={previousLabel}
+                    nextLabel={nextLabel}
+                    paginationLabel={paginationLabel}
+                    page={pages.project}
+                    formatSelectedCountLabel={formatSelectedCountLabel}
+                    formatShowingLabel={formatShowingLabel}
+                    onSearchChange={(value) => dispatch({ type: 'setProjectSearch', value })}
+                    onPageChange={(value) =>
+                      dispatch({ type: 'setPage', assignmentType: 'project', value })
+                    }
+                    onToggle={(id) => toggleAssignment('project', id)}
+                  />
+                )}
+                {canAssignTasks && (
+                  <AssignmentColumn
+                    title={t('hr:workforce.tasks')}
+                    searchLabel={t('hr:workforce.searchTasks')}
+                    searchValue={taskSearch}
+                    items={visibleTaskItems}
+                    selectedIds={assignments.taskIds}
+                    emptyMessage={t('hr:workforce.noTasksFound')}
+                    previousLabel={previousLabel}
+                    nextLabel={nextLabel}
+                    paginationLabel={paginationLabel}
+                    page={pages.task}
+                    formatSelectedCountLabel={formatSelectedCountLabel}
+                    formatShowingLabel={formatShowingLabel}
+                    onSearchChange={(value) => dispatch({ type: 'setTaskSearch', value })}
+                    onPageChange={(value) =>
+                      dispatch({ type: 'setPage', assignmentType: 'task', value })
+                    }
+                    onToggle={(id) => toggleAssignment('task', id)}
+                  />
+                )}
               </div>
             </>
           )}

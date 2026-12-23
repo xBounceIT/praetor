@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as emailRepo from '../repositories/emailRepo.ts';
 import { errorResponseSchema, standardRateLimitedErrorResponses } from '../schemas/common.ts';
@@ -137,6 +138,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/test',
     {
+      preHandler: requireAction('administration.email.test'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         authenticateToken,
@@ -190,6 +192,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/test-connection',
     {
+      preHandler: requireAction('administration.email.test'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         authenticateToken,

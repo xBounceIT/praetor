@@ -78,7 +78,10 @@ export const registerRevisionHistoryRoutes = <
     {
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
-        requirePermission(options.viewPermission),
+        requirePermission(
+          options.viewPermission,
+          options.viewPermission.replace(/\.view$/, '.history'),
+        ),
       ],
       schema: {
         summary: `List ${options.entityType} revisions`,
@@ -110,7 +113,10 @@ export const registerRevisionHistoryRoutes = <
     {
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
-        requirePermission(options.viewPermission),
+        requirePermission(
+          options.viewPermission,
+          options.viewPermission.replace(/\.view$/, '.history'),
+        ),
       ],
       schema: {
         summary: `Get a ${options.entityType} revision`,
@@ -138,7 +144,10 @@ export const registerRevisionHistoryRoutes = <
     {
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
-        requirePermission(options.updatePermission),
+        requirePermission(
+          options.updatePermission,
+          options.updatePermission.replace(/\.update$/, '.retitle'),
+        ),
       ],
       schema: {
         summary: `Update a ${options.entityType} revision title`,
@@ -193,7 +202,10 @@ export const registerRevisionHistoryRoutes = <
     {
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
-        requirePermission(options.updatePermission),
+        requirePermission(
+          options.updatePermission,
+          options.updatePermission.replace(/\.update$/, '.restore'),
+        ),
       ],
       schema: {
         summary: `Restore a ${options.entityType} revision into draft`,

@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useBillingFrequencyOptions, useBillingTypeOptions } from '../../hooks/useBillingOptions';
+import { canEditEconomics, canReadEconomics } from '../../server/utils/actionCatalog';
 import { tasksApi } from '../../services/api/tasks';
 import type { BillingFrequency, Client, Project, ProjectTask, Role, User } from '../../types';
 import { formatInsertDate } from '../../utils/date';
@@ -584,11 +585,9 @@ const TasksView: React.FC<TasksViewProps> = ({
   const canCreateTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'create');
   const canUpdateTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'update');
   const canDeleteTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'delete');
-  const canManageAssignments = hasScopedActionPermission(
-    permissions,
-    'projects.assignments',
-    'update',
-  );
+  const canManageAssignments =
+    permissions.includes('projects.assignments.tasks') &&
+    hasScopedActionPermission(permissions, 'projects.assignments', 'update');
   const canViewAssignments =
     canManageAssignments ||
     canUpdateTasks ||
@@ -778,6 +777,8 @@ const TasksView: React.FC<TasksViewProps> = ({
         currency={currency}
         permissions={{
           canCreate: canCreateTasks,
+          canEditRevenue: canEditEconomics(permissions),
+          canReadRevenue: canReadEconomics(permissions),
           canUpdate: canUpdateTasks,
           canDelete: canDeleteTasks,
         }}
@@ -809,7 +810,11 @@ const TasksView: React.FC<TasksViewProps> = ({
         title={t('tasks.tasksDirectory')}
         viewKey="tasks.list"
         data={tasks}
-        columns={columns}
+        columns={
+          canReadEconomics(permissions)
+            ? columns
+            : columns.filter((col) => col.id !== 'revenue' && col.id !== 'totalRevenue')
+        }
         defaultRowsPerPage={5}
         onRowClick={canUpdateTasks || canViewAssignments ? openEditModal : undefined}
         rowClassName={(row) => {

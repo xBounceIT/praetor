@@ -87,7 +87,7 @@ const renderUserManagement = (overrides: Partial<ComponentProps<typeof UserManag
     onUpdateUser: mock(() => {}),
     onUpdateUserRoles: mock(async () => {}),
     currentUserId: 'u1',
-    permissions: [updatePermission, deletePermission],
+    permissions: ['administration.user_management.assign', updatePermission, deletePermission],
     roles: [],
     ssoProviders: [{ id: 'sso-1', protocol: 'oidc', name: 'Test SSO' }],
     ...overrides,
@@ -155,7 +155,12 @@ describe('<UserManagement />', () => {
       clients,
       projects,
       tasks: [{ ...existing, isDisabled: false }, added],
-      permissions: [updatePermission, 'hr.employee_assignments.update'],
+      permissions: [
+        updatePermission,
+        'hr.employee_assignments.update',
+        'projects.assignments.projects',
+        'projects.assignments.tasks',
+      ],
     });
 
     const userRow = getRowFor('Bob Brown');
@@ -257,6 +262,8 @@ describe('<UserManagement />', () => {
       permissions: [
         updatePermission,
         'hr.employee_assignments.update',
+        'projects.assignments.projects',
+        'projects.assignments.tasks',
         'administration.user_management_all.view',
       ],
     });
@@ -433,7 +440,12 @@ describe('<UserManagement />', () => {
   ) => {
     const user = userEvent.setup();
     const { onAddUser } = renderUserManagement({
-      permissions: [updatePermission, deletePermission, createPermission],
+      permissions: [
+        'administration.user_management.assign',
+        updatePermission,
+        deletePermission,
+        createPermission,
+      ],
       ...overrides,
     });
     await user.click(screen.getByText('hr:workforce.addUser'));
@@ -461,7 +473,11 @@ describe('<UserManagement />', () => {
   });
 
   const ssoOptions = {
-    permissions: [createPermission, 'administration.authentication.update'],
+    permissions: [
+      createPermission,
+      'administration.authentication.update',
+      'administration.user_management.sso',
+    ],
     ssoProviders: [
       { id: 'keycloak', protocol: 'oidc' as const, name: 'Keycloak', bindOnFirstLogin: true },
     ],
@@ -482,6 +498,7 @@ describe('<UserManagement />', () => {
     ...ssoOptions,
     permissions: [
       ...ssoOptions.permissions,
+      'administration.user_management.assign',
       updatePermission,
       'administration.user_management_all.view',
     ],

@@ -142,7 +142,7 @@ describe('<ProjectRuleFormModal />', () => {
         onOpenChange={() => {}}
         rule={rule}
         recipients={recipients}
-        permissions={['projects.rules.update']}
+        permissions={['projects.rules.update', 'projects.economics.view']}
         onSubmit={() => Promise.resolve()}
       />,
     );
@@ -201,7 +201,7 @@ describe('<ProjectRuleFormModal />', () => {
         onOpenChange={() => {}}
         rule={rule}
         recipients={recipients}
-        permissions={['projects.rules.update']}
+        permissions={['projects.rules.update', 'projects.economics.view']}
         onSubmit={onSubmit}
       />,
     );

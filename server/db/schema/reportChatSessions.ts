@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, index, pgTable, timestamp, varchar } from 'drizzle-orm/pg-core';
+import { boolean, index, pgTable, timestamp, text, varchar } from 'drizzle-orm/pg-core';
 import { users } from './users.ts';
 
 export const reportChatSessions = pgTable(
@@ -10,6 +10,8 @@ export const reportChatSessions = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     title: varchar('title', { length: 255 }).notNull().default('AI Reporting'),
+    // NULL denotes a pre-catalogue session whose financial exposure is unknown.
+    accessScope: text('access_scope'),
     isArchived: boolean('is_archived').notNull().default(false),
     createdAt: timestamp('created_at').default(sql`CURRENT_TIMESTAMP`),
     updatedAt: timestamp('updated_at').default(sql`CURRENT_TIMESTAMP`),

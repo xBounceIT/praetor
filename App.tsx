@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { FieldLabel } from '@/components/ui/field';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { ActionContext } from '@/contexts/actionContext';
 import {
   type GeneralSettingsState,
   INITIAL_EMAIL_CONFIG,
@@ -3258,14 +3259,16 @@ const useAppContentController = () => {
     },
     [refreshQuoteCommunicationChannels],
   );
-  const canManageQuoteCommunicationChannels = hasAnyPermission(currentUser?.permissions || [], [
-    'sales.client_quotes.create',
-    'sales.client_quotes.update',
-    'sales.client_quotes.delete',
-    'sales.supplier_quotes.create',
-    'sales.supplier_quotes.update',
-    'sales.supplier_quotes.delete',
-  ]);
+  const canManageQuoteCommunicationChannels =
+    currentUser?.permissions?.includes('sales.client_quotes.channels') &&
+    hasAnyPermission(currentUser?.permissions || [], [
+      'sales.client_quotes.create',
+      'sales.client_quotes.update',
+      'sales.client_quotes.delete',
+      'sales.supplier_quotes.create',
+      'sales.supplier_quotes.update',
+      'sales.supplier_quotes.delete',
+    ]);
 
   const addQuote = quoteHandlers.addQuote;
   const handleUpdateQuote = quoteHandlers.updateQuote;
@@ -3737,70 +3740,72 @@ const AuthenticatedAppShell: React.FC<{ controller: AppContentController }> = ({
   };
 
   return (
-    <CurrentUserIdProvider
-      userId={currentUser.id}
-      defaultTableRowsPerPage={userSettings.defaultTableRowsPerPage}
-    >
-      <SessionTimeoutHandler
-        onLogout={() => handleLogout('inactivity')}
-        sessionIdleTimeoutMinutes={generalSettings.sessionIdleTimeoutMinutes}
-      />
-      <Layout
-        activeView={!isRouteAccessible ? 'timesheets/tracker' : (activeView as View)}
-        onViewChange={setActiveView}
-        currentUser={currentUser}
-        onLogout={handleLogout}
-        onSwitchRole={handleSwitchRole}
-        roles={roles}
-        isNotFound={!isRouteAccessible}
-        isAiReportingEnabled={hasLoadedGeneralSettings && generalSettings.enableAiReporting}
-        companyName={branding.companyName}
-        logoUrl={branding.logoUrl}
-        notifications={notifications}
-        unreadNotificationCount={unreadNotificationCount}
-        onMarkNotificationAsRead={handleMarkNotificationAsRead}
-        onMarkAllNotificationsAsRead={handleMarkAllNotificationsAsRead}
-        onDeleteNotification={handleDeleteNotification}
-        onOpenUserSettings={(returnFocus) => openSettings('profile', returnFocus)}
-        onOpenRilPreferences={
-          canViewRil ? (returnFocus) => openSettings('ril', returnFocus) : undefined
-        }
+    <ActionContext.Provider value={currentUser.permissions ?? []}>
+      <CurrentUserIdProvider
+        userId={currentUser.id}
+        defaultTableRowsPerPage={userSettings.defaultTableRowsPerPage}
       >
-        <AuthenticatedRouteContent controller={controller} />
-      </Layout>
-      <UserSettingsDialog
-        open={userSettingsTab !== null}
-        onOpenChange={(open) => {
-          if (!open) setUserSettingsTab(null);
-        }}
-        onCloseAutoFocus={(event) => {
-          const trigger = settingsReturnFocus.current;
-          settingsReturnFocus.current = null;
-          const target = trigger?.isConnected
-            ? trigger
-            : document.querySelector<HTMLElement>('[data-slot="page-scroll"]');
-          if (target) {
-            event.preventDefault();
-            target.focus({ preventScroll: true });
+        <SessionTimeoutHandler
+          onLogout={() => handleLogout('inactivity')}
+          sessionIdleTimeoutMinutes={generalSettings.sessionIdleTimeoutMinutes}
+        />
+        <Layout
+          activeView={!isRouteAccessible ? 'timesheets/tracker' : (activeView as View)}
+          onViewChange={setActiveView}
+          currentUser={currentUser}
+          onLogout={handleLogout}
+          onSwitchRole={handleSwitchRole}
+          roles={roles}
+          isNotFound={!isRouteAccessible}
+          isAiReportingEnabled={hasLoadedGeneralSettings && generalSettings.enableAiReporting}
+          companyName={branding.companyName}
+          logoUrl={branding.logoUrl}
+          notifications={notifications}
+          unreadNotificationCount={unreadNotificationCount}
+          onMarkNotificationAsRead={handleMarkNotificationAsRead}
+          onMarkAllNotificationsAsRead={handleMarkAllNotificationsAsRead}
+          onDeleteNotification={handleDeleteNotification}
+          onOpenUserSettings={(returnFocus) => openSettings('profile', returnFocus)}
+          onOpenRilPreferences={
+            canViewRil ? (returnFocus) => openSettings('ril', returnFocus) : undefined
           }
-        }}
-        settings={userSettings}
-        loginEmail={currentUser.loginEmail}
-        authMethod={currentUser.authMethod ?? 'local'}
-        authProviderName={currentUser.authProviderName ?? null}
-        isLoading={isLoadingUserSettings}
-        rilTransferOptions={canViewRil ? generalSettings.rilTransferOptions : undefined}
-        selectedTab={userSettingsTab ?? undefined}
-        onSelectedTabChange={setUserSettingsTab}
-        onUpdate={handleUpdateUserSettings}
-        onUpdatePassword={handleUpdateUserPassword}
-        onListMcpTokens={handleListMcpTokens}
-        onCreateMcpToken={handleCreateMcpToken}
-        onRevokeMcpToken={handleRevokeMcpToken}
-        onGetPersonalAccessToken={handleGetPersonalAccessToken}
-        onRenewPersonalAccessToken={handleRenewPersonalAccessToken}
-      />
-    </CurrentUserIdProvider>
+        >
+          <AuthenticatedRouteContent controller={controller} />
+        </Layout>
+        <UserSettingsDialog
+          open={userSettingsTab !== null}
+          onOpenChange={(open) => {
+            if (!open) setUserSettingsTab(null);
+          }}
+          onCloseAutoFocus={(event) => {
+            const trigger = settingsReturnFocus.current;
+            settingsReturnFocus.current = null;
+            const target = trigger?.isConnected
+              ? trigger
+              : document.querySelector<HTMLElement>('[data-slot="page-scroll"]');
+            if (target) {
+              event.preventDefault();
+              target.focus({ preventScroll: true });
+            }
+          }}
+          settings={userSettings}
+          loginEmail={currentUser.loginEmail}
+          authMethod={currentUser.authMethod ?? 'local'}
+          authProviderName={currentUser.authProviderName ?? null}
+          isLoading={isLoadingUserSettings}
+          rilTransferOptions={canViewRil ? generalSettings.rilTransferOptions : undefined}
+          selectedTab={userSettingsTab ?? undefined}
+          onSelectedTabChange={setUserSettingsTab}
+          onUpdate={handleUpdateUserSettings}
+          onUpdatePassword={handleUpdateUserPassword}
+          onListMcpTokens={handleListMcpTokens}
+          onCreateMcpToken={handleCreateMcpToken}
+          onRevokeMcpToken={handleRevokeMcpToken}
+          onGetPersonalAccessToken={handleGetPersonalAccessToken}
+          onRenewPersonalAccessToken={handleRenewPersonalAccessToken}
+        />
+      </CurrentUserIdProvider>
+    </ActionContext.Provider>
   );
 };
 
@@ -4098,10 +4103,13 @@ const SalesRoutes: React.FC<{ controller: AuthenticatedAppContentController }> =
             clients={clients}
             products={products}
             supplierQuotes={supplierQuotes}
-            canEditRevisionTitles={hasPermission(
-              currentUser.permissions,
-              buildPermission('sales.client_quotes', 'update'),
-            )}
+            canEditRevisionTitles={
+              hasPermission(currentUser.permissions, 'sales.client_quotes.retitle') &&
+              hasPermission(
+                currentUser.permissions,
+                buildPermission('sales.client_quotes', 'update'),
+              )
+            }
             communicationChannels={quoteCommunicationChannels}
             canManageCommunicationChannels={canManageQuoteCommunicationChannels}
             onCreateCommunicationChannel={handleCreateQuoteCommunicationChannel}
@@ -4139,9 +4147,21 @@ const SalesRoutes: React.FC<{ controller: AuthenticatedAppContentController }> =
               }
             }}
             onDeleteQuote={handleDeleteQuote}
-            onCreateOfferFromLegacyQuote={handleCreateClientOfferFromLegacyQuote}
-            onPromoteCandidate={handlePromoteQuoteCandidate}
-            onRollbackPromotion={handleRollbackQuotePromotion}
+            onCreateOfferFromLegacyQuote={
+              currentUser.permissions?.includes('sales.client_offers.create')
+                ? handleCreateClientOfferFromLegacyQuote
+                : undefined
+            }
+            onPromoteCandidate={
+              currentUser.permissions?.includes('sales.client_quotes.promote')
+                ? handlePromoteQuoteCandidate
+                : undefined
+            }
+            onRollbackPromotion={
+              currentUser.permissions?.includes('sales.client_quotes.rollback')
+                ? handleRollbackQuotePromotion
+                : undefined
+            }
             offers={clientOffers}
             onViewOffer={(offerId) => {
               setClientQuoteFilterId(null);
@@ -4172,10 +4192,13 @@ const SalesRoutes: React.FC<{ controller: AuthenticatedAppContentController }> =
             clients={clients}
             products={products}
             supplierQuotes={supplierQuotes}
-            canEditRevisionTitles={hasPermission(
-              currentUser.permissions,
-              buildPermission('sales.client_offers', 'update'),
-            )}
+            canEditRevisionTitles={
+              hasPermission(currentUser.permissions, 'sales.client_offers.retitle') &&
+              hasPermission(
+                currentUser.permissions,
+                buildPermission('sales.client_offers', 'update'),
+              )
+            }
             offerIdsWithOrders={offerIdsWithOrders}
             onUpdateOffer={handleUpdateClientOffer}
             onRevertOfferToDraft={handleRevertClientOfferToDraft}
@@ -4209,10 +4232,13 @@ const SalesRoutes: React.FC<{ controller: AuthenticatedAppContentController }> =
             suppliers={suppliers}
             clients={clients}
             products={products}
-            canEditRevisionTitles={hasPermission(
-              currentUser.permissions,
-              buildPermission('sales.supplier_quotes', 'update'),
-            )}
+            canEditRevisionTitles={
+              hasPermission(currentUser.permissions, 'sales.supplier_quotes.retitle') &&
+              hasPermission(
+                currentUser.permissions,
+                buildPermission('sales.supplier_quotes', 'update'),
+              )
+            }
             communicationChannels={quoteCommunicationChannels}
             canManageCommunicationChannels={canManageQuoteCommunicationChannels}
             onCreateCommunicationChannel={handleCreateQuoteCommunicationChannel}

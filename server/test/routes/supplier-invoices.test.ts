@@ -137,6 +137,8 @@ const HAPPY_USER = {
 };
 
 const FULL_PERMS = [
+  'accounting.supplier_invoices.payment',
+  'accounting.supplier_invoices.transition',
   'accounting.supplier_invoices.view',
   'accounting.supplier_invoices.create',
   'accounting.supplier_invoices.update',

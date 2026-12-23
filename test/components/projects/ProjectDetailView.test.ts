@@ -51,7 +51,7 @@ describe('ProjectDetailView wiring', () => {
 
   test('cost KPI is gated on reports.cost.view permission', async () => {
     const source = await readSource();
-    expect(source).toContain("const canViewCost = permissions.includes('reports.cost.view')");
+    expect(source).toContain('const canViewCost = canReadCosts(permissions)');
     expect(source).toMatch(/widgetPermitted\('totalCost'\) && \(\s*<DashboardItem id="totalCost"/);
     // The gate predicate maps the cost cards to the cost permission.
     expect(source).toMatch(/id === 'totalCost' \|\| id === 'budgetUsed'\) return canViewCost/);
@@ -170,7 +170,7 @@ describe('ProjectDetailView wiring', () => {
     expect(source).toContain('const activitiesRevenueSum = sumActivityRevenue(projectTasks)');
     expect(source).toMatch(/getProjectRevenue\(\s*activitiesRevenueSum,\s*revenue,?\s*\)/);
     expect(source).toMatch(
-      /if \(revenueSource === 'manual'\) \{\s*updates.revenue = persistedRevenue \?\? null;/,
+      /if \(canEditEconomics\(permissions\) && revenueSource === 'manual'\) \{\s*updates.revenue = persistedRevenue \?\? null;/,
     );
     expect(source).not.toContain('calculatePricingTotals');
     const removedOrderHint = "order: t('projects:projects.revenueFrom" + "Order')";

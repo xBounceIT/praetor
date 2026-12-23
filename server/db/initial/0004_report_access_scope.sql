@@ -1,0 +1,1 @@
+ALTER TABLE "report_chat_sessions" ADD COLUMN "access_scope" text;

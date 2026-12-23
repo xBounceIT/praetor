@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken } from '../middleware/auth.ts';
 import * as usersRepo from '../repositories/usersRepo.ts';
 import * as viewsRepo from '../repositories/viewsRepo.ts';
@@ -366,6 +367,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.get(
     '/directory',
     {
+      preHandler: requireAction('access.views.share'),
       onRequest: [fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT)],
       schema: {
         tags: ['views'],
@@ -386,6 +388,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/',
     {
+      preHandler: requireAction('access.views.create'),
       schema: {
         tags: ['views'],
         summary: 'Create a saved view',
@@ -457,6 +460,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/:id',
     {
+      preHandler: requireAction('access.views.update'),
       schema: {
         tags: ['views'],
         summary: 'Update a saved view',
@@ -549,6 +553,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.delete(
     '/:id',
     {
+      preHandler: requireAction('access.views.delete'),
       schema: {
         tags: ['views'],
         summary: 'Delete a saved view',
@@ -594,6 +599,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.get(
     '/:id/shares',
     {
+      preHandler: requireAction('access.views.share'),
       schema: {
         tags: ['views'],
         summary: 'List shares for a saved view',
@@ -636,6 +642,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/:id/shares',
     {
+      preHandler: requireAction('access.views.share'),
       schema: {
         tags: ['views'],
         summary: 'Replace shares for a saved view',

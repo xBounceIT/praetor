@@ -5,7 +5,8 @@ import type { Client, Project, User } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup';
 import { reactTest as test } from '../../helpers/reactTest';
-import { render } from '../../helpers/render';
+import { renderWithActions } from '../../helpers/render';
+const render = renderWithActions('projects.assignments.projects', 'projects.assignments.tasks');
 import { toastMock } from '../../helpers/toastMock';
 
 installI18nMock();

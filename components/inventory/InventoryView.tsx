@@ -86,6 +86,12 @@ function InventoryRegister({ view, permissions, currency }: Props) {
   const resource = services ? 'inventory.subscriptions' : 'inventory.assets';
   const canCreate = hasPermission(permissions, resource + '.create');
   const canUpdate = hasPermission(permissions, resource + '.update');
+  const typeActions = {
+    add: hasPermission(permissions, 'inventory.assets.add_type'),
+    edit: hasPermission(permissions, 'inventory.assets.edit_type'),
+    remove: hasPermission(permissions, 'inventory.assets.remove_type'),
+  };
+  const canManageTypes = Object.values(typeActions).some(Boolean);
   const canManage = hasPermission(permissions, 'inventory.catalog.update');
   const [directory, setDirectory] = useState(emptyDirectory);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
@@ -152,7 +158,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
   const edit = (item: Item) => setDialog({ kind: 'edit', item });
   const actions = (row: Item) => (
     <div className="flex items-center gap-1">
-      {'code' in row && (
+      {'code' in row && hasPermission(permissions, 'inventory.assets.history') && (
         <Button
           variant="ghost"
           size="icon-sm"
@@ -382,7 +388,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
       <PageHeader
         title={t(services ? 'subscriptions' : personal ? 'personal' : 'internal')}
         primaryAction={
-          ((showTools && (personal || canManage)) || canCreate) && (
+          ((showTools && (personal || canManage || canManageTypes)) || canCreate) && (
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
               {showTools && personal && (
                 <Button
@@ -395,7 +401,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
                   <span className="max-[380px]:sr-only">{t('flags')}</span>
                 </Button>
               )}
-              {showTools && canManage && (
+              {showTools && (canManage || canManageTypes) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="outline" size="sm" title={t('configuration')}>
@@ -405,20 +411,24 @@ function InventoryRegister({ view, permissions, currency }: Props) {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start">
-                    <DropdownMenuItem
-                      onSelect={() => setDialog({ kind: 'catalog', option: 'type' })}
-                    >
-                      <Shapes />
-                      {t(personal ? 'personalTypes' : 'internalTypes')}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() =>
-                        setDialog({ kind: 'catalog', option: personal ? 'flag' : 'recipient' })
-                      }
-                    >
-                      {personal ? <Tags /> : <Building2 />}
-                      {t(personal ? 'manageFlags' : 'recipients')}
-                    </DropdownMenuItem>
+                    {canManageTypes && (
+                      <DropdownMenuItem
+                        onSelect={() => setDialog({ kind: 'catalog', option: 'type' })}
+                      >
+                        <Shapes />
+                        {t(personal ? 'personalTypes' : 'internalTypes')}
+                      </DropdownMenuItem>
+                    )}
+                    {canManage && (
+                      <DropdownMenuItem
+                        onSelect={() =>
+                          setDialog({ kind: 'catalog', option: personal ? 'flag' : 'recipient' })
+                        }
+                      >
+                        {personal ? <Tags /> : <Building2 />}
+                        {t(personal ? 'manageFlags' : 'recipients')}
+                      </DropdownMenuItem>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
@@ -487,20 +497,23 @@ function InventoryRegister({ view, permissions, currency }: Props) {
           refresh={refresh}
         />
       )}
-      {dialog?.kind === 'catalog' && canManage && showTools && (
-        <CatalogDialog
-          key={scope}
-          scope={scope}
-          kind={dialog.option}
-          directory={directory}
-          refresh={refresh}
-          close={close}
-        />
-      )}
+      {dialog?.kind === 'catalog' &&
+        (dialog.option === 'type' ? canManageTypes : canManage) &&
+        showTools && (
+          <CatalogDialog
+            typeActions={typeActions}
+            key={scope}
+            scope={scope}
+            kind={dialog.option}
+            directory={directory}
+            refresh={refresh}
+            close={close}
+          />
+        )}
       {dialog?.kind === 'flags' && (
         <FlagsDialog
           initialUserId={dialog.userId}
-          canUpdate={canUpdate}
+          canUpdate={canUpdate && hasPermission(permissions, 'inventory.assets.flags')}
           directory={directory}
           refresh={refresh}
           close={close}

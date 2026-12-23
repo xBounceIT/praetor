@@ -3,106 +3,16 @@ import { createChildLogger } from './logger.ts';
 
 const logger = createChildLogger({ module: 'permissions' });
 
-export type PermissionAction = 'view' | 'create' | 'update' | 'delete';
+import { PERMISSION_DEFINITIONS, isAction } from './actionCatalog.ts';
+export { PERMISSION_DEFINITIONS, type PermissionDefinition } from './actionCatalog.ts';
+export type PermissionAction = string;
 export type PermissionResource = string;
-export type Permission = `${PermissionResource}.${PermissionAction}`;
-
-const CRUD: PermissionAction[] = ['view', 'create', 'update', 'delete'];
-const VIEW_ONLY: PermissionAction[] = ['view'];
-const VIEW_UPDATE: PermissionAction[] = ['view', 'update'];
-const VIEW_UPDATE_DELETE: PermissionAction[] = ['view', 'update', 'delete'];
-
-export type PermissionDefinition = {
-  id: PermissionResource;
-  actions: PermissionAction[];
-  isScope?: boolean;
-};
-
-export const TOP_MANAGER_ROLE_ID = 'top_manager';
+export type Permission = string;
 export const ADMIN_ROLE_ID = 'admin';
-
-export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
-  // Timesheets
-  { id: 'timesheets.tracker', actions: CRUD },
-  { id: 'timesheets.ril', actions: VIEW_ONLY },
-  { id: 'timesheets.recurring', actions: CRUD },
-  { id: 'timesheets.tracker_all', actions: CRUD, isScope: true },
-  { id: 'timesheets.expired_projects', actions: ['create'] },
-
-  // CRM
-  { id: 'crm.clients', actions: CRUD },
-  { id: 'crm.clients_all', actions: CRUD, isScope: true },
-  { id: 'crm.suppliers', actions: CRUD },
-  { id: 'crm.suppliers_all', actions: CRUD, isScope: true },
-
-  // Sales
-  { id: 'sales.client_quotes', actions: CRUD },
-  { id: 'sales.client_offers', actions: CRUD },
-  { id: 'sales.supplier_quotes', actions: CRUD },
-
-  // Catalog
-  { id: 'catalog.internal_listing', actions: CRUD },
-
-  // Inventory
-  { id: 'inventory.own_assets', actions: VIEW_ONLY },
-  { id: 'inventory.assets', actions: ['view', 'create', 'update'] },
-  { id: 'inventory.catalog', actions: ['update'] },
-  { id: 'inventory.subscriptions', actions: ['view', 'create', 'update'] },
-
-  // Accounting
-  { id: 'accounting.clients_orders', actions: CRUD },
-  { id: 'accounting.clients_invoices', actions: CRUD },
-  { id: 'accounting.supplier_orders', actions: CRUD },
-  { id: 'accounting.supplier_invoices', actions: CRUD },
-
-  // Projects
-  { id: 'projects.manage', actions: CRUD },
-  { id: 'projects.manage_all', actions: CRUD, isScope: true },
-  { id: 'projects.details', actions: VIEW_ONLY },
-  { id: 'projects.resales', actions: CRUD },
-  { id: 'projects.tasks', actions: CRUD },
-  { id: 'projects.tasks_all', actions: CRUD, isScope: true },
-  { id: 'projects.rules', actions: CRUD },
-  // `view` lets a role load any project/activity's assignment dialog regardless of
-  // per-entity membership (role-agnostic); `update` additionally permits editing.
-  { id: 'projects.assignments', actions: VIEW_UPDATE },
-
-  // HR
-  { id: 'hr.internal', actions: VIEW_UPDATE },
-  { id: 'hr.external', actions: CRUD },
-  { id: 'hr.costs', actions: VIEW_UPDATE },
-  { id: 'hr.costs_all', actions: VIEW_UPDATE, isScope: true },
-  { id: 'hr.employee_assignments', actions: ['update'] },
-  { id: 'hr.work_units', actions: CRUD },
-  { id: 'hr.work_units_all', actions: CRUD, isScope: true },
-
-  // Reports
-  { id: 'reports.ai_reporting', actions: ['view', 'create'] },
-  { id: 'reports.time_report', actions: VIEW_ONLY },
-  { id: 'reports.time_report_all', actions: VIEW_ONLY, isScope: true },
-  // `reports.cost.view` gates exposure of per-entry / aggregated *cost* numbers
-  // (duration * hourly_cost) - kept separate from `hr.costs` because someone can be
-  // allowed to read cost roll-ups in reports without being trusted to set per-user
-  // hourly cost rates.
-  { id: 'reports.cost', actions: ['view'] },
-
-  // Administration
-  { id: 'administration.authentication', actions: VIEW_UPDATE },
-  { id: 'administration.general', actions: VIEW_UPDATE },
-  { id: 'administration.user_management', actions: CRUD },
-  { id: 'administration.user_management_all', actions: VIEW_ONLY, isScope: true },
-  { id: 'administration.email', actions: VIEW_UPDATE },
-  { id: 'administration.roles', actions: CRUD },
-  { id: 'administration.logs', actions: VIEW_UPDATE },
-  { id: 'administration.webhooks', actions: CRUD },
-
-  // Standalone
-  { id: 'settings', actions: VIEW_UPDATE },
-  { id: 'docs.api', actions: VIEW_ONLY },
-  { id: 'docs.frontend', actions: VIEW_ONLY },
-  { id: 'notifications', actions: VIEW_UPDATE_DELETE },
-];
-
+export const TOP_MANAGER_ROLE_ID = 'top_manager';
+const VIEW_ONLY = ['view'];
+const VIEW_UPDATE = ['view', 'update'];
+const VIEW_UPDATE_DELETE = ['view', 'update', 'delete'];
 export const buildPermission = (resource: PermissionResource, action: PermissionAction) =>
   `${resource}.${action}` as Permission;
 
@@ -204,7 +114,7 @@ export const getRolePermissions = async (roleId: string): Promise<Permission[]> 
   ]);
   if (!role) return [];
 
-  const explicit = rawExplicit.map((p) => normalizePermission(p) as Permission);
+  const explicit = rawExplicit.map(normalizePermission).filter(isAction);
   const effectiveExplicit = role.isAdmin ? filterAdminExplicitPermissions(explicit) : explicit;
 
   const withNotifications = Array.from(
@@ -220,8 +130,13 @@ export const getRolePermissions = async (roleId: string): Promise<Permission[]> 
   return withNotifications;
 };
 
-export const hasPermission = (permissions: string[] | undefined, permission: Permission | string) =>
-  !!permissions?.includes(normalizePermission(permission));
+export const hasPermission = (
+  permissions: string[] | undefined,
+  permission: Permission | string,
+) => {
+  const normalized = normalizePermission(permission);
+  return isAction(normalized) && permissions?.includes(normalized) === true;
+};
 
 export const scopeResourceFor = (resource: PermissionResource): PermissionResource | undefined => {
   const scoped = `${resource}_all`;

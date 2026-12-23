@@ -339,9 +339,10 @@ function getAvailableTaskOptions({
   const availableClientIds = new Set(clients.map((client) => client.id));
   const assignedProjectIds = new Set(draft?.projectIds);
   const canAddProject =
-    canManageAllUsers ||
-    hasPermission(permissions, 'projects.manage_all.view') ||
-    [...assignedProjectIds].every((id) => availableProjectById.has(id));
+    hasPermission(permissions, 'projects.assignments.projects') &&
+    (canManageAllUsers ||
+      hasPermission(permissions, 'projects.manage_all.view') ||
+      [...assignedProjectIds].every((id) => availableProjectById.has(id)));
   const options = [];
   for (const task of tasks) {
     if (assignedIds.has(task.id)) continue;
@@ -381,7 +382,9 @@ function getAssignmentRowsAndAccess({
   );
   const assignedIds = new Set(draft?.taskIds);
   const eligibleIds = new Set(tasks.map((task) => task.id));
-  const canEdit = hasPermission(permissions, 'hr.employee_assignments.update');
+  const canEdit =
+    hasPermission(permissions, 'hr.employee_assignments.update') &&
+    hasPermission(permissions, 'projects.assignments.tasks');
   const canManageAllUsers = hasPermission(permissions, 'administration.user_management_all.view');
   const canReplaceOutOfScope =
     canManageAllUsers || hasPermission(permissions, 'projects.tasks_all.view');

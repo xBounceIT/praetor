@@ -5,6 +5,7 @@ import React from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { Resale } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
+import { reactTest } from '../../helpers/reactTest';
 
 installI18nMock();
 
@@ -58,7 +59,10 @@ const resale: Resale = {
   ],
 };
 
-const renderResalesView = (resales: Resale[] = [], permissions = ['projects.resales.view']) =>
+const renderResalesView = (
+  resales: Resale[] = [],
+  permissions = ['projects.resales.view', 'projects.economics.view'],
+) =>
   render(
     React.createElement(
       TooltipProvider,
@@ -111,7 +115,15 @@ describe('ResalesView wiring', () => {
 
   test('groups archive actions on the tab row and switches to add activity on selection', async () => {
     const user = userEvent.setup();
-    renderResalesView([resale], ['projects.resales.view', 'projects.resales.create']);
+    renderResalesView(
+      [resale],
+      [
+        'projects.resales.view',
+        'projects.resales.create',
+        'projects.economics.view',
+        'projects.economics.edit',
+      ],
+    );
 
     const tabRow = getTabRow();
     const categories = tabRow.getByRole('button', { name: 'resales.manageCategories' });
@@ -129,11 +141,35 @@ describe('ResalesView wiring', () => {
     expect(await screen.findByRole('dialog')).toBeVisible();
   });
 
+  test('hides cached resale rows when the financial grant is revoked', () => {
+    renderResalesView([resale], ['projects.resales.view', 'projects.resales.update']);
+    expect(screen.queryAllByText('CO-1')).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: 'resales.manageCategories' })).toHaveLength(0);
+  });
+
+  reactTest('does not enable category editing with only financial read', () => {
+    renderResalesView(
+      [resale],
+      ['projects.resales.view', 'projects.resales.update', 'projects.economics.view'],
+    );
+    expect(getTabRow().getByRole('button', { name: 'resales.manageCategories' })).toHaveAttribute(
+      'disabled',
+    );
+  });
+
   test.each(['update', 'delete'])(
     'keeps categories available with %s but no create permission',
     async (action) => {
       const user = userEvent.setup();
-      renderResalesView([], ['projects.resales.view', `projects.resales.${action}`]);
+      renderResalesView(
+        [],
+        [
+          'projects.resales.view',
+          'projects.economics.view',
+          ...(action === 'update' ? ['projects.economics.edit'] : []),
+          `projects.resales.${action}`,
+        ],
+      );
 
       const categories = getTabRow().getByRole('button', { name: 'resales.manageCategories' });
       expect(screen.queryAllByRole('button', { name: 'resales.addResale' }).length).toBe(0);
@@ -170,7 +206,15 @@ describe('ResalesView wiring', () => {
 
   test('returns focus to the category action when its dialog closes', async () => {
     const user = userEvent.setup();
-    renderResalesView([], ['projects.resales.view', 'projects.resales.create']);
+    renderResalesView(
+      [],
+      [
+        'projects.resales.view',
+        'projects.resales.create',
+        'projects.economics.view',
+        'projects.economics.edit',
+      ],
+    );
     const trigger = screen.getByRole('button', { name: 'resales.manageCategories' });
     trigger.focus();
     await user.keyboard('{Enter}');

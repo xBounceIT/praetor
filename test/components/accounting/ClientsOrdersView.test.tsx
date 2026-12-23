@@ -10,7 +10,13 @@ import type {
   SupplierSaleOrder,
 } from '../../../types';
 import { LineDeleteConfirmStub } from '../../helpers/lineItemDeleteConfirm';
-import { render } from '../../helpers/render';
+import { renderWithActions } from '../../helpers/render';
+const render = renderWithActions(
+  'accounting.clients_orders.accept',
+  'accounting.clients_orders.deny',
+  'accounting.clients_orders.history',
+  'accounting.clients_orders.restore',
+);
 import { openRowDeleteButton, rowDeleteButtons } from '../../helpers/rowDeleteButtons';
 import { expectSourceContainsAll, readComponentSource } from '../modalStylingTestUtils';
 

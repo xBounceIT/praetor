@@ -157,6 +157,10 @@ const HAPPY_USER = {
 };
 
 const TASKS_PERMS = [
+  'projects.assignments.tasks',
+  'projects.assignments.projects',
+  'projects.economics.view',
+  'projects.economics.edit',
   'projects.tasks.view',
   'projects.tasks.create',
   'projects.tasks.update',
@@ -615,7 +619,11 @@ describe('POST /api/tasks', () => {
   });
 
   test('403: scoped creator cannot create under unassigned project', async () => {
-    getRolePermissionsMock.mockResolvedValue(['projects.tasks.create']);
+    getRolePermissionsMock.mockResolvedValue([
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.tasks.create',
+    ]);
     isProjectAssignedToUserMock.mockResolvedValue(false);
 
     const res = await testApp.inject({
@@ -630,7 +638,12 @@ describe('POST /api/tasks', () => {
   });
 
   test('403: project-wide view does not let a scoped creator create under an unassigned project', async () => {
-    getRolePermissionsMock.mockResolvedValue(['projects.tasks.create', 'projects.manage_all.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.tasks.create',
+      'projects.manage_all.view',
+    ]);
     isProjectAssignedToUserMock.mockResolvedValue(false);
 
     const res = await testApp.inject({
@@ -649,7 +662,11 @@ describe('POST /api/tasks', () => {
   });
 
   test('201: tasks_all.create can create under an unassigned project', async () => {
-    getRolePermissionsMock.mockResolvedValue(['projects.tasks_all.create']);
+    getRolePermissionsMock.mockResolvedValue([
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.tasks_all.create',
+    ]);
     isProjectAssignedToUserMock.mockResolvedValue(false);
     createMock.mockResolvedValue(SAMPLE_TASK);
     findClientIdMock.mockResolvedValue(null);
@@ -1098,7 +1115,11 @@ describe('PUT /api/tasks/:id', () => {
   });
 
   test('403: scoped updater cannot update unassigned task', async () => {
-    getRolePermissionsMock.mockResolvedValue(['projects.tasks.update']);
+    getRolePermissionsMock.mockResolvedValue([
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.tasks.update',
+    ]);
     isTaskAssignedToUserMock.mockResolvedValue(false);
 
     const res = await testApp.inject({
@@ -1342,6 +1363,10 @@ describe('POST /api/tasks/:id/users', () => {
   // any activity's assignments regardless of membership.
   test('200: assignments view+update saves even when not a member', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'projects.assignments.tasks',
+      'projects.assignments.projects',
+      'projects.economics.view',
+      'projects.economics.edit',
       'projects.assignments.view',
       'projects.assignments.update',
     ]);
@@ -1364,7 +1389,13 @@ describe('POST /api/tasks/:id/users', () => {
 
   // A role with only `projects.assignments.update` (no view marker) stays scoped to membership.
   test('403: assignments.update without view marker cannot save an unassigned activity', async () => {
-    getRolePermissionsMock.mockResolvedValue(['projects.assignments.update']);
+    getRolePermissionsMock.mockResolvedValue([
+      'projects.assignments.tasks',
+      'projects.assignments.projects',
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.assignments.update',
+    ]);
     isTaskAssignedToUserMock.mockResolvedValue(false);
 
     const res = await testApp.inject({
@@ -1380,6 +1411,10 @@ describe('POST /api/tasks/:id/users', () => {
 
   test('200: assignments.update with tasks_all.view can save without membership', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'projects.assignments.tasks',
+      'projects.assignments.projects',
+      'projects.economics.view',
+      'projects.economics.edit',
       'projects.assignments.update',
       'projects.tasks_all.view',
     ]);
@@ -1402,6 +1437,10 @@ describe('POST /api/tasks/:id/users', () => {
 
   test('200: assignments.update with tasks_all.update can save without membership', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'projects.assignments.tasks',
+      'projects.assignments.projects',
+      'projects.economics.view',
+      'projects.economics.edit',
       'projects.assignments.update',
       'projects.tasks_all.update',
     ]);

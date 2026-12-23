@@ -249,6 +249,21 @@ const HAPPY_USER = {
 // supplier_quotes.update rides along: the #779 forward sync requires it whenever a save pushes
 // sourced-line edits onto a supplier quote.
 const FULL_PERMS = [
+  'sales.client_quotes.promote',
+  'sales.client_quotes.rollback',
+  'sales.client_quotes.channels',
+  'sales.supplier_quotes.upload',
+  'sales.supplier_quotes.detach',
+  'sales.client_quotes.restore',
+  'sales.client_quotes.retitle',
+  'sales.client_quotes.accept',
+  'sales.client_quotes.deny',
+  'sales.client_quotes.transition',
+  'sales.client_offers.accept',
+  'sales.client_offers.deny',
+  'sales.client_offers.transition',
+  'sales.supplier_quotes.restore',
+  'sales.supplier_quotes.retitle',
   'sales.client_quotes.create',
   'sales.client_quotes.update',
   'sales.client_quotes.delete',
@@ -1111,7 +1126,15 @@ describe('POST /api/sales/client-quotes/:id promotion lifecycle', () => {
   });
 
   test('requires permission to create the generated offer', async () => {
-    getRolePermissionsMock.mockResolvedValue(['sales.client_quotes.update']);
+    getRolePermissionsMock.mockResolvedValue([
+      'sales.client_quotes.channels',
+      'sales.client_quotes.restore',
+      'sales.client_quotes.retitle',
+      'sales.client_quotes.accept',
+      'sales.client_quotes.deny',
+      'sales.client_quotes.transition',
+      'sales.client_quotes.update',
+    ]);
 
     const res = await testApp.inject({
       method: 'POST',
@@ -1360,7 +1383,15 @@ describe('POST /api/sales/client-quotes/:id promotion lifecycle', () => {
   });
 
   test('requires permission to delete the rolled-back offer', async () => {
-    getRolePermissionsMock.mockResolvedValue(['sales.client_quotes.update']);
+    getRolePermissionsMock.mockResolvedValue([
+      'sales.client_quotes.channels',
+      'sales.client_quotes.restore',
+      'sales.client_quotes.retitle',
+      'sales.client_quotes.accept',
+      'sales.client_quotes.deny',
+      'sales.client_quotes.transition',
+      'sales.client_quotes.update',
+    ]);
 
     const res = await testApp.inject({
       method: 'POST',
@@ -1532,7 +1563,15 @@ describe('PUT /api/sales/client-quotes/:id supplier-item forward sync (#779)', (
 
   test('403s without the supplier-quote update permission when a push is needed', async () => {
     setupDraftQuote();
-    getRolePermissionsMock.mockResolvedValue(['sales.client_quotes.update']);
+    getRolePermissionsMock.mockResolvedValue([
+      'sales.client_quotes.channels',
+      'sales.client_quotes.restore',
+      'sales.client_quotes.retitle',
+      'sales.client_quotes.accept',
+      'sales.client_quotes.deny',
+      'sales.client_quotes.transition',
+      'sales.client_quotes.update',
+    ]);
 
     const res = await putStatus(linePayload(5, 80));
     expect(res.statusCode).toBe(403);
@@ -3333,7 +3372,13 @@ describe('client quote candidate-family create and update', () => {
 
   test('creation does not need supplier update permission before promotion', async () => {
     setupCreate();
-    getRolePermissionsMock.mockResolvedValue(['sales.client_quotes.create']);
+    getRolePermissionsMock.mockResolvedValue([
+      'sales.client_quotes.channels',
+      'sales.client_quotes.accept',
+      'sales.client_quotes.deny',
+      'sales.client_quotes.transition',
+      'sales.client_quotes.create',
+    ]);
 
     const res = await postQuote([
       freshLine({
@@ -3350,7 +3395,10 @@ describe('client quote candidate-family create and update', () => {
 
 describe('GET /api/sales/client-quotes list (#812 round 11)', () => {
   test('terminal families never expose the legacy expired flag', async () => {
-    getRolePermissionsMock.mockResolvedValue(['sales.client_quotes.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'sales.client_quotes.history',
+      'sales.client_quotes.view',
+    ]);
     cqListAllMock.mockResolvedValue([
       updatedQuote({ id: 'q-denied', status: 'denied', expirationDate: '2000-01-01' }),
     ]);
@@ -3389,7 +3437,10 @@ describe('GET /api/sales/client-quotes list (#812 round 11)', () => {
   });
 
   test('promoted families leave expiry to the generated offer', async () => {
-    getRolePermissionsMock.mockResolvedValue(['sales.client_quotes.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'sales.client_quotes.history',
+      'sales.client_quotes.view',
+    ]);
     cqListAllMock.mockResolvedValue([
       updatedQuote({ id: 'q-offer', status: 'offer', expirationDate: '2000-01-01' }),
     ]);
@@ -3432,7 +3483,10 @@ describe('GET /api/sales/client-quotes list (#812 round 11)', () => {
     // q-1 sources a terminal-frozen supplier quote (excluded from the map) — its raw
     // linkedSupplierQuoteExpiration is past, but the flag must stay false so the UI does not
     // disable a transition the server-side guard allows. q-2 sources a live expired one → true.
-    getRolePermissionsMock.mockResolvedValue(['sales.client_quotes.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'sales.client_quotes.history',
+      'sales.client_quotes.view',
+    ]);
     cqListAllMock.mockResolvedValue([
       updatedQuote({ id: 'q-1', status: 'sent', linkedSupplierQuoteExpiration: '2000-01-01' }),
       updatedQuote({ id: 'q-2', status: 'sent', linkedSupplierQuoteExpiration: '2000-01-01' }),
@@ -3478,7 +3532,10 @@ describe('GET /api/sales/client-quotes list (#812 round 11)', () => {
   });
 
   test('family supplier-expired flag includes every active candidate', async () => {
-    getRolePermissionsMock.mockResolvedValue(['sales.client_quotes.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'sales.client_quotes.history',
+      'sales.client_quotes.view',
+    ]);
     cqListAllMock.mockResolvedValue([updatedQuote({ id: 'q-family', status: 'draft' })]);
     const candidate = (id: string, position: number) => ({
       id,
@@ -3545,7 +3602,10 @@ describe('GET /api/sales/client-quotes list (#812 round 11)', () => {
   test('flags legacy item-only sourced rows too (#812 rounds 20-21)', async () => {
     // The stored line carries only supplierQuoteItemId — the list must resolve it to its supplier
     // quote (one batched lookup) so the flag matches what the update guard would block.
-    getRolePermissionsMock.mockResolvedValue(['sales.client_quotes.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'sales.client_quotes.history',
+      'sales.client_quotes.view',
+    ]);
     cqListAllMock.mockResolvedValue([updatedQuote({ id: 'q-3', status: 'sent' })]);
     cqListAllItemsMock.mockResolvedValue([
       {

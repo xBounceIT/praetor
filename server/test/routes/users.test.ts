@@ -258,6 +258,7 @@ const REGULAR_USER = {
 
 // Permissions: cover everything users.ts checks for (admin-equivalent)
 const ALL_USER_PERMS = [
+  'administration.user_management.assign',
   'administration.user_management.view',
   'administration.user_management.create',
   'administration.user_management.update',
@@ -273,6 +274,8 @@ const ALL_USER_PERMS = [
   'hr.costs_all.update',
   'hr.costs.update',
   'hr.employee_assignments.update',
+  'projects.assignments.tasks',
+  'projects.assignments.projects',
   'hr.work_units_all.view',
   'timesheets.tracker.view',
 ];
@@ -505,7 +508,11 @@ describe('GET /api/users', () => {
 
   test('200 RIL viewer can list scoped users for the RIL user picker', async () => {
     findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
-    getRolePermissionsMock.mockResolvedValue(['timesheets.ril.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.ril.save',
+      'timesheets.ril.discard',
+      'timesheets.ril.view',
+    ]);
     listScopedForManagerMock.mockResolvedValue([SAMPLE_USER_ROW]);
 
     const res = await testApp.inject({
@@ -719,7 +726,7 @@ describe('POST /api/users', () => {
       role: 'user',
       authProviderId: 'keycloak',
     };
-    for (const headers of [adminAuth(), patHeader()]) {
+    for (const [i, headers] of [adminAuth(), adminAuth(), patHeader()].entries()) {
       const response = await testApp.inject({
         method: 'POST',
         url: '/api/users',
@@ -731,6 +738,7 @@ describe('POST /api/users', () => {
       getRolePermissionsMock.mockResolvedValue([
         ...ALL_USER_PERMS,
         'administration.authentication.update',
+        ...(i === 1 ? ['administration.user_management.sso'] : []),
       ]);
     }
     expect(insertUserMock).not.toHaveBeenCalled();
@@ -802,6 +810,7 @@ describe('POST /api/users', () => {
   test('role sets require an interactive session and permission to update unassigned users', async () => {
     for (const missing of [
       'administration.user_management.update',
+      'administration.user_management.assign',
       'administration.user_management_all.view',
       '',
     ]) {
@@ -826,6 +835,7 @@ describe('POST /api/users', () => {
     });
     for (const missing of [
       'administration.user_management.update',
+      'administration.user_management.assign',
       'administration.user_management_all.view',
       '',
     ]) {
@@ -918,6 +928,7 @@ describe('POST /api/users', () => {
 
   test('201 creates internal employee without HR update when only base fields are sent', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.create',
       'hr.internal.view',
     ]);
@@ -944,6 +955,7 @@ describe('POST /api/users', () => {
 
   test('201 creates internal employee with HR profile fields', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.create',
       'hr.internal.update',
       'hr.internal.view',
@@ -1017,6 +1029,7 @@ describe('POST /api/users', () => {
 
   test('400 rejects invalid responsible user on create', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.create',
       'hr.internal.update',
       'hr.internal.view',
@@ -1041,6 +1054,7 @@ describe('POST /api/users', () => {
 
   test('403 rejects internal HR profile fields without HR update on create', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.create',
       'hr.internal.view',
     ]);
@@ -1065,6 +1079,7 @@ describe('POST /api/users', () => {
 
   test('403 rejects internal email without HR update on create', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.create',
       'hr.internal.view',
     ]);
@@ -1088,6 +1103,7 @@ describe('POST /api/users', () => {
 
   test('201 treats blank internal HR fields as absent without HR update on create', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.create',
       'hr.internal.view',
     ]);
@@ -1117,6 +1133,7 @@ describe('POST /api/users', () => {
 
   test('400 maps duplicate employee code on create', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.create',
       'hr.internal.update',
     ]);
@@ -1333,6 +1350,7 @@ describe('POST /api/users', () => {
     // controls whether the validated value is *applied*, not whether the input
     // is *validated*.
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.create',
       'administration.user_management.view',
     ]);
@@ -1352,6 +1370,7 @@ describe('POST /api/users', () => {
     // Without the cost-update permission, the row is created with 0 even when
     // the caller sent a positive number — silent-drop matches the PUT contract.
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.create',
       'administration.user_management.view',
     ]);
@@ -1715,6 +1734,7 @@ describe('PUT /api/users/:id', () => {
 
   test('403 standard user-management update cannot edit HR details without HR update permission', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.view',
       'administration.user_management.update',
       'administration.user_management_all.view',
@@ -2041,6 +2061,7 @@ describe('PUT /api/users/:id', () => {
   test('403 without update permission for target type', async () => {
     findCoreByIdMock.mockResolvedValue({ ...SAMPLE_USER_CORE, employeeType: 'internal' });
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.update',
       'administration.user_management.view',
     ]);
@@ -2058,6 +2079,7 @@ describe('PUT /api/users/:id', () => {
   test('403 manager cannot update unmanaged app_user', async () => {
     findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.update',
       'administration.user_management.view',
     ]);
@@ -2212,6 +2234,7 @@ describe('PUT /api/users/:id', () => {
   test('200 self edit with only hr.costs.update applies costPerHour', async () => {
     findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.update',
       'administration.user_management_all.view',
       'hr.costs.update',
@@ -2326,6 +2349,7 @@ describe('PUT /api/users/:id', () => {
     // update'. To self-edit, the caller would need hr.costs.update.
     findAuthUserByIdMock.mockResolvedValue(REGULAR_USER);
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.update',
       'administration.user_management_all.view',
       'hr.costs_all.update',
@@ -2407,6 +2431,7 @@ describe('PUT /api/users/:id', () => {
     // future refactor cannot accidentally write costPerHour=0 over the real value.
     findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.update',
       'administration.user_management_all.view',
     ]);
@@ -2427,6 +2452,7 @@ describe('PUT /api/users/:id', () => {
   test('other-user edit with only hr.costs.update does NOT apply costPerHour', async () => {
     findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.update',
       'administration.user_management_all.view',
       'hr.costs.update',
@@ -2458,6 +2484,7 @@ describe('PUT /api/users/:id', () => {
   test('other-user edit with hr.costs_all.update applies costPerHour', async () => {
     findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.update',
       'administration.user_management_all.view',
       'hr.costs_all.update',
@@ -2493,6 +2520,7 @@ describe('PUT /api/users/:id', () => {
     // cost edits would be invisible in the audit trail.
     findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.update',
       'administration.user_management_all.view',
       'hr.costs_all.update',
@@ -2530,6 +2558,7 @@ describe('PUT /api/users/:id', () => {
     // the route silently dropped the field for lack of permission.
     findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.update',
       'administration.user_management_all.view',
     ]);
@@ -2566,6 +2595,7 @@ describe('PUT /api/users/:id', () => {
     // (no-op) PUT to reach the response-masking branch.
     findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.update',
       'administration.user_management_all.view',
       'hr.costs.view',
@@ -2604,6 +2634,7 @@ describe('PUT /api/users/:id', () => {
     // is self-only.
     findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
     getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
       'administration.user_management.update',
       'administration.user_management_all.view',
       'hr.costs.view',
@@ -2655,7 +2686,10 @@ describe('GET /api/users/:id/roles', () => {
 
   test('200 manager can view roles for a managed user', async () => {
     findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
-    getRolePermissionsMock.mockResolvedValue(['administration.user_management.update']);
+    getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
+      'administration.user_management.update',
+    ]);
     findCoreByIdMock.mockResolvedValue({ ...SAMPLE_USER_CORE, role: 'user' });
     getUserRoleIdsMock.mockResolvedValue(['user', 'manager']);
     canManageUserMock.mockResolvedValue(true);
@@ -2672,7 +2706,10 @@ describe('GET /api/users/:id/roles', () => {
 
   test('403 manager cannot view roles for an unmanaged user', async () => {
     findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
-    getRolePermissionsMock.mockResolvedValue(['administration.user_management.update']);
+    getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
+      'administration.user_management.update',
+    ]);
     findCoreByIdMock.mockResolvedValue({ ...SAMPLE_USER_CORE, role: 'user' });
     getUserRoleIdsMock.mockResolvedValue(['user', 'admin']);
     canManageUserMock.mockResolvedValue(false);
@@ -2746,7 +2783,10 @@ describe('PUT /api/users/:id/roles', () => {
 
   test('200 manager can replace roles for a managed user', async () => {
     findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
-    getRolePermissionsMock.mockResolvedValue(['administration.user_management.update']);
+    getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
+      'administration.user_management.update',
+    ]);
     findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
     rolesFindExistingIdsMock.mockResolvedValue(new Set(['user', 'manager']));
     canManageUserMock.mockResolvedValue(true);
@@ -2765,7 +2805,10 @@ describe('PUT /api/users/:id/roles', () => {
 
   test('403 manager cannot replace roles for an unmanaged user', async () => {
     findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
-    getRolePermissionsMock.mockResolvedValue(['administration.user_management.update']);
+    getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.assign',
+      'administration.user_management.update',
+    ]);
     findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
     rolesFindExistingIdsMock.mockResolvedValue(new Set(['user', 'admin']));
     canManageUserMock.mockResolvedValue(false);
@@ -3295,6 +3338,30 @@ describe('POST /api/users/:id/assignments', () => {
     expect(replaceUserClientsMock).not.toHaveBeenCalled();
   });
 
+  test('employee management cannot override a denied project or task assignment action, including clearing all', async () => {
+    findAuthUserByIdMock.mockResolvedValue(MANAGER_USER);
+    canManageUserMock.mockResolvedValue(true);
+    for (const [key, other] of [
+      ['taskIds', 'projects'],
+      ['projectIds', 'tasks'],
+    ]) {
+      getRolePermissionsMock.mockResolvedValue([
+        'hr.employee_assignments.update',
+        'administration.user_management_all.view',
+        'projects.assignments.' + other,
+      ]);
+      for (const values of [[], ['target']]) {
+        const result = await testApp.inject({
+          method: 'POST',
+          url: '/api/users/u-target/assignments',
+          headers: managerAuth(),
+          payload: { [key]: values },
+        });
+        expect(result.statusCode).toBe(403);
+        expect(result.json().error).toBe('Assignment action required');
+      }
+    }
+  });
   test('403 without hr.employee_assignments.update', async () => {
     getRolePermissionsMock.mockResolvedValue(['administration.user_management.view']);
 

@@ -30,7 +30,7 @@ export const makeProjectHandlers = (deps: ProjectHandlersDeps) => {
         offerId: input.tipo === 'interno' ? null : input.offerId || null,
         startDate: input.startDate ?? null,
         endDate: input.endDate ?? null,
-        revenue: input.revenue ?? null,
+        revenue: input.revenue,
         billingType: input.billingType,
         billingFrequency: input.billingFrequency,
         tipo: input.tipo,

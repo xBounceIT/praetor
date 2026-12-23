@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, lt, lte, sql, isNull, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { type DbExecutor, db } from '../db/drizzle.ts';
 import { reportChatMessages } from '../db/schema/reportChatMessages.ts';
@@ -44,8 +44,16 @@ export type ChatMessageRef = {
 
 const cursorMessage = alias(reportChatMessages, 'cursor_message');
 
+export type ReportScope = { key: string; allowLegacy: boolean };
+const sessionScope = (scope: ReportScope) =>
+  or(
+    eq(reportChatSessions.accessScope, scope.key),
+    scope.allowLegacy ? isNull(reportChatSessions.accessScope) : undefined,
+  );
+
 export const listSessionsForUser = async (
   userId: string,
+  scope: ReportScope,
   exec: DbExecutor = db,
 ): Promise<ChatSessionSummary[]> => {
   const rows = await exec
@@ -56,7 +64,13 @@ export const listSessionsForUser = async (
       updatedAt: reportChatSessions.updatedAt,
     })
     .from(reportChatSessions)
-    .where(and(eq(reportChatSessions.userId, userId), eq(reportChatSessions.isArchived, false)))
+    .where(
+      and(
+        sessionScope(scope),
+        eq(reportChatSessions.userId, userId),
+        eq(reportChatSessions.isArchived, false),
+      ),
+    )
     .orderBy(desc(reportChatSessions.updatedAt))
     .limit(50);
   return rows.map((r) => ({
@@ -73,12 +87,14 @@ export const createSession = async (
   id: string,
   userId: string,
   title: string,
+  scope: ReportScope,
   exec: DbExecutor = db,
 ): Promise<void> => {
   await exec.insert(reportChatSessions).values({
     id,
     userId,
     title,
+    accessScope: scope.key,
     isArchived: false,
   });
 };
@@ -86,12 +102,19 @@ export const createSession = async (
 export const archiveSession = async (
   id: string,
   userId: string,
+  scope: ReportScope,
   exec: DbExecutor = db,
 ): Promise<boolean> => {
   const result = await exec
     .update(reportChatSessions)
     .set({ isArchived: true, updatedAt: sql`CURRENT_TIMESTAMP` })
-    .where(and(eq(reportChatSessions.id, id), eq(reportChatSessions.userId, userId)));
+    .where(
+      and(
+        eq(reportChatSessions.id, id),
+        sessionScope(scope),
+        eq(reportChatSessions.userId, userId),
+      ),
+    );
   return (result.rowCount ?? 0) > 0;
 };
 
@@ -99,6 +122,7 @@ export const renameSession = async (
   id: string,
   userId: string,
   title: string,
+  scope: ReportScope,
   exec: DbExecutor = db,
 ): Promise<boolean> => {
   const result = await exec
@@ -107,6 +131,7 @@ export const renameSession = async (
     .where(
       and(
         eq(reportChatSessions.id, id),
+        sessionScope(scope),
         eq(reportChatSessions.userId, userId),
         eq(reportChatSessions.isArchived, false),
       ),
@@ -117,12 +142,19 @@ export const renameSession = async (
 export const sessionExistsForUser = async (
   id: string,
   userId: string,
+  scope: ReportScope,
   exec: DbExecutor = db,
 ): Promise<boolean> => {
   const result = await exec
     .select({ exists: sql`1` })
     .from(reportChatSessions)
-    .where(and(eq(reportChatSessions.id, id), eq(reportChatSessions.userId, userId)))
+    .where(
+      and(
+        eq(reportChatSessions.id, id),
+        sessionScope(scope),
+        eq(reportChatSessions.userId, userId),
+      ),
+    )
     .limit(1);
   return result.length > 0;
 };
@@ -130,6 +162,7 @@ export const sessionExistsForUser = async (
 export const getActiveSessionForUser = async (
   id: string,
   userId: string,
+  scope: ReportScope,
   exec: DbExecutor = db,
 ): Promise<{ title: string } | null> => {
   const rows = await exec
@@ -138,6 +171,7 @@ export const getActiveSessionForUser = async (
     .where(
       and(
         eq(reportChatSessions.id, id),
+        sessionScope(scope),
         eq(reportChatSessions.userId, userId),
         eq(reportChatSessions.isArchived, false),
       ),

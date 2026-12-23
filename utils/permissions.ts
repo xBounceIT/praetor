@@ -1,113 +1,17 @@
-import type { KnownPermissionResource, View } from '../types';
+import type { View } from '../types';
 
-export type PermissionAction = 'view' | 'create' | 'update' | 'delete';
+import { PERMISSION_DEFINITIONS, isAction } from '../server/utils/actionCatalog.ts';
+export {
+  PERMISSION_DEFINITIONS,
+  type PermissionDefinition,
+} from '../server/utils/actionCatalog.ts';
+export type PermissionAction = string;
 export type PermissionResource = string;
-export type Permission = `${PermissionResource}.${PermissionAction}` | string;
-
-const CRUD: PermissionAction[] = ['view', 'create', 'update', 'delete'];
-const VIEW_ONLY: PermissionAction[] = ['view'];
-const VIEW_UPDATE: PermissionAction[] = ['view', 'update'];
-const VIEW_UPDATE_DELETE: PermissionAction[] = ['view', 'update', 'delete'];
-
-export type PermissionDefinition = {
-  // Typed as the canonical literal union (not the loose PermissionResource) so adding a runtime
-  // definition without registering its resource in KnownPermissionResource is a compile error —
-  // this keeps the typed permission set in types.ts in sync with the runtime list below.
-  id: KnownPermissionResource;
-  actions: PermissionAction[];
-  isScope?: boolean;
-  module: string;
-};
-
-const getModuleId = (resource: string) => resource.split('.')[0];
-const ADMINISTRATION_MODULE = 'administration';
+export type Permission = string;
 export const ADMIN_ROLE_ID = 'admin';
 export const TOP_MANAGER_ROLE_ID = 'top_manager';
-
-export const ALWAYS_GRANTED_MODULES: string[] = ['docs', 'settings', 'notifications'];
-export const ROLE_EDITOR_EXCLUDED_MODULES = [...ALWAYS_GRANTED_MODULES, ADMINISTRATION_MODULE];
-
-export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
-  // Timesheets
-  { id: 'timesheets.tracker', actions: CRUD, module: 'timesheets' },
-  { id: 'timesheets.ril', actions: VIEW_ONLY, module: 'timesheets' },
-  { id: 'timesheets.recurring', actions: CRUD, module: 'timesheets' },
-  { id: 'timesheets.tracker_all', actions: CRUD, isScope: true, module: 'timesheets' },
-  { id: 'timesheets.expired_projects', actions: ['create'], module: 'timesheets' },
-
-  // CRM
-  { id: 'crm.clients', actions: CRUD, module: 'crm' },
-  { id: 'crm.clients_all', actions: CRUD, isScope: true, module: 'crm' },
-  { id: 'crm.suppliers', actions: CRUD, module: 'crm' },
-  { id: 'crm.suppliers_all', actions: CRUD, isScope: true, module: 'crm' },
-
-  // Sales
-  { id: 'sales.client_quotes', actions: CRUD, module: 'sales' },
-  { id: 'sales.client_offers', actions: CRUD, module: 'sales' },
-  { id: 'sales.supplier_quotes', actions: CRUD, module: 'sales' },
-
-  // Catalog
-  { id: 'catalog.internal_listing', actions: CRUD, module: 'catalog' },
-
-  // Inventory
-  { id: 'inventory.own_assets', actions: VIEW_ONLY, module: 'inventory' },
-  { id: 'inventory.assets', actions: ['view', 'create', 'update'], module: 'inventory' },
-  { id: 'inventory.catalog', actions: ['update'], module: 'inventory' },
-  { id: 'inventory.subscriptions', actions: ['view', 'create', 'update'], module: 'inventory' },
-
-  // Accounting
-  { id: 'accounting.clients_orders', actions: CRUD, module: 'accounting' },
-  { id: 'accounting.clients_invoices', actions: CRUD, module: 'accounting' },
-  { id: 'accounting.supplier_orders', actions: CRUD, module: 'accounting' },
-  { id: 'accounting.supplier_invoices', actions: CRUD, module: 'accounting' },
-
-  // Projects
-  { id: 'projects.manage', actions: CRUD, module: 'projects' },
-  { id: 'projects.manage_all', actions: CRUD, isScope: true, module: 'projects' },
-  { id: 'projects.details', actions: VIEW_ONLY, module: 'projects' },
-  { id: 'projects.resales', actions: CRUD, module: 'projects' },
-  { id: 'projects.tasks', actions: CRUD, module: 'projects' },
-  { id: 'projects.tasks_all', actions: CRUD, isScope: true, module: 'projects' },
-  { id: 'projects.rules', actions: CRUD, module: 'projects' },
-  { id: 'projects.assignments', actions: VIEW_UPDATE, module: 'projects' },
-
-  // HR
-  { id: 'hr.internal', actions: VIEW_UPDATE, module: 'hr' },
-  { id: 'hr.external', actions: CRUD, module: 'hr' },
-  { id: 'hr.costs', actions: VIEW_UPDATE, module: 'hr' },
-  { id: 'hr.costs_all', actions: VIEW_UPDATE, isScope: true, module: 'hr' },
-  { id: 'hr.employee_assignments', actions: ['update'], module: 'hr' },
-  { id: 'hr.work_units', actions: CRUD, module: 'hr' },
-  { id: 'hr.work_units_all', actions: CRUD, isScope: true, module: 'hr' },
-
-  // Reports
-  { id: 'reports.ai_reporting', actions: ['view', 'create'], module: 'reports' },
-  { id: 'reports.time_report', actions: VIEW_ONLY, module: 'reports' },
-  { id: 'reports.time_report_all', actions: VIEW_ONLY, isScope: true, module: 'reports' },
-  { id: 'reports.cost', actions: ['view'], module: 'reports' },
-
-  // Administration
-  { id: 'administration.authentication', actions: VIEW_UPDATE, module: 'administration' },
-  { id: 'administration.general', actions: VIEW_UPDATE, module: 'administration' },
-  { id: 'administration.user_management', actions: CRUD, module: 'administration' },
-  {
-    id: 'administration.user_management_all',
-    actions: VIEW_ONLY,
-    isScope: true,
-    module: 'administration',
-  },
-  { id: 'administration.email', actions: VIEW_UPDATE, module: 'administration' },
-  { id: 'administration.roles', actions: CRUD, module: 'administration' },
-  { id: 'administration.logs', actions: VIEW_UPDATE, module: 'administration' },
-  { id: 'administration.webhooks', actions: CRUD, module: 'administration' },
-
-  // Standalone
-  { id: 'settings', actions: VIEW_UPDATE, module: getModuleId('settings') },
-  { id: 'docs.api', actions: VIEW_ONLY, module: getModuleId('docs.api') },
-  { id: 'docs.frontend', actions: VIEW_ONLY, module: getModuleId('docs.frontend') },
-  { id: 'notifications', actions: VIEW_UPDATE_DELETE, module: getModuleId('notifications') },
-];
-
+export const ALWAYS_GRANTED_MODULES = ['settings', 'docs', 'notifications'];
+export const ROLE_EDITOR_EXCLUDED_MODULES = ['notifications', 'administration', 'settings', 'docs'];
 export const buildPermission = (resource: PermissionResource, action: PermissionAction) =>
   `${resource}.${action}` as Permission;
 
@@ -153,7 +57,7 @@ export const toTitleCase = (value: string) =>
     .join(' ');
 
 export const hasPermission = (permissions: Permission[] | undefined, permission: Permission) =>
-  permissions?.includes(permission) ?? false;
+  isAction(permission) && (permissions?.includes(permission) ?? false);
 
 export const hasAnyPermission = (permissions: Permission[] | undefined, required: Permission[]) =>
   required.some((permission) => hasPermission(permissions, permission));
@@ -232,9 +136,12 @@ const VIEW_PERMISSION_OPTIONS: Record<View, Permission[]> = Object.fromEntries(
 ) as Record<View, Permission[]>;
 
 export const hasViewAccess = (permissions: Permission[] | undefined, view: View) =>
-  view === 'projects/detail'
-    ? canViewProjectDetails(permissions)
-    : hasAnyPermission(permissions, VIEW_PERMISSION_OPTIONS[view] ?? []);
+  view === 'projects/resales'
+    ? hasPermission(permissions, 'projects.economics.view') &&
+      hasPermission(permissions, 'projects.resales.view')
+    : view === 'projects/detail'
+      ? canViewProjectDetails(permissions)
+      : hasAnyPermission(permissions, VIEW_PERMISSION_OPTIONS[view] ?? []);
 
 export const getDefaultViewForPermissions = (
   permissions: Permission[] | undefined,

@@ -108,7 +108,13 @@ export const PROJECT_RULE_FIELD_DEFINITIONS: readonly ProjectRuleFieldDefinition
   },
   { id: 'start_date', kind: 'date', operators: PROJECT_RULE_DATE_OPERATORS, group: 'project' },
   { id: 'end_date', kind: 'date', operators: PROJECT_RULE_DATE_OPERATORS, group: 'project' },
-  { id: 'revenue', kind: 'number', operators: PROJECT_RULE_NUMBER_OPERATORS, group: 'project' },
+  {
+    id: 'revenue',
+    requiresPermission: 'projects.economics.view',
+    kind: 'number',
+    operators: PROJECT_RULE_NUMBER_OPERATORS,
+    group: 'project',
+  },
   {
     id: 'billing_type',
     kind: 'enum',
@@ -287,6 +293,7 @@ export const canViewProjectRule = (
   permissions: readonly string[],
 ): boolean => {
   const permissionSet = new Set(permissions);
+  if (!permissionSet.has('projects.economics.view')) permissionSet.delete('reports.cost.view');
   const conditions =
     rule.conditions && rule.conditions.length > 0
       ? rule.conditions
@@ -365,6 +372,11 @@ export const validateProjectRuleCondition = ({
   if (definition.periodOnly && evaluationMode !== 'periodic') {
     return { ok: false, message: `${field} requires periodic evaluation` };
   }
+  if (
+    definition.requiresPermission === 'reports.cost.view' &&
+    !permissions?.includes('projects.economics.view')
+  )
+    return { ok: false, message: 'Cost fields require projects.economics.view' };
   if (definition.requiresPermission && !permissions?.includes(definition.requiresPermission)) {
     return { ok: false, message: `${field} requires ${definition.requiresPermission}` };
   }
@@ -394,7 +406,9 @@ export const validateProjectRuleCondition = ({
     }
     if (
       valueDefinition.requiresPermission &&
-      !permissions?.includes(valueDefinition.requiresPermission)
+      (!permissions?.includes(valueDefinition.requiresPermission) ||
+        (valueDefinition.requiresPermission === 'reports.cost.view' &&
+          !permissions?.includes('projects.economics.view')))
     ) {
       return {
         ok: false,

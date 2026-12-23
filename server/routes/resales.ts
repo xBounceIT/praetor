@@ -284,6 +284,7 @@ const ensureValidOrderPair = async (
 
 export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.addHook('onRequest', authenticateToken);
+  fastify.addHook('onRequest', requirePermission('projects.economics.view'));
 
   fastify.get(
     '/categories',
@@ -307,7 +308,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/categories',
     {
-      onRequest: [requirePermission('projects.resales.create')],
+      onRequest: [requirePermission('projects.resales.create', 'projects.economics.edit')],
       schema: {
         tags: ['resales'],
         summary: 'Create resale category',
@@ -350,7 +351,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/categories/:id',
     {
-      onRequest: [requirePermission('projects.resales.update')],
+      onRequest: [requirePermission('projects.resales.update', 'projects.economics.edit')],
       schema: {
         tags: ['resales'],
         summary: 'Update resale category',
@@ -496,7 +497,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/',
     {
-      onRequest: [requirePermission('projects.resales.create')],
+      onRequest: [requirePermission('projects.resales.create', 'projects.economics.edit')],
       schema: {
         tags: ['resales'],
         summary: 'Create resale',
@@ -611,7 +612,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/:id',
     {
-      onRequest: [requirePermission('projects.resales.update')],
+      onRequest: [requirePermission('projects.resales.update', 'projects.economics.edit')],
       schema: {
         tags: ['resales'],
         summary: 'Update resale',
@@ -752,7 +753,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/:id/activities',
     {
-      onRequest: [requirePermission('projects.resales.create')],
+      onRequest: [requirePermission('projects.resales.create', 'projects.economics.edit')],
       schema: {
         tags: ['resales'],
         summary: 'Create resale activity',
@@ -819,7 +820,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/:id/activities/:activityId',
     {
-      onRequest: [requirePermission('projects.resales.update')],
+      onRequest: [requirePermission('projects.resales.update', 'projects.economics.edit')],
       schema: {
         tags: ['resales'],
         summary: 'Update resale activity',

@@ -175,7 +175,7 @@ beforeEach(async () => {
     fn.mockReset();
   }
   resetWithDbTransactionMock();
-  currentPermissions = ['projects.rules.view'];
+  currentPermissions = ['projects.economics.view', 'projects.rules.view'];
   findAuthUserByIdMock.mockResolvedValue(USER);
   userHasRoleMock.mockResolvedValue(true);
   getRolePermissionsMock.mockImplementation(async () => currentPermissions);
@@ -205,7 +205,7 @@ describe('project rule routes', () => {
   });
 
   test('403 when the user lacks project assignment and manage_all.view', async () => {
-    currentPermissions = ['projects.rules.view'];
+    currentPermissions = ['projects.economics.view', 'projects.rules.view'];
     isProjectAssignedToUserMock.mockResolvedValue(false);
 
     const res = await app.inject({
@@ -257,7 +257,7 @@ describe('project rule routes', () => {
   });
 
   test('GET rules retains cost-derived rules with reports.cost.view', async () => {
-    currentPermissions = ['projects.rules.view', 'reports.cost.view'];
+    currentPermissions = ['projects.economics.view', 'projects.rules.view', 'reports.cost.view'];
     listRulesMock.mockResolvedValue([SAMPLE_RULE]);
 
     const res = await app.inject({
@@ -271,7 +271,7 @@ describe('project rule routes', () => {
   });
 
   test('GET rules redacts webhook identifiers without administration.webhooks.view', async () => {
-    currentPermissions = ['projects.rules.view', 'reports.cost.view'];
+    currentPermissions = ['projects.economics.view', 'projects.rules.view', 'reports.cost.view'];
     listRulesMock.mockResolvedValue([
       {
         ...SAMPLE_RULE,
@@ -304,6 +304,7 @@ describe('project rule routes', () => {
 
   test('GET rules retains webhook identifiers for authorized callers', async () => {
     currentPermissions = [
+      'projects.economics.view',
       'projects.rules.view',
       'reports.cost.view',
       'administration.webhooks.view',
@@ -329,7 +330,7 @@ describe('project rule routes', () => {
   });
 
   test('GET rules marks a redacted legacy webhook-only config as webhook', async () => {
-    currentPermissions = ['projects.rules.view', 'reports.cost.view'];
+    currentPermissions = ['projects.economics.view', 'projects.rules.view', 'reports.cost.view'];
     listRulesMock.mockResolvedValue([
       {
         ...SAMPLE_RULE,
@@ -363,7 +364,11 @@ describe('project rule routes', () => {
   });
 
   test('GET recipients returns webhook options to authorized callers', async () => {
-    currentPermissions = ['projects.rules.view', 'administration.webhooks.view'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.rules.view',
+      'administration.webhooks.view',
+    ];
     listRecipientOptionsMock.mockResolvedValue({
       users: [{ id: 'u2', name: 'Alice', username: 'alice', avatarInitials: 'AL' }],
       roles: [{ id: 'manager', name: 'Manager' }],
@@ -395,7 +400,7 @@ describe('project rule routes', () => {
   });
 
   test('GET recipients hides webhook options without administration.webhooks.view', async () => {
-    currentPermissions = ['projects.rules.view'];
+    currentPermissions = ['projects.economics.view', 'projects.rules.view'];
     listRecipientOptionsMock.mockResolvedValue({
       users: [{ id: 'u2', name: 'Alice', username: 'alice', avatarInitials: 'AL' }],
       roles: [{ id: 'manager', name: 'Manager' }],
@@ -414,7 +419,11 @@ describe('project rule routes', () => {
   });
 
   test('POST rejects cost-derived fields without reports.cost.view', async () => {
-    currentPermissions = ['projects.rules.create'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.create',
+    ];
 
     const res = await app.inject({
       method: 'POST',
@@ -435,7 +444,11 @@ describe('project rule routes', () => {
   });
 
   test('POST rejects cost-derived target fields without reports.cost.view', async () => {
-    currentPermissions = ['projects.rules.create'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.create',
+    ];
 
     const res = await app.inject({
       method: 'POST',
@@ -457,6 +470,8 @@ describe('project rule routes', () => {
 
   test('POST rejects field targets on unary conditions', async () => {
     currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
       'projects.rules.create',
       'reports.cost.view',
       'administration.webhooks.view',
@@ -486,7 +501,11 @@ describe('project rule routes', () => {
   });
 
   test('POST accepts an empty legacy value for a unary condition', async () => {
-    currentPermissions = ['projects.rules.create'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.create',
+    ];
     const createdRule = {
       ...SAMPLE_RULE,
       field: 'description',
@@ -524,7 +543,11 @@ describe('project rule routes', () => {
   });
 
   test('POST creates a rule and writes an audit log', async () => {
-    currentPermissions = ['projects.rules.create'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.create',
+    ];
     const createdRule = {
       ...SAMPLE_RULE,
       field: 'revenue',
@@ -581,7 +604,12 @@ describe('project rule routes', () => {
   });
 
   test('POST creates a rule with notification and webhook actions', async () => {
-    currentPermissions = ['projects.rules.create', 'administration.webhooks.view'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.create',
+      'administration.webhooks.view',
+    ];
     const createdRule = {
       ...SAMPLE_RULE,
       field: 'revenue',
@@ -634,7 +662,11 @@ describe('project rule routes', () => {
   });
 
   test('POST creates a monthly time-entry check scoped to one user and task', async () => {
-    currentPermissions = ['projects.rules.create'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.create',
+    ];
     const periodicRule = {
       ...SAMPLE_RULE,
       name: 'Monthly activity check',
@@ -683,7 +715,11 @@ describe('project rule routes', () => {
   });
 
   test('POST rejects an invalid custom monthly pattern', async () => {
-    currentPermissions = ['projects.rules.create'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.create',
+    ];
 
     const res = await app.inject({
       method: 'POST',
@@ -707,7 +743,11 @@ describe('project rule routes', () => {
   });
 
   test('POST accepts text conditions longer than the legacy varchar limit', async () => {
-    currentPermissions = ['projects.rules.create'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.create',
+    ];
     const longValue = 'x'.repeat(1_000);
     createRuleMock.mockResolvedValue({
       ...SAMPLE_RULE,
@@ -745,7 +785,11 @@ describe('project rule routes', () => {
   });
 
   test('POST rejects oversized schedule filters before repository work', async () => {
-    currentPermissions = ['projects.rules.create'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.create',
+    ];
     const actionConfig = { recipientUserIds: ['u2'], recipientRoleIds: [] };
     const condition = {
       field: 'description',
@@ -776,7 +820,11 @@ describe('project rule routes', () => {
   });
 
   test('POST rejects webhook actions without administration.webhooks.view', async () => {
-    currentPermissions = ['projects.rules.create'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.create',
+    ];
     createRuleMock.mockResolvedValue({
       ...SAMPLE_RULE,
       actionType: 'webhook',
@@ -809,7 +857,11 @@ describe('project rule routes', () => {
   });
 
   test('POST rejects technical linkage fields and unsupported operators', async () => {
-    currentPermissions = ['projects.rules.create'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.create',
+    ];
 
     const badField = await app.inject({
       method: 'POST',
@@ -844,7 +896,11 @@ describe('project rule routes', () => {
   });
 
   test('POST rejects an empty conditions array', async () => {
-    currentPermissions = ['projects.rules.create'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.create',
+    ];
 
     const res = await app.inject({
       method: 'POST',
@@ -863,7 +919,11 @@ describe('project rule routes', () => {
   });
 
   test('POST rejects invalid recipients', async () => {
-    currentPermissions = ['projects.rules.create'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.create',
+    ];
     findInvalidRecipientIdsMock.mockResolvedValue({
       userIds: ['u-missing'],
       roleIds: [],
@@ -889,7 +949,12 @@ describe('project rule routes', () => {
   });
 
   test('POST rejects missing or disabled webhooks', async () => {
-    currentPermissions = ['projects.rules.create', 'administration.webhooks.view'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.create',
+      'administration.webhooks.view',
+    ];
     findInvalidRecipientIdsMock.mockResolvedValue({
       userIds: [],
       roleIds: [],
@@ -917,7 +982,11 @@ describe('project rule routes', () => {
   });
 
   test('PUT enforces rule ownership under the project', async () => {
-    currentPermissions = ['projects.rules.update'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+    ];
     findRuleMock.mockResolvedValue(null);
 
     const res = await app.inject({
@@ -932,7 +1001,11 @@ describe('project rule routes', () => {
   });
 
   test('PUT conceals cost-derived rules without reports.cost.view', async () => {
-    currentPermissions = ['projects.rules.update'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+    ];
     findRuleMock.mockResolvedValue(SAMPLE_RULE);
 
     const res = await app.inject({
@@ -947,7 +1020,11 @@ describe('project rule routes', () => {
   });
 
   test('PUT rejects an empty update payload', async () => {
-    currentPermissions = ['projects.rules.update'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+    ];
 
     const res = await app.inject({
       method: 'PUT',
@@ -963,7 +1040,12 @@ describe('project rule routes', () => {
   });
 
   test('PUT rejects newly added webhook actions without administration.webhooks.view', async () => {
-    currentPermissions = ['projects.rules.update', 'reports.cost.view'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+      'reports.cost.view',
+    ];
     findRuleMock.mockResolvedValue(SAMPLE_RULE);
 
     const res = await app.inject({
@@ -984,7 +1066,12 @@ describe('project rule routes', () => {
   });
 
   test('PUT preserves hidden webhook actions when updating visible recipients', async () => {
-    currentPermissions = ['projects.rules.update', 'reports.cost.view'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+      'reports.cost.view',
+    ];
     const existingRule = {
       ...SAMPLE_RULE,
       actionConfig: {
@@ -1030,7 +1117,12 @@ describe('project rule routes', () => {
   });
 
   test('PUT preserves a hidden webhook-only action when visible actions are empty', async () => {
-    currentPermissions = ['projects.rules.update', 'reports.cost.view'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+      'reports.cost.view',
+    ];
     const existingRule = {
       ...SAMPLE_RULE,
       actionType: 'webhook' as const,
@@ -1083,7 +1175,12 @@ describe('project rule routes', () => {
   });
 
   test('PUT marks a rule as webhook-only when no visible actions remain', async () => {
-    currentPermissions = ['projects.rules.update', 'reports.cost.view'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+      'reports.cost.view',
+    ];
     const existingRule = {
       ...SAMPLE_RULE,
       actionConfig: {
@@ -1132,7 +1229,12 @@ describe('project rule routes', () => {
   });
 
   test('PUT preserves evaluation state when a custom monthly pattern is unchanged', async () => {
-    currentPermissions = ['projects.rules.update', 'reports.cost.view'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+      'reports.cost.view',
+    ];
     const existingRule = {
       ...SAMPLE_RULE,
       evaluationMode: 'periodic' as const,
@@ -1187,7 +1289,11 @@ describe('project rule routes', () => {
   });
 
   test('PUT accepts an unchanged unary condition from the full form payload', async () => {
-    currentPermissions = ['projects.rules.update'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+    ];
     const existingRule = {
       ...SAMPLE_RULE,
       field: 'description',
@@ -1235,7 +1341,11 @@ describe('project rule routes', () => {
   });
 
   test('PUT resets condition state when condition fields change', async () => {
-    currentPermissions = ['projects.rules.update'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+    ];
     const existingRule = {
       ...SAMPLE_RULE,
       field: 'revenue',
@@ -1272,7 +1382,12 @@ describe('project rule routes', () => {
   });
 
   test('PUT resets condition state when a disabled rule is re-enabled', async () => {
-    currentPermissions = ['projects.rules.update', 'reports.cost.view'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+      'reports.cost.view',
+    ];
     findRuleMock.mockResolvedValue({ ...SAMPLE_RULE, isEnabled: false, conditionMet: true });
     updateRuleMock.mockResolvedValue({ ...SAMPLE_RULE, isEnabled: true, conditionMet: false });
 
@@ -1296,7 +1411,11 @@ describe('project rule routes', () => {
   });
 
   test('PUT rejects re-enabling webhook rules without administration.webhooks.view', async () => {
-    currentPermissions = ['projects.rules.update'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+    ];
     const existingRule = {
       ...SAMPLE_RULE,
       field: 'revenue',
@@ -1327,7 +1446,11 @@ describe('project rule routes', () => {
   });
 
   test('PUT rejects edits to enabled rules that reference an inactive hidden webhook', async () => {
-    currentPermissions = ['projects.rules.update'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+    ];
     const existingRule = {
       ...SAMPLE_RULE,
       field: 'revenue',
@@ -1369,7 +1492,11 @@ describe('project rule routes', () => {
   });
 
   test('PUT can disable a rule that references an existing inactive webhook', async () => {
-    currentPermissions = ['projects.rules.update'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+    ];
     const existingRule = {
       ...SAMPLE_RULE,
       field: 'revenue',
@@ -1421,7 +1548,12 @@ describe('project rule routes', () => {
   });
 
   test('PUT can disable a rule whose role no longer has eligible project assignees', async () => {
-    currentPermissions = ['projects.rules.update', 'reports.cost.view'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+      'reports.cost.view',
+    ];
     findRuleMock.mockResolvedValue(SAMPLE_RULE);
     updateRuleMock.mockResolvedValue({ ...SAMPLE_RULE, isEnabled: false });
     findInvalidRecipientIdsMock.mockImplementation(async (...args: unknown[]) => {
@@ -1457,7 +1589,11 @@ describe('project rule routes', () => {
   });
 
   test('PUT can disable a periodic rule whose schedule filters were deleted', async () => {
-    currentPermissions = ['projects.rules.update'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+    ];
     const existingRule = {
       ...SAMPLE_RULE,
       field: 'period_hours',
@@ -1508,7 +1644,11 @@ describe('project rule routes', () => {
   });
 
   test('PUT rejects re-enabling a periodic rule whose schedule filters were deleted', async () => {
-    currentPermissions = ['projects.rules.update'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+    ];
     const existingRule = {
       ...SAMPLE_RULE,
       field: 'period_hours',
@@ -1549,7 +1689,12 @@ describe('project rule routes', () => {
   });
 
   test('PUT rejects re-enabling a rule whose role has no eligible project assignees', async () => {
-    currentPermissions = ['projects.rules.update', 'reports.cost.view'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+      'reports.cost.view',
+    ];
     const existingRule = { ...SAMPLE_RULE, isEnabled: false };
     findRuleMock.mockResolvedValue(existingRule);
     findInvalidRecipientIdsMock.mockResolvedValue({
@@ -1576,7 +1721,12 @@ describe('project rule routes', () => {
   });
 
   test('PUT rejects newly added inactive webhooks on disabled rules', async () => {
-    currentPermissions = ['projects.rules.update', 'administration.webhooks.view'];
+    currentPermissions = [
+      'projects.economics.view',
+      'projects.economics.edit',
+      'projects.rules.update',
+      'administration.webhooks.view',
+    ];
     const existingRule = {
       ...SAMPLE_RULE,
       field: 'revenue',
@@ -1626,7 +1776,7 @@ describe('project rule routes', () => {
   });
 
   test('DELETE checks ownership and writes an audit log', async () => {
-    currentPermissions = ['projects.rules.delete', 'reports.cost.view'];
+    currentPermissions = ['projects.economics.view', 'projects.rules.delete', 'reports.cost.view'];
     findRuleMock.mockResolvedValue(SAMPLE_RULE);
     deleteRuleMock.mockResolvedValue(true);
 
@@ -1644,7 +1794,7 @@ describe('project rule routes', () => {
   });
 
   test('DELETE conceals cost-derived rules without reports.cost.view', async () => {
-    currentPermissions = ['projects.rules.delete'];
+    currentPermissions = ['projects.economics.view', 'projects.rules.delete'];
     findRuleMock.mockResolvedValue(SAMPLE_RULE);
 
     const res = await app.inject({

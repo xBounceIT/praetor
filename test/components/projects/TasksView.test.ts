@@ -21,7 +21,7 @@ describe('TasksView', () => {
       const source = await readTasksViewSource();
 
       expect(source).toMatch(
-        /const canManageAssignments = hasScopedActionPermission\(\s*permissions,\s*'projects\.assignments',\s*'update',\s*\);/,
+        /const canManageAssignments =\s*permissions\.includes\('projects\.assignments\.tasks'\) &&\s*hasScopedActionPermission\(\s*permissions,\s*'projects\.assignments',\s*'update',?\s*\);/,
       );
       expect(source).toMatch(
         /const openAssignments = useCallback\(\s*\(taskId: string\) => \{\s*if \(!canManageAssignments\) return;/,

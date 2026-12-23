@@ -83,7 +83,12 @@ const HAPPY_USER = {
   sessionVersion: 1,
 };
 
-const ADMIN_PERMS = ['administration.general.update'];
+const ADMIN_PERMS = [
+  'administration.general.brand',
+  'administration.general.codes',
+  'administration.general.validate',
+  'administration.general.update',
+];
 
 let testApp: FastifyInstance;
 

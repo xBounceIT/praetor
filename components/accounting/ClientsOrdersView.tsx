@@ -9,6 +9,7 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAction } from '@/contexts/actionContext';
 import type {
   Client,
   ClientOffer,
@@ -632,6 +633,10 @@ const useClientsOrdersController = ({
   const paymentTermsOptions = useMemo(() => getPaymentTermsOptions(t), [t]);
 
   // Table columns definition with TableFilter support
+  const mayAccept = useAction('accounting.clients_orders.accept');
+  const mayDeny = useAction('accounting.clients_orders.deny');
+  const mayHistory = useAction('accounting.clients_orders.history');
+  const mayRestore = useAction('accounting.clients_orders.restore');
   const columns = useMemo(
     () => [
       {
@@ -885,42 +890,46 @@ const useClientsOrdersController = ({
             </Tooltip>
             {row.status === 'draft' && (
               <>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="inline-flex">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleStatusUpdate(row.id, { status: 'confirmed' });
-                        }}
-                        aria-label={t('accounting:clientsOrders.markAsConfirmed')}
-                        className="p-2 text-emerald-700 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
-                      >
-                        <i className="fa-solid fa-check"></i>
-                      </button>
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent>{t('accounting:clientsOrders.markAsConfirmed')}</TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="inline-flex">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleStatusUpdate(row.id, { status: 'denied' });
-                        }}
-                        aria-label={t('accounting:clientsOrders.markAsDenied')}
-                        className="p-2 text-red-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                      >
-                        <i className="fa-solid fa-xmark"></i>
-                      </button>
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent>{t('accounting:clientsOrders.markAsDenied')}</TooltipContent>
-                </Tooltip>
+                {mayAccept && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="inline-flex">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleStatusUpdate(row.id, { status: 'confirmed' });
+                          }}
+                          aria-label={t('accounting:clientsOrders.markAsConfirmed')}
+                          className="p-2 text-emerald-700 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                        >
+                          <i className="fa-solid fa-check"></i>
+                        </button>
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>{t('accounting:clientsOrders.markAsConfirmed')}</TooltipContent>
+                  </Tooltip>
+                )}
+                {mayDeny && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="inline-flex">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleStatusUpdate(row.id, { status: 'denied' });
+                          }}
+                          aria-label={t('accounting:clientsOrders.markAsDenied')}
+                          className="p-2 text-red-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                        >
+                          <i className="fa-solid fa-xmark"></i>
+                        </button>
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>{t('accounting:clientsOrders.markAsDenied')}</TooltipContent>
+                  </Tooltip>
+                )}
                 <TableActionTooltip label={t('accounting:clientsOrders.deleteOrder')}>
                   {() => (
                     <button
@@ -943,6 +952,8 @@ const useClientsOrdersController = ({
       },
     ],
     [
+      mayAccept,
+      mayDeny,
       currency,
       handleStatusUpdate,
       onViewOffer,
@@ -968,6 +979,8 @@ const useClientsOrdersController = ({
     canViewSupplierOrders,
     closeEditModal,
     columns,
+    mayHistory,
+    mayRestore,
     currency,
     editingOrder,
     errors,
@@ -1088,7 +1101,7 @@ const ClientsOrderModal: React.FC<{ controller: ClientsOrdersController }> = ({ 
           </div>
         </ModalHeader>
         <ModalBody className="flex-1 space-y-5">
-          {controller.editingOrder?.id ? (
+          {controller.mayHistory && controller.editingOrder?.id ? (
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(28rem,40rem)]">
               <div className="min-w-0 space-y-5">
                 <OrderDetailsSection controller={controller} />
@@ -1100,7 +1113,7 @@ const ClientsOrderModal: React.FC<{ controller: ClientsOrdersController }> = ({ 
                 onPreview={controller.handleVersionPreview}
                 onClearPreview={controller.handleClearPreview}
                 onRestored={controller.handleVersionRestored}
-                disabled={controller.isVersionRestoreLocked}
+                disabled={!controller.mayRestore || controller.isVersionRestoreLocked}
               />
             </div>
           ) : (

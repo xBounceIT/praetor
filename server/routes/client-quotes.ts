@@ -1,5 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
+import {
+  guardDocumentFields,
+  requireAction,
+  requireDocumentStatus,
+} from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as clientOffersRepo from '../repositories/clientOffersRepo.ts';
 import * as clientQuotesRepo from '../repositories/clientQuotesRepo.ts';
@@ -1567,6 +1572,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/',
     {
+      preHandler: guardDocumentFields('sales.client_quotes'),
       onRequest: [requirePermission('sales.client_quotes.create')],
       schema: {
         tags: ['client-quotes'],
@@ -1776,6 +1782,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/:id',
     {
+      preHandler: guardDocumentFields('sales.client_quotes'),
       onRequest: [requirePermission('sales.client_quotes.update')],
       schema: {
         tags: ['client-quotes'],
@@ -2899,6 +2906,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/:id/promote',
     {
+      preHandler: requireAction('sales.client_quotes.promote'),
       onRequest: [requirePermission('sales.client_quotes.update', 'sales.client_offers.create')],
       schema: {
         tags: ['client-quotes'],
@@ -3160,6 +3168,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/:id/promotion/rollback',
     {
+      preHandler: requireAction('sales.client_quotes.rollback'),
       onRequest: [requirePermission('sales.client_quotes.update', 'sales.client_offers.delete')],
       schema: {
         tags: ['client-quotes'],
@@ -3250,6 +3259,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.get(
     '/:id/versions',
     {
+      preHandler: requireAction('sales.client_quotes.history'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         requirePermission('sales.client_quotes.view'),
@@ -3290,6 +3300,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.get(
     '/:id/versions/:versionId',
     {
+      preHandler: requireAction('sales.client_quotes.history'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         requirePermission('sales.client_quotes.view'),
@@ -3330,6 +3341,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/:id/versions/:versionId/restore',
     {
+      preHandler: requireAction('sales.client_quotes.restore'),
       onRequest: [requirePermission('sales.client_quotes.update')],
       schema: {
         tags: ['client-quotes'],
@@ -3566,6 +3578,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           // current draft sale's row references, but if the snapshot/update later fails the
           // rollback must take the deletes with it (otherwise users lose draft orders for
           // an unchanged quote).
+          if (restoredStatus !== 'draft')
+            requireDocumentStatus(request, 'sales.client_quotes', restoredStatus);
           // Snapshot current with reason='restore' so the just-replaced data stays recoverable.
           await Promise.all([
             clientQuotesRepo.deleteDraftSalesForQuote(idResult.value, tx),

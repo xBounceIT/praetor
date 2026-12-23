@@ -44,6 +44,7 @@ import {
 } from '@/utils/billing';
 import { useCurrentUserId } from '../../contexts/useCurrentUserId';
 import type { Translate } from '../../i18n';
+import { canEditEconomics, canReadEconomics, canReadCosts } from '../../server/utils/actionCatalog';
 import { entriesApi, projectsApi, tasksApi } from '../../services/api';
 import type {
   BillingFrequency,
@@ -352,14 +353,12 @@ const useProjectDetailController = ({
   const canCreateTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'create');
   const canUpdateTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'update');
   const canDeleteTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'delete');
-  const canManageAssignments = hasScopedActionPermission(
-    permissions,
-    'projects.assignments',
-    'update',
-  );
+  const canManageAssignments =
+    permissions.includes('projects.assignments.projects') &&
+    hasScopedActionPermission(permissions, 'projects.assignments', 'update');
   const canViewAssignments =
     canManageAssignments || hasScopedActionPermission(permissions, 'projects.assignments', 'view');
-  const canViewCost = permissions.includes('reports.cost.view');
+  const canViewCost = canReadCosts(permissions);
   // Probed up front so we can short-circuit the entries fetch without round-tripping
   // through a guaranteed 403 ten times per detail-view navigation. Mirrors the route's
   // `requireScopedPermission('timesheets.tracker', 'view')` gate.
@@ -540,7 +539,7 @@ const useProjectDetailController = ({
   // can't drift apart.
   const widgetPermitted = useCallback(
     (id: string): boolean => {
-      if (id === 'totalCost' || id === 'budgetUsed') return canViewCost;
+      if (id === 'costVsRevenue' || id === 'totalCost' || id === 'budgetUsed') return canViewCost;
       if (id === 'teamSize') return canManageAssignments;
       return true;
     },
@@ -1024,20 +1023,22 @@ const useProjectDetailController = ({
       clientId: isInternalProject ? undefined : clientId,
       description,
       isDisabled: tempIsDisabled,
-      orderId: isInternalProject ? null : orderId,
-      offerId: isInternalProject ? null : offerId || null,
+      ...(permissions.includes('projects.manage.link') && {
+        orderId: isInternalProject ? null : orderId,
+        offerId: isInternalProject ? null : offerId || null,
+      }),
       startDate: startDate || null,
       endDate: endDate || null,
       // Guaranteed non-empty by the `!tipo` guard above. Sending it confirms the field
       // server-side (tipo_confirmed = true), clearing the forced-confirmation state.
       tipo: tipo as ProjectTipo,
-      status,
+      ...(permissions.includes('projects.manage.transition') && { status }),
     };
     // Only touch `revenue` when the source is manual: activity-derived values are
     // recomputed on read. Sending `null` here would
     // wipe a previously stored manual revenue any time the user saves an unrelated
     // field while activities momentarily satisfy the precedence.
-    if (revenueSource === 'manual') {
+    if (canEditEconomics(permissions) && revenueSource === 'manual') {
       updates.revenue = persistedRevenue ?? null;
     }
     if (derivedBillingType !== 'mixed') {
@@ -1451,7 +1452,9 @@ const ProjectDetailFieldsGrid: React.FC<{ controller: ProjectDetailController }>
     <ProjectDetailEndDateField controller={controller} />
     <ProjectDetailDateRangeError controller={controller} />
     {!controller.isInternalProject && <ProjectDetailOfferField controller={controller} />}
-    <ProjectDetailRevenueField controller={controller} />
+    {canReadEconomics(controller.permissions) && (
+      <ProjectDetailRevenueField controller={controller} />
+    )}
     <ProjectDetailStatusField controller={controller} />
     <ProjectDetailBillingTypeField controller={controller} />
     <ProjectDetailBillingFrequencyField controller={controller} />
@@ -1483,7 +1486,11 @@ const ProjectDetailOrderField: React.FC<{ controller: ProjectDetailController }>
         )}
         searchable
         buttonClassName="h-9"
-        disabled={!canUpdateProjects || !clientId}
+        disabled={
+          !canUpdateProjects ||
+          !clientId ||
+          !controller.permissions.includes('projects.manage.link')
+        }
       />
       <FieldError className="text-xs">{errors.orderId}</FieldError>
     </div>
@@ -1695,7 +1702,11 @@ const ProjectDetailOfferField: React.FC<{ controller: ProjectDetailController }>
         )}
         searchable
         buttonClassName="h-9"
-        disabled={!canUpdateProjects || !clientId}
+        disabled={
+          !canUpdateProjects ||
+          !clientId ||
+          !controller.permissions.includes('projects.manage.link')
+        }
       />
       <FieldError className="text-xs">{errors.offerId}</FieldError>
     </div>
@@ -1727,7 +1738,7 @@ const ProjectDetailRevenueField: React.FC<{ controller: ProjectDetailController 
         disabled={!canUpdateProjects}
         value={revenueSource === 'manual' ? revenue : displayedRevenue}
         formatDecimals={2}
-        readOnly={revenueSource !== 'manual'}
+        readOnly={!canEditEconomics(controller.permissions) || revenueSource !== 'manual'}
         onValueChange={setRevenue}
       />
       {revenueHintBySource[revenueSource] && (
@@ -1794,7 +1805,9 @@ const ProjectDetailStatusField: React.FC<{ controller: ProjectDetailController }
       placeholder={t('projects:projects.selectStatus')}
       searchable={false}
       buttonClassName="h-9"
-      disabled={!canUpdateProjects}
+      disabled={
+        !canUpdateProjects || !controller.permissions.includes('projects.manage.transition')
+      }
     />
   );
 };
@@ -1924,13 +1937,17 @@ const ProjectDetailTasksSection: React.FC<{ controller: ProjectDetailController 
         <h2 className="text-base font-semibold leading-none">
           {t('projects:projects.projectTasks')}
         </h2>
-        <p className="text-sm text-muted-foreground">{t('projects:detail.tasksDescription')}</p>
+        {canReadEconomics(controller.permissions) && (
+          <p className="text-sm text-muted-foreground">{t('projects:detail.tasksDescription')}</p>
+        )}
       </div>
       <ProjectTasksTable
         projectId={project.id}
         tasks={projectTasks}
         currency={currency}
         capabilities={{
+          readRevenue: canReadEconomics(controller.permissions),
+          editRevenue: canEditEconomics(controller.permissions),
           create: canCreateTasks,
           update: canUpdateTasks,
           delete: canDeleteTasks,
@@ -2114,7 +2131,7 @@ const ProjectAnalyticsGrid: React.FC<{ controller: ProjectDetailController }> = 
       <ProjectTimelineDashboardItem controller={controller} />
       <ProjectHoursByUserDashboardItem controller={controller} />
       <ProjectHoursByTaskDashboardItem controller={controller} />
-      <ProjectCostVsRevenueDashboardItem controller={controller} />
+      {controller.canViewCost && <ProjectCostVsRevenueDashboardItem controller={controller} />}
       <ProjectMonthlyActivityDashboardItem controller={controller} />
     </DashboardGrid>
   );
@@ -2845,7 +2862,10 @@ const ProjectDetailModals: React.FC<{ controller: ProjectDetailController }> = (
         saveAssignedUserIds={(ids) => tasksApi.updateUsers(managingTaskId as string, ids)}
         entityLabel={t('common:labels.task')}
         entityName={managingTask?.name || ''}
-        disabled={!canManageAssignments}
+        disabled={
+          !controller.permissions.includes('projects.assignments.update') ||
+          !controller.permissions.includes('projects.assignments.tasks')
+        }
       />
     </>
   );

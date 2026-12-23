@@ -23,6 +23,7 @@ FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f1456
 WORKDIR /app
 COPY --exclude=docs-site --exclude=server --exclude=docker-compose.yml . .
 COPY server/package.json ./server/package.json
+COPY server/utils/actionCatalog.ts ./server/utils/actionCatalog.ts
 
 ARG RELEASE_TAG
 ENV VITE_API_URL=/api

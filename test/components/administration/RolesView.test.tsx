@@ -1,119 +1,71 @@
 import { describe, expect, mock, test } from 'bun:test';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import RolesView from '../../../components/administration/RolesView';
-import { rolesViewReducer } from '../../../components/administration/rolesViewState';
-import type { Role } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { render } from '../../helpers/render';
-
 installI18nMock();
 
-const roles: Role[] = [
-  {
-    id: 'manager',
-    name: 'Manager',
-    permissions: [],
-    isAdmin: false,
-    isSystem: false,
-  },
-];
-
-const renderRolesView = () =>
+function mount(
+  permissions: string[] = ['administration.roles.update', 'administration.roles.grant'],
+  isAdmin = false,
+) {
+  const save = mock(async () => {});
   render(
     <RolesView
-      roles={roles}
-      permissions={['administration.roles.create', 'administration.roles.update']}
+      roles={[
+        {
+          id: 'user',
+          name: 'User',
+          isSystem: true,
+          isAdmin,
+          permissions: ['projects.manage.view', 'timesheets.ril.view'],
+        },
+      ]}
+      permissions={permissions}
       onCreateRole={mock(async () => {})}
       onRenameRole={mock(async () => {})}
-      onUpdateRolePermissions={mock(async () => {})}
       onDeleteRole={mock(async () => {})}
+      onUpdateRolePermissions={save}
     />,
   );
+  return save;
+}
+const toggle = (id: string) =>
+  screen.getByRole('switch', { name: 'administration:roles.actions.' + id.replaceAll('.', '_') });
 
-const openCreateAndSwitchToModule = (module: 'crm' | 'hr') => {
-  fireEvent.click(screen.getByRole('button', { name: 'common:buttons.create' }));
-  const tab = screen.getByRole('tab', { name: new RegExp(`layout:modules\\.${module}`) });
-  fireEvent.mouseDown(tab);
-};
-
-const findClientsAllRow = () => {
-  const label = screen.getByText('administration:permissions.crm.clients_all');
-  const row = label.closest('tr');
-  if (!row) throw new Error('clients_all row not found');
-  return row as HTMLElement;
-};
-
-const findHrInternalRow = () => {
-  const label = screen.getByText('administration:permissions.hr.internal');
-  const row = label.closest('tr');
-  if (!row) throw new Error('hr.internal row not found');
-  return row as HTMLElement;
-};
-
-describe('rolesViewReducer', () => {
-  test('preserves state for unrecognized reducer actions', () => {
-    const state = {
-      isCreateOpen: false,
-      isRenameOpen: false,
-      isPermissionsOpen: false,
-      isDeleteConfirmOpen: false,
-      isDeleting: false,
-      activeRole: null,
-      roleName: '',
-      selectedPermissions: [],
-      formErrors: {},
-      activeModuleTab: '',
-    } satisfies Parameters<typeof rolesViewReducer>[0];
-    const unrecognizedAction = { type: 'unrecognized' } as unknown as Parameters<
-      typeof rolesViewReducer
-    >[1];
-
-    expect(rolesViewReducer(state, unrecognizedAction)).toBe(state);
+describe('Role action editor', () => {
+  test('renders the role selector and independent action switches instead of bulk grants', () => {
+    mount();
+    expect(screen.getByRole('combobox', { name: 'administration:roles.select' })).toBeDefined();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(toggle('projects.manage.view').getAttribute('aria-checked')).toBe('true');
+    expect(toggle('projects.economics.view').getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(toggle('projects.economics.edit'));
+    expect(toggle('projects.economics.view').getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'common:buttons.cancel' }));
+    expect(toggle('projects.economics.edit').getAttribute('aria-checked')).toBe('false');
   });
-});
-
-describe('<RolesView />', () => {
-  test('renders create/update/delete checkboxes for all-scope permission rows', () => {
-    renderRolesView();
-    openCreateAndSwitchToModule('crm');
-
-    const row = findClientsAllRow();
-    expect(within(row).getAllByRole('checkbox')).toHaveLength(4);
+  test('searches across categories and saves only the selected change', async () => {
+    const save = mount();
+    fireEvent.change(screen.getByRole('searchbox'), {
+      target: { value: 'reports.time_report.export' },
+    });
+    fireEvent.click(toggle('reports.time_report.export'));
+    fireEvent.click(screen.getByRole('button', { name: 'common:buttons.save' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith('user', [
+        'projects.manage.view',
+        'timesheets.ril.view',
+        'reports.time_report.export',
+      ]),
+    );
   });
-
-  test('select-all switch stays off when only some actions are checked', () => {
-    renderRolesView();
-    openCreateAndSwitchToModule('crm');
-
-    const row = findClientsAllRow();
-    const [firstCheckbox] = within(row).getAllByRole('checkbox');
-    fireEvent.click(firstCheckbox);
-    expect(firstCheckbox.getAttribute('data-state')).toBe('checked');
-
-    const selectAllSwitch = within(row).getByRole('switch');
-    expect(selectAllSwitch.getAttribute('data-state')).toBe('unchecked');
+  test('view-only operators cannot edit grants', () => {
+    mount(['administration.roles.view']);
+    expect(toggle('projects.economics.view').hasAttribute('disabled')).toBe(true);
   });
-
-  test('flipping the select-all switch on checks every action in the row', () => {
-    renderRolesView();
-    openCreateAndSwitchToModule('crm');
-
-    const row = findClientsAllRow();
-    const selectAllSwitch = within(row).getByRole('switch');
-    fireEvent.click(selectAllSwitch);
-
-    expect(selectAllSwitch.getAttribute('data-state')).toBe('checked');
-    for (const checkbox of within(row).getAllByRole('checkbox')) {
-      expect(checkbox.getAttribute('data-state')).toBe('checked');
-    }
-  });
-
-  test('renders N/A cells for unavailable hr.internal create/delete actions', () => {
-    renderRolesView();
-    openCreateAndSwitchToModule('hr');
-
-    const row = findHrInternalRow();
-    expect(within(row).getAllByText('common:table.empty')).toHaveLength(2);
-    expect(within(row).getAllByRole('checkbox')).toHaveLength(2);
+  test('admin grants stay locked even for role editors', () => {
+    mount(undefined, true);
+    expect(toggle('projects.manage.view').hasAttribute('disabled')).toBe(true);
   });
 });

@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as revisionCodeTemplateRepo from '../repositories/revisionCodeTemplateRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
@@ -44,6 +45,7 @@ export default async function (fastify: FastifyInstance) {
   fastify.put(
     '/',
     {
+      preHandler: requireAction('administration.general.codes'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         authenticateToken,

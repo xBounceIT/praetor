@@ -19,7 +19,7 @@ Customer and supplier records can contain multiple contacts, each with a require
 
 Each customer has one **Classification**. Existing customers, new records and Excel imports start with **Lead**. Choose a different value on the customer form or per row when adding multiple customers. Filter the **Classification** column to see a group of customers. The CSV contains classification names and follows the current filters and visible columns.
 
-With permission to view and update customers, open **Configuration → Classification** next to the add button. Search for a value or click **Add**, enter the name in the new row and click **Save**. Renaming a value updates its label for every linked customer. The default stays protected after a rename. Before confirming deletion of another value, reassign all customers using it, including disabled customers.
+Assigning a classification on creation, import or update requires `crm.clients.classify`. Otherwise the default applies to new customers and existing assignments stay unchanged. With permission to view and update customers and at least one of the actions to add, rename or remove classifications, open **Configuration → Classification** next to the add button. Search for a value or click **Add**, enter the name in the new row and click **Save**. Renaming a value updates its label for every linked customer. The default stays protected after a rename. Before confirming deletion of another value, reassign all customers using it, including disabled customers.
 
 ### Creating multiple clients and suppliers
 
@@ -52,6 +52,8 @@ In the create or edit product form, the **Manage** button above the **Type**, **
 Update the listing when costs, margins, or sales conditions change so new documents start from reliable data.
 
 ## Jobs and tasks
+
+**Financial data** shows revenue and margins on accessible jobs and tasks. It is off for User. Changing amounts additionally requires financial editing and write permission on the record. Costs and budget indicators also require cost reporting access.
 
 Jobs connect customers, tasks, and time entries. The module remains named **Projects**, but its operational pages are **Jobs** and **Resales**. Inside **Jobs**, use the **Jobs** and **Tasks** tabs to switch between the jobs archive and task management; the archive also shows each job's start and end dates. When your role allows creation, **Add Job** or **Add Task** appears to the right of the tabs.
 

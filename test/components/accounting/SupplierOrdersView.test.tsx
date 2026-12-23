@@ -2,7 +2,12 @@ import { afterEach, describe, expect, mock, test } from 'bun:test';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { Product, Supplier, SupplierSaleOrder } from '../../../types';
-import { render } from '../../helpers/render';
+import { renderWithActions } from '../../helpers/render';
+const render = renderWithActions(
+  'accounting.supplier_orders.history',
+  'accounting.supplier_orders.restore',
+  'accounting.supplier_orders.transition',
+);
 
 // Stable `t`/`i18n` references: opening the edit modal mounts SupplierOrderVersionsPanel, whose
 // `reload` puts `t` in a useCallback dep array. A fresh `t` per render would make that effect

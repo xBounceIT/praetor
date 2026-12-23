@@ -29,6 +29,7 @@ import type { ClientConfigurationOption as Option } from '@/types';
 import { isTablePageSize, TABLE_PAGE_SIZES } from '@/utils/tablePageSize';
 
 type OptionTab = {
+  actions: { add: boolean; rename: boolean; remove: boolean };
   id: string;
   label: string;
   search: string;
@@ -170,14 +171,16 @@ export function ClientConfigurationDialog({
                     <Search aria-hidden="true" />
                   </InputGroupAddon>
                 </InputGroup>
-                <Button
-                  type="button"
-                  disabled={busy || !!draft}
-                  onClick={() => edit({ id: '', name: '', isDefault: false })}
-                >
-                  <Plus />
-                  {t('common:buttons.add')}
-                </Button>
+                {tab.actions.add && (
+                  <Button
+                    type="button"
+                    disabled={busy || !!draft}
+                    onClick={() => edit({ id: '', name: '', isDefault: false })}
+                  >
+                    <Plus />
+                    {t('common:buttons.add')}
+                  </Button>
+                )}
               </div>
               <ModalBody className="min-h-0 flex-1 py-1">
                 {!visible.length && (
@@ -232,25 +235,29 @@ export function ClientConfigurationDialog({
                               </Badge>
                             )}
                           </div>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={busy || !!draft}
-                            onClick={() => edit(item)}
-                          >
-                            <Pencil />
-                            {t('common:buttons.edit')}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            disabled={busy || !!draft || item.isDefault}
-                            onClick={() => setDeleting(item)}
-                          >
-                            <Trash2 />
-                            {t('common:buttons.delete')}
-                          </Button>
+                          {tab.actions.rename && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy || !!draft}
+                              onClick={() => edit(item)}
+                            >
+                              <Pencil />
+                              {t('common:buttons.edit')}
+                            </Button>
+                          )}
+                          {tab.actions.remove && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              disabled={busy || !!draft || item.isDefault}
+                              onClick={() => setDeleting(item)}
+                            >
+                              <Trash2 />
+                              {t('common:buttons.delete')}
+                            </Button>
+                          )}
                         </>
                       )}
                     </li>

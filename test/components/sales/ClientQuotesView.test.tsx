@@ -7,7 +7,13 @@ import { addMonthsToDateOnly, getLocalDateString } from '../../../utils/date';
 import { installI18nMock } from '../../helpers/i18n';
 import { LineDeleteConfirmStub } from '../../helpers/lineItemDeleteConfirm';
 import { reactTest as test } from '../../helpers/reactTest';
-import { render } from '../../helpers/render';
+import { renderWithActions } from '../../helpers/render';
+const render = renderWithActions(
+  'sales.client_quotes.deny',
+  'sales.client_quotes.history',
+  'sales.client_quotes.restore',
+  'sales.client_quotes.transition',
+);
 import { openRowDeleteButton, rowDeleteButtons } from '../../helpers/rowDeleteButtons';
 import { toastMock } from '../../helpers/toastMock';
 import {

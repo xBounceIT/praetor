@@ -160,7 +160,12 @@ beforeEach(async () => {
   // valid user for every authenticated request.
   findAuthUserByIdMock.mockResolvedValue(HAPPY_USER);
   userHasRoleMock.mockResolvedValue(true);
-  getRolePermissionsMock.mockResolvedValue([]);
+  getRolePermissionsMock.mockResolvedValue([
+    'access.views.create',
+    'access.views.update',
+    'access.views.delete',
+    'access.views.share',
+  ]);
   logAuditMock.mockImplementation(async () => undefined);
   getViewKindMock.mockResolvedValue('table');
   reportNameExistsMock.mockResolvedValue(false);
@@ -334,7 +339,13 @@ describe('POST /api/views', () => {
 });
 
 test('accepts valid and rejects invalid report favorite configs', async () => {
-  getRolePermissionsMock.mockResolvedValue([REPORT_PERMISSION]);
+  getRolePermissionsMock.mockResolvedValue([
+    'access.views.create',
+    'access.views.update',
+    'access.views.delete',
+    'access.views.share',
+    REPORT_PERMISSION,
+  ]);
   createMock.mockResolvedValue({ ...OWNED_VIEW, kind: REPORT_KIND, config: REPORT_CONFIG });
 
   const valid = await testApp.inject({
@@ -378,7 +389,13 @@ test('accepts valid and rejects invalid report favorite configs', async () => {
 });
 
 test('maps a concurrent duplicate report favorite insert to 409', async () => {
-  getRolePermissionsMock.mockResolvedValue([REPORT_PERMISSION]);
+  getRolePermissionsMock.mockResolvedValue([
+    'access.views.create',
+    'access.views.update',
+    'access.views.delete',
+    'access.views.share',
+    REPORT_PERMISSION,
+  ]);
   createMock.mockRejectedValue(
     makeDbError('23505', 'idx_saved_views_report_owner_scope_name_unique'),
   );
@@ -483,7 +500,13 @@ describe('PUT /api/views/:id', () => {
 });
 
 test('rejects a duplicate report favorite rename', async () => {
-  getRolePermissionsMock.mockResolvedValue([REPORT_PERMISSION]);
+  getRolePermissionsMock.mockResolvedValue([
+    'access.views.create',
+    'access.views.update',
+    'access.views.delete',
+    'access.views.share',
+    REPORT_PERMISSION,
+  ]);
   findAccessMock.mockResolvedValue({ ownerId: 'u1', access: 'owner' });
   getViewKindMock.mockResolvedValue(REPORT_KIND);
   reportNameExistsForViewMock.mockResolvedValue(true);

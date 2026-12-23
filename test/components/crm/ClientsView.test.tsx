@@ -109,7 +109,17 @@ const renderClientsView = (overrides: Partial<ComponentProps<typeof ClientsView>
     onCreateClientProfileOption: mock(async () => profileOption),
     onUpdateClientProfileOption: mock(async () => profileOption),
     onDeleteClientProfileOption: mock(async () => {}),
-    permissions: ['crm.clients.view', 'crm.clients.create', 'crm.clients.update'],
+    permissions: [
+      'crm.clients.view',
+      'crm.clients.create',
+      'crm.clients.import',
+      'crm.clients.options',
+      'crm.clients.classify',
+      'crm.clients.add_classification',
+      'crm.clients.rename_classification',
+      'crm.clients.remove_classification',
+      'crm.clients.update',
+    ],
     ...overrides,
   };
 
@@ -240,8 +250,19 @@ describe('client classifications', () => {
     ).not.toBeInTheDocument();
   });
 
+  test('editing customers alone cannot change classifications or manage the catalog', async () => {
+    renderClientsView({
+      permissions: ['crm.clients.view', 'crm.clients.create', 'crm.clients.update'],
+    });
+    expect(screen.queryByRole('button', { name: 'crm:clients.configuration' })).toBeNull();
+    await openAddClientModal();
+    expect(screen.queryByRole('combobox', { name: /crm:clients.classification/ })).toBeNull();
+  });
+
   test('uses one configured classification and sends its ID on create', async () => {
-    const props = renderClientsView({ permissions: ['crm.clients.view', 'crm.clients.create'] });
+    const props = renderClientsView({
+      permissions: ['crm.clients.view', 'crm.clients.create', 'crm.clients.classify'],
+    });
     expect(screen.queryByRole('button', { name: 'crm:clients.configuration' })).toBeNull();
     const user = await openAddClientModal();
     const select = await screen.findByRole('combobox', { name: /crm:clients.classification/ });

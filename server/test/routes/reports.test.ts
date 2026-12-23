@@ -223,7 +223,13 @@ const HAPPY_USER = {
   sessionVersion: 1,
 };
 
-const FULL_PERMS = ['reports.ai_reporting.view', 'reports.ai_reporting.create'];
+const FULL_PERMS = [
+  'reports.ai_reporting.rename',
+  'reports.ai_reporting.archive',
+  'reports.ai_reporting.edit',
+  'reports.ai_reporting.view',
+  'reports.ai_reporting.create',
+];
 
 const AI_ENABLED_SETTINGS = {
   enableAiReporting: true,
@@ -530,8 +536,58 @@ describe('buildBusinessDataset modern sections', () => {
     );
   });
 
+  test('keeps financial data out of the model context including cost ranking and task totals', async () => {
+    getProjectsSectionMock.mockResolvedValue({
+      items: [{ id: 'p', revenue: 57901.66 }],
+      topByHours: [{ label: 'p', value: 17, cost: 53100 }],
+      topByCost: [{ label: 'p', value: 53100 }],
+    });
+    getTasksSectionMock.mockResolvedValue({
+      items: [{ id: 't', revenue: 28950.83, totalRevenue: 57901.66 }],
+    });
+    const build = async (grants: string[]) => {
+      const { dataset } = await buildBusinessDataset(
+        {
+          user: {
+            id: 'u1',
+            permissions: [
+              'projects.manage.view',
+              'projects.tasks.view',
+              'projects.details.view',
+              'reports.cost.view',
+              'projects.resales.view',
+              ...grants,
+            ],
+          },
+        } as never,
+        AI_ENABLED_SETTINGS as never,
+        '2026-04-01',
+        '2026-07-31',
+        new Set(['projects', 'tasks', 'resales']),
+      );
+      return dataset;
+    };
+    const restricted = await build([]);
+    expect(restricted).toMatchObject({
+      projects: { items: [{ id: 'p' }], topByHours: [{ label: 'p', value: 17 }], topByCost: [] },
+      tasks: { items: [{ id: 't' }] },
+    });
+    expect(restricted).not.toHaveProperty('resales');
+    expect(JSON.stringify(restricted)).not.toMatch(/57901|28950|53100/);
+    getResalesSectionMock.mockResolvedValue({ items: [] });
+    const allowed = await build(['projects.economics.view']);
+    expect(allowed).toMatchObject({
+      projects: {
+        items: [{ id: 'p', revenue: 57901.66 }],
+        topByCost: [{ label: 'p', value: 53100 }],
+      },
+      tasks: { items: [{ id: 't', totalRevenue: 57901.66 }] },
+      resales: { items: [] },
+    });
+  });
+
   test('passes project-detail visibility into the projects dataset query', async () => {
-    getProjectsSectionMock.mockResolvedValue({ topByHours: [], topByCost: [] });
+    getProjectsSectionMock.mockResolvedValue({ items: [], topByHours: [], topByCost: [] });
 
     await buildBusinessDataset(
       { user: { id: 'u1', permissions: ['projects.manage.view'] } } as never,
@@ -572,6 +628,7 @@ describe('buildBusinessDataset modern sections', () => {
             'accounting.supplier_orders.view',
             'accounting.supplier_invoices.view',
             'projects.resales.view',
+            'projects.economics.view',
           ],
         },
       } as never,
@@ -699,7 +756,10 @@ describe('GET /api/reports/ai-reporting/sessions', () => {
     const body = JSON.parse(res.body);
     expect(body).toHaveLength(1);
     expect(body[0].id).toBe('rpt-chat-1');
-    expect(listSessionsForUserMock).toHaveBeenCalledWith('u1');
+    expect(listSessionsForUserMock).toHaveBeenCalledWith(
+      'u1',
+      expect.objectContaining({ allowLegacy: false }),
+    );
   });
 
   test('400 when AI Reporting is disabled in settings', async () => {
@@ -753,7 +813,12 @@ describe('POST /api/reports/ai-reporting/sessions', () => {
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.body);
     expect(body.id).toMatch(/^rpt-chat/);
-    expect(createSessionMock).toHaveBeenCalledWith(expect.any(String), 'u1', 'My new chat');
+    expect(createSessionMock).toHaveBeenCalledWith(
+      expect.any(String),
+      'u1',
+      'My new chat',
+      expect.objectContaining({ allowLegacy: false }),
+    );
   });
 
   test('200 creates a session with empty title', async () => {
@@ -767,7 +832,12 @@ describe('POST /api/reports/ai-reporting/sessions', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(createSessionMock).toHaveBeenCalledWith(expect.any(String), 'u1', '');
+    expect(createSessionMock).toHaveBeenCalledWith(
+      expect.any(String),
+      'u1',
+      '',
+      expect.objectContaining({ allowLegacy: false }),
+    );
   });
 
   test('400 when AI Reporting is disabled', async () => {
@@ -796,7 +866,11 @@ describe('POST /api/reports/ai-reporting/sessions', () => {
   });
 
   test('403 missing reports.ai_reporting.create permission', async () => {
-    getRolePermissionsMock.mockResolvedValue(['reports.ai_reporting.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'reports.ai_reporting.rename',
+      'reports.ai_reporting.archive',
+      'reports.ai_reporting.view',
+    ]);
     const res = await testApp.inject({
       method: 'POST',
       url: '/api/reports/ai-reporting/sessions',
@@ -947,7 +1021,12 @@ describe('PATCH /api/reports/ai-reporting/sessions/:id', () => {
 
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body)).toEqual({ success: true });
-    expect(renameSessionMock).toHaveBeenCalledWith('rpt-chat-1', 'u1', 'Revenue review');
+    expect(renameSessionMock).toHaveBeenCalledWith(
+      'rpt-chat-1',
+      'u1',
+      'Revenue review',
+      expect.objectContaining({ allowLegacy: false }),
+    );
   });
 
   test('404 when the session does not exist', async () => {
@@ -997,7 +1076,11 @@ describe('POST /api/reports/ai-reporting/sessions/:id/archive', () => {
 
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body)).toEqual({ success: true });
-    expect(archiveSessionMock).toHaveBeenCalledWith('rpt-chat-1', 'u1');
+    expect(archiveSessionMock).toHaveBeenCalledWith(
+      'rpt-chat-1',
+      'u1',
+      expect.objectContaining({ allowLegacy: false }),
+    );
   });
 
   test('404 when session does not exist', async () => {
@@ -1241,7 +1324,11 @@ describe('POST /api/reports/ai-reporting/chat (non-streaming)', () => {
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.body);
     expect(body.sessionId).toBe('rpt-chat-1');
-    expect(getActiveSessionForUserMock).toHaveBeenCalledWith('rpt-chat-1', 'u1');
+    expect(getActiveSessionForUserMock).toHaveBeenCalledWith(
+      'rpt-chat-1',
+      'u1',
+      expect.objectContaining({ allowLegacy: false }),
+    );
   });
 
   test('persists and returns provider model and context usage metadata', async () => {
@@ -1955,7 +2042,11 @@ describe('POST /api/reports/ai-reporting/chat (non-streaming)', () => {
   });
 
   test('403 missing create permission', async () => {
-    getRolePermissionsMock.mockResolvedValue(['reports.ai_reporting.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'reports.ai_reporting.rename',
+      'reports.ai_reporting.archive',
+      'reports.ai_reporting.view',
+    ]);
     const res = await testApp.inject({
       method: 'POST',
       url: '/api/reports/ai-reporting/chat',
@@ -2079,7 +2170,11 @@ describe('POST /api/reports/ai-reporting/chat/stream (streaming)', () => {
   });
 
   test('403 missing create permission', async () => {
-    getRolePermissionsMock.mockResolvedValue(['reports.ai_reporting.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'reports.ai_reporting.rename',
+      'reports.ai_reporting.archive',
+      'reports.ai_reporting.view',
+    ]);
     const res = await testApp.inject({
       method: 'POST',
       url: '/api/reports/ai-reporting/chat/stream',
@@ -2294,7 +2389,11 @@ describe('POST /api/reports/ai-reporting/chat/edit-stream', () => {
   });
 
   test('403 missing create permission', async () => {
-    getRolePermissionsMock.mockResolvedValue(['reports.ai_reporting.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'reports.ai_reporting.rename',
+      'reports.ai_reporting.archive',
+      'reports.ai_reporting.view',
+    ]);
     const res = await testApp.inject({
       method: 'POST',
       url: '/api/reports/ai-reporting/chat/edit-stream',

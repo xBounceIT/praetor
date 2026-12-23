@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requireScopedPermission } from '../middleware/auth.ts';
 import * as generalSettingsRepo from '../repositories/generalSettingsRepo.ts';
 import * as timeReportsRepo from '../repositories/timeReportsRepo.ts';
@@ -9,6 +10,7 @@ import {
   TimeReportExportLimitError,
   type TimeReportResult,
 } from '../services/timeReports.ts';
+import { canReadCosts } from '../utils/actionCatalog.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
 import { requestHasPermission } from '../utils/permissions.ts';
 
@@ -231,7 +233,7 @@ const scopedDefinition = async (
     return null;
   }
   const requestedCost = definition.fields.includes('cost');
-  const includeCost = requestedCost && requestHasPermission(request, 'reports.cost.view');
+  const includeCost = requestedCost && canReadCosts(request.user?.permissions);
   if (requestedCost && !includeCost) {
     reply.code(403).send({ error: 'Cost reporting permission is required' });
     return null;
@@ -350,12 +352,13 @@ export default async function timeReportRoutes(fastify: FastifyInstance) {
   fastify.post(
     '/export.csv',
     {
+      preHandler: requireAction('reports.time_report.export'),
       config: { readOnlyMcpPost: true },
       schema: {
         tags: ['reports'],
         summary: 'Export a complete grouped time entry report as CSV',
         description:
-          'Read-only CSV export. Also accepts read-only MCP tokens with time report view permission.',
+          'Requires time report access and reports.time_report.export. Cost requires reports.cost.view and projects.economics.view. Read-only MCP tokens are supported.',
         body: responseObjectSchema,
       },
     },

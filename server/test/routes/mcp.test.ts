@@ -88,7 +88,7 @@ const makeMcpUser = (): McpAuthenticatedUser => ({
   username: 'alice',
   role: 'user',
   avatarInitials: 'AL',
-  permissions: currentPermissions,
+  permissions: [...currentPermissions, 'access.mcp.bulk'],
 });
 
 const authenticateMcpTokenMock = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -587,7 +587,11 @@ describe('/api/mcp', () => {
         tags: ['gateway'],
       },
     ]);
-    expect(content.grantedPermissions).toEqual(['gateway.view', 'gateway.update']);
+    expect(content.grantedPermissions).toEqual([
+      'gateway.view',
+      'gateway.update',
+      'access.mcp.bulk',
+    ]);
   });
 
   test('retrieves any authorized API route with query parameters', async () => {
@@ -958,7 +962,11 @@ describe('/api/mcp', () => {
   });
 
   test('keeps the complete MCP project payload for manage_all advanced-data viewers', async () => {
-    currentPermissions = ['projects.manage_all.view', 'projects.details.view'];
+    currentPermissions = [
+      'projects.manage_all.view',
+      'projects.details.view',
+      'projects.economics.view',
+    ];
     projectsListAllMock.mockResolvedValue([FULL_PROJECT]);
 
     const projectsRes = await rpc({
@@ -1613,7 +1621,11 @@ describe('/api/mcp', () => {
     expect(maskedEntry).not.toHaveProperty('hourlyCost');
     expect(maskedEntry).not.toHaveProperty('cost');
 
-    currentPermissions = ['timesheets.tracker.view', 'reports.cost.view'];
+    currentPermissions = [
+      'timesheets.tracker.view',
+      'reports.cost.view',
+      'projects.economics.view',
+    ];
     const visibleRes = await rpc({
       jsonrpc: '2.0',
       id: 74,

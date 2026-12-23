@@ -103,7 +103,12 @@ describe.skipIf(skipPostgresTest('RUN_INVENTORY_TEST'))('inventory defaults', ()
         ['manager', 'top_manager'].map((role_id) => ({
           role_id,
           permissions: [
+            'inventory.assets.add_type',
             'inventory.assets.create',
+            'inventory.assets.edit_type',
+            'inventory.assets.flags',
+            'inventory.assets.history',
+            'inventory.assets.remove_type',
             'inventory.assets.update',
             'inventory.assets.view',
             'inventory.catalog.update',

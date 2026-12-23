@@ -44,6 +44,7 @@ import {
   HR_VIEW_PERMISSION_BY_EMPLOYEE_TYPE,
   maskUserResponse,
 } from '../services/userVisibility.ts';
+import { canReadCosts } from '../utils/actionCatalog.ts';
 import { APP_VERSION } from '../utils/app-version.ts';
 import { mapWithConcurrency } from '../utils/concurrency.ts';
 import { todayLocalDateOnly } from '../utils/date.ts';
@@ -51,6 +52,7 @@ import { ATTACHMENT_MAX_BYTES, BRANDING_LOGO_MAX_BYTES } from '../utils/fileStor
 import { createChildLogger, serializeError } from '../utils/logger.ts';
 import { encodePathSegment } from '../utils/path-segments.ts';
 import { canViewProjectDetails, equivalentPermissionsFor } from '../utils/permissions.ts';
+import { projectAmounts } from '../utils/projectEconomics.ts';
 import {
   effectiveQuoteStatusFromDate,
   effectiveSupplierQuoteStatusFromDate,
@@ -333,7 +335,7 @@ const canViewCostFor = (user: McpAuthenticatedUser, targetUserId: string | null 
 };
 
 const sanitizeTimeEntryForUser = (user: McpAuthenticatedUser, entry: TimeEntry) =>
-  sanitizeTimeEntryCosts(entry, hasPermission(user, 'reports.cost.view'));
+  sanitizeTimeEntryCosts(entry, canReadCosts(user.permissions));
 
 const runTimeEntryTool = async (
   operation: () => Promise<Record<string, unknown>>,
@@ -746,6 +748,8 @@ const buildServer = (fastify: FastifyInstance) => {
       annotations: { readOnlyHint: true },
     },
     async ({ requests }, ctx) => {
+      if (!hasPermission(requireUser(ctx), 'access.mcp.bulk'))
+        return toolError('Insufficient permissions');
       const { clientIp, rawToken } = requireMcpAuth(ctx);
       return runBulkApiRequests(
         fastify,
@@ -787,6 +791,8 @@ const buildServer = (fastify: FastifyInstance) => {
       annotations: { destructiveHint: true, idempotentHint: false },
     },
     async ({ requests }, ctx) => {
+      if (!hasPermission(requireUser(ctx), 'access.mcp.bulk'))
+        return toolError('Insufficient permissions');
       const { clientIp, rawToken, tokenScope } = requireMcpAuth(ctx);
       if (tokenScope === 'read_only') return toolError('MCP token is read-only');
       return runBulkApiRequests(fastify, rawToken, clientIp, requests);
@@ -967,7 +973,7 @@ const buildServer = (fastify: FastifyInstance) => {
         ? await projectsRepo.listAll()
         : await projectsRepo.listForUser(user.id);
       const visibleProjects = canViewProjectDetails(user.permissions)
-        ? projects
+        ? projects.map((project) => projectAmounts(project, user.permissions))
         : projects.map(projectsRepo.toProjectSummary);
       return jsonResult({ projects: visibleProjects });
     },
@@ -987,7 +993,7 @@ const buildServer = (fastify: FastifyInstance) => {
       const tasks = hasPermission(user, 'projects.tasks_all.view')
         ? await tasksRepo.listAll()
         : await tasksRepo.listForUser(user.id);
-      return jsonResult({ tasks });
+      return jsonResult({ tasks: tasks.map((task) => projectAmounts(task, user.permissions)) });
     },
   );
 
@@ -1296,6 +1302,8 @@ const buildServer = (fastify: FastifyInstance) => {
       annotations: { destructiveHint: false, idempotentHint: false },
     },
     async ({ entries }, ctx) => {
+      if (!hasPermission(requireUser(ctx), 'access.mcp.bulk'))
+        return toolError('Insufficient permissions');
       const user = requireUser(ctx);
       return runBulkTimeEntryTool(entries, async (entry) => ({
         entry: sanitizeTimeEntryForUser(user, await createTimeEntry(user, entry)),
@@ -1332,6 +1340,8 @@ const buildServer = (fastify: FastifyInstance) => {
       annotations: { destructiveHint: false, idempotentHint: false },
     },
     async ({ entries }, ctx) => {
+      if (!hasPermission(requireUser(ctx), 'access.mcp.bulk'))
+        return toolError('Insufficient permissions');
       const user = requireUser(ctx);
       return runBulkTimeEntryTool(entries, async ({ id, ...patch }) => ({
         entry: sanitizeTimeEntryForUser(user, await updateTimeEntry(user, id, patch)),
@@ -1363,6 +1373,8 @@ const buildServer = (fastify: FastifyInstance) => {
       annotations: { destructiveHint: true, idempotentHint: false },
     },
     async ({ ids }, ctx) => {
+      if (!hasPermission(requireUser(ctx), 'access.mcp.bulk'))
+        return toolError('Insufficient permissions');
       const user = requireUser(ctx);
       return runBulkTimeEntryTool(ids, async (id) => ({ ...(await deleteTimeEntry(user, id)) }));
     },

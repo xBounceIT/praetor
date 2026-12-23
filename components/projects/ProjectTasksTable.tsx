@@ -20,6 +20,8 @@ export interface ProjectTasksTableProps {
   tasks: ProjectTask[];
   currency: string;
   capabilities: {
+    readRevenue?: boolean;
+    editRevenue?: boolean;
     create: boolean;
     update: boolean;
     delete: boolean;
@@ -71,6 +73,7 @@ const formatTaskNumber = (value: number, minimumFractionDigits = 0) =>
 interface ProjectTaskColumnsParams {
   currency: string;
   canUpdate: boolean;
+  canEditRevenue?: boolean;
   canDelete: boolean;
   canViewAssignments: boolean;
   hoursState: ProjectTaskHoursState;
@@ -90,6 +93,7 @@ interface ProjectTaskColumnsParams {
 const useProjectTaskColumns = ({
   currency,
   canUpdate,
+  canEditRevenue,
   canDelete,
   canViewAssignments,
   hoursState,
@@ -220,7 +224,7 @@ const useProjectTaskColumns = ({
         cell: ({ row }) => (
           <ValidatedNumberInput
             min="0"
-            disabled={!canUpdate}
+            disabled={!canUpdate || !canEditRevenue}
             value={getTaskFieldValue(row.id, 'revenue', String(row.revenue ?? ''))}
             placeholder="0,00"
             onValueChange={(value) => setTaskFieldValue(row.id, 'revenue', value)}
@@ -347,6 +351,7 @@ const useProjectTaskColumns = ({
       canDelete,
       canViewAssignments,
       canUpdate,
+      canEditRevenue,
       commitTaskField,
       currency,
       getTaskFieldValue,
@@ -448,6 +453,7 @@ const ProjectTasksTable: React.FC<ProjectTasksTableProps> = ({
   };
 
   const columns = useProjectTaskColumns({
+    canEditRevenue: capabilities.editRevenue,
     currency,
     canUpdate,
     canDelete,
@@ -466,7 +472,11 @@ const ProjectTasksTable: React.FC<ProjectTasksTableProps> = ({
     <StandardTable<ProjectTask>
       title={t('projects:projects.projectTasks')}
       data={tasks}
-      columns={columns}
+      columns={
+        capabilities.readRevenue
+          ? columns
+          : columns.filter((col) => col.id !== 'revenue' && col.id !== 'totalRevenue')
+      }
       defaultRowsPerPage={5}
       emptyState={<ProjectTaskEmptyState label={t('projects:projects.noTasksAdded')} />}
       headerAction={

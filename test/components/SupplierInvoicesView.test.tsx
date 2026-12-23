@@ -3,7 +3,11 @@ import { act, fireEvent, screen } from '@testing-library/react';
 import type { Product, Supplier, SupplierInvoice } from '../../types';
 import { installI18nMock } from '../helpers/i18n';
 import { reactTest as test } from '../helpers/reactTest';
-import { render } from '../helpers/render';
+import { renderWithActions } from '../helpers/render';
+const render = renderWithActions(
+  'accounting.supplier_invoices.payment',
+  'accounting.supplier_invoices.transition',
+);
 import { openRowDeleteButton } from '../helpers/rowDeleteButtons';
 import {
   expectSourceContainsAll,

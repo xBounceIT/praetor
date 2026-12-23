@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { withDbTransaction } from '../db/drizzle.ts';
+import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requireAnyPermission } from '../middleware/auth.ts';
 import * as productsRepo from '../repositories/productsRepo.ts';
 import * as suppliersRepo from '../repositories/suppliersRepo.ts';
@@ -583,6 +584,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/internal-categories',
     {
+      preHandler: requireAction('catalog.internal_listing.classify'),
       onRequest: [requireAnyPermission('catalog.internal_listing.create')],
       schema: {
         tags: ['products'],
@@ -658,6 +660,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/internal-categories/:id',
     {
+      preHandler: requireAction('catalog.internal_listing.classify'),
       onRequest: [requireAnyPermission('catalog.internal_listing.update')],
       schema: {
         tags: ['products'],
@@ -816,6 +819,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.delete(
     '/internal-categories/:id',
     {
+      preHandler: requireAction('catalog.internal_listing.classify'),
       onRequest: [requireAnyPermission('catalog.internal_listing.delete')],
       schema: {
         tags: ['products'],
@@ -951,6 +955,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/internal-subcategories',
     {
+      preHandler: requireAction('catalog.internal_listing.classify'),
       onRequest: [requireAnyPermission('catalog.internal_listing.create')],
       schema: {
         tags: ['products'],
@@ -1036,6 +1041,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/internal-subcategories/:name',
     {
+      preHandler: requireAction('catalog.internal_listing.classify'),
       onRequest: [requireAnyPermission('catalog.internal_listing.update')],
       schema: {
         tags: ['products'],
@@ -1199,6 +1205,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.delete(
     '/internal-subcategories/:name',
     {
+      preHandler: requireAction('catalog.internal_listing.classify'),
       onRequest: [requireAnyPermission('catalog.internal_listing.delete')],
       schema: {
         tags: ['products'],
@@ -1354,6 +1361,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/internal-types',
     {
+      preHandler: requireAction('catalog.internal_listing.classify'),
       onRequest: [requireAnyPermission('catalog.internal_listing.create')],
       schema: {
         tags: ['products'],
@@ -1418,6 +1426,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/internal-types/:id',
     {
+      preHandler: requireAction('catalog.internal_listing.classify'),
       onRequest: [requireAnyPermission('catalog.internal_listing.update')],
       schema: {
         tags: ['products'],
@@ -1545,6 +1554,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.delete(
     '/internal-types/:id',
     {
+      preHandler: requireAction('catalog.internal_listing.classify'),
       onRequest: [requireAnyPermission('catalog.internal_listing.delete')],
       schema: {
         tags: ['products'],

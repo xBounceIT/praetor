@@ -360,8 +360,10 @@ const useUserManagementController = ({
     permissions,
     buildPermission('administration.user_management', 'update'),
   );
+  const canAssignRoles =
+    canUpdateUsers && hasPermission(permissions, 'administration.user_management.assign');
   const canAssignOnCreate =
-    canUpdateUsers && hasPermission(permissions, 'administration.user_management_all.view');
+    canAssignRoles && hasPermission(permissions, 'administration.user_management_all.view');
   const canCreateAssignedRoles = canAssignOnCreate && roles.length > 0;
   const createRoleOptions = canAssignOnCreate
     ? roleOptions
@@ -377,9 +379,11 @@ const useUserManagementController = ({
   const editRequest = useRef(0);
   const createRequest = useRef(0);
 
-  const availableProviders = hasPermission(permissions, 'administration.authentication.update')
-    ? ssoProviders
-    : [];
+  const availableProviders =
+    hasPermission(permissions, 'administration.user_management.sso') &&
+    hasPermission(permissions, 'administration.authentication.update')
+      ? ssoProviders
+      : [];
   const provider = availableProviders.find(({ id }) => id === newProviderId);
   const isSso = newProviderId !== null;
   const changeProvider = (id: string | null) => {
@@ -626,7 +630,7 @@ const useUserManagementController = ({
   const handleEdit = (user: User) => {
     const { firstName, surname } = splitFullName(user.name);
     const request = ++editRequest.current;
-    const loadRoles = user.id !== currentUserId && roles.length > 0;
+    const loadRoles = canAssignRoles && user.id !== currentUserId && roles.length > 0;
     const fallback = [user.role];
     dispatch({
       type: 'set',
@@ -726,7 +730,7 @@ const useUserManagementController = ({
       }
 
       const isEditingSelf = editingUser.id === currentUserId;
-      const canEditAssignedRoles = canUpdateUsers && !isEditingSelf && roles.length > 0;
+      const canEditAssignedRoles = canAssignRoles && !isEditingSelf && roles.length > 0;
       const hasRoleAssignmentChanges =
         canEditAssignedRoles &&
         (!sameStringSet(editAssignedRoleIds, initialEditAssignedRoleIds) ||
@@ -735,7 +739,7 @@ const useUserManagementController = ({
       if (!canEditAssignedRoles) {
         // Legacy single-role edit (kept for fallback / non-admin environments)
         if (
-          canUpdateUsers &&
+          canAssignRoles &&
           editingUser?.id !== currentUserId &&
           editRole &&
           editRole !== editingUser?.role
@@ -778,8 +782,8 @@ const useUserManagementController = ({
 
   const managingUser = users.find((u) => u.id === managingUserId);
   const isEditingSelf = editingUser?.id === currentUserId;
-  const canEditRole = canUpdateUsers && !isEditingSelf;
-  const canEditAssignedRoles = canUpdateUsers && !isEditingSelf && roles.length > 0;
+  const canEditRole = canAssignRoles && !isEditingSelf;
+  const canEditAssignedRoles = canAssignRoles && !isEditingSelf && roles.length > 0;
   const editIdentityReadOnly = isProviderManagedIdentity(editingUser);
   const hasEditChanges = hasUserEdits(state, {
     editIdentityReadOnly,
@@ -1045,6 +1049,7 @@ const useUserManagementController = ({
 
   return {
     canCreateUsers,
+    canAssignRoles,
     canCreateAssignedRoles,
     createRoleOptions,
     canEditAssignedRoles,
@@ -1557,7 +1562,7 @@ const UserEditModal: React.FC<{ controller: UserManagementController }> = ({ con
             <UserEditTextField controller={controller} field="surname" />
           </div>
           <UserEditTextField controller={controller} field="email" />
-          {controller.canUpdateUsers && <UserEditRolesField controller={controller} />}
+          {controller.canAssignRoles && <UserEditRolesField controller={controller} />}
           {state.editingUser?.id !== controller.currentUserId && (
             <Field className="flex-row items-center justify-between gap-4 rounded-md border border-border bg-muted/40 p-3">
               <FieldLabel htmlFor="edit-user-disabled" className="text-sm font-semibold">

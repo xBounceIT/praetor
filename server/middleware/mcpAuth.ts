@@ -4,6 +4,7 @@ import type { McpTokenScope } from '../db/schema/mcpTokens.ts';
 import * as mcpTokensRepo from '../repositories/mcpTokensRepo.ts';
 import * as rolesRepo from '../repositories/rolesRepo.ts';
 import * as usersRepo from '../repositories/usersRepo.ts';
+import { isReadAction } from '../utils/actionCatalog.ts';
 import { getRolePermissions } from '../utils/permissions.ts';
 import { resolvePositiveDurationMs } from '../utils/runtimeConfig.ts';
 
@@ -52,7 +53,7 @@ export const isMcpToken = (token: string): boolean =>
   token.startsWith(mcpTokensRepo.MCP_TOKEN_PREFIX);
 
 const applyScope = (permissions: string[], scope: McpTokenScope): string[] =>
-  scope === 'read_only' ? permissions.filter((p) => p.endsWith('.view')) : permissions;
+  scope === 'read_only' ? permissions.filter(isReadAction) : permissions;
 
 const isMcpProtocolRequest = (request: FastifyRequest): boolean =>
   request.url.split('?', 1)[0]?.replace(/\/+$/, '') === '/api/mcp';
@@ -104,10 +105,17 @@ export const authenticateMcpToken = async (request: FastifyRequest, reply: Fasti
     return reply.code(403).send({ error: 'Invalid or revoked MCP token' });
   }
 
+  if (!rolePermissions.includes('access.mcp.view'))
+    return reply.code(403).send({ error: 'MCP access denied' });
+  // A full token loses write capability immediately on role changes, even for direct tools.
+  const effectiveScope =
+    token.scope === 'read_only' || !rolePermissions.includes('access.mcp.write')
+      ? 'read_only'
+      : 'full';
   // Only server-declared query POSTs (such as a filtered report) can use a read-only
   // token. The target route still validates its body, record scope and view permissions.
   if (
-    token.scope === 'read_only' &&
+    effectiveScope === 'read_only' &&
     !isMcpProtocolRequest(request) &&
     !isReadOnlyHttpMethod(request.method) &&
     !(request.method === 'POST' && request.routeOptions.config.readOnlyMcpPost === true)
@@ -115,7 +123,7 @@ export const authenticateMcpToken = async (request: FastifyRequest, reply: Fasti
     return reply.code(403).send({ error: 'MCP token is read-only' });
   }
 
-  const permissions = applyScope(rolePermissions, token.scope);
+  const permissions = applyScope(rolePermissions, effectiveScope);
 
   const mcpUser: McpAuthenticatedUser = {
     id: user.id,
@@ -130,7 +138,7 @@ export const authenticateMcpToken = async (request: FastifyRequest, reply: Fasti
   request.auth = {
     userId: user.id,
     source: 'mcpToken',
-    tokenScope: token.scope,
+    tokenScope: effectiveScope,
   };
   try {
     await mcpTokensRepo.touchLastUsed(token.id);
@@ -147,7 +155,7 @@ export const authenticateMcpToken = async (request: FastifyRequest, reply: Fasti
       user: mcpUser,
       tokenId: token.id,
       tokenName: token.name,
-      tokenScope: token.scope,
+      tokenScope: effectiveScope,
     } satisfies McpAuthInfoExtra,
   };
 

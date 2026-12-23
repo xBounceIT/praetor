@@ -8,6 +8,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAction } from '@/contexts/actionContext';
 import { cn } from '@/lib/utils';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
@@ -826,6 +827,8 @@ const useSupplierQuotesController = ({
     });
   };
 
+  const mayHistory = useAction('sales.supplier_quotes.history');
+  const mayRestore = useAction('sales.supplier_quotes.restore');
   const columns = useMemo<Column<SupplierQuote>[]>(
     () => [
       {
@@ -1262,6 +1265,8 @@ const useSupplierQuotesController = ({
     clientOptions,
     closeModal,
     columns,
+    mayHistory,
+    mayRestore,
     communicationChannels,
     blankListPriceItemIds,
     currency,
@@ -1357,7 +1362,7 @@ const SupplierQuoteModal: React.FC<{ controller: SupplierQuotesController }> = (
         <form onSubmit={controller.handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <SupplierQuoteModalHeader controller={{ ...controller, closeModal: dismissModal }} />
           <ModalBody className="flex-1 space-y-5">
-            {editingQuoteId ? (
+            {controller.mayHistory && editingQuoteId ? (
               <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(28rem,40rem)]">
                 <div className="min-w-0 space-y-5">
                   <SupplierQuoteDetailsSection controller={controller} />
@@ -1376,7 +1381,7 @@ const SupplierQuoteModal: React.FC<{ controller: SupplierQuotesController }> = (
                   onClearPreview={controller.handleClearPreview}
                   onRestored={controller.handleVersionRestored}
                   canEditTitle={controller.canEditRevisionTitles}
-                  disabled={revisionRestoreDisabled}
+                  disabled={!controller.mayRestore || revisionRestoreDisabled}
                   secondaryAction={{
                     label: controller.t('sales:supplierQuotes.revisionHistory.openVersionHistory', {
                       defaultValue: 'Open full history',
@@ -1395,7 +1400,7 @@ const SupplierQuoteModal: React.FC<{ controller: SupplierQuotesController }> = (
           <SupplierQuoteModalFooter controller={controller} />
         </form>
       </ModalContent>
-      {editingQuoteId ? (
+      {controller.mayHistory && editingQuoteId ? (
         <VersionHistoryDialog
           open={versionsDialogOpen}
           onOpenChange={handleVersionsDialogOpenChange}

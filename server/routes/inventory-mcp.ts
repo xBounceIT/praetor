@@ -166,7 +166,10 @@ export function registerInventoryTools(
       annotations: read,
       inputSchema: z.strictObject({ id, ...paging }),
     },
-    async (args, ctx) => page(ctx, view, args, (scope, p) => inventory.history(scope, args.id, p)),
+    async (args, ctx) =>
+      hasPermission(requireUser(ctx).permissions, 'inventory.assets.history')
+        ? page(ctx, view, args, (scope, p) => inventory.history(scope, args.id, p))
+        : toolError('Insufficient permissions'),
   );
 
   server.registerTool(

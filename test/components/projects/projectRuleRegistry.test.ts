@@ -50,17 +50,26 @@ describe('project rule registry', () => {
     }
   });
 
+  test('hides both amounts and derived metrics when only cost reporting is granted', () => {
+    const visible = getAvailableProjectRuleFields(['reports.cost.view']).map((f) => f.id);
+    for (const field of ['revenue', 'cost_to_date', 'budget_used_pct'])
+      expect(visible).not.toContain(field);
+  });
   test('filters cost-derived fields without reports.cost.view', () => {
-    const fields = getAvailableProjectRuleFields(['projects.rules.create']).map(
-      (field) => field.id,
-    );
+    const fields = getAvailableProjectRuleFields([
+      'projects.rules.create',
+      'projects.economics.view',
+    ]).map((field) => field.id);
     expect(fields).toContain('revenue');
     expect(fields).not.toContain('cost_to_date');
     expect(fields).not.toContain('budget_used_pct');
   });
 
   test('keeps cost-derived fields when reports.cost.view is present', () => {
-    const fields = getAvailableProjectRuleFields(['reports.cost.view']).map((field) => field.id);
+    const fields = getAvailableProjectRuleFields([
+      'reports.cost.view',
+      'projects.economics.view',
+    ]).map((field) => field.id);
     expect(fields).toContain('cost_to_date');
     expect(fields).toContain('budget_used_pct');
   });
@@ -97,7 +106,10 @@ describe('project rule registry', () => {
 
   test('exposes compatible target fields for field-to-field comparisons', () => {
     expect(
-      getAvailableProjectRuleValueFields('revenue', ['reports.cost.view']).map((f) => f.id),
+      getAvailableProjectRuleValueFields('revenue', [
+        'reports.cost.view',
+        'projects.economics.view',
+      ]).map((f) => f.id),
     ).toContain('cost_to_date');
     expect(getAvailableProjectRuleValueFields('revenue', []).map((f) => f.id)).not.toContain(
       'cost_to_date',
@@ -127,8 +139,13 @@ describe('project rule registry', () => {
   });
 
   test('exposes mutable project fields, omits technical links, and gates period metrics by mode', () => {
-    const continuousFields = getAvailableProjectRuleFields([]).map((field) => field.id);
-    const periodicFields = getAvailableProjectRuleFields([], 'periodic').map((field) => field.id);
+    const continuousFields = getAvailableProjectRuleFields(['projects.economics.view']).map(
+      (field) => field.id,
+    );
+    const periodicFields = getAvailableProjectRuleFields(
+      ['projects.economics.view'],
+      'periodic',
+    ).map((field) => field.id);
 
     expect(continuousFields).toEqual(
       expect.arrayContaining([

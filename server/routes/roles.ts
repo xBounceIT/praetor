@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { withDbTransaction } from '../db/drizzle.ts';
+import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as rolesRepo from '../repositories/rolesRepo.ts';
 import { standardRateLimitedErrorResponses } from '../schemas/common.ts';
@@ -135,10 +136,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/',
     {
-      onRequest: [authenticateToken, requirePermission('administration.roles.create')],
+      onRequest: [
+        authenticateToken,
+        requirePermission('administration.roles.create', 'administration.roles.grant'),
+      ],
       schema: {
         tags: ['roles'],
         summary: 'Create role',
+        description:
+          'Requires administration.roles.create and administration.roles.grant. A new role starts with only submitted permissions and the mandatory personal notification actions.',
         body: roleCreateBodySchema,
         response: {
           201: roleSchema,
@@ -390,10 +396,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/:id/permissions',
     {
+      preHandler: requireAction('administration.roles.grant'),
       onRequest: [authenticateToken, requirePermission('administration.roles.update')],
       schema: {
         tags: ['roles'],
         summary: 'Update role permissions',
+        description:
+          'Replaces the explicit action IDs. Requires administration.roles.update and administration.roles.grant. Dependencies are not granted automatically. Unknown actions, administration grants and restricted work unit grants are rejected.',
         params: idParamSchema,
         body: rolePermissionsBodySchema,
         response: {
@@ -460,6 +469,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
 
       await withDbTransaction(async (tx) => {
+        // Serialize replacements so concurrent editors can never merge two permission sets.
+        await rolesRepo.lockById(idResult.value, tx);
         await rolesRepo.clearPermissions(idResult.value, tx);
         await rolesRepo.insertPermissions(idResult.value, normalizedPermissions, tx);
       });

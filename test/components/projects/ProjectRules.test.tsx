@@ -153,7 +153,7 @@ describe('<ProjectRules />', () => {
   });
 
   test('renders empty state and hides add without create permission', async () => {
-    renderProjectRules(['projects.rules.view']);
+    renderProjectRules(['projects.economics.view', 'projects.rules.view']);
 
     expect(await screen.findByText('projects:detail.rules.empty.title')).toBeInTheDocument();
     expect(
@@ -170,7 +170,7 @@ describe('<ProjectRules />', () => {
       },
     ]);
 
-    renderProjectRules(['projects.rules.view']);
+    renderProjectRules(['projects.economics.view', 'projects.rules.view']);
 
     expect(
       await screen.findByText(/timesheets:entry\.recurrencePatterns\.everyFirst/),
@@ -188,7 +188,7 @@ describe('<ProjectRules />', () => {
       },
     ]);
 
-    renderProjectRules(['projects.rules.view']);
+    renderProjectRules(['projects.economics.view', 'projects.rules.view']);
 
     expect(
       await screen.findByText((content) =>
@@ -203,7 +203,7 @@ describe('<ProjectRules />', () => {
     listMock.mockReturnValue(pendingRules.promise);
     recipientsMock.mockReturnValue(pendingRecipients.promise);
 
-    renderProjectRules(['projects.rules.view', 'projects.rules.create']);
+    renderProjectRules(['projects.economics.view', 'projects.rules.view', 'projects.rules.create']);
 
     const addButton = screen.getByRole('button', {
       name: 'projects:detail.rules.actions.add',
@@ -230,7 +230,7 @@ describe('<ProjectRules />', () => {
       return loadCount === 1 ? Promise.reject(new Error('boom')) : Promise.resolve([]);
     });
     try {
-      renderProjectRules(['projects.rules.view']);
+      renderProjectRules(['projects.economics.view', 'projects.rules.view']);
 
       expect(
         await screen.findByText('projects:detail.rules.errors.loadFailed'),
@@ -245,7 +245,7 @@ describe('<ProjectRules />', () => {
   });
 
   test('creates a rule through the form modal callback', async () => {
-    renderProjectRules(['projects.rules.view', 'projects.rules.create']);
+    renderProjectRules(['projects.economics.view', 'projects.rules.view', 'projects.rules.create']);
 
     fireEvent.click(
       await screen.findByRole('button', { name: 'projects:detail.rules.actions.add' }),
@@ -275,7 +275,7 @@ describe('<ProjectRules />', () => {
         },
       },
     ]);
-    renderProjectRules(['projects.rules.view']);
+    renderProjectRules(['projects.economics.view', 'projects.rules.view']);
 
     expect(
       await screen.findByText('projects:detail.rules.actionSummary.webhooks'),
@@ -295,7 +295,7 @@ describe('<ProjectRules />', () => {
         },
       },
     ]);
-    renderProjectRules(['projects.rules.view']);
+    renderProjectRules(['projects.economics.view', 'projects.rules.view']);
 
     expect(
       await screen.findByText('projects:detail.rules.actionSummary.hiddenWebhook'),
@@ -310,7 +310,7 @@ describe('<ProjectRules />', () => {
         actionType: 'webhook',
       },
     ]);
-    renderProjectRules(['projects.rules.view']);
+    renderProjectRules(['projects.economics.view', 'projects.rules.view']);
 
     expect(
       await screen.findByText(
@@ -323,7 +323,7 @@ describe('<ProjectRules />', () => {
 
   test('hides edit and delete controls, and disables toggle without matching permissions', async () => {
     listMock.mockResolvedValue([RULE]);
-    renderProjectRules(['projects.rules.view']);
+    renderProjectRules(['projects.economics.view', 'projects.rules.view']);
 
     expect(await screen.findByText('Budget warning')).toBeInTheDocument();
     expect(
@@ -339,7 +339,7 @@ describe('<ProjectRules />', () => {
 
   test('edits and toggles an existing rule when update permission is present', async () => {
     listMock.mockResolvedValue([RULE]);
-    renderProjectRules(['projects.rules.view', 'projects.rules.update']);
+    renderProjectRules(['projects.economics.view', 'projects.rules.view', 'projects.rules.update']);
 
     expect(await screen.findByText('Budget warning')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'projects:detail.rules.actions.edit' }));
@@ -361,7 +361,7 @@ describe('<ProjectRules />', () => {
 
   test('deletes a rule after confirmation', async () => {
     listMock.mockResolvedValue([RULE]);
-    renderProjectRules(['projects.rules.view', 'projects.rules.delete']);
+    renderProjectRules(['projects.economics.view', 'projects.rules.view', 'projects.rules.delete']);
 
     expect(await screen.findByText('Budget warning')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'projects:detail.rules.actions.delete' }));
@@ -374,7 +374,7 @@ describe('<ProjectRules />', () => {
     const pendingDelete = deferValue<void>();
     listMock.mockResolvedValue([RULE]);
     deleteMock.mockReturnValue(pendingDelete.promise);
-    renderProjectRules(['projects.rules.view', 'projects.rules.delete']);
+    renderProjectRules(['projects.economics.view', 'projects.rules.view', 'projects.rules.delete']);
 
     expect(await screen.findByText('Budget warning')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'projects:detail.rules.actions.delete' }));
@@ -405,7 +405,7 @@ describe('<ProjectRules />', () => {
         ],
       },
     ]);
-    renderProjectRules(['projects.rules.view']);
+    renderProjectRules(['projects.economics.view', 'projects.rules.view']);
 
     expect(await screen.findByText('Budget warning')).toBeInTheDocument();
     expect(screen.queryByText('Cost threshold')).not.toBeInTheDocument();
@@ -422,7 +422,12 @@ describe('<ProjectRules />', () => {
         ],
       },
     ]);
-    renderProjectRules(['projects.rules.view', 'projects.rules.update', 'reports.cost.view']);
+    renderProjectRules([
+      'projects.economics.view',
+      'projects.rules.view',
+      'projects.rules.update',
+      'reports.cost.view',
+    ]);
 
     expect(await screen.findByText('Budget warning')).toBeInTheDocument();
     expect(
@@ -443,12 +448,20 @@ describe('<ProjectRules />', () => {
     };
     listMock.mockResolvedValue([costRule]);
     const view = render(
-      <ProjectRules projectId="p1" permissions={['projects.rules.view', 'reports.cost.view']} />,
+      <ProjectRules
+        projectId="p1"
+        permissions={['projects.economics.view', 'projects.rules.view', 'reports.cost.view']}
+      />,
     );
 
     expect(await screen.findByText('Budget warning')).toBeInTheDocument();
 
-    view.rerender(<ProjectRules projectId="p1" permissions={['projects.rules.view']} />);
+    view.rerender(
+      <ProjectRules
+        projectId="p1"
+        permissions={['projects.economics.view', 'projects.rules.view']}
+      />,
+    );
 
     expect(screen.queryByText('Budget warning')).not.toBeInTheDocument();
   });
@@ -465,7 +478,12 @@ describe('<ProjectRules />', () => {
     const view = render(
       <ProjectRules
         projectId="p1"
-        permissions={['projects.rules.view', 'projects.rules.delete', 'reports.cost.view']}
+        permissions={[
+          'projects.economics.view',
+          'projects.rules.view',
+          'projects.rules.delete',
+          'reports.cost.view',
+        ]}
       />,
     );
 
@@ -476,7 +494,7 @@ describe('<ProjectRules />', () => {
     view.rerender(
       <ProjectRules
         projectId="p1"
-        permissions={['projects.rules.view', 'projects.rules.delete']}
+        permissions={['projects.economics.view', 'projects.rules.view', 'projects.rules.delete']}
       />,
     );
 

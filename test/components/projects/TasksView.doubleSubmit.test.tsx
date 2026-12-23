@@ -157,7 +157,7 @@ test('the Users picker distinguishes people with the same name and adds the sele
   ];
   renderTasksView({
     users: people,
-    permissions: [...PERMISSIONS, 'projects.assignments.update'],
+    permissions: [...PERMISSIONS, 'projects.assignments.update', 'projects.assignments.tasks'],
   });
   const user = userEvent.setup();
   await user.click(screen.getByText(TASK.name));

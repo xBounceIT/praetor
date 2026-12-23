@@ -9,6 +9,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAction } from '@/contexts/actionContext';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import { normalizeClientOfferItem } from '../../services/api/normalizers';
@@ -660,6 +661,11 @@ const useClientOffersController = ({
     return map;
   }, [offers]);
 
+  const mayAccept = useAction('sales.client_offers.accept');
+  const mayDeny = useAction('sales.client_offers.deny');
+  const mayHistory = useAction('sales.client_offers.history');
+  const mayRestore = useAction('sales.client_offers.restore');
+  const mayTransition = useAction('sales.client_offers.transition');
   const columns: Column<ClientOffer>[] = [
     {
       header: t('sales:clientOffers.clientColumn', { defaultValue: 'Client' }),
@@ -929,7 +935,7 @@ const useClientOffersController = ({
               </TooltipTrigger>
               <TooltipContent>{t('common:buttons.edit')}</TooltipContent>
             </Tooltip>
-            {row.status === 'draft' && (
+            {row.status === 'draft' && mayTransition && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span className="inline-flex">
@@ -959,96 +965,102 @@ const useClientOffersController = ({
             )}
             {row.status === 'sent' && (
               <>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="inline-flex">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (expired) return;
-                          handleStatusUpdate(row.id, { status: 'accepted' });
-                        }}
-                        disabled={expired}
-                        aria-label={t('sales:clientOffers.markAccepted', {
-                          defaultValue: 'Mark as accepted',
-                        })}
-                        className={`p-2 rounded-lg transition-colors text-emerald-700 ${expired ? 'cursor-not-allowed opacity-50' : 'hover:text-emerald-600 hover:bg-emerald-50'}`}
-                      >
-                        <i className="fa-solid fa-check"></i>
-                      </button>
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {expired
-                      ? expiredTitle
-                      : t('sales:clientOffers.markAccepted', {
-                          defaultValue: 'Mark as accepted',
-                        })}
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="inline-flex">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (expired) return;
-                          handleStatusUpdate(row.id, { status: 'denied' });
-                        }}
-                        disabled={expired}
-                        aria-label={t('sales:clientOffers.markDenied', {
-                          defaultValue: 'Mark as denied',
-                        })}
-                        className={`p-2 rounded-lg transition-colors text-red-600 ${expired ? 'cursor-not-allowed opacity-50' : 'hover:text-red-600 hover:bg-red-50'}`}
-                      >
-                        <i className="fa-solid fa-xmark"></i>
-                      </button>
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {expired
-                      ? expiredTitle
-                      : t('sales:clientOffers.markDenied', { defaultValue: 'Mark as denied' })}
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="inline-flex">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={t('sales:clientOffers.revertToDraft', {
-                          defaultValue: 'Revert to Draft',
-                        })}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (expired) return;
-                          handleStatusUpdate(row.id, { status: 'draft' });
-                        }}
-                        disabled={expired}
-                        className={`text-emerald-700 hover:text-emerald-700 hover:bg-emerald-50 ${expired ? 'cursor-not-allowed opacity-50' : ''}`}
-                      >
-                        <RotateCcw className="size-4" aria-hidden="true" />
-                        <span className="sr-only">
-                          {t('sales:clientOffers.revertToDraft', {
+                {mayAccept && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="inline-flex">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (expired) return;
+                            handleStatusUpdate(row.id, { status: 'accepted' });
+                          }}
+                          disabled={expired}
+                          aria-label={t('sales:clientOffers.markAccepted', {
+                            defaultValue: 'Mark as accepted',
+                          })}
+                          className={`p-2 rounded-lg transition-colors text-emerald-700 ${expired ? 'cursor-not-allowed opacity-50' : 'hover:text-emerald-600 hover:bg-emerald-50'}`}
+                        >
+                          <i className="fa-solid fa-check"></i>
+                        </button>
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {expired
+                        ? expiredTitle
+                        : t('sales:clientOffers.markAccepted', {
+                            defaultValue: 'Mark as accepted',
+                          })}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
+                {mayDeny && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="inline-flex">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (expired) return;
+                            handleStatusUpdate(row.id, { status: 'denied' });
+                          }}
+                          disabled={expired}
+                          aria-label={t('sales:clientOffers.markDenied', {
+                            defaultValue: 'Mark as denied',
+                          })}
+                          className={`p-2 rounded-lg transition-colors text-red-600 ${expired ? 'cursor-not-allowed opacity-50' : 'hover:text-red-600 hover:bg-red-50'}`}
+                        >
+                          <i className="fa-solid fa-xmark"></i>
+                        </button>
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {expired
+                        ? expiredTitle
+                        : t('sales:clientOffers.markDenied', { defaultValue: 'Mark as denied' })}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
+                {mayTransition && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="inline-flex">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={t('sales:clientOffers.revertToDraft', {
                             defaultValue: 'Revert to Draft',
                           })}
-                        </span>
-                      </Button>
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {expired
-                      ? expiredTitle
-                      : t('sales:clientOffers.revertToDraftTooltip', {
-                          defaultValue:
-                            'The offer will return to Draft. This action is available only when there are no linked sale orders.',
-                        })}
-                  </TooltipContent>
-                </Tooltip>
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (expired) return;
+                            handleStatusUpdate(row.id, { status: 'draft' });
+                          }}
+                          disabled={expired}
+                          className={`text-emerald-700 hover:text-emerald-700 hover:bg-emerald-50 ${expired ? 'cursor-not-allowed opacity-50' : ''}`}
+                        >
+                          <RotateCcw className="size-4" aria-hidden="true" />
+                          <span className="sr-only">
+                            {t('sales:clientOffers.revertToDraft', {
+                              defaultValue: 'Revert to Draft',
+                            })}
+                          </span>
+                        </Button>
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {expired
+                        ? expiredTitle
+                        : t('sales:clientOffers.revertToDraftTooltip', {
+                            defaultValue:
+                              'The offer will return to Draft. This action is available only when there are no linked sale orders.',
+                          })}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
               </>
             )}
             {row.status === 'accepted' && !hasOrder && onCreateClientsOrder && (
@@ -1484,6 +1496,8 @@ const useClientOffersController = ({
     handleRevertToDraft,
     handleDelete,
     columns,
+    mayHistory,
+    mayRestore,
     openAddModal,
     handleClientChange,
     addItem,
@@ -1547,7 +1561,7 @@ const ClientOfferFormModal: React.FC<{ controller: ClientOffersController }> = (
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <ClientOfferModalHeader controller={{ ...controller, closeModal: dismissModal }} />
           <ModalBody className="flex-1 space-y-5">
-            {editingOffer?.id ? (
+            {controller.mayHistory && editingOffer?.id ? (
               <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(28rem,40rem)]">
                 <div className="min-w-0 space-y-5">
                   <ClientOfferClientSection controller={controller} />
@@ -1566,7 +1580,7 @@ const ClientOfferFormModal: React.FC<{ controller: ClientOffersController }> = (
                   onClearPreview={handleClearPreview}
                   onRestored={handleVersionRestored}
                   canEditTitle={controller.canEditRevisionTitles}
-                  disabled={revisionRestoreDisabled}
+                  disabled={!controller.mayRestore || revisionRestoreDisabled}
                   secondaryAction={{
                     label: t('sales:clientOffers.revisionHistory.openVersionHistory', {
                       defaultValue: 'Open full history',
@@ -1584,7 +1598,7 @@ const ClientOfferFormModal: React.FC<{ controller: ClientOffersController }> = (
           <ClientOfferModalFooter controller={controller} />
         </form>
       </ModalContent>
-      {editingOffer?.id ? (
+      {controller.mayHistory && editingOffer?.id ? (
         <VersionHistoryDialog
           open={versionsDialogOpen}
           onOpenChange={handleVersionsDialogOpenChange}
@@ -1602,7 +1616,7 @@ const ClientOfferFormModal: React.FC<{ controller: ClientOffersController }> = (
             onPreview={bindPreview(handleVersionPreview)}
             onClearPreview={handleClearPreview}
             onRestored={handleVersionRestored}
-            disabled={baseReadOnly}
+            disabled={!controller.mayRestore || baseReadOnly}
           />
         </VersionHistoryDialog>
       ) : null}

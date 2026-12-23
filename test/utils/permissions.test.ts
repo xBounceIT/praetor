@@ -260,7 +260,10 @@ describe('hasViewAccess', () => {
   });
 
   test('gates project resales behind the dedicated resale view permission', () => {
-    expect(hasViewAccess(['projects.resales.view'], 'projects/resales')).toBe(true);
+    expect(hasViewAccess(['projects.resales.view'], 'projects/resales')).toBe(false);
+    expect(
+      hasViewAccess(['projects.resales.view', 'projects.economics.view'], 'projects/resales'),
+    ).toBe(true);
     expect(hasViewAccess(['projects.manage.view'], 'projects/resales')).toBe(false);
   });
 

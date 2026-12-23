@@ -203,6 +203,7 @@ const HAPPY_USER = {
 };
 
 const TRACKER_PERMS = [
+  'timesheets.tracker.bulk_delete',
   'timesheets.tracker.view',
   'timesheets.tracker.create',
   'timesheets.tracker.update',
@@ -403,7 +404,11 @@ describe('GET /api/entries', () => {
   });
 
   test('403: viewer with only RIL view cannot read the generic tracker feed', async () => {
-    getRolePermissionsMock.mockResolvedValue(['timesheets.ril.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.ril.save',
+      'timesheets.ril.discard',
+      'timesheets.ril.view',
+    ]);
 
     const res = await testApp.inject({
       method: 'GET',
@@ -416,7 +421,11 @@ describe('GET /api/entries', () => {
   });
 
   test('200: viewer with RIL view can read a redacted monthly RIL source feed', async () => {
-    getRolePermissionsMock.mockResolvedValue(['timesheets.ril.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.ril.save',
+      'timesheets.ril.discard',
+      'timesheets.ril.view',
+    ]);
     entriesListForManagerViewMock.mockResolvedValue({
       entries: [SAMPLE_ENTRY],
       nextCursor: null,
@@ -445,7 +454,11 @@ describe('GET /api/entries', () => {
   });
 
   test('200: RIL source feed computes overtime totals across all pages', async () => {
-    getRolePermissionsMock.mockResolvedValue(['timesheets.ril.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.ril.save',
+      'timesheets.ril.discard',
+      'timesheets.ril.view',
+    ]);
     entriesListForManagerViewMock.mockResolvedValue({
       entries: [{ ...SAMPLE_ENTRY, date: '2026-05-04', duration: 4 }],
       nextCursor: { createdAt: '2026-05-04 12:00:00.000000', id: 'older-page' },
@@ -478,7 +491,11 @@ describe('GET /api/entries', () => {
   });
 
   test('200: RIL source feed scopes overtime totals to each entry owner', async () => {
-    getRolePermissionsMock.mockResolvedValue(['timesheets.ril.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.ril.save',
+      'timesheets.ril.discard',
+      'timesheets.ril.view',
+    ]);
     entriesListForManagerViewMock.mockResolvedValue({
       entries: [{ ...SAMPLE_ENTRY, userId: 'u1', date: '2026-05-04', duration: 4 }],
       nextCursor: null,
@@ -505,7 +522,11 @@ describe('GET /api/entries', () => {
   });
 
   test('200: viewer with RIL view can read an explicitly selected managed user', async () => {
-    getRolePermissionsMock.mockResolvedValue(['timesheets.ril.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.ril.save',
+      'timesheets.ril.discard',
+      'timesheets.ril.view',
+    ]);
     isUserManagedByMock.mockResolvedValue(true);
     entriesListForUserMock.mockResolvedValue({ entries: [], nextCursor: null });
 
@@ -524,7 +545,11 @@ describe('GET /api/entries', () => {
   });
 
   test('400: RIL source feed requires a full calendar month', async () => {
-    getRolePermissionsMock.mockResolvedValue(['timesheets.ril.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.ril.save',
+      'timesheets.ril.discard',
+      'timesheets.ril.view',
+    ]);
 
     const res = await testApp.inject({
       method: 'GET',
@@ -2107,7 +2132,11 @@ describe('DELETE /api/entries/:id', () => {
   });
 
   test('204 tracker_all.delete bypasses competence-center scope', async () => {
-    getRolePermissionsMock.mockResolvedValue([...TRACKER_PERMS, 'timesheets.tracker_all.delete']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.tracker.bulk_delete',
+      ...TRACKER_PERMS,
+      'timesheets.tracker_all.delete',
+    ]);
     entriesFindOwnerMock.mockResolvedValue('u2');
     isUserManagedByMock.mockResolvedValue(false);
     entriesDeleteByIdMock.mockResolvedValue(undefined);
@@ -2834,6 +2863,7 @@ describe('DELETE /api/entries (bulk)', () => {
 
   test('204 admin scope deletes across all users', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'timesheets.tracker.bulk_delete',
       ...TRACKER_ALL_PERMS,
       'timesheets.tracker_all.delete',
     ]);
@@ -2942,7 +2972,10 @@ describe('DELETE /api/entries (bulk)', () => {
   });
 
   test('204 with only timesheets.tracker_all.delete widens scope across users', async () => {
-    getRolePermissionsMock.mockResolvedValue(['timesheets.tracker_all.delete']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.tracker.bulk_delete',
+      'timesheets.tracker_all.delete',
+    ]);
     entriesBulkDeleteMock.mockResolvedValue(5);
 
     const res = await testApp.inject({
@@ -2963,7 +2996,10 @@ describe('DELETE /api/entries (bulk)', () => {
   });
 
   test('204 with only timesheets.recurring.delete is restricted to actor placeholders', async () => {
-    getRolePermissionsMock.mockResolvedValue(['timesheets.recurring.delete']);
+    getRolePermissionsMock.mockResolvedValue([
+      'timesheets.tracker.bulk_delete',
+      'timesheets.recurring.delete',
+    ]);
     entriesBulkDeleteMock.mockResolvedValue(2);
 
     const res = await testApp.inject({

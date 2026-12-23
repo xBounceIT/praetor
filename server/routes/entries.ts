@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { requireAction } from '../middleware/actionGuard.ts';
 import {
   authenticateToken,
   requireAnyPermission,
@@ -21,8 +22,9 @@ import {
   TimeEntryServiceError,
   updateTimeEntry,
 } from '../services/timeEntries.ts';
+import { canReadCosts } from '../utils/actionCatalog.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
-import { requestHasPermission } from '../utils/permissions.ts';
+
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 
 const idParamSchema = {
@@ -271,7 +273,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           purpose,
         });
         if (purpose === 'ril') return sanitizeRilListResult(result);
-        return sanitizeListResult(result, requestHasPermission(request, 'reports.cost.view'));
+        return sanitizeListResult(result, canReadCosts(request.user?.permissions));
       } catch (err) {
         return handleTimeEntryServiceError(err, reply);
       }
@@ -309,9 +311,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         const created = await createTimeEntry(actorFromRequest(request), request.body ?? {});
         return reply
           .code(201)
-          .send(
-            sanitizeTimeEntryCosts(created, requestHasPermission(request, 'reports.cost.view')),
-          );
+          .send(sanitizeTimeEntryCosts(created, canReadCosts(request.user?.permissions)));
       } catch (err) {
         return handleTimeEntryServiceError(err, reply);
       }
@@ -342,7 +342,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const { id } = request.params as { id: string };
       try {
         const updated = await updateTimeEntry(actorFromRequest(request), id, request.body ?? {});
-        return sanitizeTimeEntryCosts(updated, requestHasPermission(request, 'reports.cost.view'));
+        return sanitizeTimeEntryCosts(updated, canReadCosts(request.user?.permissions));
       } catch (err) {
         return handleTimeEntryServiceError(err, reply);
       }
@@ -420,6 +420,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.delete(
     '/',
     {
+      preHandler: requireAction('timesheets.tracker.bulk_delete'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         authenticateToken,

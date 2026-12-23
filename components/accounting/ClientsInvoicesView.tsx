@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { useAction } from '@/contexts/actionContext';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import type { Client, DurationUnit, Invoice, InvoiceItem, Product } from '../../types';
 import { addDaysToDateOnly, formatDateOnlyForLocale, getLocalDateString } from '../../utils/date';
@@ -178,6 +179,8 @@ const useClientsInvoicesController = ({
   currency,
   canViewInternalListing = true,
 }: ClientsInvoicesViewProps) => {
+  const canPay = useAction('accounting.clients_invoices.payment');
+  const canTransition = useAction('accounting.clients_invoices.transition');
   const { t } = useTranslation(['accounting', 'sales', 'common']);
   const [invoiceState, dispatchInvoiceState] = useReducer(
     clientsInvoicesReducer,
@@ -487,9 +490,10 @@ const useClientsInvoicesController = ({
     const { subtotal, taxTotal, total } = calculateTotals(roundedItems);
     const payload = {
       ...formData,
+      ...(!canTransition || (!canPay && formData.status === 'paid') ? { status: undefined } : {}),
       id: formData.id?.trim() || undefined,
       items: roundedItems,
-      amountPaid: Number(formData.amountPaid || 0),
+      amountPaid: canPay ? Number(formData.amountPaid || 0) : undefined,
       subtotal,
       taxTotal,
       total,
@@ -669,6 +673,8 @@ const useClientsInvoicesController = ({
     setFormData,
     setProductRowToDelete,
     statusOptions,
+    canTransition,
+    canPay,
     t,
     taxTotal,
     total,
@@ -781,7 +787,14 @@ const InvoiceDetailsSection: React.FC<{ controller: ClientsInvoicesController }>
       <Field>
         <SelectControl
           id="client-invoice-status"
-          options={controller.statusOptions}
+          options={controller.statusOptions.filter(
+            (option) =>
+              option.id !== 'paid' || controller.canPay || controller.formData.status === 'paid',
+          )}
+          disabled={
+            !controller.canTransition ||
+            (!controller.canPay && controller.formData.status === 'paid')
+          }
           value={controller.formData.status || 'draft'}
           onChange={(value) =>
             controller.setFormData((prev) => ({ ...prev, status: value as Invoice['status'] }))
@@ -1289,15 +1302,19 @@ const InvoiceNotesSummarySection: React.FC<{ controller: ClientsInvoicesControll
           label: controller.t('accounting:clientsInvoices.taxTotal'),
           amount: controller.taxTotal,
         }}
-        amountPaid={{
-          label: controller.t('accounting:clientsInvoices.amountPaid'),
-          value: controller.formData.amountPaid || 0,
-          onChange: (value) =>
-            controller.setFormData((prev) => ({
-              ...prev,
-              amountPaid: value === '' ? 0 : Number(value),
-            })),
-        }}
+        amountPaid={
+          controller.canPay
+            ? {
+                label: controller.t('accounting:clientsInvoices.amountPaid'),
+                value: controller.formData.amountPaid || 0,
+                onChange: (value) =>
+                  controller.setFormData((prev) => ({
+                    ...prev,
+                    amountPaid: value === '' ? 0 : Number(value),
+                  })),
+              }
+            : undefined
+        }
         balanceDue={{
           label: controller.t('accounting:clientsInvoices.balanceDue'),
           amount: controller.total - Number(controller.formData.amountPaid || 0),

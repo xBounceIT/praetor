@@ -144,12 +144,17 @@ export function HistoryDialog({ asset, close }: DialogProps & { asset: Asset }) 
 
 type DirectoryProps = DialogProps & { directory: AssetDirectory; refresh: () => void };
 export function CatalogDialog({
+  typeActions,
   directory,
   kind,
   scope,
   refresh,
   close,
-}: DirectoryProps & { kind: CatalogOption['kind']; scope: AssetScope }) {
+}: DirectoryProps & {
+  typeActions: { add: boolean; edit: boolean; remove: boolean };
+  kind: CatalogOption['kind'];
+  scope: AssetScope;
+}) {
   const { t } = useTranslation('inventory');
   const types = kind === 'type';
   const preferredSize = useContext(TablePageSizeContext);
@@ -310,10 +315,12 @@ export function CatalogDialog({
           <Search aria-hidden="true" />
         </InputGroupAddon>
       </InputGroup>
-      <Button type="button" disabled={busy || editing} onClick={() => edit(newOption)}>
-        <Plus />
-        {t('add')}
-      </Button>
+      {typeActions.add && (
+        <Button type="button" disabled={busy || editing} onClick={() => edit(newOption)}>
+          <Plus />
+          {t('add')}
+        </Button>
+      )}
     </div>
   );
   return (
@@ -435,17 +442,19 @@ export function CatalogDialog({
                     <span className="wrap-anywhere">{item.name}</span>
                     {!item.active && <Badge variant="secondary">{t('inactiveOption')}</Badge>}
                   </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy || editing}
-                    onClick={() => edit(item)}
-                    title={t('rename')}
-                  >
-                    <Pencil />
-                    <span className="max-sm:sr-only">{t('rename')}</span>
-                  </Button>
-                  {(!types || !item.active) && (
+                  {(!types || typeActions.edit) && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy || editing}
+                      onClick={() => edit(item)}
+                      title={t('rename')}
+                    >
+                      <Pencil />
+                      <span className="max-sm:sr-only">{t('rename')}</span>
+                    </Button>
+                  )}
+                  {(!types || (typeActions.edit && !item.active)) && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -455,7 +464,7 @@ export function CatalogDialog({
                       {t(item.active ? 'disable' : 'enable')}
                     </Button>
                   )}
-                  {types && (
+                  {types && typeActions.remove && (
                     <Button
                       variant="ghost"
                       size="sm"

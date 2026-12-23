@@ -56,6 +56,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAction } from '@/contexts/actionContext';
 import { CurrentUserIdContext } from '../../contexts/currentUserIdContext';
 import { TablePageSizeContext } from '../../contexts/tablePageSizeContext';
 import { useLatestRef } from '../../hooks/useLatestRef';
@@ -1851,7 +1852,8 @@ const useStandardTableController = <T extends object>({
     () => (activeViewId ? (customViews.find((v) => v.id === activeViewId) ?? null) : null),
     [activeViewId, customViews],
   );
-  const isViewCreationDisabled = isServerBacked && (viewsLoading || viewBusy);
+  const canCreateView = useAction('access.views.create');
+  const isViewCreationDisabled = isServerBacked && (!canCreateView || viewsLoading || viewBusy);
 
   // Access resolution for the views submenu. In legacy mode every view is fully owned
   // (no server concept of sharing), so gating is permissive. Per-row the submenu derives
@@ -3145,6 +3147,8 @@ const StandardTableToolbar = <T extends object>({
 }: {
   controller: StandardTableController<T>;
 }) => {
+  const tableExport = useAction('access.tables.export');
+  const reportExport = useAction('reports.time_report.export');
   const {
     t,
     handleExportToCsv,
@@ -3181,13 +3185,15 @@ const StandardTableToolbar = <T extends object>({
           text={t('table.clearFilters')}
         />
       )}
-      <StandardTableToolbarButton
-        label={t('table.exportToCsv')}
-        iconClass="fa-file-export"
-        onClick={handleExportToCsv}
-        disabled={isExporting || (!hasCustomCsvExport && processedRows.length === 0)}
-        text={t('table.export')}
-      />
+      {(hasCustomCsvExport ? reportExport : tableExport) && (
+        <StandardTableToolbarButton
+          label={t('table.exportToCsv')}
+          iconClass="fa-file-export"
+          onClick={handleExportToCsv}
+          disabled={isExporting || (!hasCustomCsvExport && processedRows.length === 0)}
+          text={t('table.export')}
+        />
+      )}
       <StandardTableToolbarButton
         label={t('table.decreaseFont')}
         icon={<ZoomOut className="size-3.5" aria-hidden="true" />}
@@ -3615,84 +3621,92 @@ const StandardTableViewActions = ({
   onExport: () => void;
   onShare: () => void;
   onDelete: () => void;
-}) => (
-  <div className="flex shrink-0 items-center gap-0.5 opacity-70 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-    {editable && (
-      <DropdownMenuItem
-        aria-label={t('table.renameView')}
-        disabled={viewBusy}
-        onSelect={(e) => {
-          e.preventDefault();
-          onEdit();
-        }}
-        className="size-7 justify-center p-0"
-      >
-        <i className="fa-solid fa-pen text-[10px]" aria-hidden="true"></i>
-      </DropdownMenuItem>
-    )}
-    {isServerBacked ? (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <DropdownMenuItem
-            aria-label={t('views.duplicateView')}
-            disabled={viewBusy}
-            onSelect={(e) => {
-              e.preventDefault();
-              onDuplicate();
-            }}
-            className="size-7 justify-center p-0"
-          >
-            <i className="fa-solid fa-clone text-[10px]" aria-hidden="true"></i>
-          </DropdownMenuItem>
-        </TooltipTrigger>
-        <StandardTableTooltipContent side="bottom">
-          {t('views.duplicateView')}
-        </StandardTableTooltipContent>
-      </Tooltip>
-    ) : (
-      <DropdownMenuItem
-        aria-label={isCopied ? t('table.viewCopied') : t('table.exportView')}
-        onSelect={(e) => {
-          e.preventDefault();
-          onExport();
-        }}
-        className="size-7 justify-center p-0"
-      >
-        <i
-          className={`fa-solid ${isCopied ? 'fa-check' : 'fa-copy'} text-[10px]`}
-          aria-hidden="true"
-        ></i>
-      </DropdownMenuItem>
-    )}
-    {isServerBacked && owned && (
-      <DropdownMenuItem
-        aria-label={t('views.shareView')}
-        disabled={viewBusy}
-        onSelect={(e) => {
-          e.preventDefault();
-          onShare();
-        }}
-        className="size-7 justify-center p-0"
-      >
-        <i className="fa-solid fa-share-nodes text-[10px]" aria-hidden="true"></i>
-      </DropdownMenuItem>
-    )}
-    {owned && (
-      <DropdownMenuItem
-        aria-label={t('table.deleteView')}
-        variant="destructive"
-        disabled={viewBusy}
-        onSelect={(e) => {
-          e.preventDefault();
-          onDelete();
-        }}
-        className="size-7 justify-center p-0"
-      >
-        <i className="fa-solid fa-trash text-[10px]" aria-hidden="true"></i>
-      </DropdownMenuItem>
-    )}
-  </div>
-);
+}) => {
+  const canShare = useAction('access.views.share');
+  const canDuplicate = useAction('access.views.create');
+  const canEdit = useAction('access.views.update');
+  const canDelete = useAction('access.views.delete');
+  return (
+    <div className="flex shrink-0 items-center gap-0.5 opacity-70 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+      {editable && (!isServerBacked || canEdit) && (
+        <DropdownMenuItem
+          aria-label={t('table.renameView')}
+          disabled={viewBusy}
+          onSelect={(e) => {
+            e.preventDefault();
+            onEdit();
+          }}
+          className="size-7 justify-center p-0"
+        >
+          <i className="fa-solid fa-pen text-[10px]" aria-hidden="true"></i>
+        </DropdownMenuItem>
+      )}
+      {isServerBacked ? (
+        canDuplicate && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuItem
+                aria-label={t('views.duplicateView')}
+                disabled={viewBusy}
+                onSelect={(e) => {
+                  e.preventDefault();
+                  onDuplicate();
+                }}
+                className="size-7 justify-center p-0"
+              >
+                <i className="fa-solid fa-clone text-[10px]" aria-hidden="true"></i>
+              </DropdownMenuItem>
+            </TooltipTrigger>
+            <StandardTableTooltipContent side="bottom">
+              {t('views.duplicateView')}
+            </StandardTableTooltipContent>
+          </Tooltip>
+        )
+      ) : (
+        <DropdownMenuItem
+          aria-label={isCopied ? t('table.viewCopied') : t('table.exportView')}
+          onSelect={(e) => {
+            e.preventDefault();
+            onExport();
+          }}
+          className="size-7 justify-center p-0"
+        >
+          <i
+            className={`fa-solid ${isCopied ? 'fa-check' : 'fa-copy'} text-[10px]`}
+            aria-hidden="true"
+          ></i>
+        </DropdownMenuItem>
+      )}
+      {isServerBacked && owned && canShare && (
+        <DropdownMenuItem
+          aria-label={t('views.shareView')}
+          disabled={viewBusy}
+          onSelect={(e) => {
+            e.preventDefault();
+            onShare();
+          }}
+          className="size-7 justify-center p-0"
+        >
+          <i className="fa-solid fa-share-nodes text-[10px]" aria-hidden="true"></i>
+        </DropdownMenuItem>
+      )}
+      {owned && (!isServerBacked || canDelete) && (
+        <DropdownMenuItem
+          aria-label={t('table.deleteView')}
+          variant="destructive"
+          disabled={viewBusy}
+          onSelect={(e) => {
+            e.preventDefault();
+            onDelete();
+          }}
+          className="size-7 justify-center p-0"
+        >
+          <i className="fa-solid fa-trash text-[10px]" aria-hidden="true"></i>
+        </DropdownMenuItem>
+      )}
+    </div>
+  );
+};
 
 const StandardTableShell = <T extends object>({
   controller,

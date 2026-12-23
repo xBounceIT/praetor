@@ -82,7 +82,7 @@ const buildWebhookPayload = (
     offerRevisionCode: metrics.offerRevisionCode,
     startDate: metrics.startDate,
     endDate: metrics.endDate,
-    revenue: metrics.revenue,
+
     hoursToDate: metrics.hoursToDate,
     daysUntilDeadline: metrics.daysUntilDeadline,
     daysUntilStart: metrics.daysUntilStart,
@@ -102,6 +102,13 @@ const buildWebhookPayload = (
     periodActiveTasks: metrics.periodActiveTasks,
   };
 
+  if (
+    rule.conditions.some(
+      (c) => c.field === 'revenue' || (c.valueType === 'field' && c.value === 'revenue'),
+    ) ||
+    rule.field === 'revenue'
+  )
+    payloadMetrics.revenue = metrics.revenue;
   if (ruleUsesPermissionGatedCostFields(rule)) {
     payloadMetrics.costToDate = metrics.costToDate;
     payloadMetrics.budgetUsedPct = metrics.budgetUsedPct;

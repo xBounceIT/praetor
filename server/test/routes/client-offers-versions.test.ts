@@ -176,6 +176,12 @@ const HAPPY_USER = {
 };
 
 const FULL_PERMS = [
+  'sales.client_offers.history',
+  'sales.client_offers.restore',
+  'sales.client_offers.retitle',
+  'sales.client_offers.accept',
+  'sales.client_offers.deny',
+  'sales.client_offers.transition',
   'sales.client_offers.view',
   'sales.client_offers.create',
   'sales.client_offers.update',
@@ -771,7 +777,10 @@ describe('POST /api/sales/client-offers/:id/versions/:versionId/restore', () => 
   });
 
   test('403 without update permission (view only)', async () => {
-    getRolePermissionsMock.mockResolvedValue(['sales.client_offers.view']);
+    getRolePermissionsMock.mockResolvedValue([
+      'sales.client_offers.history',
+      'sales.client_offers.view',
+    ]);
     const res = await testApp.inject({
       method: 'POST',
       url: '/api/sales/client-offers/off-1/versions/ov-1/restore',

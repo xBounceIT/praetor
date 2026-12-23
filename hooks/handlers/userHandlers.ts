@@ -148,6 +148,7 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
     try {
       const role = await api.roles.create(name, permissions);
       setRoles((prev) => [...prev, role]);
+      return role.id;
     } catch (err) {
       console.error('Failed to create role', err);
       throw err;

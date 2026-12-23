@@ -15,7 +15,13 @@ import type {
 } from '../../types';
 import { LineDeleteConfirmStub } from '../helpers/lineItemDeleteConfirm';
 import { settleComponentTasks, reactTest as test } from '../helpers/reactTest';
-import { render } from '../helpers/render';
+import { renderWithActions } from '../helpers/render';
+const render = renderWithActions(
+  'sales.client_quotes.deny',
+  'sales.client_quotes.history',
+  'sales.client_quotes.restore',
+  'sales.client_quotes.transition',
+);
 
 // Stable `t`/`i18n`: opening the edit modal mounts revision/version panels, whose `reload`
 // puts `t` in a useCallback dep. A fresh `t` per render would re-fire that effect

@@ -102,6 +102,7 @@ const HAPPY_USER = {
 };
 
 const ALL_PERMS = [
+  'crm.suppliers.import',
   'crm.suppliers.view',
   'crm.suppliers_all.view',
   'crm.suppliers_all.create',
@@ -391,7 +392,7 @@ describe('POST /api/suppliers', () => {
   });
 
   test('201 accepts crm.suppliers_all.create without base create', async () => {
-    getRolePermissionsMock.mockResolvedValue(['crm.suppliers_all.create']);
+    getRolePermissionsMock.mockResolvedValue(['crm.suppliers.import', 'crm.suppliers_all.create']);
     createMock.mockResolvedValue(SAMPLE_SUPPLIER);
 
     const res = await testApp.inject({

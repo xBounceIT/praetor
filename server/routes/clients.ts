@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { withDbTransaction } from '../db/drizzle.ts';
+import { requireAction } from '../middleware/actionGuard.ts';
 import {
   authenticateToken,
   requireAnyPermission,
@@ -442,6 +443,16 @@ const invalidClassification = (input: unknown) =>
   'classificationId' in input &&
   typeof input.classificationId !== 'string';
 
+async function guardClassification(request: FastifyRequest, reply: FastifyReply) {
+  const body = request.body as { clients?: object[] };
+  if (
+    Object.hasOwn(body, 'classificationId') ||
+    (Array.isArray(body.clients) &&
+      body.clients.some((row) => row && Object.hasOwn(row, 'classificationId')))
+  )
+    return requireAction('crm.clients.classify')(request, reply);
+}
+
 async function validateClassification(request: FastifyRequest, reply: FastifyReply) {
   if (invalidClassification(request.body))
     return badRequest(reply, 'classificationId must be a string');
@@ -527,6 +538,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/',
     {
+      preHandler: guardClassification,
       preValidation: validateClassification,
       onRequest: [authenticateToken, requireScopedPermission('crm.clients', 'create')],
       schema: {
@@ -584,6 +596,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/bulk',
     {
+      preHandler: [requireAction('crm.clients.import'), guardClassification],
       bodyLimit: 10 * 1024 * 1024,
       preValidation: async (request, reply) => {
         const rows = (request.body as { clients?: unknown } | null)?.clients;
@@ -783,6 +796,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/:id',
     {
+      preHandler: guardClassification,
       preValidation: validateClassification,
       onRequest: [authenticateToken, requireScopedPermission('crm.clients', 'update')],
       schema: {
@@ -1176,6 +1190,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/profile-options/:category',
     {
+      preHandler: requireAction('crm.clients.options'),
       onRequest: [authenticateToken, requireScopedPermission('crm.clients', 'update')],
       schema: {
         tags: ['clients'],
@@ -1239,6 +1254,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/profile-options/:category/:id',
     {
+      preHandler: requireAction('crm.clients.options'),
       onRequest: [authenticateToken, requireScopedPermission('crm.clients', 'update')],
       schema: {
         tags: ['clients'],
@@ -1333,6 +1349,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.delete(
     '/profile-options/:category/:id',
     {
+      preHandler: requireAction('crm.clients.options'),
       onRequest: [authenticateToken, requireScopedPermission('crm.clients', 'update')],
       schema: {
         tags: ['clients'],

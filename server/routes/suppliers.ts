@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { requireAction } from '../middleware/actionGuard.ts';
 import {
   authenticateToken,
   requireAnyPermission,
@@ -406,6 +407,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/bulk',
     {
+      preHandler: requireAction('crm.suppliers.import'),
       bodyLimit: 10 * 1024 * 1024,
       onRequest: [requireScopedPermission('crm.suppliers', 'create')],
       schema: {

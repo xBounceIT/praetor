@@ -1,5 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { type DbExecutor, db, withDbTransaction } from '../db/drizzle.ts';
+import {
+  guardDocumentFields,
+  requireAction,
+  requireDocumentStatus,
+} from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission, requireRole } from '../middleware/auth.ts';
 import * as clientOffersRepo from '../repositories/clientOffersRepo.ts';
 import * as clientQuotesRepo from '../repositories/clientQuotesRepo.ts';
@@ -722,6 +727,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/',
     {
+      preHandler: guardDocumentFields('sales.client_offers'),
       onRequest: [requirePermission('sales.client_offers.create')],
       schema: {
         tags: ['client-offers'],
@@ -1066,6 +1072,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/:id',
     {
+      preHandler: guardDocumentFields('sales.client_offers'),
       onRequest: [requirePermission('sales.client_offers.update')],
       schema: {
         tags: ['client-offers'],
@@ -2042,6 +2049,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.get(
     '/:id/versions',
     {
+      preHandler: requireAction('sales.client_offers.history'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         requirePermission('sales.client_offers.view'),
@@ -2081,6 +2089,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.get(
     '/:id/versions/:versionId',
     {
+      preHandler: requireAction('sales.client_offers.history'),
       onRequest: [
         fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
         requirePermission('sales.client_offers.view'),
@@ -2120,6 +2129,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/:id/versions/:versionId/restore',
     {
+      preHandler: requireAction('sales.client_offers.restore'),
       onRequest: [requirePermission('sales.client_offers.update')],
       schema: {
         tags: ['client-offers'],
@@ -2263,6 +2273,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           },
         );
 
+        if (normalizeQuoteStatus(version.snapshot.offer.status) !== 'draft')
+          requireDocumentStatus(
+            request,
+            'sales.client_offers',
+            normalizeQuoteStatus(version.snapshot.offer.status),
+          );
         await snapshotPreState(idResult.value, 'restore', request, tx);
 
         const offer = await clientOffersRepo.restoreSnapshotOffer(

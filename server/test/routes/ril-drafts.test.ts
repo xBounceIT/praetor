@@ -107,13 +107,13 @@ const HAPPY_USER = {
 
 // `requirePermission('timesheets.ril.view')` reads these off request.user, so the base grant must
 // include it for the guard to pass.
-const RIL_PERMS = ['timesheets.ril.view'];
+const RIL_PERMS = ['timesheets.ril.save', 'timesheets.ril.discard', 'timesheets.ril.view'];
 // Cross-user access needs the verb-scoped all-permission: view for GET, update for PUT, delete for
 // DELETE (mirrors listTimeEntries/updateTimeEntry/deleteTimeEntry). A read-all grant must NOT
 // authorize cross-user writes/deletes.
-const RIL_AND_TRACKER_ALL_VIEW = ['timesheets.ril.view', 'timesheets.tracker_all.view'];
-const RIL_AND_TRACKER_ALL_UPDATE = ['timesheets.ril.view', 'timesheets.tracker_all.update'];
-const RIL_AND_TRACKER_ALL_DELETE = ['timesheets.ril.view', 'timesheets.tracker_all.delete'];
+const RIL_AND_TRACKER_ALL_VIEW = [...RIL_PERMS, 'timesheets.tracker_all.view'];
+const RIL_AND_TRACKER_ALL_UPDATE = [...RIL_PERMS, 'timesheets.tracker_all.update'];
+const RIL_AND_TRACKER_ALL_DELETE = [...RIL_PERMS, 'timesheets.tracker_all.delete'];
 
 const SAMPLE_ROWS = {
   '1': { entrance: '09:00', exit: '18:00', notes: '', transfer: '', code: '' },

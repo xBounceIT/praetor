@@ -113,7 +113,11 @@ beforeEach(() => {
     tokenVersion: 1,
   });
   userHasRoleMock.mockResolvedValue(true);
-  getRolePermissionsMock.mockResolvedValue(['timesheets.tracker.view']);
+  getRolePermissionsMock.mockResolvedValue([
+    'access.mcp.view',
+    'access.mcp.write',
+    'timesheets.tracker.view',
+  ]);
   touchLastUsedMock.mockResolvedValue(undefined);
   delete process.env.MCP_IDLE_TIMEOUT_MS;
   __resetMcpIdleTimeoutCacheForTests();
@@ -204,14 +208,14 @@ describe('authenticateMcpToken', () => {
     expect(request.user).toEqual(
       expect.objectContaining({
         id: 'u1',
-        permissions: ['timesheets.tracker.view'],
+        permissions: ['access.mcp.view', 'access.mcp.write', 'timesheets.tracker.view'],
       }),
     );
     expect(request.raw.auth).toEqual(
       expect.objectContaining({
         token: 'praetor_mcp_token',
         clientId: 'u1',
-        scopes: ['timesheets.tracker.view'],
+        scopes: ['access.mcp.view', 'access.mcp.write', 'timesheets.tracker.view'],
       }),
     );
     expect(touchLastUsedMock).toHaveBeenCalledWith('mcp-token-1');
@@ -225,6 +229,8 @@ describe('authenticateMcpToken', () => {
 
   test('uses the token-bound Top Manager role instead of the user primary role', async () => {
     getRolePermissionsMock.mockResolvedValue([
+      'access.mcp.view',
+      'access.mcp.write',
       'administration.user_management.view',
       'hr.work_units_all.view',
     ]);
@@ -237,7 +243,12 @@ describe('authenticateMcpToken', () => {
     expect(request.user).toEqual(
       expect.objectContaining({
         role: 'top_manager',
-        permissions: ['administration.user_management.view', 'hr.work_units_all.view'],
+        permissions: [
+          'access.mcp.view',
+          'access.mcp.write',
+          'administration.user_management.view',
+          'hr.work_units_all.view',
+        ],
       }),
     );
     expect(getRolePermissionsMock).toHaveBeenCalledWith('top_manager');
@@ -273,7 +284,7 @@ describe('authenticateMcpToken', () => {
     expect(request.user).toEqual(
       expect.objectContaining({
         id: 'u1',
-        permissions: ['timesheets.tracker.view'],
+        permissions: ['access.mcp.view', 'access.mcp.write', 'timesheets.tracker.view'],
       }),
     );
     expect(request.raw.auth).toEqual(
@@ -350,7 +361,10 @@ describe('authenticateMcpToken', () => {
 
     expect(reply.statusCode).toBe(200);
     expect(request.user).toEqual(
-      expect.objectContaining({ id: 'u1', permissions: ['timesheets.tracker.view'] }),
+      expect.objectContaining({
+        id: 'u1',
+        permissions: ['access.mcp.view', 'access.mcp.write', 'timesheets.tracker.view'],
+      }),
     );
   });
 
@@ -366,6 +380,8 @@ describe('authenticateMcpToken', () => {
       tokenVersionAtIssue: 1,
     });
     getRolePermissionsMock.mockResolvedValue([
+      'access.mcp.view',
+      'access.mcp.write',
       'timesheets.tracker.view',
       'timesheets.tracker.create',
       'timesheets.tracker.update',
@@ -379,7 +395,11 @@ describe('authenticateMcpToken', () => {
     await authenticateMcpToken(request, reply);
 
     expect(reply.statusCode).toBe(200);
-    expect(request.user?.permissions).toEqual(['timesheets.tracker.view', 'crm.clients.view']);
+    expect(request.user?.permissions).toEqual([
+      'access.mcp.view',
+      'timesheets.tracker.view',
+      'crm.clients.view',
+    ]);
     expect(request.auth).toEqual({
       userId: 'u1',
       source: 'mcpToken',
@@ -387,7 +407,7 @@ describe('authenticateMcpToken', () => {
     });
     expect(request.raw.auth).toEqual(
       expect.objectContaining({
-        scopes: ['timesheets.tracker.view', 'crm.clients.view'],
+        scopes: ['access.mcp.view', 'timesheets.tracker.view', 'crm.clients.view'],
         extra: expect.objectContaining({ clientIp: '203.0.113.8', tokenScope: 'read_only' }),
       }),
     );
@@ -448,6 +468,8 @@ describe('authenticateMcpToken', () => {
       tokenVersionAtIssue: 1,
     });
     getRolePermissionsMock.mockResolvedValue([
+      'access.mcp.view',
+      'access.mcp.write',
       'timesheets.tracker.view',
       'timesheets.tracker.create',
     ]);
@@ -458,6 +480,8 @@ describe('authenticateMcpToken', () => {
 
     expect(reply.statusCode).toBe(200);
     expect(request.user?.permissions).toEqual([
+      'access.mcp.view',
+      'access.mcp.write',
       'timesheets.tracker.view',
       'timesheets.tracker.create',
     ]);
