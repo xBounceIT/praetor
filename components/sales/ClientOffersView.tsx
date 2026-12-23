@@ -1389,7 +1389,8 @@ const useClientOffersController = ({
     dispatch({ type: 'setIsSubmitting', value: true });
     try {
       if (editingOffer) {
-        await onUpdateOffer(editingOffer.id, payload);
+        const { status: _status, ...updates } = payload;
+        await onUpdateOffer(editingOffer.id, updates);
       } else if (onAddOffer) {
         await onAddOffer(payload);
       }

@@ -5,6 +5,7 @@ import {
   buildPermission,
   buildPermissions,
   CONFIGURATION_PERMISSIONS,
+  canEditTaskAssignments,
   canViewProjectDetails,
   formatPermissionLabel,
   hasAnyPermission,
@@ -16,6 +17,16 @@ import {
   ROLE_EDITOR_EXCLUDED_MODULES,
   VIEW_PERMISSION_MAP,
 } from '../../utils/permissions';
+
+test('task membership updates depend on the task grant independently of project membership', () => {
+  const update = 'projects.assignments.update';
+  const tasks = 'projects.assignments.tasks';
+  expect(canEditTaskAssignments([update, tasks])).toBe(true);
+  expect(canEditTaskAssignments([update, 'projects.assignments.projects'])).toBe(false);
+  expect(canEditTaskAssignments([tasks, 'projects.assignments.view'])).toBe(false);
+  expect(canEditTaskAssignments(['projects.tasks.update'])).toBe(false);
+  expect(canEditTaskAssignments(undefined)).toBe(false);
+});
 
 describe('buildPermission / buildPermissions', () => {
   test('builds a "<resource>.<action>" permission string', () => {

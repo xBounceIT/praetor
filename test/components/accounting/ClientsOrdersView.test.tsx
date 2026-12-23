@@ -726,6 +726,7 @@ describe('<ClientsOrdersView /> draft-from-offer editability', () => {
     expect(onUpdate.mock.calls[0][0]).toBe('dm_so_02');
     const payload = onUpdate.mock.calls[0][1];
     expect(payload.linkedOfferId).toBe('off-1');
+    expect(payload).not.toHaveProperty('status');
     expect(payload.items).toHaveLength(1);
   });
 

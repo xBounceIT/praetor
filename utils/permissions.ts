@@ -82,6 +82,10 @@ export const hasScopedActionPermission = (
   resource: PermissionResource,
   action: PermissionAction,
 ) => hasAnyPermission(permissions, equivalentPermissionsFor(resource, action));
+export const canEditTaskAssignments = (permissions: Permission[] | undefined) =>
+  hasPermission(permissions, 'projects.assignments.tasks') &&
+  hasScopedActionPermission(permissions, 'projects.assignments', 'update');
+
 export const canViewProjectDetails = (permissions: Permission[] | undefined) =>
   hasScopedActionPermission(permissions, 'projects.manage', 'view') &&
   hasPermission(permissions, buildPermission('projects.details', 'view'));

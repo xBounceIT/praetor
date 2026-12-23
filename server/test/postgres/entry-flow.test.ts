@@ -2332,6 +2332,16 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       expect((await request<string[]>(usersUrl, { headers: editor })).body.sort()).toEqual(
         [reviewerId, ownerId].sort(),
       );
+      const editable = await request<string[]>(usersUrl + '?excludeAutomatic=true', {
+        headers: editor,
+      });
+      expect(editable.body).toEqual([ownerId]);
+      const saved = await request(usersUrl, {
+        method: 'POST',
+        headers: editor,
+        payload: { userIds: editable.body },
+      });
+      expect(saved.status).toBe(200);
       const stored = await db.select().from(userTasks).where(eq(userTasks.taskId, activityId));
       expect(stored).toHaveLength(2);
       expect(stored).toContainEqual(

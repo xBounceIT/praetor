@@ -17811,6 +17811,15 @@
         "parameters": [
           {
             "schema": {
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "excludeAutomatic",
+            "required": false,
+            "description": "Exclude automatic top manager assignments from the manual assignment editor."
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",

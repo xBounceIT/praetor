@@ -1191,7 +1191,8 @@ const useClientQuotesController = ({
     dispatch({ type: 'setIsSubmitting', value: true });
     try {
       if (editingQuote) {
-        await onUpdateQuote(editingQuote.id, payload);
+        const { status: _status, ...updates } = payload;
+        await onUpdateQuote(editingQuote.id, updates);
       } else {
         await onAddQuote(payload);
       }

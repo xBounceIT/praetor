@@ -416,6 +416,7 @@ describe('<SupplierOrdersView /> item pricing columns', () => {
     });
 
     const updates = onUpdateOrder.mock.calls[0]?.[1] as Partial<SupplierSaleOrder>;
+    expect(updates).not.toHaveProperty('status');
     expect(updates.items?.[0]).toEqual(
       expect.objectContaining({
         productId: 'product-2',

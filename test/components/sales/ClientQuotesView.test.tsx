@@ -413,6 +413,7 @@ describe('<ClientQuotesView />', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'sales:clientQuotes.updateQuote' }));
     await waitFor(() => expect(onUpdateQuote).toHaveBeenCalledTimes(1));
     expect(onUpdateQuote.mock.calls[0][1].items?.[0].discount).toBe(10);
+    expect(onUpdateQuote.mock.calls[0][1]).not.toHaveProperty('status');
   });
 
   test('submits a blank duration without persisting an empty years unit', async () => {

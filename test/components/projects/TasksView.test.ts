@@ -20,9 +20,7 @@ describe('TasksView', () => {
     test('uses the dedicated assignment update permission for task membership changes', async () => {
       const source = await readTasksViewSource();
 
-      expect(source).toMatch(
-        /const canManageAssignments =\s*permissions\.includes\('projects\.assignments\.tasks'\) &&\s*hasScopedActionPermission\(\s*permissions,\s*'projects\.assignments',\s*'update',?\s*\);/,
-      );
+      expect(source).toContain('const canManageAssignments = canEditTaskAssignments(permissions);');
       expect(source).toMatch(
         /const openAssignments = useCallback\(\s*\(taskId: string\) => \{\s*if \(!canManageAssignments\) return;/,
       );

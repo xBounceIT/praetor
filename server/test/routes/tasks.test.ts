@@ -1194,7 +1194,7 @@ describe('GET /api/tasks/:id/users', () => {
 
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body)).toEqual(['u1', 'u2']);
-    expect(findAssignedUserIdsMock).toHaveBeenCalledWith('t-1');
+    expect(findAssignedUserIdsMock).toHaveBeenCalledWith('t-1', false);
   });
 
   test('401: missing token', async () => {

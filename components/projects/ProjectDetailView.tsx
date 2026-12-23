@@ -64,7 +64,11 @@ import type {
 import { LEGACY_PROJECT_STATUS, PROJECT_TIPOS } from '../../types';
 import { formatInsertDate } from '../../utils/date';
 import { formatNumber } from '../../utils/numbers';
-import { hasPermission, hasScopedActionPermission } from '../../utils/permissions';
+import {
+  canEditTaskAssignments,
+  hasPermission,
+  hasScopedActionPermission,
+} from '../../utils/permissions';
 import { isProjectEndDateRequired } from '../../utils/projectStatus';
 import DateField from '../shared/DateField';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
@@ -356,8 +360,10 @@ const useProjectDetailController = ({
   const canManageAssignments =
     permissions.includes('projects.assignments.projects') &&
     hasScopedActionPermission(permissions, 'projects.assignments', 'update');
+  const canManageTaskAssignments = canEditTaskAssignments(permissions);
   const canViewAssignments =
-    canManageAssignments || hasScopedActionPermission(permissions, 'projects.assignments', 'view');
+    canManageTaskAssignments ||
+    hasScopedActionPermission(permissions, 'projects.assignments', 'view');
   const canViewCost = canReadCosts(permissions);
   // Probed up front so we can short-circuit the entries fetch without round-tripping
   // through a guaranteed 403 ten times per detail-view navigation. Mirrors the route's
@@ -1193,6 +1199,7 @@ const useProjectDetailController = ({
     canUpdateTasks,
     canDeleteTasks,
     canManageAssignments,
+    canManageTaskAssignments,
     canViewAssignments,
     companyDisplayName,
     canViewCost,
@@ -2858,14 +2865,13 @@ const ProjectDetailModals: React.FC<{ controller: ProjectDetailController }> = (
         onClose={closeTaskAssignments}
         users={assignableUsers}
         roles={roles}
-        loadAssignedUserIds={(signal) => tasksApi.getUsers(managingTaskId as string, signal)}
+        loadAssignedUserIds={(signal) =>
+          tasksApi.getEditableUsers(managingTaskId as string, signal)
+        }
         saveAssignedUserIds={(ids) => tasksApi.updateUsers(managingTaskId as string, ids)}
         entityLabel={t('common:labels.task')}
         entityName={managingTask?.name || ''}
-        disabled={
-          !controller.permissions.includes('projects.assignments.update') ||
-          !controller.permissions.includes('projects.assignments.tasks')
-        }
+        disabled={!controller.canManageTaskAssignments}
       />
     </>
   );

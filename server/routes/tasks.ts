@@ -766,6 +766,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['tasks'],
         summary: 'Get task user assignments',
         params: idParamSchema,
+        querystring: {
+          type: 'object',
+          properties: {
+            excludeAutomatic: {
+              type: 'boolean',
+              description:
+                'Exclude automatic top manager assignments from the manual assignment editor.',
+            },
+          },
+        },
         response: {
           200: { type: 'array', items: { type: 'string' } },
           ...standardErrorResponses,
@@ -788,7 +798,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           details: { secondaryLabel: 'task_access_denied' },
         });
       }
-      return tasksRepo.findAssignedUserIds(idResult.value);
+      const { excludeAutomatic = false } = request.query as { excludeAutomatic?: boolean };
+      return tasksRepo.findAssignedUserIds(idResult.value, excludeAutomatic);
     },
   );
 

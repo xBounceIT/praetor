@@ -406,8 +406,9 @@ const useClientsOrdersController = ({
       };
     });
 
+    const { status: _status, ...fields } = formData;
     const payload = {
-      ...formData,
+      ...fields,
       discount: formData.discount ? formData.discount : 0,
       items: itemsWithSnapshots,
     };

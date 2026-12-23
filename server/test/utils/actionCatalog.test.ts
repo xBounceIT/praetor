@@ -88,6 +88,25 @@ describe('Action catalog', () => {
       }
     }
   });
+  test('ordinary document content edits require no state transition', async () => {
+    for (const resource of [
+      'sales.client_quotes',
+      'sales.client_offers',
+      'accounting.clients_orders',
+      'accounting.supplier_orders',
+    ] as const) {
+      const guard = guardDocumentFields(resource);
+      const grants = [resource + '.update'];
+      const reply = response();
+      await guard(requestFor(grants, { description: 'Updated' }), reply);
+      expect(reply.statusCode).toBe(200);
+      await expect(
+        guard(requestFor(grants, { status: 'draft' }), response()),
+      ).rejects.toMatchObject({
+        statusCode: 403,
+      });
+    }
+  });
   test('approval, denial, reopen and payment checks are independent even on restored state', async () => {
     for (const resource of ['sales.client_offers', 'accounting.clients_orders'] as const) {
       for (const [status, operation] of [

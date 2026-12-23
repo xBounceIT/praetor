@@ -942,6 +942,7 @@ describe('<ClientOffersView /> line discounts', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'common:buttons.update' }));
     await waitFor(() => expect(onUpdateOffer).toHaveBeenCalledTimes(1));
     expect(onUpdateOffer.mock.calls[0][1].items?.[0].discount).toBe(10);
+    expect(onUpdateOffer.mock.calls[0][1]).not.toHaveProperty('status');
   });
 
   test('keeps the line discount visible but disabled on terminal offers', async () => {

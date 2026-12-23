@@ -12,7 +12,7 @@ import { tasksApi } from '../../services/api/tasks';
 import type { BillingFrequency, Client, Project, ProjectTask, Role, User } from '../../types';
 import { formatInsertDate } from '../../utils/date';
 import { formatNumber } from '../../utils/numbers';
-import { hasScopedActionPermission } from '../../utils/permissions';
+import { canEditTaskAssignments, hasScopedActionPermission } from '../../utils/permissions';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import HeaderAddButton from '../shared/HeaderAddButton';
 import { optionalTextColumn } from '../shared/optionalTextColumn';
@@ -585,9 +585,7 @@ const TasksView: React.FC<TasksViewProps> = ({
   const canCreateTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'create');
   const canUpdateTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'update');
   const canDeleteTasks = hasScopedActionPermission(permissions, 'projects.tasks', 'delete');
-  const canManageAssignments =
-    permissions.includes('projects.assignments.tasks') &&
-    hasScopedActionPermission(permissions, 'projects.assignments', 'update');
+  const canManageAssignments = canEditTaskAssignments(permissions);
   const canViewAssignments =
     canManageAssignments ||
     canUpdateTasks ||
@@ -760,7 +758,9 @@ const TasksView: React.FC<TasksViewProps> = ({
         onClose={closeAssignments}
         users={assignableUsers}
         roles={roles}
-        loadAssignedUserIds={(signal) => tasksApi.getUsers(managingTaskId as string, signal)}
+        loadAssignedUserIds={(signal) =>
+          tasksApi.getEditableUsers(managingTaskId as string, signal)
+        }
         saveAssignedUserIds={(ids) => tasksApi.updateUsers(managingTaskId as string, ids)}
         entityLabel={t('common:labels.task')}
         entityName={managingTask?.name || ''}

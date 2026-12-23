@@ -438,8 +438,9 @@ const useSupplierOrdersController = ({
         return;
       }
 
+      const { status: _status, ...fields } = formData;
       await onUpdateOrder(editingOrder.id, {
-        ...formData,
+        ...fields,
         discount: Number(formData.discount ?? 0),
         items: (formData.items || []).map((item) => ({
           ...item,
