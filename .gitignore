@@ -13,6 +13,9 @@ dist-ssr
 *.local
 package-lock.json
 
+# QA screenshots
+/.github/screenshots/
+
 # Bun temp/work dirs (helpful on Windows/WSL mounts)
 .bun-tmp/
 .bun-install/

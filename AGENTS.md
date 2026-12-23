@@ -103,6 +103,7 @@ SQL belongs in `/server/repositories/<domain>Repo.ts`, not inline in route handl
 - **Path aliases**: `@/` maps to project root (Vite + TypeScript config)
 - **CDN-pinned deps**: see the importmap in `index.html`
 - **Tests**: `bun run test` runs the offline backend and frontend suites; use `bun run test:rules` for quick iteration. Run `bun run test:postgres` after migrations on a disposable loopback PostgreSQL database whose name ends in `_test`; the HTTP contracts exercise Better Auth on loopback. See [docs/testing.md](docs/testing.md). Prefer behavior and failure contracts over source strings or mock call order. A bug regression must fail before the fix; manual testing does not replace automation.
+- **QA artifacts**: Keep screenshots and other test artifacts for Daniel outside the repository. Never stage or commit them. Share them only in chat or through the Library.
 - **Ports**: Frontend 3000, Backend 3001, PostgreSQL 5432
 - **Remote Testing**: The app itself runs on remote Docker containers. Do not run Docker commands locally, but Bun test commands such as `bun test` and `bun run test` may be run locally.
 - **Commit and PR titles**: Always format commit messages and pull request titles as `scope(category): description`.
