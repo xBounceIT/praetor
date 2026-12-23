@@ -709,7 +709,6 @@ const ClientsInvoicesHeader: React.FC<{ controller: ClientsInvoicesController }>
 }) => (
   <PageHeader
     title={controller.t('accounting:clientsInvoices.title')}
-    subtitle={controller.t('accounting:clientsInvoices.subtitle')}
     primaryAction={
       <HeaderAddButton onClick={controller.openAddModal}>
         {controller.t('accounting:clientsInvoices.addInvoice')}

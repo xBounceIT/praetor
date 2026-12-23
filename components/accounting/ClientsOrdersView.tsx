@@ -1037,10 +1037,7 @@ const ClientsOrdersLayout: React.FC<{ controller: ClientsOrdersController }> = (
 );
 
 const ClientsOrdersHeader: React.FC<{ controller: ClientsOrdersController }> = ({ controller }) => (
-  <PageHeader
-    title={controller.t('accounting:clientsOrders.title')}
-    subtitle={controller.t('accounting:clientsOrders.subtitle')}
-  />
+  <PageHeader title={controller.t('accounting:clientsOrders.title')} />
 );
 
 const ClientsOrderModal: React.FC<{ controller: ClientsOrdersController }> = ({ controller }) => (

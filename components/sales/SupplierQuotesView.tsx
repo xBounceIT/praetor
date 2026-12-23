@@ -2300,9 +2300,6 @@ const SupplierQuotesHeader: React.FC<{ controller: SupplierQuotesController }> =
 }) => (
   <PageHeader
     title={controller.t('sales:supplierQuotes.title', { defaultValue: 'Supplier Quotes' })}
-    subtitle={controller.t('sales:supplierQuotes.subtitle', {
-      defaultValue: 'Quotes that can be converted into supplier orders.',
-    })}
     primaryAction={
       <HeaderAddButton onClick={controller.openAddModal}>
         {controller.t('sales:supplierQuotes.addQuote', { defaultValue: 'Add quote' })}

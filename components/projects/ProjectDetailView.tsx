@@ -1328,9 +1328,8 @@ const ProjectDetailHeader: React.FC<{ controller: ProjectDetailController }> = (
   return (
     <PageHeader
       title={project.name}
-      subtitle={
-        <div className="flex flex-wrap items-center gap-2">
-          {' '}
+      actions={
+        <>
           <StatusBadge
             type={getProjectStatusBadgeType(project.status)}
             label={t(`projects:projects.statusValues.${projectStatus}`)}
@@ -1349,10 +1348,6 @@ const ProjectDetailHeader: React.FC<{ controller: ProjectDetailController }> = (
               })}
             </span>
           )}
-        </div>
-      }
-      actions={
-        <>
           <button
             type="button"
             onClick={onBack}

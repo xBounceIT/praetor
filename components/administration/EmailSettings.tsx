@@ -600,10 +600,7 @@ const EmailSettings: React.FC<EmailSettingsProps> = ({ config, onSave, onTestEma
 
   return (
     <div className="max-w-4xl mx-auto space-y-8">
-      <PageHeader
-        title={t('email.title', 'Email Settings')}
-        subtitle={t('email.subtitle', 'Configure SMTP settings for email notifications')}
-      />
+      <PageHeader title={t('email.title', 'Email Settings')} />
 
       <form onSubmit={handleSave} className="space-y-6">
         <SmtpConfigurationCard

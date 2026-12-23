@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { usePageTab } from '@/contexts/PageHeaderOutletContext';
 import type { CreateResaleBody, UpsertResaleActivityBody } from '@/services/api/resales';
 import type {
   Resale,
@@ -1149,6 +1150,7 @@ type ResalesController = ReturnType<typeof useResalesController>;
 
 const ResalesView: React.FC<ResalesViewProps> = (props) => {
   const controller = useResalesController(props);
+  usePageTab(controller.t(`resales.tabs.${controller.selectedTab}`));
   return <ResalesLayout controller={controller} />;
 };
 
@@ -1201,7 +1203,6 @@ const ResalesArchiveTab: React.FC<{ controller: ResalesController }> = ({ contro
   <TabsContent value="archive" className="mt-0 space-y-6">
     <PageHeader
       title={controller.t('resales.title')}
-      subtitle={controller.t('resales.subtitle')}
       actions={
         <Button
           type="button"
@@ -1235,17 +1236,7 @@ const ResalesActivitiesTab: React.FC<{ controller: ResalesController }> = ({ con
     {controller.selectedResale ? (
       <section className="space-y-4">
         <PageHeader
-          title={
-            <>
-              {controller.selectedResale.clientOrderId} /{' '}
-              {controller.selectedResale.supplierOrderId}
-            </>
-          }
-          subtitle={
-            <>
-              {controller.selectedResale.clientName} · {controller.selectedResale.supplierName}
-            </>
-          }
+          title={controller.t('resales.title')}
           actions={
             <Button
               type="button"
@@ -1259,6 +1250,14 @@ const ResalesActivitiesTab: React.FC<{ controller: ResalesController }> = ({ con
           }
         />
 
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 wrap-anywhere">
+          <h2 className="font-medium">
+            {controller.selectedResale.clientOrderId} / {controller.selectedResale.supplierOrderId}
+          </h2>
+          <span className="text-sm text-muted-foreground">
+            {controller.selectedResale.clientName} · {controller.selectedResale.supplierName}
+          </span>
+        </div>
         <div className="grid gap-3 md:grid-cols-4">
           <ResaleSummaryCard
             label={controller.t('resales.columns.revenue')}

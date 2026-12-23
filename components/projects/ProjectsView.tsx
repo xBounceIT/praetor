@@ -16,13 +16,15 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { usePageTab } from '@/contexts/PageHeaderOutletContext';
 import { useBillingFrequencyOptions, useBillingTypeOptions } from '@/hooks/useBillingOptions';
 import {
   DEFAULT_BILLING_FREQUENCY,
   DEFAULT_BILLING_TYPE,
   toStoredBillingType,
 } from '@/utils/billing';
-import { projectsApi, tasksApi } from '../../services/api';
+import { projectsApi } from '../../services/api/projects';
+import { tasksApi } from '../../services/api/tasks';
 import type {
   BillingFrequency,
   BillingType,
@@ -1239,6 +1241,7 @@ type ProjectsController = ReturnType<typeof useProjectsController>;
 const ProjectsView: React.FC<ProjectsViewProps> = (props) => {
   // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- Custom-hook invocation is misclassified as a state updater.
   const controller = useProjectsController(props);
+  usePageTab(controller.t(`projects:tabs.${controller.selectedTab}`));
   return <ProjectsLayout controller={controller} />;
 };
 
@@ -1702,10 +1705,7 @@ const ProjectsTabs: React.FC<{ controller: ProjectsController }> = ({ controller
 
 const ProjectsCommissionsTab: React.FC<{ controller: ProjectsController }> = ({ controller }) => (
   <TabsContent value="commissions" className="mt-0 space-y-8">
-    <PageHeader
-      title={controller.t('projects:projects.title')}
-      subtitle={controller.t('projects:projects.subtitle')}
-    />
+    <PageHeader title={controller.t('projects:projects.title')} />
     <StandardTable<Project>
       title={controller.t('projects:projects.projectsDirectory')}
       viewKey="projects.directory"

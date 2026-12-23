@@ -31,7 +31,7 @@ const AuthSettings: React.FC<AuthSettingsProps> = (props) => {
   };
   return (
     <div className="mx-auto max-w-5xl space-y-8">
-      <PageHeader title={t('admin.title')} subtitle={t('admin.subtitle')} />
+      <PageHeader title={t('admin.title')} />
       {props.canManageSession && <SessionPolicyPanel controller={controller} />}
       <Card>
         <CardHeader>

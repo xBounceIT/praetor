@@ -825,7 +825,6 @@ const WebhooksView: React.FC<WebhooksViewProps> = ({ permissions }) => {
     <div className="space-y-6">
       <PageHeader
         title={t('administration:webhooks.title')}
-        subtitle={t('administration:webhooks.subtitle')}
         primaryAction={
           canCreate && (
             <HeaderAddButton actionSize="wide" onClick={() => dispatch({ type: 'openCreate' })}>

@@ -4,6 +4,7 @@ import type React from 'react';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { usePageTab } from '@/contexts/PageHeaderOutletContext';
 import { logsApi } from '../../services/api/logs';
 import type { AuditLogEntry } from '../../types';
 import DatePickerButton from '../shared/DatePickerButton';
@@ -264,6 +265,7 @@ const LogsView: React.FC<LogsViewProps> = ({
 }) => {
   const { t, i18n } = useTranslation(['administration', 'common']);
   const [activeTab, setActiveTab] = useState<'audit' | 'siem'>('audit');
+  usePageTab(t(`logs.tabs.${activeTab}`));
   const [state, dispatch] = useReducer(logsViewReducer, undefined, createLogsViewState);
   const initialLoadRef = useRef(true);
   const latestAuditRequestIdRef = useRef(0);
@@ -401,7 +403,7 @@ const LogsView: React.FC<LogsViewProps> = ({
   const dropdownValue = selectedPreset ?? detectedRange ?? '';
 
   const refreshButton = (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center gap-2 sm:gap-3">
       <DatePickerButton
         label={t('logs.filters.startDate')}
         value={startDate}
@@ -411,7 +413,10 @@ const LogsView: React.FC<LogsViewProps> = ({
         startOfWeek={startOfWeek}
         treatSaturdayAsHoliday={treatSaturdayAsHoliday}
       />
-      <ArrowRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
+      <ArrowRight
+        className="size-3.5 text-muted-foreground max-[380px]:hidden"
+        aria-hidden="true"
+      />
       <DatePickerButton
         label={t('logs.filters.endDate')}
         value={endDate}
@@ -448,7 +453,7 @@ const LogsView: React.FC<LogsViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t('logs.title')} subtitle={t('logs.subtitle')} />
+      <PageHeader title={t('logs.title')} />
 
       <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as 'audit' | 'siem')}>
         <TabsList

@@ -173,7 +173,6 @@ describe('<Layout />', () => {
       <Layout {...props} activeView="crm/clients">
         <PageHeader
           title="Clients"
-          subtitle="Manage clients"
           actions={<button type="button">Filter clients</button>}
           primaryAction={
             <button type="button" onClick={onCreate}>
@@ -194,7 +193,6 @@ describe('<Layout />', () => {
     expect(within(path).getByRole('heading', { level: 1 })).toHaveTextContent('Clients');
     expect(header.getByRole('button', { name: 'Filter clients' })).toBeVisible();
     expect(within(path).queryByRole('button')).toBeNull();
-    expect(header.getByText('Manage clients')).toBeVisible();
     expect(header.queryByRole('button', { name: 'Add Client' })).toBeNull();
     expect(within(scroll).queryByRole('tablist')).toBeNull();
     const addClient = within(scroll).getByRole('button', { name: 'Add Client' });

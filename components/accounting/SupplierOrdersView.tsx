@@ -822,12 +822,7 @@ const SupplierOrdersLayout: React.FC<{ controller: SupplierOrdersController }> =
 
 const SupplierOrdersHeader: React.FC<{ controller: SupplierOrdersController }> = ({
   controller,
-}) => (
-  <PageHeader
-    title={controller.t('accounting:supplierOrders.title')}
-    subtitle={controller.t('accounting:supplierOrders.subtitle')}
-  />
-);
+}) => <PageHeader title={controller.t('accounting:supplierOrders.title')} />;
 
 const SupplierOrderModal: React.FC<{ controller: SupplierOrdersController }> = ({ controller }) => (
   <Modal isOpen={controller.isModalOpen} onClose={controller.closeEditModal}>
