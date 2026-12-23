@@ -91,6 +91,62 @@ const settleCatalogLoad = async () => {
   });
 };
 
+describe('<InternalListingView /> product columns', () => {
+  const columnIds = () =>
+    Array.from(document.querySelectorAll('thead [data-column-header-label]'), (label) =>
+      label.getAttribute('data-column-header-label'),
+    );
+
+  test('follows the creation form, with metadata and actions last', async () => {
+    const user = userEvent.setup();
+    render(<InternalListingView {...baseProps} products={products} />);
+    await settleCatalogLoad();
+    await user.click(screen.getByRole('button', { name: 'table.columnSettings' }));
+    for (const name of ['common:labels.description', 'crm:internalListing.unitOfMeasure']) {
+      const option = screen.getByRole('menuitemcheckbox', { name });
+      expect(option).toHaveAttribute('aria-checked', 'false');
+      await user.click(option);
+    }
+    await user.keyboard('{Escape}');
+
+    expect(columnIds()).toEqual([
+      'name',
+      'productCode',
+      'description',
+      'type',
+      'category',
+      'subcategory',
+      'crm:internalListing.cost',
+      'costUnit',
+      'molPercentage',
+      'salePrice',
+      'margin',
+      'createdAt',
+      'status',
+      'actions',
+    ]);
+  });
+
+  test('keeps the saved order, optional columns and sort when loading a custom view', async () => {
+    const view = {
+      id: 'by-code',
+      name: 'By code',
+      columnOrder: ['productCode', 'description', 'name', 'costUnit'],
+      hiddenColIds: ['type'],
+      sortState: { colId: 'productCode', px: 'desc' },
+      filterState: {},
+    };
+    localStorage.setItem(PRODUCTS_VIEWS_KEY, JSON.stringify([view]));
+    localStorage.setItem(PRODUCTS_ACTIVE_VIEW_KEY, view.id);
+
+    render(<InternalListingView {...baseProps} products={products} />);
+    await settleCatalogLoad();
+    expect(columnIds().slice(0, 4)).toEqual(view.columnOrder);
+    expect(columnIds()).not.toContain('type');
+    expect(screen.getAllByRole('row')[1]).toHaveTextContent('WT-200');
+  });
+});
+
 describe('<InternalListingView /> productFilterId', () => {
   test('shows every product when no filter is supplied', async () => {
     render(<InternalListingView {...baseProps} products={products} />);
