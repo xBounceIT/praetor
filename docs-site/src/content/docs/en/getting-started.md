@@ -39,6 +39,8 @@ Use **Fit columns to content** (↔) next to **Decrease font size** to fit visib
 
 The calculation includes every row available to the table, even on other local pages or excluded by table filters. If the server sends only part of the results, Praetor uses the rows received and updates the widths when the data changes. Press the button again to restore your manual widths and resume dragging column edges. **Reset columns** also turns off automatic sizing. This setting is temporary and leaves saved views unchanged.
 
+In table rows, a border marks fields where you can enter text or numbers. Press **Tab** to move to the next control.
+
 Editable dropdowns in table rows use the same border and arrow as form fields. Press **Tab** to move to a dropdown and see its focus outline. Press **Enter** to open the menu, use the arrow keys to move through options, and press **Enter** to confirm.
 
 Active filters remain associated with each table in the browser: if you move to another section and come back, Praetor restores the selection automatically. When the table is opened normally, **Clear filters** removes both the visible filters and the values remembered for that table. Filters supplied by a direct link always take precedence but remain temporary: clearing them from the view does not replace the selection remembered by the browser.

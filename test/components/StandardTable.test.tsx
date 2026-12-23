@@ -29,6 +29,7 @@ const readClipboardSpy = spyOn(clipboardModule, 'readTextFromClipboard').mockRes
 });
 
 const { Tooltip, TooltipContent, TooltipTrigger } = await import('../../components/ui/tooltip');
+const { Input } = await import('../../components/ui/input');
 const { useState } = await import('react');
 const { decodeLegacyFilterValue } = await import('../../components/shared/customViewHelpers');
 const StandardTable = (await import('../../components/shared/StandardTable')).default;
@@ -3002,6 +3003,57 @@ describe('<StandardTable />', () => {
     expect(css).toMatch(
       /\.standard-table-value-cell \[data-status-badge\]\s*{[^}]*font-size: 0\.714em/s,
     );
+  });
+
+  test('only editable text and numeric inputs keep their border in value cells', async () => {
+    const css = await Bun.file(new URL('../../src/index.css', import.meta.url)).text();
+    render(
+      <>
+        {/* Supply the shadcn utility without building Tailwind. happy-dom needs single-line selectors. */}
+        <style>{`.border-input { border-color: green; } ${css.replace(/\s+/g, ' ')}`}</style>
+        <Input aria-label="Outside" />
+        <StandardTable<Row>
+          title="Editors"
+          data={sampleRows.slice(0, 1)}
+          columns={[
+            {
+              id: 'editor',
+              header: 'Editor',
+              cell: () => (
+                <>
+                  <Input aria-label="Name" />
+                  <Input aria-label="Amount" type="text" inputMode="decimal" />
+                  <Input aria-label="Hours" type="number" />
+                  <Input aria-label="Email" type="email" />
+                  <Input aria-label="Phone" type="tel" />
+                  <fieldset disabled inert>
+                    <Input aria-label="AutoFit sample" />
+                  </fieldset>
+                  <Input aria-label="Locked" readOnly />
+                  <Input aria-label="Unavailable" disabled />
+                  <Input aria-label="Date" type="date" />
+                  <output aria-label="Total">42</output>
+                </>
+              ),
+            },
+          ]}
+        />
+      </>,
+    );
+    for (const label of [
+      'Name',
+      'Amount',
+      'Hours',
+      'Email',
+      'Phone',
+      'AutoFit sample',
+      'Outside',
+    ]) {
+      expect(getComputedStyle(screen.getByLabelText(label)).borderColor).toBe('green');
+    }
+    for (const label of ['Locked', 'Unavailable', 'Date', 'Total']) {
+      expect(getComputedStyle(screen.getByLabelText(label)).borderColor).toBe('transparent');
+    }
   });
 
   test('shares font size with mounted tables and tables rendered later', () => {

@@ -98,6 +98,7 @@ describe('<EmployeeHourlyCostPeriodsTable />', () => {
 
     const costInput = screen.getByLabelText('employeeProfile.costPeriods.costPerHour');
     const inputGroup = costInput.closest('[data-slot="input-group"]');
+    expect(inputGroup?.hasAttribute('data-standard-table-preserve-style')).toBe(true);
     expect(inputGroup).toHaveTextContent('€');
     expect(inputGroup?.querySelector('[data-slot="input-group-addon"]')).toHaveTextContent('€');
     expect(

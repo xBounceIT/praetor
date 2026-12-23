@@ -39,6 +39,8 @@ Il pulsante **Adatta colonne al contenuto** (↔), accanto a **Riduci dimensione
 
 Il calcolo include tutte le righe disponibili nella tabella, anche quelle nelle altre pagine locali o escluse dai filtri della tabella. Se il server invia solo una parte dei risultati, Praetor usa le righe ricevute e aggiorna le larghezze quando cambiano i dati. Per tornare alle larghezze manuali e riprendere a trascinare i bordi, premi di nuovo il pulsante. Anche **Ripristina colonne** disattiva l’adattamento. La scelta è temporanea e non modifica le viste salvate.
 
+Nelle righe della tabella, un bordo indica i campi in cui puoi inserire testo o numeri. Premi **Tab** per passare al controllo successivo.
+
 Le tendine modificabili nelle righe hanno il bordo e la freccia dei campi dei moduli. Premi **Tab** per raggiungerle e vedere il contorno del focus. Premi **Invio** per aprire il menu, usa le frecce per spostarti tra le opzioni e premi **Invio** per confermare.
 
 I filtri attivi restano associati alla singola tabella nel browser: se passi a un'altra sezione e poi torni, Praetor ripristina automaticamente la selezione. Nell'apertura normale, il pulsante **Rimuovi filtri** cancella sia i filtri visibili sia quelli memorizzati per quella tabella. I filtri ricevuti da un collegamento diretto hanno sempre la precedenza ma restano temporanei: rimuoverli dalla vista non sostituisce la selezione memorizzata nel browser.
