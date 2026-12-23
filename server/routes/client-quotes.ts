@@ -58,6 +58,12 @@ import { ConflictError } from '../utils/http-errors.ts';
 import { getDocumentDiscountAmount } from '../utils/invoice-math.ts';
 import { normalizeNullableString } from '../utils/normalize.ts';
 import { generatePrefixedId, ITEM_ID_PREFIXES } from '../utils/order-ids.ts';
+import {
+  type PackageGroup,
+  packageGroupSchema,
+  validPackageGroups,
+  samePackageGroup,
+} from '../utils/packageGroup.ts';
 import { requirePathSegment } from '../utils/path-segments.ts';
 import {
   CURRENT_PRICING_SEMANTICS_VERSION,
@@ -104,6 +110,7 @@ const MAX_CANDIDATE_NAME_LENGTH = 100;
 const NON_DRAFT_READ_ONLY_ERROR = 'Non-draft quotes are read-only';
 
 type IncomingQuoteItem = {
+  packageGroup?: PackageGroup | null;
   id?: string;
   productId: string | null;
   productName: string;
@@ -257,6 +264,7 @@ const replyAutoOfferUniqueViolation = async (
 const normalizeQuoteItems = (
   items: unknown[],
 ): { ok: true; items: IncomingQuoteItem[] } | { ok: false; message: string } => {
+  if (!validPackageGroups(items)) return { ok: false, message: 'Inconsistent package group' };
   const result: IncomingQuoteItem[] = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i] as Record<string, unknown>;
@@ -327,6 +335,7 @@ const normalizeQuoteItems = (
     result.push({
       id: normalizeNullableString(item.id) ?? undefined,
       productId: productIdValue,
+      packageGroup: item.packageGroup as PackageGroup | undefined | null,
       productName: productNameResult.value,
       supplierQuoteItemId: itemSupplierQuoteItemId,
       quantity: quantityResult.value,
@@ -606,6 +615,7 @@ const quoteItemSchema = {
     quoteId: { type: 'string' },
     candidateId: { type: 'string' },
     productId: { type: ['string', 'null'] },
+    packageGroup: packageGroupSchema,
     productName: { type: 'string' },
     quantity: { type: 'number' },
     unitPrice: { type: 'number' },
@@ -732,6 +742,7 @@ const quoteItemBodySchema = {
   properties: {
     id: { type: 'string' },
     productId: { type: ['string', 'null'] },
+    packageGroup: packageGroupSchema,
     productName: { type: 'string' },
     supplierQuoteItemId: { type: 'string' },
     quantity: { type: 'number' },
@@ -838,6 +849,7 @@ const buildItemsForInsert = (items: ResolvedQuoteItem[]): clientQuotesRepo.NewCl
     id: generatePrefixedId(ITEM_ID_PREFIXES.clientQuoteItem),
     position,
     productId: item.productId || null,
+    packageGroup: item.packageGroup,
     productName: item.productName,
     quantity: item.quantity,
     unitPrice: item.unitPrice,
@@ -882,6 +894,7 @@ const buildOfferItemsFromQuoteItems = (
   items.map((item) => ({
     id: generatePrefixedId(ITEM_ID_PREFIXES.clientOfferItem),
     productId: item.productId || null,
+    packageGroup: item.packageGroup,
     productName: item.productName,
     quantity: item.quantity,
     unitPrice: item.unitPrice,
@@ -919,6 +932,7 @@ const isSameCandidateItem = (
   existing: clientQuotesRepo.ClientQuoteItem,
 ): boolean =>
   submitted.id === existing.id &&
+  samePackageGroup(submitted.packageGroup, existing.packageGroup) &&
   (submitted.productId || '') === existing.productId &&
   submitted.productName === existing.productName &&
   submitted.quantity === existing.quantity &&

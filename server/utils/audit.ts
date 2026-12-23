@@ -22,6 +22,7 @@ export const AUDIT_ENTITY_TYPES = [
   'mcp_token',
   'notification',
   'product',
+  'product_package',
   'product_category',
   'product_subcategory',
   'product_type',

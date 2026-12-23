@@ -2,6 +2,7 @@ import { GripVertical, Pencil, Plus, Trash2 } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PackageLines, PackagePicker } from '@/components/sales/PackageLines';
 import { LinkedRecordHeaderButton } from '@/components/shared/LinkedRecordHeaderButton';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/badge';
@@ -25,6 +26,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
+import { duplicatePackageGroups } from '@/utils/productPackages';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import { ApiError } from '../../services/api/client';
@@ -321,7 +323,7 @@ const buildDuplicatedClientQuoteDraft = (quote: Quote) => {
       linkedSupplierQuoteExpired: false,
       createdAt: 0,
       updatedAt: 0,
-      items: candidate.items.map((item) => ({
+      items: duplicatePackageGroups(candidate.items).map((item) => ({
         ...item,
         id: createTemporaryLineItemId(),
         quoteId: '',
@@ -841,7 +843,10 @@ const useClientQuotesController = ({
       position: nextIndex,
       state: 'active',
       items: duplicateCurrent
-        ? (source?.items || []).map((item) => ({ ...item, id: makeCandidateDraftId() }))
+        ? duplicatePackageGroups(source?.items || []).map((item) => ({
+            ...item,
+            id: makeCandidateDraftId(),
+          }))
         : [],
       createdAt: 0,
       updatedAt: 0,
@@ -3468,6 +3473,7 @@ const ClientQuoteItemsSection: React.FC<{ controller: ClientQuotesController }> 
       header: t('sales:clientQuotes.productsServices'),
       minWidth: 244,
       accessorFn: (item) =>
+        (item.packageGroup && item.productName) ||
         controller.products.find((product) => product.id === item.productId)?.name ||
         item.productName ||
         '',
@@ -3638,13 +3644,36 @@ const ClientQuoteItemsSection: React.FC<{ controller: ClientQuotesController }> 
     <div className="space-y-2 border-t border-border pt-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <ClientQuoteSectionHeading label={t('sales:clientQuotes.productsServices')} />
-        <Button type="button" size="sm" onClick={addProductRow} disabled={isReadOnly}>
-          <i className="fa-solid fa-plus text-[10px]" aria-hidden="true"></i>
-          {t('sales:clientQuotes.addProduct')}
-        </Button>
+        <div className="flex items-center gap-2">
+          {controller.canViewInternalListing && !controller.isReadOnly && (
+            <PackagePicker
+              version={
+                controller.editingQuote ? getDocumentPricingSemanticsVersion(items) : undefined
+              }
+              onAdd={(lines) =>
+                controller.setFormData((prev) => ({
+                  ...prev,
+                  items: [
+                    ...(prev.items ?? []),
+                    ...lines.map((line) => ({ ...line, quoteId: prev.id ?? '' })),
+                  ],
+                }))
+              }
+            />
+          )}
+          <Button type="button" size="sm" onClick={addProductRow} disabled={isReadOnly}>
+            <i className="fa-solid fa-plus text-[10px]" aria-hidden="true"></i>
+            {t('sales:clientQuotes.addProduct')}
+          </Button>
+        </div>
       </div>
       {errors.items && <p className="ml-1 text-[10px] font-bold text-red-500">{errors.items}</p>}
-      <StandardTable<QuoteItem>
+      <PackageLines<QuoteItem>
+        items={items ?? []}
+        document={controller.formData}
+        currency={controller.currency}
+        readOnly={controller.isReadOnly}
+        onChange={(next) => controller.setFormData((prev) => ({ ...prev, items: next }))}
         title={t('sales:clientQuotes.productsServices')}
         persistenceKey="sales.clientQuotes.items"
         allowColumnHiding={false}
@@ -3659,7 +3688,6 @@ const ClientQuoteItemsSection: React.FC<{ controller: ClientQuotesController }> 
           className:
             controller.draggedItemId === item.id ? 'opacity-60 ring-2 ring-primary/40' : undefined,
         })}
-        data={items ?? []}
         columns={columns}
         defaultRowsPerPage={5}
         autoRevealNewRows

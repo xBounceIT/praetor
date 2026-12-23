@@ -4,6 +4,7 @@ import { invoiceItems, invoices } from '../db/schema/invoices.ts';
 import { requireDateOnly } from '../utils/date.ts';
 import { type DurationUnit, normalizeDurationUnit } from '../utils/duration-unit.ts';
 import { formatSequenceSuffix } from '../utils/order-ids.ts';
+import type { PackageGroup } from '../utils/packageGroup.ts';
 import { numericForDb, parseDbNumber } from '../utils/parse.ts';
 import {
   normalizeHistoricalPricingSemanticsVersion,
@@ -33,6 +34,7 @@ export type InvoiceItem = {
   id: string;
   invoiceId: string;
   productId: string | null;
+  packageGroup?: PackageGroup | null;
   description: string;
   unitOfMeasure: 'unit' | 'hours';
   quantity: number;
@@ -70,6 +72,7 @@ const mapItem = (row: typeof invoiceItems.$inferSelect): InvoiceItem => ({
   id: row.id,
   invoiceId: row.invoiceId,
   productId: row.productId,
+  ...(row.packageGroup ? { packageGroup: row.packageGroup } : {}),
   description: row.description,
   unitOfMeasure: row.unitOfMeasure === 'hours' ? 'hours' : 'unit',
   quantity: parseDbNumber(row.quantity, 0),
@@ -355,6 +358,7 @@ export const renameDraft = async (
 export type NewInvoiceItem = {
   id: string;
   productId: string | null;
+  packageGroup?: PackageGroup | null;
   description: string;
   unitOfMeasure: 'unit' | 'hours';
   quantity: number;
@@ -379,6 +383,7 @@ export const insertItems = async (
         id: item.id,
         invoiceId,
         productId: item.productId,
+        packageGroup: item.packageGroup,
         description: item.description,
         unitOfMeasure: item.unitOfMeasure,
         quantity: numericForDb(item.quantity),

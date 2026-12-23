@@ -116,6 +116,70 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
     });
   }, 90000);
 
+  for (const [version, count] of [
+    ['v0.14.0', 1],
+    ['#1203', 7],
+  ] as const) {
+    test(
+      'upgrades ' + version + ' catalog grants and leaves populated document snapshots intact',
+      async () => {
+        await inDisposableDatabase(async (db, database) => {
+          await installPrevious(db, count);
+          await db.query(`
+ INSERT INTO auth_bootstrap(id) VALUES ('initial-admin');
+ INSERT INTO roles (id,name) VALUES ('catalog','Scoped catalog'),('blind','No read');
+ INSERT INTO role_permissions(role_id,permission) VALUES
+ ('catalog','catalog.internal_listing.view'),('catalog','catalog.internal_listing.update'),('blind','catalog.internal_listing.create');
+ INSERT INTO clients(id,name) VALUES ('c','Client');
+ INSERT INTO products(id,name,product_code) VALUES ('p','Service','S');
+ INSERT INTO sales(id,client_id,client_name) VALUES ('sale','c','Client');
+ INSERT INTO sale_items(id,sale_id,product_id,product_name,quantity,unit_price,discount) VALUES ('line','sale','p','Original',2.50,123.45,10);
+ INSERT INTO order_versions(id,order_id,snapshot) VALUES ('ver','sale','{"schemaVersion":1,"items":[{"productName":"Original"}]}');
+ `);
+          const grants = async () =>
+            (
+              await db.query(
+                "SELECT role_id,permission FROM role_permissions WHERE role_id IN ('catalog','blind') AND permission LIKE 'catalog.internal_listing.%package%' ORDER BY permission",
+              )
+            ).rows;
+          const snapshot = async () =>
+            (await db.query("SELECT snapshot FROM order_versions WHERE id='ver'")).rows;
+          const original = await snapshot();
+          start(database);
+          expect(await grants()).toEqual([
+            { role_id: 'catalog', permission: 'catalog.internal_listing.edit_package' },
+            { role_id: 'catalog', permission: 'catalog.internal_listing.view_packages' },
+          ]);
+          expect(
+            (
+              await db.query(
+                "SELECT sale_id,product_id,product_name,quantity,unit_price,discount,package_group FROM sale_items WHERE id='line'",
+              )
+            ).rows,
+          ).toEqual([
+            {
+              sale_id: 'sale',
+              product_id: 'p',
+              product_name: 'Original',
+              quantity: '2.50',
+              unit_price: '123.45',
+              discount: '10.00',
+              package_group: null,
+            },
+          ]);
+          expect(await snapshot()).toEqual(original);
+          await db.query(
+            "DELETE FROM role_permissions WHERE role_id='catalog' AND permission='catalog.internal_listing.edit_package'",
+          );
+          start(database);
+          expect(await grants()).toHaveLength(1);
+          expect(await snapshot()).toEqual(original);
+        });
+      },
+      90000,
+    );
+  }
+
   test('preserves equivalent classification names and their assignments from #1202', async () => {
     await inDisposableDatabase(async (db, database) => {
       await installPrevious(db, 5);

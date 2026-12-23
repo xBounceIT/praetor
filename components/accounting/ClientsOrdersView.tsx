@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import type React from 'react';
 import { useCallback, useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PackageLines, PackagePicker } from '@/components/sales/PackageLines';
 import { LinkedRecordHeaderButton } from '@/components/shared/LinkedRecordHeaderButton';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -1276,6 +1277,7 @@ const OrderItemsSection: React.FC<{ controller: ClientsOrdersController }> = ({ 
       header: controller.t('sales:clientQuotes.productsServices'),
       minWidth: 244,
       accessorFn: (item) =>
+        (item.packageGroup && item.productName) ||
         controller.products.find((product) => product.id === item.productId)?.name ||
         item.productName ||
         '',
@@ -1460,22 +1462,45 @@ const OrderItemsSection: React.FC<{ controller: ClientsOrdersController }> = ({ 
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <OrderSectionTitle>{controller.t('sales:clientQuotes.productsServices')}</OrderSectionTitle>
-        <Button
-          type="button"
-          size="sm"
-          onClick={controller.addProductRow}
-          disabled={controller.isReadOnly}
-        >
-          <i className="fa-solid fa-plus text-[10px]" aria-hidden="true"></i>
-          {controller.t('sales:clientQuotes.addProduct')}
-        </Button>
+        <div className="flex items-center gap-2">
+          {controller.canViewInternalListing && !controller.isReadOnly && (
+            <PackagePicker
+              version={getDocumentPricingSemanticsVersion(items)}
+              onAdd={(lines) =>
+                controller.setFormData((prev) => ({
+                  ...prev,
+                  items: [
+                    ...(prev.items ?? []),
+                    ...lines.map((line) => ({ ...line, orderId: prev.id ?? '' })),
+                  ],
+                }))
+              }
+            />
+          )}
+          <Button
+            type="button"
+            size="sm"
+            onClick={controller.addProductRow}
+            disabled={controller.isReadOnly}
+          >
+            <i className="fa-solid fa-plus text-[10px]" aria-hidden="true"></i>
+            {controller.t('sales:clientQuotes.addProduct')}
+          </Button>
+        </div>
       </div>
       <FieldError className="text-xs">{controller.errors.items}</FieldError>
-      <StandardTable<ClientsOrderItem>
+      <PackageLines<ClientsOrderItem>
+        items={items ?? []}
+        document={{
+          ...controller.formData,
+          id: controller.editingOrder?.id || controller.formData.id,
+        }}
+        currency={controller.currency}
+        readOnly={controller.isReadOnly}
+        onChange={(next) => controller.setFormData((prev) => ({ ...prev, items: next }))}
         title={controller.t('sales:clientQuotes.productsServices')}
         persistenceKey="accounting.clientOrders.items"
         allowColumnHiding={false}
-        data={items ?? []}
         columns={columns}
         defaultRowsPerPage={5}
         autoRevealNewRows

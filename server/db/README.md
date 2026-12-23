@@ -114,3 +114,32 @@ preserve the assignment, and old Excel templates remain valid. Use
 `praetor_retrieve` and `praetor_mutate` on the same paths. The previous server
 rejects the newer ledger. Prefer a forward fix after writes resume. To roll back,
 stop writes, reconcile newer changes and restore the backup and matching image.
+
+## Product packages (0007 and 0008)
+
+Use a verified pre-upgrade backup of the database, uploads and configuration. Drain writers, then
+start the new backend before deploying the matching UI. Refresh open tabs before resuming writes.
+The automatic upgrade creates two catalog tables and adds nullable JSONB to the four customer
+line tables. Expect brief exclusive table locks for the additive DDL. Existing rows need no
+backfill. No historical snapshot, product or price is rewritten. Startup probes the new tables and
+columns before listening. Migration 0008 grants the corresponding package actions once to roles
+with catalog view and the matching existing action. No new configuration is needed.
+
+Verify health, migration readiness, a custom role's grants, line counts and a saved document's
+totals and history. Earlier clients can read plain lines but cannot preserve grouping on full
+replacement. Avoid mixing writers. On failure correct the cause and restart the same image.
+An older image rejects newer ledger entries. To downgrade before writes resume, restore the
+verified backup, matching image, uploads and secrets together. After writes resume, roll forward
+with a corrective migration to protect new documents and grants.
+
+### API and MCP
+
+Use `praetor_retrieve` for `GET /api/product-packages` and `praetor_mutate` with a full token for
+POST, PUT or DELETE. Each operation uses the same REST action guards. The catalog body contains
+`name` and ordered `items` of `productId` and positive `quantity` (two decimals, up to 500 distinct
+products). Fetch authorized product prices through the existing products API. Expand to ordinary
+commercial lines with the same `packageGroup` on each member. Supply a fresh UUID `instanceId`,
+the copied `name` and `collapsed: false` for each insertion. To show a single line set `collapsed`
+to true on every member of that instance. Retain the complete item array when updating documents.
+This object only describes presentation and confers no catalog rights. Invoice creation linked
+to an order copies the grouping of matching source line IDs only with order read access. No separate package price exists.

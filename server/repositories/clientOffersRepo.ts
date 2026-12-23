@@ -5,6 +5,7 @@ import { customerOffers } from '../db/schema/customerOffers.ts';
 import { sales } from '../db/schema/sales.ts';
 import { normalizeNullableDateOnly } from '../utils/date.ts';
 import { type DurationUnit, normalizeDurationUnit } from '../utils/duration-unit.ts';
+import type { PackageGroup } from '../utils/packageGroup.ts';
 import { numericForDb, parseDbNumber, parseNullableDbNumber } from '../utils/parse.ts';
 import {
   normalizeHistoricalPricingSemanticsVersion,
@@ -40,6 +41,7 @@ export type ClientOfferItem = {
   id: string;
   offerId: string;
   productId: string | null;
+  packageGroup?: PackageGroup | null;
   productName: string;
   quantity: number;
   unitPrice: number;
@@ -93,6 +95,7 @@ const mapItem = (row: typeof customerOfferItems.$inferSelect): ClientOfferItem =
   id: row.id,
   offerId: row.offerId,
   productId: row.productId,
+  ...(row.packageGroup ? { packageGroup: row.packageGroup } : {}),
   productName: row.productName,
   quantity: parseDbNumber(row.quantity, 0),
   unitPrice: parseDbNumber(row.unitPrice, 0),
@@ -441,6 +444,7 @@ export const rename = async (
 export type NewClientOfferItem = {
   id: string;
   productId: string | null;
+  packageGroup?: PackageGroup | null;
   productName: string;
   quantity: number;
   unitPrice: number;
@@ -473,6 +477,7 @@ export const insertItems = async (
           id: item.id,
           offerId,
           productId: item.productId,
+          packageGroup: item.packageGroup,
           productName: item.productName,
           quantity: numericForDb(item.quantity),
           unitPrice: numericForDb(item.unitPrice),

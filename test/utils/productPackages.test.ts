@@ -1,0 +1,131 @@
+import { expect, test } from 'bun:test';
+import { computeInvoiceTotals } from '../../server/utils/invoice-math';
+import type { Product, ProductPackage } from '../../types';
+import { calculatePricingTotals } from '../../utils/numbers';
+import {
+  customerRows,
+  duplicatePackageGroups,
+  expandPackage,
+  togglePackage,
+  packageSummary,
+} from '../../utils/productPackages';
+const products = new Map(
+  ['a', 'b'].map((id): [string, Product] => [
+    id,
+    {
+      id,
+      name: 'Product ' + id,
+      productCode: id,
+      type: 'item',
+      costo: 1.99,
+      molPercentage: 50,
+      costUnit: 'unit',
+    },
+  ]),
+);
+const entry: ProductPackage = {
+  id: 'p',
+  name: 'Group',
+  items: [
+    { productId: 'b', quantity: 1.5 },
+    { productId: 'a', quantity: 3 },
+  ],
+};
+function expanded() {
+  const result = expandPackage(entry, products, 2);
+  if (!result) throw new Error('Package missing');
+  return result;
+}
+test('insertion resolves all components or none, preserves product order and assigns independent instances', () => {
+  const first = expanded();
+  const second = expanded();
+  expect(first.map((item) => item.productId)).toEqual(['b', 'a']);
+  expect(first[0]).toMatchObject({
+    unitPrice: 3.98,
+    quantity: 1.5,
+    productCost: 1.99,
+    packageGroup: { name: 'Group', collapsed: false },
+  });
+  expect(first[0].packageGroup).toEqual(first[1].packageGroup);
+  expect(second[0].packageGroup).not.toEqual(first[0].packageGroup);
+  const disabled = new Map(products);
+  const product = products.get('a');
+  if (!product) throw new Error('Missing fixture');
+  disabled.set('a', { ...product, isDisabled: true });
+  expect(expandPackage(entry, disabled)).toBeNull();
+  disabled.delete('a');
+  expect(expandPackage(entry, disabled)).toBeNull();
+  const items = togglePackage(
+    [first[0], ...second, first[1]],
+    first[0].packageGroup.instanceId,
+    true,
+  );
+  expect(customerRows(items).rows.map((row) => row.name)).toEqual([
+    'Group',
+    'Product b',
+    'Product a',
+  ]);
+  expect(packageSummary(items.slice(1)).get(first[0].packageGroup.instanceId)?.count).toBe(1);
+  const duplicate = duplicatePackageGroups(items);
+  expect(duplicate[0].packageGroup).toEqual(duplicate[3].packageGroup);
+  expect(duplicate[0].packageGroup).not.toEqual(items[0].packageGroup);
+  expect(customerRows(duplicate)).toEqual(customerRows(items));
+});
+test('grouping never reprices, rounds only at the boundary, and exposes no internal costs', () => {
+  const items = expanded().map((line, i) => ({
+    ...line,
+    discount: 12.34,
+    unitPrice: i ? 12.33 : 8.13,
+    durationMonths: 24,
+    durationUnit: 'years' as const,
+    taxRate: i ? 22 : 10,
+    note: 'internal',
+    supplierQuoteSupplierName: 'secret',
+  }));
+  const grouped = togglePackage(items, items[0].packageGroup.instanceId, true);
+  for (const type of ['percentage', 'currency'] as const)
+    expect(calculatePricingTotals(grouped, 5, type)).toEqual(
+      calculatePricingTotals(items, 5, type),
+    );
+  const invoice = computeInvoiceTotals(items);
+  expect(computeInvoiceTotals(grouped)).toEqual(invoice);
+  expect(customerRows(grouped).taxTotal).toBe(invoice.taxTotal);
+  expect(customerRows(grouped).taxes.map((t) => t.rate)).toEqual([10, 22]);
+  expect(customerRows(grouped).rows).toEqual([
+    { id: items[0].id, name: 'Group', amount: invoice.subtotal, isPackage: true, quantity: 1 },
+  ]);
+  expect(JSON.stringify(customerRows(items))).not.toMatch(
+    /internal|secret|productCost|supplier|molPercentage/i,
+  );
+  expect(customerRows(togglePackage(grouped, items[0].packageGroup.instanceId, false))).toEqual(
+    customerRows(items),
+  );
+});
+
+test('draft catalog prices match persisted two-decimal sale units before quantity and document discount', () => {
+  const inputs = new Map(
+    Array.from(products, ([id, product]) => [
+      id,
+      {
+        ...product,
+        costo: id === 'a' ? 1200 : 800,
+        molPercentage: id === 'a' ? 30 : 35,
+      },
+    ]),
+  );
+  const items = expandPackage(
+    {
+      ...entry,
+      items: [
+        { productId: 'b', quantity: 1 },
+        { productId: 'a', quantity: 2 },
+      ],
+    },
+    inputs,
+    2,
+  );
+  if (!items) throw new Error('Missing fixture');
+  expect(items.map((item) => item.unitPrice)).toEqual([1230.77, 1714.29]);
+  const all = [{ quantity: 1, unitPrice: 3412.59 }, ...items];
+  expect(calculatePricingTotals(all, 5)).toMatchObject({ subtotal: 8071.94, total: 7668.34 });
+});

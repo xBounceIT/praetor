@@ -1,6 +1,7 @@
 import SelectControl, { type Option } from '../shared/SelectControl';
 
 interface ProductSelectOrFallbackItem {
+  packageGroup?: { name: string } | null;
   productId?: string | null;
   productName?: string | null;
   supplierQuoteItemId?: string | null;
@@ -46,7 +47,8 @@ const ProductSelectOrFallback = <TItem extends ProductSelectOrFallbackItem>({
   }
 
   const storedProductName =
-    preserveUnavailableProductName && !options.some((option) => option.id === item.productId)
+    item.packageGroup ||
+    (preserveUnavailableProductName && !options.some((option) => option.id === item.productId))
       ? item.productName || undefined
       : undefined;
 
@@ -55,7 +57,7 @@ const ProductSelectOrFallback = <TItem extends ProductSelectOrFallbackItem>({
       options={options}
       value={item.productId || ''}
       displayValue={storedProductName}
-      displayValueIsPlaceholder={Boolean(storedProductName)}
+      displayValueIsPlaceholder={Boolean(storedProductName) && !item.packageGroup}
       onChange={(val) => onProductChange(index, val as string)}
       placeholder={placeholder}
       searchable={true}

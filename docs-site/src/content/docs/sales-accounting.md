@@ -5,6 +5,16 @@ sidebar:
   order: 5
 ---
 
+## Pacchetti del listino
+
+In **Catalogo → Listino Interno → Pacchetti**, scegli **Nuovo pacchetto**, assegna un nome e seleziona i prodotti con le rispettive quantità. Puoi cercare per nome o codice prodotto. Per modificare o eliminare un pacchetto usa le azioni della riga. Se un prodotto è disabilitato, sostituiscilo o rimuovilo prima di riutilizzare il pacchetto. Il listino non consente di eliminare prodotti ancora inclusi in un pacchetto.
+
+Nei preventivi, nelle offerte e negli ordini clienti modificabili, **Aggiungi pacchetto** inserisce tutte le righe con i prezzi dei prodotti. Ogni inserimento ha il suo interruttore **Voce unica**. Inizialmente vedi le singole righe. Attiva l’interruttore per mostrare il nome e la somma degli importi netti del gruppo. Disattivalo per modificare quantità, prezzi e sconti o per rimuovere una riga. Eliminando l’ultima riga elimini il gruppo dal documento. Lo sconto globale continua ad applicarsi sul documento intero.
+
+La variante scelta trasferisce le righe e la modalità di visualizzazione all’offerta e poi all’ordine. Le modifiche successive restano nel rispettivo documento. Le revisioni inviate e i documenti già salvati mantengono i propri dati anche se il pacchetto cambia o viene eliminato dal listino.
+
+**Prospetto cliente** mostra soltanto le voci di vendita e i totali, senza costi, note interne, fornitori o margini. Con il permesso di esportazione puoi scaricare il CSV o scegliere **Stampa / PDF** e salvare come PDF dal browser. Per una fattura con più aliquote, il prospetto mantiene il riepilogo IVA separato per aliquota anche con **Voce unica** attiva.
+
 ## Preventivi e offerte clienti
 
 Negli archivi documentali, filtrando per cliente o fornitore si restringono i codici disponibili. Quando cambi il soggetto, Praetor rimuove eventuali selezioni di codici fuori dal nuovo filtro.

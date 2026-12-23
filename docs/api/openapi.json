@@ -28552,6 +28552,31 @@
                               2
                             ],
                             "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                          },
+                          "packageGroup": {
+                            "type": "object",
+                            "nullable": true,
+                            "additionalProperties": false,
+                            "properties": {
+                              "instanceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                              },
+                              "collapsed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "name",
+                              "collapsed"
+                            ]
                           }
                         },
                         "required": [
@@ -28728,6 +28753,31 @@
                                     2
                                   ],
                                   "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                                },
+                                "packageGroup": {
+                                  "type": "object",
+                                  "nullable": true,
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "instanceId": {
+                                      "type": "string",
+                                      "format": "uuid"
+                                    },
+                                    "name": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 150,
+                                      "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                                    },
+                                    "collapsed": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "instanceId",
+                                    "name",
+                                    "collapsed"
+                                  ]
                                 }
                               },
                               "required": [
@@ -29138,6 +29188,31 @@
                                 2
                               ],
                               "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                            },
+                            "packageGroup": {
+                              "type": "object",
+                              "nullable": true,
+                              "additionalProperties": false,
+                              "properties": {
+                                "instanceId": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 150,
+                                  "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                                },
+                                "collapsed": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "instanceId",
+                                "name",
+                                "collapsed"
+                              ]
                             }
                           },
                           "required": [
@@ -29314,6 +29389,31 @@
                                       2
                                     ],
                                     "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                                  },
+                                  "packageGroup": {
+                                    "type": "object",
+                                    "nullable": true,
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "instanceId": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 150,
+                                        "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                                      },
+                                      "collapsed": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "instanceId",
+                                      "name",
+                                      "collapsed"
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -29682,6 +29782,31 @@
                             "na"
                           ],
                           "description": "Display unit only: the displayed number multiplies pricing; na applies a neutral x1."
+                        },
+                        "packageGroup": {
+                          "type": "object",
+                          "nullable": true,
+                          "additionalProperties": false,
+                          "properties": {
+                            "instanceId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 150,
+                              "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                            },
+                            "collapsed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "instanceId",
+                            "name",
+                            "collapsed"
+                          ]
                         }
                       },
                       "required": [
@@ -29786,6 +29911,31 @@
                                   "na"
                                 ],
                                 "description": "Display unit only: the displayed number multiplies pricing; na applies a neutral x1."
+                              },
+                              "packageGroup": {
+                                "type": "object",
+                                "nullable": true,
+                                "additionalProperties": false,
+                                "properties": {
+                                  "instanceId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 150,
+                                    "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                                  },
+                                  "collapsed": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "instanceId",
+                                  "name",
+                                  "collapsed"
+                                ]
                               }
                             },
                             "required": [
@@ -30085,6 +30235,31 @@
                               2
                             ],
                             "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                          },
+                          "packageGroup": {
+                            "type": "object",
+                            "nullable": true,
+                            "additionalProperties": false,
+                            "properties": {
+                              "instanceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                              },
+                              "collapsed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "name",
+                              "collapsed"
+                            ]
                           }
                         },
                         "required": [
@@ -30261,6 +30436,31 @@
                                     2
                                   ],
                                   "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                                },
+                                "packageGroup": {
+                                  "type": "object",
+                                  "nullable": true,
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "instanceId": {
+                                      "type": "string",
+                                      "format": "uuid"
+                                    },
+                                    "name": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 150,
+                                      "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                                    },
+                                    "collapsed": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "instanceId",
+                                    "name",
+                                    "collapsed"
+                                  ]
                                 }
                               },
                               "required": [
@@ -30585,6 +30785,31 @@
                             "na"
                           ],
                           "description": "Display unit only: the displayed number multiplies pricing; na applies a neutral x1."
+                        },
+                        "packageGroup": {
+                          "type": "object",
+                          "nullable": true,
+                          "additionalProperties": false,
+                          "properties": {
+                            "instanceId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 150,
+                              "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                            },
+                            "collapsed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "instanceId",
+                            "name",
+                            "collapsed"
+                          ]
                         }
                       },
                       "required": [
@@ -30689,6 +30914,31 @@
                                   "na"
                                 ],
                                 "description": "Display unit only: the displayed number multiplies pricing; na applies a neutral x1."
+                              },
+                              "packageGroup": {
+                                "type": "object",
+                                "nullable": true,
+                                "additionalProperties": false,
+                                "properties": {
+                                  "instanceId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 150,
+                                    "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                                  },
+                                  "collapsed": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "instanceId",
+                                  "name",
+                                  "collapsed"
+                                ]
                               }
                             },
                             "required": [
@@ -30967,6 +31217,31 @@
                               2
                             ],
                             "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                          },
+                          "packageGroup": {
+                            "type": "object",
+                            "nullable": true,
+                            "additionalProperties": false,
+                            "properties": {
+                              "instanceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                              },
+                              "collapsed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "name",
+                              "collapsed"
+                            ]
                           }
                         },
                         "required": [
@@ -31143,6 +31418,31 @@
                                     2
                                   ],
                                   "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                                },
+                                "packageGroup": {
+                                  "type": "object",
+                                  "nullable": true,
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "instanceId": {
+                                      "type": "string",
+                                      "format": "uuid"
+                                    },
+                                    "name": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 150,
+                                      "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                                    },
+                                    "collapsed": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "instanceId",
+                                    "name",
+                                    "collapsed"
+                                  ]
                                 }
                               },
                               "required": [
@@ -31729,6 +32029,31 @@
                                   2
                                 ],
                                 "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                              },
+                              "packageGroup": {
+                                "type": "object",
+                                "nullable": true,
+                                "additionalProperties": false,
+                                "properties": {
+                                  "instanceId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 150,
+                                    "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                                  },
+                                  "collapsed": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "instanceId",
+                                  "name",
+                                  "collapsed"
+                                ]
                               }
                             },
                             "required": [
@@ -31905,6 +32230,31 @@
                                         2
                                       ],
                                       "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                                    },
+                                    "packageGroup": {
+                                      "type": "object",
+                                      "nullable": true,
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "instanceId": {
+                                          "type": "string",
+                                          "format": "uuid"
+                                        },
+                                        "name": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 150,
+                                          "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                                        },
+                                        "collapsed": {
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": [
+                                        "instanceId",
+                                        "name",
+                                        "collapsed"
+                                      ]
                                     }
                                   },
                                   "required": [
@@ -32179,6 +32529,31 @@
                                   2
                                 ],
                                 "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                              },
+                              "packageGroup": {
+                                "type": "object",
+                                "nullable": true,
+                                "additionalProperties": false,
+                                "properties": {
+                                  "instanceId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 150,
+                                    "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                                  },
+                                  "collapsed": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "instanceId",
+                                  "name",
+                                  "collapsed"
+                                ]
                               }
                             },
                             "required": [
@@ -32598,6 +32973,31 @@
                               2
                             ],
                             "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                          },
+                          "packageGroup": {
+                            "type": "object",
+                            "nullable": true,
+                            "additionalProperties": false,
+                            "properties": {
+                              "instanceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                              },
+                              "collapsed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "name",
+                              "collapsed"
+                            ]
                           }
                         },
                         "required": [
@@ -32774,6 +33174,31 @@
                                     2
                                   ],
                                   "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                                },
+                                "packageGroup": {
+                                  "type": "object",
+                                  "nullable": true,
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "instanceId": {
+                                      "type": "string",
+                                      "format": "uuid"
+                                    },
+                                    "name": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 150,
+                                      "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                                    },
+                                    "collapsed": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "instanceId",
+                                    "name",
+                                    "collapsed"
+                                  ]
                                 }
                               },
                               "required": [
@@ -33627,6 +34052,31 @@
                               2
                             ],
                             "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                          },
+                          "packageGroup": {
+                            "type": "object",
+                            "nullable": true,
+                            "additionalProperties": false,
+                            "properties": {
+                              "instanceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                              },
+                              "collapsed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "name",
+                              "collapsed"
+                            ]
                           }
                         },
                         "required": [
@@ -33803,6 +34253,31 @@
                                     2
                                   ],
                                   "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                                },
+                                "packageGroup": {
+                                  "type": "object",
+                                  "nullable": true,
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "instanceId": {
+                                      "type": "string",
+                                      "format": "uuid"
+                                    },
+                                    "name": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 150,
+                                      "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                                    },
+                                    "collapsed": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "instanceId",
+                                    "name",
+                                    "collapsed"
+                                  ]
                                 }
                               },
                               "required": [
@@ -34895,6 +35370,31 @@
                               2
                             ],
                             "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                          },
+                          "packageGroup": {
+                            "type": "object",
+                            "nullable": true,
+                            "additionalProperties": false,
+                            "properties": {
+                              "instanceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                              },
+                              "collapsed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "name",
+                              "collapsed"
+                            ]
                           }
                         },
                         "required": [
@@ -35309,6 +35809,31 @@
                                 2
                               ],
                               "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                            },
+                            "packageGroup": {
+                              "type": "object",
+                              "nullable": true,
+                              "additionalProperties": false,
+                              "properties": {
+                                "instanceId": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 150,
+                                  "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                                },
+                                "collapsed": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "instanceId",
+                                "name",
+                                "collapsed"
+                              ]
                             }
                           },
                           "required": [
@@ -35687,6 +36212,31 @@
                             "na"
                           ],
                           "description": "Display unit only: the displayed number multiplies pricing; na applies a neutral x1."
+                        },
+                        "packageGroup": {
+                          "type": "object",
+                          "nullable": true,
+                          "additionalProperties": false,
+                          "properties": {
+                            "instanceId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 150,
+                              "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                            },
+                            "collapsed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "instanceId",
+                            "name",
+                            "collapsed"
+                          ]
                         }
                       },
                       "required": [
@@ -35938,6 +36488,31 @@
                               2
                             ],
                             "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                          },
+                          "packageGroup": {
+                            "type": "object",
+                            "nullable": true,
+                            "additionalProperties": false,
+                            "properties": {
+                              "instanceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                              },
+                              "collapsed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "name",
+                              "collapsed"
+                            ]
                           }
                         },
                         "required": [
@@ -36268,6 +36843,31 @@
                             "na"
                           ],
                           "description": "Display unit only: the displayed number multiplies pricing; na applies a neutral x1."
+                        },
+                        "packageGroup": {
+                          "type": "object",
+                          "nullable": true,
+                          "additionalProperties": false,
+                          "properties": {
+                            "instanceId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 150,
+                              "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                            },
+                            "collapsed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "instanceId",
+                            "name",
+                            "collapsed"
+                          ]
                         }
                       },
                       "required": [
@@ -36522,6 +37122,31 @@
                               2
                             ],
                             "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                          },
+                          "packageGroup": {
+                            "type": "object",
+                            "nullable": true,
+                            "additionalProperties": false,
+                            "properties": {
+                              "instanceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                              },
+                              "collapsed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "name",
+                              "collapsed"
+                            ]
                           }
                         },
                         "required": [
@@ -37107,6 +37732,31 @@
                               2
                             ],
                             "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                          },
+                          "packageGroup": {
+                            "type": "object",
+                            "nullable": true,
+                            "additionalProperties": false,
+                            "properties": {
+                              "instanceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                              },
+                              "collapsed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "name",
+                              "collapsed"
+                            ]
                           }
                         },
                         "required": [
@@ -37964,6 +38614,31 @@
                               2
                             ],
                             "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                          },
+                          "packageGroup": {
+                            "type": "object",
+                            "nullable": true,
+                            "additionalProperties": false,
+                            "properties": {
+                              "instanceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                              },
+                              "collapsed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "name",
+                              "collapsed"
+                            ]
                           }
                         },
                         "required": [
@@ -39697,6 +40372,31 @@
                                 2
                               ],
                               "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                            },
+                            "packageGroup": {
+                              "type": "object",
+                              "nullable": true,
+                              "additionalProperties": false,
+                              "properties": {
+                                "instanceId": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 150,
+                                  "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                                },
+                                "collapsed": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "instanceId",
+                                "name",
+                                "collapsed"
+                              ]
                             }
                           },
                           "required": [
@@ -40076,6 +40776,31 @@
                             "na"
                           ],
                           "description": "Display unit only: the displayed number multiplies pricing; na applies a neutral x1."
+                        },
+                        "packageGroup": {
+                          "type": "object",
+                          "nullable": true,
+                          "additionalProperties": false,
+                          "properties": {
+                            "instanceId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 150,
+                              "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                            },
+                            "collapsed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "instanceId",
+                            "name",
+                            "collapsed"
+                          ]
                         }
                       },
                       "required": [
@@ -40324,6 +41049,31 @@
                               2
                             ],
                             "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                          },
+                          "packageGroup": {
+                            "type": "object",
+                            "nullable": true,
+                            "additionalProperties": false,
+                            "properties": {
+                              "instanceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                              },
+                              "collapsed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "name",
+                              "collapsed"
+                            ]
                           }
                         },
                         "required": [
@@ -40649,6 +41399,31 @@
                             "na"
                           ],
                           "description": "Display unit only: the displayed number multiplies pricing; na applies a neutral x1."
+                        },
+                        "packageGroup": {
+                          "type": "object",
+                          "nullable": true,
+                          "additionalProperties": false,
+                          "properties": {
+                            "instanceId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 150,
+                              "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                            },
+                            "collapsed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "instanceId",
+                            "name",
+                            "collapsed"
+                          ]
                         }
                       },
                       "required": [
@@ -40906,6 +41681,31 @@
                               2
                             ],
                             "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                          },
+                          "packageGroup": {
+                            "type": "object",
+                            "nullable": true,
+                            "additionalProperties": false,
+                            "properties": {
+                              "instanceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                              },
+                              "collapsed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "name",
+                              "collapsed"
+                            ]
                           }
                         },
                         "required": [
@@ -41895,6 +42695,31 @@
                               2
                             ],
                             "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                          },
+                          "packageGroup": {
+                            "type": "object",
+                            "nullable": true,
+                            "additionalProperties": false,
+                            "properties": {
+                              "instanceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                              },
+                              "collapsed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "name",
+                              "collapsed"
+                            ]
                           }
                         },
                         "required": [
@@ -42206,6 +43031,31 @@
                                 2
                               ],
                               "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                            },
+                            "packageGroup": {
+                              "type": "object",
+                              "nullable": true,
+                              "additionalProperties": false,
+                              "properties": {
+                                "instanceId": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 150,
+                                  "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                                },
+                                "collapsed": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "instanceId",
+                                "name",
+                                "collapsed"
+                              ]
                             }
                           },
                           "required": [
@@ -42479,6 +43329,31 @@
                             "na"
                           ],
                           "description": "Display unit only: the displayed number multiplies pricing; na applies a neutral x1."
+                        },
+                        "packageGroup": {
+                          "type": "object",
+                          "nullable": true,
+                          "additionalProperties": false,
+                          "properties": {
+                            "instanceId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 150,
+                              "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                            },
+                            "collapsed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "instanceId",
+                            "name",
+                            "collapsed"
+                          ]
                         }
                       },
                       "required": [
@@ -42618,6 +43493,31 @@
                               2
                             ],
                             "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                          },
+                          "packageGroup": {
+                            "type": "object",
+                            "nullable": true,
+                            "additionalProperties": false,
+                            "properties": {
+                              "instanceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                              },
+                              "collapsed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "name",
+                              "collapsed"
+                            ]
                           }
                         },
                         "required": [
@@ -42870,6 +43770,31 @@
                             "na"
                           ],
                           "description": "Display unit only: the displayed number multiplies pricing; na applies a neutral x1."
+                        },
+                        "packageGroup": {
+                          "type": "object",
+                          "nullable": true,
+                          "additionalProperties": false,
+                          "properties": {
+                            "instanceId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 150,
+                              "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                            },
+                            "collapsed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "instanceId",
+                            "name",
+                            "collapsed"
+                          ]
                         }
                       },
                       "required": [
@@ -43013,6 +43938,31 @@
                               2
                             ],
                             "description": "Read-only pricing compatibility marker; 1 preserves historical totals."
+                          },
+                          "packageGroup": {
+                            "type": "object",
+                            "nullable": true,
+                            "additionalProperties": false,
+                            "properties": {
+                              "instanceId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150,
+                                "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                              },
+                              "collapsed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "instanceId",
+                              "name",
+                              "collapsed"
+                            ]
                           }
                         },
                         "required": [
@@ -63143,6 +64093,928 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/product-packages/": {
+      "get": {
+        "summary": "List product packages in selection order without prices",
+        "tags": [
+          "products"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 50,
+                        "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 150,
+                        "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                      },
+                      "items": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 500,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "productId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 50,
+                              "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                            },
+                            "quantity": {
+                              "type": "number",
+                              "minimum": 0.01,
+                              "maximum": 99999999.99
+                            }
+                          },
+                          "required": [
+                            "productId",
+                            "quantity"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "items"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create product package",
+        "tags": [
+          "products"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 150,
+                    "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                  },
+                  "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "productId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 50,
+                          "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                        },
+                        "quantity": {
+                          "type": "number",
+                          "minimum": 0.01,
+                          "maximum": 99999999.99
+                        }
+                      },
+                      "required": [
+                        "productId",
+                        "quantity"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "name",
+                  "items"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 50,
+                      "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 150,
+                      "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                    },
+                    "items": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 500,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "productId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 50,
+                            "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                          },
+                          "quantity": {
+                            "type": "number",
+                            "minimum": 0.01,
+                            "maximum": 99999999.99
+                          }
+                        },
+                        "required": [
+                          "productId",
+                          "quantity"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/product-packages/{id}": {
+      "put": {
+        "summary": "Replace product package",
+        "tags": [
+          "products"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 150,
+                    "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                  },
+                  "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "productId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 50,
+                          "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                        },
+                        "quantity": {
+                          "type": "number",
+                          "minimum": 0.01,
+                          "maximum": 99999999.99
+                        }
+                      },
+                      "required": [
+                        "productId",
+                        "quantity"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "name",
+                  "items"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50,
+              "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 50,
+                      "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 150,
+                      "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                    },
+                    "items": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 500,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "productId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 50,
+                            "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                          },
+                          "quantity": {
+                            "type": "number",
+                            "minimum": 0.01,
+                            "maximum": 99999999.99
+                          }
+                        },
+                        "required": [
+                          "productId",
+                          "quantity"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete product package",
+        "tags": [
+          "products"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50,
+              "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Default Response"
           },
           "400": {
             "description": "Default Response",

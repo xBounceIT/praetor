@@ -231,16 +231,18 @@ describe('linked-sale guards', () => {
 
 describe('findItemSnapshotsForQuote', () => {
   test('maps snapshot row fields with parsed numbers and unitType normalization', async () => {
+    const packageGroup = { instanceId: crypto.randomUUID(), name: 'Group', collapsed: true };
     // Projected columns in order:
-    // id, candidateId, productId, quantity, productCost, productMolPercentage, supplierQuoteId,
+    // id, packageGroup, candidateId, productId, quantity, productCost, productMolPercentage, supplierQuoteId,
     // supplierQuoteItemId, supplierQuoteSupplierName, supplierQuoteUnitPrice, unitType,
     // pricingSemanticsVersion
     exec.enqueue({
-      rows: [['qi-1', 'qc-1', 'p-1', '3', '5', '20', null, null, null, null, null]],
+      rows: [['qi-1', packageGroup, 'qc-1', 'p-1', '3', '5', '20', null, null, null, null, null]],
     });
     const result = await clientQuotesRepo.findItemSnapshotsForQuote('cq-1', testDb);
     expect(result[0]).toEqual({
       id: 'qi-1',
+      packageGroup,
       candidateId: 'qc-1',
       productId: 'p-1',
       quantity: 3,

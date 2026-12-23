@@ -1,9 +1,11 @@
+import { packageGroupSchema } from '../utils/packageGroup.ts';
 export const clientOfferItemSchema = {
   type: 'object',
   properties: {
     id: { type: 'string' },
     offerId: { type: 'string' },
     productId: { type: ['string', 'null'] },
+    packageGroup: packageGroupSchema,
     productName: { type: 'string' },
     quantity: { type: 'number' },
     unitPrice: { type: 'number' },

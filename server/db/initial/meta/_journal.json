@@ -50,6 +50,20 @@
       "when": 1798036657737,
       "tag": "0006_normalize_classification_names",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798039482549,
+      "tag": "0007_product_packages",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798039484841,
+      "tag": "0008_package_grants",
+      "breakpoints": true
     }
   ]
 }

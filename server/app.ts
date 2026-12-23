@@ -22,6 +22,7 @@ import invoicesRoutes from './routes/invoices.ts';
 import logsRoutes from './routes/logs.ts';
 import mcpRoutes from './routes/mcp.ts';
 import notificationsRoutes from './routes/notifications.ts';
+import productPackageRoutes from './routes/product-packages.ts';
 import productionFrontend from './routes/production-frontend.ts';
 import productsRoutes from './routes/products.ts';
 import projectRulesRoutes from './routes/project-rules.ts';
@@ -176,6 +177,7 @@ export const buildApp = async ({ staticRoot }: { staticRoot?: string } = {}) => 
   fastify.register(documentCodeTemplatesRoutes, { prefix: '/api/document-code-templates' });
   fastify.register(revisionCodeTemplateRoutes, { prefix: '/api/revision-code-template' });
   fastify.register(brandingRoutes, { prefix: '/api/branding' });
+  fastify.register(productPackageRoutes, { prefix: '/api/product-packages' });
   fastify.register(productsRoutes, { prefix: '/api/products' });
   fastify.register(quoteCommunicationChannelsRoutes, {
     prefix: '/api/sales/quote-communication-channels',

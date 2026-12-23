@@ -6,8 +6,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FieldLabel, RequiredMark } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAction } from '@/contexts/actionContext';
 import { useLatestRef } from '../../hooks/useLatestRef';
 import api from '../../services/api';
 import type {
@@ -41,6 +43,7 @@ import SelectControl, { type Option } from '../shared/SelectControl';
 import StandardTable from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
+import { PackagesTab } from './PackagesTab';
 
 export interface InternalListingViewProps {
   products: Product[];
@@ -1035,7 +1038,20 @@ type InternalListingController = ReturnType<typeof useInternalListingController>
 
 const InternalListingView: React.FC<InternalListingViewProps> = (props) => {
   const controller = useInternalListingController(props);
-  return <InternalListingLayout controller={controller} />;
+  const listing = <InternalListingLayout controller={controller} />;
+  if (!useAction('catalog.internal_listing.view_packages')) return listing;
+  return (
+    <Tabs defaultValue="products" key={props.productFilterId ?? ''} className="gap-5">
+      <TabsList>
+        <TabsTrigger value="products">{controller.t('crm:packages.products')}</TabsTrigger>
+        <TabsTrigger value="packages">{controller.t('crm:packages.title')}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="products">{listing}</TabsContent>
+      <TabsContent value="packages">
+        <PackagesTab products={props.products} />
+      </TabsContent>
+    </Tabs>
+  );
 };
 
 const InternalListingLayout: React.FC<{ controller: InternalListingController }> = ({

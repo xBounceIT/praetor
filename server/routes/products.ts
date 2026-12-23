@@ -7,7 +7,7 @@ import * as suppliersRepo from '../repositories/suppliersRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import { logAudit } from '../utils/audit.ts';
 import type { CostUnit } from '../utils/cost-unit.ts';
-import { getUniqueViolation } from '../utils/db-errors.ts';
+import { getUniqueViolation, getForeignKeyViolation } from '../utils/db-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { replyError } from '../utils/replyError.ts';
@@ -498,7 +498,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const idResult = requireNonEmptyString(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
 
-      const deleted = await productsRepo.deleteProductById(idResult.value);
+      let deleted;
+      try {
+        deleted = await productsRepo.deleteProductById(idResult.value);
+      } catch (error) {
+        if (getForeignKeyViolation(error))
+          return reply.code(409).send({ error: 'Product is in use' });
+        throw error;
+      }
 
       if (!deleted) {
         return replyError(request, reply, {

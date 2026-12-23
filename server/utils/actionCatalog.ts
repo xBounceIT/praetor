@@ -108,6 +108,19 @@ export const ACTIONS = {
   'catalog.internal_listing.create': {},
   'catalog.internal_listing.update': {},
   'catalog.internal_listing.delete': {},
+  'catalog.internal_listing.view_packages': {
+    readOnly: true,
+    requires: [['catalog.internal_listing.view']],
+  },
+  'catalog.internal_listing.add_package': {
+    requires: [['catalog.internal_listing.view'], ['catalog.internal_listing.view_packages']],
+  },
+  'catalog.internal_listing.edit_package': {
+    requires: [['catalog.internal_listing.view'], ['catalog.internal_listing.view_packages']],
+  },
+  'catalog.internal_listing.remove_package': {
+    requires: [['catalog.internal_listing.view'], ['catalog.internal_listing.view_packages']],
+  },
   'catalog.internal_listing.classify': {
     requires: [
       [

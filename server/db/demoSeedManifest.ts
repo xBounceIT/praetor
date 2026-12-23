@@ -656,6 +656,7 @@ export const buildDemoIds = (seedYear = getDemoSeedYear()) => {
   return {
     clients: DEMO_CLIENTS.map((item) => item.id),
     suppliers: DEMO_SUPPLIERS.map((item) => item.id),
+    productPackages: ['dm_pkg_01'],
     products: DEMO_PRODUCTS.map((item) => item.id),
     quotes: documents.quotes.map((item) => item.id),
     customerOffers: documents.customerOffers.map((item) => item.id),
@@ -718,6 +719,8 @@ export const DEMO_EXPECTED_COUNTS = {
   settings: DEMO_USERS.length,
   clients: COMPATIBILITY_DEFAULTS.clients.length + DEMO_CLIENTS.length,
   suppliers: DEMO_SUPPLIERS.length,
+  product_packages: 1,
+  product_package_items: 2,
   products: DEMO_PRODUCTS.length,
   quotes: DEMO_QUOTES.length,
   // Non-draft quotes each get REV1 (= length-1); PREV #02 also gets showcase REV2.
