@@ -3,6 +3,7 @@ import { fetchApi } from './client';
 
 export const placements = ['personal', 'internal', 'transferred'] as const;
 export const terms = ['term', 'ongoing', 'perpetual'] as const;
+export type AssetScope = 'personal' | 'internal';
 export type InventoryPage = 'inventory/personal' | 'inventory/internal' | 'inventory/subscriptions';
 type RecordIdentity = { id: string; version: number };
 export type Purchase = {
@@ -48,6 +49,7 @@ export type Subscription = RecordIdentity &
   };
 export type CatalogOption = RecordIdentity & {
   kind: 'flag' | 'recipient' | 'type';
+  scope?: AssetScope | null;
   name: string;
   active: boolean;
 };
@@ -86,14 +88,26 @@ export const inventoryApi = {
       offset = page.nextOffset;
     }
   },
-  assets: (signal?: AbortSignal) => fetchApi<AssetDirectory>('/inventory/assets', { signal }),
+  assets: (scope: AssetScope, signal?: AbortSignal) =>
+    fetchApi<AssetDirectory>('/inventory/assets?scope=' + scope, { signal }),
+  types: (scope: AssetScope, limit: number, offset: number, signal: AbortSignal, search = '') =>
+    fetchApi<{ items: CatalogOption[]; total: number }>(
+      `/inventory/types?scope=${scope}&limit=${limit}&offset=${offset}${search ? '&search=' + encodeURIComponent(search) : ''}`,
+      { signal },
+    ),
+  deleteType: (scope: AssetScope, { id, version }: CatalogOption) =>
+    fetchApi<{ id: string }>(`/inventory/options/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ scope, version }),
+    }),
   subscriptions: (signal?: AbortSignal) =>
     fetchApi<Subscription[]>('/inventory/subscriptions', { signal }),
   history: (id: string, signal?: AbortSignal) =>
     fetchApi<PlacementEvent[]>(`/inventory/assets/${encodeURIComponent(id)}/history`, { signal }),
   saveAsset: (asset: Asset) => save('assets', asset),
   saveSubscription: (sub: Subscription) => save('subscriptions', sub),
-  saveOption: (option: CatalogOption) => save('options', option),
+  saveOption: (option: CatalogOption) =>
+    save('options', { ...option, scope: option.scope ?? undefined }),
   setFlag: (userId: string, flagId: string, enabled: boolean) =>
     fetchApi<{ enabled: boolean }>(
       `/inventory/people/${encodeURIComponent(userId)}/flags/${encodeURIComponent(flagId)}`,

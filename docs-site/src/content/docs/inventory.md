@@ -7,7 +7,7 @@ Usa i filtri nelle intestazioni della tabella per cercare e selezionare i valori
 
 ## Asset utenti
 
-Da **Inventario → Asset utenti** scegli **Nuovo asset** e assegna un ID univoco. PC, telefoni, SIM, monitor e licenze Office sono tipi dello stesso registro. Con **Configurazione → Tipi di asset** puoi aggiungerne altri. Per ritrovare una dotazione cerca ID, modello o seriale oppure filtra per tipo, assegnatario e fine garanzia.
+Da **Inventario → Asset utenti** scegli **Nuovo asset** e assegna un ID univoco. PC, telefoni, SIM, monitor e licenze Office sono tipi dello stesso registro. Con **Configurazione → Tipi di asset utenti** puoi aggiungerne altri. Per ritrovare una dotazione cerca ID, modello o seriale oppure filtra per tipo, assegnatario e fine garanzia.
 
 Seleziona un account Praetor abilitato tra quelli visibili o lascia **Disponibile**. Per consegnare, riassegnare o ritirare il bene, modifica l’assegnatario, verifica la data del movimento e salva. **Storico** riporta il passaggio precedente e quello nuovo, la data effettiva e chi lo ha registrato. Se un utente esce dal tuo ambito, il suo nome rimane nascosto. L’eliminazione di un account libera automaticamente le dotazioni.
 
@@ -19,9 +19,17 @@ Usa **Configurazione → Catalogo flag** per creare o rinominare le voci. Da **F
 
 ## Asset interni
 
-Scegli **Uso interno** e compila l’ubicazione per un apparato condiviso. Per la cessione, crea un destinatario da **Configurazione → Destinatari**, modifica il bene, scegli **Ceduto** e seleziona l’organizzazione. Lo storico conserva il nome al momento della cessione anche dopo una rinomina o disattivazione.
+Da **Configurazione → Tipi di asset interni** gestisci le categorie degli apparati condivisi e ceduti, come server, NAS e UPS. Scegli **Uso interno** e compila l’ubicazione per un apparato condiviso. Per la cessione, crea un destinatario da **Configurazione → Destinatari**, modifica il bene, scegli **Ceduto** e seleziona l’organizzazione. Lo storico conserva il nome al momento della cessione anche dopo una rinomina o disattivazione.
 
-Puoi passare da una vista all’altra cambiando la destinazione dello stesso asset. ID e storico restano invariati. Non occorrono clienti, commesse o utenti fittizi.
+Per spostare un asset tra **Asset utenti** e **Asset interni**, cambia destinazione e seleziona un tipo del registro di arrivo. L’ID e lo storico restano invariati.
+
+## Gestire i tipi di asset
+
+Apri **Configurazione** nella pagina interessata. I due cataloghi sono indipendenti e possono contenere nomi uguali. Scegli 5, 10, 20 o 50 righe per pagina e usa le frecce per scorrere il catalogo. Con **Cerca tipi** filtri per nome tutte le pagine del registro mentre scrivi.
+
+Scegli **Aggiungi** per scrivere il nome in una nuova riga in cima alla prima pagina. La ricerca resta visibile anche se il nome non corrisponde al filtro. Per modificare una voce scegli **Rinomina**. Premi **Salva** o Invio per confermare, **Annulla** o Esc per tornare all’elenco. Se la ricerca è invariata ritrovi la pagina precedente.
+
+**Elimina** richiede conferma. Se il tipo è in uso, assegna prima un altro tipo a tutti gli asset collegati, compresi quelli ceduti. Se alcuni asset non sono visibili, chiedi a chi può modificarli. Le voci già disattivate mantengono i collegamenti esistenti. Puoi rinominarle, riattivarle o eliminarle quando sono libere.
 
 ## Sottoscrizioni
 
@@ -52,10 +60,14 @@ Gli strumenti su `/api/mcp` usano il ruolo corrente associato al token e gli ste
 | Cercare asset, leggerne la scheda e lo storico | `praetor_list_assets`, `praetor_get_asset`, `praetor_asset_history` |
 | Inserire o sostituire una scheda, registrare un movimento | `praetor_save_asset`, `praetor_move_asset` |
 | Cercare per prodotto o fornitore, leggere o salvare una sottoscrizione | `praetor_list_subscriptions`, `praetor_save_subscription` |
-| Consultare utenti e cataloghi, salvare una voce, modificare un flag personale | `praetor_inventory_directory`, `praetor_save_inventory_option`, `praetor_set_user_flag` |
+| Consultare utenti e cataloghi, salvare una voce, modificare un flag personale | `praetor_inventory_directory`, `praetor_save_inventory_option`, `praetor_delete_asset_type`, `praetor_set_user_flag` |
 
 Negli elenchi usa `search` o `id`. Le pagine contengono 25 elementi per impostazione predefinita, fino a 50 con `limit`. Passa `nextOffset` come `offset` finché vale un numero. Per garanzie e sottoscrizioni usa `expiry` con `expired`, `soon`, `later` o `none`. Per le sole sottoscrizioni attive imposta `active` a `true`. Gli asset accettano anche `placement`, `type`, `userId`, `recipientId` e `available` per distinguere le dotazioni personali disponibili da quelle assegnate.
 
 Recupera gli ID dalla rubrica scegliendo `kind` tra `people`, `type`, `flag` e `recipient`. Per creare ometti `target`. Per sostituire invia `target` con `id` e `version` correnti e la scheda completa. I campi facoltativi omessi vengono svuotati. In caso di conflitto rileggi la versione prima di procedere.
+
+Per i tipi, specifica sempre `scope` con `personal` o `internal` quando usi la rubrica o salvi una voce. Per eliminare un tipo libero usa `praetor_delete_asset_type` con `scope` e `target` dopo la conferma. Quando cambi registro con `praetor_move_asset`, indica anche il nuovo `type`.
+
+Con REST usa `GET /api/inventory/types?scope=personal&limit=10&offset=0` per il catalogo paginato. Il parametro facoltativo `search` filtra per parte del nome prima del conteggio e della paginazione. Usa lo stesso `scope` in `GET /api/inventory/assets` per ottenere il registro con i suoi tipi. Per creare, modificare o eliminare tipi includi `scope` nel corpo delle richieste a `/api/inventory/options`. Invia `version` per modifica ed eliminazione sulla risorsa `/{id}`. L’errore `409 typeInUse` lascia invariati tipo e asset.
 
 Per spostare un asset senza modificare altri dati usa `praetor_move_asset` con `target`, `effectiveOn` in formato `AAAA-MM-GG` e `placement`. Usa `personal` con `userId` per assegnare, ometti la persona per disassegnare, scegli `internal` con eventuale `destination` per l’uso interno oppure `transferred` con `recipientId` per la cessione. Per un flag invia `userId`, `flagId` ed `enabled`. Le modifiche passano dalle operazioni REST con convalida, audit e storico dei movimenti.

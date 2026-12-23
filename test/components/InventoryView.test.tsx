@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn } from 'bun:test';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AssetDirectory, Asset, Subscription } from '../../services/api/inventory';
 import { installI18nMock } from '../helpers/i18n';
@@ -19,8 +19,8 @@ test('the standard type filter reaches later pages and flags and alerts have sep
     assets: [],
     people: [{ id: 'u', name: 'Example User', flagIds: ['f'], enabled: true }],
     catalog: [
-      { id: 'pc', name: 'PC', active: true, kind: 'type', version: 1 },
-      { id: 'sim', name: 'SIM', active: true, kind: 'type', version: 1 },
+      { id: 'pc', name: 'PC', active: true, kind: 'type', scope: 'personal', version: 1 },
+      { id: 'sim', name: 'SIM', active: true, kind: 'type', scope: 'personal', version: 1 },
       { id: 'f', name: 'VPN', active: true, kind: 'flag', version: 1 },
     ],
   };
@@ -190,10 +190,273 @@ test('a manager sees a single configuration menu and the two direct actions', as
       expect(screen.getByRole('button', { name })).toBeTruthy();
     expect(screen.queryByText('manageFlags')).toBeNull();
     await user.click(menu);
-    for (const name of ['manageTypes', 'manageFlags'])
+    for (const name of ['personalTypes', 'manageFlags'])
       expect(screen.getByRole('menuitem', { name })).toBeTruthy();
     expect(screen.queryByText('recipients')).toBeNull();
   } finally {
     directory.mockRestore();
+  }
+});
+
+test('internal type pages keep editing and confirmed deletion in scope and clamp the last page', async () => {
+  const catalog = Array.from({ length: 11 }, (_, i) => ({
+    id: 'internal-' + i,
+    version: 1,
+    kind: 'type' as const,
+    scope: 'internal' as const,
+    active: i !== 0,
+    name: 'Stock ' + i,
+  }));
+  const directory = spyOn(inventoryApi, 'assets').mockResolvedValue({
+    assets: [],
+    people: [],
+    catalog,
+  });
+  const types = spyOn(inventoryApi, 'types').mockImplementation(async (scope, size, offset) => {
+    const items = catalog.filter((item) => item.scope === scope);
+    return { total: items.length, items: items.slice(offset, offset + size) };
+  });
+  const save = spyOn(inventoryApi, 'saveOption').mockImplementation(async (item) => {
+    const current = catalog.find((o) => o.id === item.id && o.scope === item.scope);
+    if (!current) throw new Error('Wrong catalog');
+    Object.assign(current, item, { version: item.version + 1 });
+    return { id: item.id };
+  });
+  const remove = spyOn(inventoryApi, 'deleteType').mockImplementation(async (scope, item) => {
+    catalog.splice(
+      catalog.findIndex((o) => o.id === item.id && o.scope === scope),
+      1,
+    );
+    return { id: item.id };
+  });
+  try {
+    render(
+      <InventoryView
+        view="inventory/internal"
+        permissions={['inventory.assets.view', 'inventory.catalog.update']}
+        currency="EUR"
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'configuration' }));
+    await user.click(screen.getByRole('menuitem', { name: 'internalTypes' }));
+    const modal = within(await screen.findByRole('dialog'));
+    await modal.findByText('Stock 0');
+    expect(modal.queryByText('Stock 10')).toBeNull();
+    expect(modal.getByText('enable')).toBeTruthy();
+    expect(modal.queryByText('disable')).toBeNull();
+    await user.click(modal.getByRole('button', { name: 'common:buttons.next' }));
+    await modal.findByText('Stock 10');
+    await user.click(modal.getByText('rename'));
+    const input = modal.getByRole('textbox', { name: 'name' });
+    await user.clear(input);
+    await user.type(input, 'Projector');
+    await user.click(modal.getByText('save'));
+    await modal.findByText('Projector');
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: 'internal', name: 'Projector', id: 'internal-10' }),
+    );
+    await user.click(modal.getByText('common:buttons.delete'));
+    await user.click(await screen.findByText('buttons.noGoBack'));
+    expect(remove).not.toHaveBeenCalled();
+    await user.click(modal.getByText('common:buttons.delete'));
+    await user.click(await screen.findByText('buttons.yesDelete'));
+    await modal.findByText('Stock 0');
+    expect(remove).toHaveBeenCalledWith(
+      'internal',
+      expect.objectContaining({ id: 'internal-10', version: 2 }),
+    );
+    expect(modal.queryByText('Projector')).toBeNull();
+    expect(modal.getByText('1 / 1')).toBeTruthy();
+  } finally {
+    for (const spy of [directory, types, save, remove]) spy.mockRestore();
+  }
+});
+
+test('live search covers every page and keeps one focused draft above filtered results', async () => {
+  const rows = Array.from({ length: 24 }, (_, i) => ({
+    id: 'type-' + i,
+    version: 1,
+    kind: 'type' as const,
+    scope: 'personal' as const,
+    active: true,
+    name: (i < 12 ? 'Camera ' : 'Tablet ') + i,
+  }));
+  const assets = spyOn(inventoryApi, 'assets').mockResolvedValue({
+    assets: [],
+    people: [],
+    catalog: rows,
+  });
+  const types = spyOn(inventoryApi, 'types').mockImplementation(
+    async (scope, size, offset, _signal, search = '') => {
+      const filtered = rows.filter(
+        (r) => r.scope === scope && r.name.toLowerCase().includes(search.toLowerCase()),
+      );
+      return { total: filtered.length, items: filtered.slice(offset, offset + size) };
+    },
+  );
+  const save = spyOn(inventoryApi, 'saveOption')
+    .mockRejectedValueOnce(new Error('retry'))
+    .mockResolvedValue({ id: 'new' });
+  try {
+    render(
+      <InventoryView
+        view="inventory/personal"
+        permissions={['inventory.assets.view', 'inventory.catalog.update']}
+        currency="EUR"
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'configuration' }));
+    await user.click(screen.getByRole('menuitem', { name: 'personalTypes' }));
+    const modal = within(await screen.findByRole('dialog'));
+    const search = modal.getByRole('searchbox', { name: 'searchTypes' });
+    await modal.findByText('Camera 0');
+    expect(modal.queryByRole('textbox')).toBeNull();
+    await user.click(modal.getByRole('button', { name: 'common:buttons.next' }));
+    await modal.findByText('2 / 3');
+    await user.type(search, ' TaBlet ');
+    await modal.findByText('1 / 2');
+    expect(modal.queryByText('Camera 10')).toBeNull();
+    await user.click(modal.getByRole('button', { name: 'common:buttons.next' }));
+    await modal.findByText('Tablet 23');
+    const add = modal.getByRole('button', { name: 'add' });
+    await user.click(add);
+    const input = modal.getByRole('textbox', { name: 'name' });
+    expect(document.activeElement).toBe(input);
+    expect((add as HTMLButtonElement).disabled).toBe(true);
+    await modal.findByText('1 / 2');
+    expect(modal.getAllByRole('listitem')).toHaveLength(10);
+    expect(modal.getAllByRole('listitem')[0].contains(input)).toBe(true);
+    expect((search as HTMLInputElement).value).toBe(' TaBlet ');
+    await user.keyboard('Transient{Escape}');
+    await modal.findByText('Tablet 23');
+    expect(document.activeElement).toBe(search);
+    expect(save).not.toHaveBeenCalled();
+    await user.clear(search);
+    await user.type(search, 'absent');
+    await modal.findByText('empty');
+    await user.click(add);
+    await user.keyboard('Printer{Enter}');
+    await modal.findByRole('alert');
+    const retry = modal.getByRole('textbox', { name: 'name' });
+    expect((retry as HTMLInputElement).value).toBe('Printer');
+    expect(document.activeElement).toBe(retry);
+    await user.keyboard(' A{Enter}');
+    await modal.findByText('empty');
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: 'personal', kind: 'type', name: 'Printer A' }),
+    );
+    expect(modal.queryByRole('textbox')).toBeNull();
+    expect(document.activeElement).toBe(search);
+    expect((search as HTMLInputElement).value).toBe('absent');
+    // Refresh the parent once on close. A late background failure must not discard the next draft.
+    expect(assets).toHaveBeenCalledTimes(1);
+    await user.click(add);
+    await user.keyboard('Next draft{Escape}');
+    expect(assets).toHaveBeenCalledTimes(1);
+    await user.keyboard('{Escape}');
+    expect(assets).toHaveBeenCalledTimes(2);
+  } finally {
+    for (const spy of [types, save, assets]) spy.mockRestore();
+  }
+});
+
+test('destination type load failures can be retried without losing edits', async () => {
+  const assets = spyOn(inventoryApi, 'assets').mockResolvedValue({
+    assets: [],
+    people: [],
+    catalog: [
+      { id: 'nas', kind: 'type', active: true, name: 'NAS', scope: 'internal', version: 1 },
+    ],
+  });
+  const types = spyOn(inventoryApi, 'types')
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({
+      items: [{ id: 'pc', kind: 'type', active: true, name: 'PC', scope: 'personal', version: 1 }],
+      total: 1,
+    });
+  try {
+    render(
+      <InventoryView
+        view="inventory/internal"
+        permissions={['inventory.assets.view', 'inventory.assets.create']}
+        currency="EUR"
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'newAsset' }));
+    const modal = within(await screen.findByRole('dialog'));
+    const code = modal.getByLabelText(/code/);
+    await user.type(code, 'asset-91');
+    await user.click(modal.getByLabelText(/placement/));
+    await user.click(await screen.findByRole('option', { name: 'personalUse' }));
+    await modal.findByText('loadError');
+    expect(modal.queryByText('common:states.loading')).toBeNull();
+    expect((modal.getByRole('button', { name: 'save' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(modal.getByRole('button', { name: 'retry' }));
+    await modal.findByText('chooseDestinationType');
+    expect((code as HTMLInputElement).value).toBe('asset-91');
+    expect(types).toHaveBeenCalledTimes(2);
+  } finally {
+    types.mockRestore();
+    assets.mockRestore();
+  }
+});
+
+test('an older type page cannot replace newer search results or discard a draft', async () => {
+  const assets = spyOn(inventoryApi, 'assets').mockResolvedValue({
+    assets: [],
+    people: [],
+    catalog: [],
+  });
+  const first = {
+    id: 'nas',
+    kind: 'type' as const,
+    scope: 'internal' as const,
+    version: 1,
+    name: 'NAS',
+    active: true,
+  };
+  const delayed = Promise.withResolvers<Awaited<ReturnType<typeof inventoryApi.types>>>();
+  const types = spyOn(inventoryApi, 'types').mockImplementation(
+    async (_scope, _size, offset, _signal, search) => {
+      if (offset) return delayed.promise;
+      if (search) return { items: [{ ...first, id: 'server', name: 'Server' }], total: 1 };
+      return { items: [first], total: 11 };
+    },
+  );
+  try {
+    render(
+      <InventoryView
+        view="inventory/internal"
+        permissions={['inventory.assets.view', 'inventory.catalog.update']}
+        currency="EUR"
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'configuration' }));
+    await user.click(screen.getByRole('menuitem', { name: 'internalTypes' }));
+    const modal = within(await screen.findByRole('dialog'));
+    await modal.findByText('NAS');
+    await user.click(modal.getByRole('button', { name: 'common:buttons.next' }));
+    expect(modal.queryByText('NAS')).toBeNull();
+    expect(modal.queryByText('2 / 2')).toBeNull();
+    await user.type(modal.getByRole('searchbox'), 'Server');
+    await modal.findByText('Server');
+    await user.click(modal.getByRole('button', { name: 'add' }));
+    await user.keyboard('Printer');
+    await act(async () => {
+      delayed.resolve({ items: [first], total: 11 });
+      await delayed.promise;
+    });
+    expect(modal.queryByText('NAS')).toBeNull();
+    expect(modal.getByText('Server')).toBeTruthy();
+    expect((modal.getByRole('textbox', { name: 'name' }) as HTMLInputElement).value).toBe(
+      'Printer',
+    );
+  } finally {
+    assets.mockRestore();
+    types.mockRestore();
   }
 });

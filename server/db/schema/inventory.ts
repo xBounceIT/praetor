@@ -18,19 +18,30 @@ import { users } from './users.ts';
 
 export const LICENSE_TYPES = ['perpetual', 'term', 'ongoing'] as const;
 
+export const ASSET_SCOPES = ['personal', 'internal'] as const;
+export type AssetScope = (typeof ASSET_SCOPES)[number];
 export const PLACEMENTS = ['personal', 'internal', 'transferred'] as const;
 export const inventoryOptions = pgTable(
   'inventory_options',
   {
     id: varchar('id', { length: 50 }).primaryKey(),
     kind: varchar('kind', { length: 20 }).$type<'flag' | 'recipient' | 'type'>().notNull(),
+    scope: varchar('scope', { length: 20 }).$type<AssetScope>(),
     name: varchar('name', { length: 100 }).notNull(),
     active: boolean('active').notNull().default(true),
     version: integer('version').notNull().default(1),
   },
   (t) => [
     check('option_kind', sql`${t.kind} IN ('flag','recipient','type')`),
-    uniqueIndex('idx_inventory_options_name').on(t.kind, sql`lower(trim(${t.name}))`),
+    check(
+      'option_scope',
+      sql`(${t.kind} = 'type' AND ${t.scope} IS NOT NULL AND ${t.scope} IN ('personal','internal')) OR (${t.kind} <> 'type' AND ${t.scope} IS NULL)`,
+    ),
+    uniqueIndex('idx_inventory_options_name').on(
+      t.kind,
+      sql`(coalesce(${t.scope}, ''))`,
+      sql`lower(trim(${t.name}))`,
+    ),
   ],
 );
 
@@ -86,6 +97,7 @@ export const internalAssets = pgTable(
   },
   (t) => [
     uniqueIndex('idx_internal_assets_code').on(sql`lower(trim(${t.code}))`),
+    index('idx_internal_assets_type').on(t.type),
     index('idx_internal_assets_user').on(t.userId),
     check(
       'asset_placement',

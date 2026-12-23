@@ -1,3 +1,4 @@
+import { TriangleAlert } from 'lucide-react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -36,7 +37,7 @@ const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
           <ModalHeader className="justify-center text-center">
             <div className="space-y-3">
               <div className="size-12 bg-destructive/10 rounded-full flex items-center justify-center mx-auto text-destructive">
-                <i className="fa-solid fa-triangle-exclamation text-xl"></i>
+                <TriangleAlert aria-hidden="true" className="size-5" />
               </div>
               <ModalTitle className="justify-center">{title}</ModalTitle>
             </div>

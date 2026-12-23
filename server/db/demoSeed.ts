@@ -21,6 +21,7 @@ import {
   DEMO_EXPECTED_COUNTS,
   DEMO_FIRST_LOGIN_AT,
   DEMO_ITEM_IDS,
+  DEMO_ASSET_SCOPES,
   DEMO_INVENTORY,
   DEMO_LOGIN_USERS,
   DEMO_NOTIFICATIONS,
@@ -1438,9 +1439,19 @@ const verifyDemoDataset = async (client: PoolClient, seedYear: number) => {
     const requiredValueFilter = step.requiredNonEmptyColumn
       ? ` AND NULLIF(BTRIM(${step.requiredNonEmptyColumn}), '') IS NOT NULL`
       : '';
-    const params = step.userIds ? [step.ids, step.userIds] : [step.ids];
+    const checkAssetTypes = step.table === 'internal_assets';
+    const typeFilter = checkAssetTypes
+      ? ` AND EXISTS (SELECT 1 FROM inventory_options o WHERE o.id = internal_assets.type
+          AND o.kind = 'type' AND o.scope = internal_assets.placement
+          AND o.scope = ($2::jsonb ->> internal_assets.id))`
+      : '';
+    const params = checkAssetTypes
+      ? [step.ids, DEMO_ASSET_SCOPES]
+      : step.userIds
+        ? [step.ids, step.userIds]
+        : [step.ids];
     const result = await client.query(
-      `SELECT COUNT(*)::int AS count FROM ${step.table} WHERE ${countColumn} = ANY($1::text[])${userFilter}${requiredValueFilter}${pricingSemanticsFilter}`,
+      `SELECT COUNT(*)::int AS count FROM ${step.table} WHERE ${countColumn} = ANY($1::text[])${userFilter}${requiredValueFilter}${pricingSemanticsFilter}${typeFilter}`,
       params,
     );
     const actual = Number(result.rows[0]?.count ?? 0);

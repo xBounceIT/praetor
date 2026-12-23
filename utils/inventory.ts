@@ -26,7 +26,9 @@ export function subscriptionCosts(rows: Subscription[]) {
 
 export function saveError(error: unknown) {
   const code = error instanceof ApiError ? error.errorCode : undefined;
-  return code === 'duplicate' || code === 'ineligible' || code === 'stale' ? code : 'saveError';
+  return code === 'typeInUse' || code === 'duplicate' || code === 'ineligible' || code === 'stale'
+    ? code
+    : 'saveError';
 }
 
 const blank = {
@@ -49,7 +51,9 @@ export function newItem(view: InventoryPage, directory: AssetDirectory): Asset |
       active: true,
     };
   const personal = view === 'inventory/personal';
-  const types = directory.catalog.filter((o) => o.kind === 'type' && o.active);
+  const types = directory.catalog.filter(
+    (o) => o.kind === 'type' && o.scope === (personal ? 'personal' : 'internal') && o.active,
+  );
   const type = types.find((o) => o.id === (personal ? 'pc' : 'server')) ?? types[0];
   return {
     ...blank,

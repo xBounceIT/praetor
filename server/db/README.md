@@ -35,3 +35,35 @@ hash-tracked. Always append a migration and keep the baseline unchanged.
 Use `bun run db:check` to check Drizzle metadata and `bun run db:migrate` for a standalone
 migration run. Test both fresh initialization and incremental changes on disposable databases.
 See [testing](../../docs/testing.md) for PostgreSQL, HTTP and demo data checks.
+
+## Upgrade to scoped asset types (0001)
+
+Take a restorable backup of the baseline database. Drain old writers before migration,
+then run `bun run db:migrate` and `bun run db:ready` with the new server. Deploy the
+matching UI and refresh open sessions. Update catalog API/MCP clients to include
+`scope` for type reads and writes. The old image rejects the new migration ledger.
+For rollback, stop writes and restore the matching database and image together,
+reconciling any later edits first. Prefer a follow-up migration after writes resume.
+
+The migration builds the asset type lookup index concurrently. It then updates
+the catalog and only relinks assets that need a distinct type in the other register.
+Allow time for the index build, the catalog lock and the affected row updates.
+If an interrupted index build leaves an invalid index, repair it before retrying.
+The remaining backfill and ledger update are transactional.
+
+PCs, phones, monitors, SIMs and Office licenses keep their personal IDs. Servers,
+NAS and UPS units keep their internal IDs. Custom types follow existing placements.
+Transfers count as internal. A type needed on both sides, the default Other type,
+and unused custom types each get independent entries in both registers. Inactive
+status is preserved. Relinked assets advance their version without adding a move.
+Refresh cached type IDs from the destination directory before changing registers.
+
+Before restoring traffic, check the asset and placement history counts against
+the backup. This query should return zero.
+
+```sql
+SELECT count(*) FROM internal_assets a
+LEFT JOIN inventory_options o ON o.id = a.type
+WHERE o.kind IS DISTINCT FROM 'type'
+   OR o.scope IS DISTINCT FROM CASE WHEN a.placement = 'personal' THEN 'personal' ELSE 'internal' END;
+```
