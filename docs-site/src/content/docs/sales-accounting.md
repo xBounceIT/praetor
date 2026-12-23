@@ -13,7 +13,7 @@ Il modulo propone un nome distinto e, per i prodotti, un nuovo codice. Puoi camb
 
 ## Pacchetti del listino
 
-In **Catalogo → Listino Interno → Pacchetti**, scegli **Nuovo pacchetto**, assegna un nome e premi **Aggiungi prodotto**. Cerca il prodotto per nome e selezionalo. Ripeti per ogni riga. Puoi collegare lo stesso prodotto a più pacchetti, una sola volta per pacchetto. La **×** accanto alla riga rimuove solo il collegamento. Per modificare o eliminare un pacchetto usa le azioni della riga. Se un prodotto è disabilitato, sostituiscilo o rimuovilo prima di riutilizzare il pacchetto. Il listino non consente di eliminare prodotti ancora inclusi in un pacchetto.
+In **Catalogo → Listino Interno → Pacchetti**, scegli **Nuovo pacchetto**, assegna un nome e premi **Aggiungi prodotto**. Cerca il prodotto per nome e selezionalo. Ripeti per ogni riga. Puoi collegare lo stesso prodotto a più pacchetti, una sola volta per pacchetto. Nella tabella **Prodotti** puoi filtrare per prodotto o codice e passare da una pagina all’altra. **Aggiungi prodotto** porta alla nuova riga anche con i filtri attivi. Il cestino rimuove solo il collegamento. Per modificare o eliminare un pacchetto usa le azioni della riga. Se un prodotto è disabilitato, sostituiscilo o rimuovilo prima di riutilizzare il pacchetto. Il listino non consente di eliminare prodotti ancora inclusi in un pacchetto.
 
 Il campo **Note** è facoltativo e accetta fino a 2.000 caratteri. Per cancellare le note, svuota il campo e salva. **Clona** le copia nella nuova bozza, dove puoi modificarle senza cambiare l’originale. Le note restano nel listino interno e non compaiono nei documenti o nei prospetti per il cliente.
 

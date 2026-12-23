@@ -1,5 +1,5 @@
-import { Copy, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Copy, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import DeleteConfirmModal from '@/components/shared/DeleteConfirmModal';
@@ -18,14 +18,7 @@ import { PageHeader } from '@/components/shared/PageHeader';
 import SelectControl from '@/components/shared/SelectControl';
 import StandardTable from '@/components/shared/StandardTable';
 import { Button } from '@/components/ui/button';
-import {
-  Field,
-  FieldDescription,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-  RequiredMark,
-} from '@/components/ui/field';
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useAction } from '@/contexts/actionContext';
@@ -35,6 +28,10 @@ import type { Product, ProductPackage } from '@/types';
 import { copyName } from '@/utils/catalogCopy';
 import { toastError } from '@/utils/toast';
 
+function focusNewProduct(row: HTMLTableRowElement | null) {
+  row?.querySelector<HTMLButtonElement>('[data-select-trigger]')?.focus();
+}
+
 type Props = { products: Product[]; actionOutlet: HTMLDivElement | null };
 export function PackagesTab({ products, actionOutlet }: Props) {
   const { t } = useTranslation();
@@ -42,6 +39,7 @@ export function PackagesTab({ products, actionOutlet }: Props) {
   const [draft, setDraft] = useState<ProductPackage | null>(null);
   const [deleting, setDeleting] = useState<ProductPackage | null>(null);
   const [busy, setBusy] = useState(true);
+  const addProduct = useRef<HTMLButtonElement>(null);
   const canCreate = useAction('catalog.internal_listing.add_package');
   const canEdit = useAction('catalog.internal_listing.edit_package');
   const canDelete = useAction('catalog.internal_listing.remove_package');
@@ -220,110 +218,154 @@ export function PackagesTab({ products, actionOutlet }: Props) {
       />
       {draft && (
         <Modal isOpen onClose={close}>
-          <ModalContent size="xl">
+          <ModalContent size="2xl">
             <ModalHeader>
               <ModalTitle>
                 {draft.id ? t('crm:packages.edit') : t('crm:packages.create')}
               </ModalTitle>
               <ModalCloseButton onClick={close} disabled={busy} />
             </ModalHeader>
-            <ModalBody className="space-y-5">
-              <Field>
-                <FieldLabel htmlFor="package-name" required>
-                  {t('crm:packages.name')}
-                </FieldLabel>
-                <Input
-                  id="package-name"
-                  disabled={busy}
-                  maxLength={150}
-                  value={draft.name}
-                  onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-                  required
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="package-notes">{t('common:labels.notes')}</FieldLabel>
-                <Textarea
-                  id="package-notes"
-                  disabled={busy}
-                  className="max-h-40"
-                  aria-describedby="package-notes-help"
-                  maxLength={PACKAGE_NOTES_MAX_LENGTH}
-                  value={draft.notes ?? ''}
-                  onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
-                />
-                <FieldDescription id="package-notes-help">
-                  {t('crm:packages.notesHelp')}
-                </FieldDescription>
-              </Field>
-              <FieldSet className="min-w-0 gap-2" disabled={busy}>
-                <FieldLegend variant="label" className="mb-2">
-                  {t('crm:packages.products')} <RequiredMark />
-                </FieldLegend>
-                {draft.items.map(({ productId }, index) => (
-                  <div key={productId} className="flex items-center gap-2">
-                    <SelectControl
-                      id={`package-product-${index}`}
-                      label={`${t('common:labels.product')} ${index + 1}`}
-                      labelClassName="sr-only"
-                      className="flex-1"
-                      searchable
-                      disabled={busy}
-                      placeholder={t('crm:packages.choose')}
-                      options={options}
-                      value={productId}
-                      displayValue={
-                        productId &&
-                        (available(productId)
-                          ? display(productId)
-                          : `${display(productId)} (${t('crm:packages.unavailable')})`)
-                      }
-                      onChange={(value) => {
-                        if (typeof value === 'string' && !selected?.has(value)) {
-                          setDraft({
-                            ...draft,
-                            items: draft.items.map((item, i) =>
-                              i === index ? { productId: value } : item,
-                            ),
-                          });
+            <ModalBody className="space-y-4">
+              <div className="grid grid-cols-2 gap-5">
+                <Field>
+                  <FieldLabel htmlFor="package-name" required>
+                    {t('crm:packages.name')}
+                  </FieldLabel>
+                  <Input
+                    id="package-name"
+                    disabled={busy}
+                    maxLength={150}
+                    value={draft.name}
+                    onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                    required
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="package-notes">{t('common:labels.notes')}</FieldLabel>
+                  <Textarea
+                    id="package-notes"
+                    disabled={busy}
+                    className="max-h-40"
+                    aria-describedby="package-notes-help"
+                    maxLength={PACKAGE_NOTES_MAX_LENGTH}
+                    value={draft.notes ?? ''}
+                    onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
+                  />
+                  <FieldDescription id="package-notes-help">
+                    {t('crm:packages.notesHelp')}
+                  </FieldDescription>
+                </Field>
+              </div>
+              <StandardTable<ProductPackage['items'][number]>
+                title={t('crm:packages.products')}
+                persistenceKey="catalog.packages.items"
+                data={draft.items}
+                getRowId={(row) => row.productId}
+                getRowProps={(row) => (row.productId ? {} : { ref: focusNewProduct })}
+                allowColumnHiding={false}
+                showExport={false}
+                defaultRowsPerPage={5}
+                autoRevealNewRows
+                shouldBypassFilters={(row) => !row.productId || !available(row.productId)}
+                minBodyRows={0}
+                popupZIndex={90}
+                tableContainerClassName="max-h-[42vh] overflow-auto"
+                headerAction={
+                  <Button
+                    ref={addProduct}
+                    type="button"
+                    size="sm"
+                    disabled={
+                      busy ||
+                      selected?.has('') ||
+                      draft.items.length >= PACKAGE_MAX_PRODUCTS ||
+                      !options.length
+                    }
+                    onClick={() =>
+                      setDraft({ ...draft, items: [...draft.items, { productId: '' }] })
+                    }
+                  >
+                    <Plus />
+                    {t('crm:packages.addProduct')}
+                  </Button>
+                }
+                columns={[
+                  {
+                    id: 'product',
+                    header: t('common:labels.product'),
+                    minWidth: 440,
+                    accessorFn: ({ productId }) => display(productId),
+                    cell: ({ row }) => {
+                      const { productId } = row;
+                      const index = draft.items.indexOf(row);
+                      return (
+                        <SelectControl
+                          id={`package-product-${index}`}
+                          label={`${t('common:labels.product')} ${index + 1}`}
+                          labelClassName="sr-only"
+                          searchable
+                          disabled={busy}
+                          placeholder={t('crm:packages.choose')}
+                          options={options}
+                          value={productId}
+                          displayValue={
+                            productId &&
+                            (available(productId)
+                              ? display(productId)
+                              : `${display(productId)} (${t('crm:packages.unavailable')})`)
+                          }
+                          onChange={(value) => {
+                            if (typeof value === 'string' && !selected?.has(value)) {
+                              setDraft({
+                                ...draft,
+                                items: draft.items.map((item) =>
+                                  item === row ? { productId: value } : item,
+                                ),
+                              });
+                            }
+                          }}
+                        />
+                      );
+                    },
+                  },
+                  {
+                    id: 'productCode',
+                    header: t('crm:internalListing.productCode'),
+                    accessorFn: ({ productId }) => byId.get(productId)?.productCode ?? '',
+                  },
+                  {
+                    id: 'actions',
+                    header: t('common:labels.actions'),
+                    align: 'right',
+                    inlineActions: true,
+                    sticky: 'right',
+                    disableSorting: true,
+                    disableFiltering: true,
+                    cell: ({ row }) => (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={busy}
+                        aria-label={
+                          t('common:buttons.delete') +
+                          ' ' +
+                          (row.productId ? display(row.productId) : t('common:labels.product'))
                         }
-                      }}
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={
-                        t('common:buttons.delete') +
-                        ' ' +
-                        (productId ? display(productId) : t('common:labels.product'))
-                      }
-                      onClick={() =>
-                        setDraft({ ...draft, items: draft.items.filter((_, i) => i !== index) })
-                      }
-                    >
-                      <X />
-                    </Button>
-                  </div>
-                ))}
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="border-dashed"
-                  disabled={
-                    selected?.has('') ||
-                    draft.items.length >= PACKAGE_MAX_PRODUCTS ||
-                    !options.length
-                  }
-                  onClick={() => setDraft({ ...draft, items: [...draft.items, { productId: '' }] })}
-                >
-                  <Plus />
-                  {t('crm:packages.addProduct')}
-                </Button>
-                {draft.items.some(({ productId }) => productId && !available(productId)) && (
-                  <p className="text-sm text-destructive">{t('crm:packages.invalid')}</p>
-                )}
-              </FieldSet>
+                        onClick={() => {
+                          setDraft({ ...draft, items: draft.items.filter((item) => item !== row) });
+                          requestAnimationFrame(() => addProduct.current?.focus());
+                        }}
+                      >
+                        <Trash2 className="size-3.5 text-destructive" />
+                      </Button>
+                    ),
+                  },
+                ]}
+              />
+              {draft.items.some(({ productId }) => productId && !available(productId)) && (
+                <p className="text-sm text-destructive">{t('crm:packages.invalid')}</p>
+              )}
             </ModalBody>
             <ModalFooter>
               <Button variant="outline" onClick={close} disabled={busy}>

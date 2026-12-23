@@ -614,6 +614,77 @@ describe('catalog row cloning', () => {
     });
   });
 
+  test('the package editor paginates its product table and focuses an appended row on page two', async () => {
+    const user = userEvent.setup();
+    const catalog = Array.from({ length: 7 }, (_, i) =>
+      buildProduct({
+        id: 'part-' + i,
+        productCode: 'KIT-00' + i,
+        name: 'Part ' + i,
+      }),
+    );
+    const items = catalog.slice(0, 5).map(({ id }) => ({ productId: id }));
+    packages = [{ id: 'kit', name: 'Solar kit', items }];
+    renderWithActions(
+      view,
+      viewPackages,
+      'catalog.internal_listing.edit_package',
+    )(<InternalListingView {...baseProps} products={catalog} />);
+    await settleCatalogLoad();
+    await showPackages();
+    await user.click(screen.getByText('Solar kit'));
+    const dialog = within(await screen.findByRole('dialog'));
+    const table = within(dialog.getByRole('table'));
+    expect(
+      table.getByRole('button', { name: 'table.filters common:labels.product' }),
+    ).toBeVisible();
+    expect(
+      table.getByRole('button', { name: 'table.filters crm:internalListing.productCode' }),
+    ).toBeVisible();
+    expect(dialog.queryByRole('searchbox')).toBeNull();
+    const add = dialog.getByText('crm:packages.addProduct');
+    await user.click(add);
+    expect(await dialog.findByText('2 / 2')).toBeVisible();
+    expect(dialog.getByText('crm:packages.choose').closest('button')).toHaveFocus();
+    await user.click(dialog.getByText('crm:packages.choose'));
+    await user.click(await screen.findByRole('option', { name: /Part 5/ }));
+    expect(table.getByText('KIT-005')).toBeVisible();
+    await user.click(dialog.getByText('buttons.previous'));
+    expect(table.getByText('KIT-000')).toBeVisible();
+    expect(table.queryByText('KIT-005')).toBeNull();
+    await user.click(dialog.getByText('buttons.next'));
+    await user.click(dialog.getByRole('button', { name: 'common:buttons.delete Part 5' }));
+    expect(await dialog.findByText('1 / 1')).toBeVisible();
+    expect(table.getByText('KIT-004')).toBeVisible();
+    await waitFor(() => expect(add).toHaveFocus());
+
+    await user.click(
+      table.getByRole('button', { name: 'table.filters crm:internalListing.productCode' }),
+    );
+    const search = await screen.findByRole('searchbox', {
+      name: 'table.search crm:internalListing.productCode',
+    });
+    await user.type(search, '003');
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'KIT-003' }));
+    await user.keyboard('{Escape}');
+    expect(table.getByText('KIT-003')).toBeVisible();
+    expect(table.queryByText('KIT-004')).toBeNull();
+
+    await user.click(add);
+    expect(dialog.getByText('crm:packages.choose').closest('button')).toHaveFocus();
+    await user.click(dialog.getByText('crm:packages.choose'));
+    expect(screen.queryByRole('option', { name: /Part 0/ })).toBeNull();
+    await user.click(await screen.findByRole('option', { name: /Part 6/ }));
+    expect(table.queryByText('KIT-006')).toBeNull();
+    await user.click(dialog.getByRole('button', { name: 'common:buttons.delete Part 3' }));
+    await user.click(dialog.getByText('common:buttons.save'));
+    expect(savePackage).toHaveBeenCalledWith({
+      id: 'kit',
+      name: 'Solar kit',
+      items: [...items.slice(0, 3), items[4], { productId: 'part-6' }],
+    });
+  });
+
   test('only package creation is needed for an independent copy of ordered product links', async () => {
     const items = [{ productId: 'prod-2' }, { productId: 'prod-1' }];
     packages = [{ id: 'pkg1', name: 'Solar kit', notes: 'Internal only', items }];
