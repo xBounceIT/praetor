@@ -38,6 +38,7 @@ import DateField from '../shared/DateField';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import DurationUnitSelector from '../shared/DurationUnitSelector';
 import HeaderAddButton from '../shared/HeaderAddButton';
+import { LINE_ITEM_UNIT_COLUMN_MIN_WIDTH } from '../shared/lineItemColumnStyles';
 import Modal from '../shared/Modal';
 import {
   ModalBody,
@@ -927,7 +928,7 @@ const InvoiceItemsSection: React.FC<{ controller: ClientsInvoicesController }> =
     {
       id: 'duration',
       header: controller.t('sales:clientQuotes.durationColumn', { defaultValue: 'Duration' }),
-      minWidth: 174,
+      minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH,
       accessorFn: (item) => getEffectiveDurationMultiplier(item),
       align: 'right',
       cell: ({ row }) => (

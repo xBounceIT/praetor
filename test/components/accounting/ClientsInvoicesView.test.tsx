@@ -99,6 +99,19 @@ describe('<ClientsInvoicesView /> duration unit (issue #757)', () => {
     expect(within(dialog).getAllByText(MONTHS_TAXABLE_LINE_TOTAL).length).toBeGreaterThan(0);
   });
 
+  test('AutoFit leaves room for the duration input, separator and unit selector', async () => {
+    const dialog = await openEditModal(buildInvoice('INV-FIT', 'months'));
+    const cell = within(dialog).getByDisplayValue('24').closest('td');
+    if (!cell) throw new Error('Duration cell not found');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'table.autoFitColumns' }));
+
+    const column = cell.closest('table')?.querySelectorAll('col')[cell.cellIndex];
+    // Number, slash with gaps, translated "Months" at the largest density and cell padding.
+    expect(Number.parseInt(column?.style.width ?? '', 10)).toBeGreaterThanOrEqual(
+      80 + 14 + 94 + 24,
+    );
+  });
+
   test('a years item shows and prices with the displayed value 2', async () => {
     const dialog = await openEditModal(buildInvoice('INV-YEARS', 'years'));
 

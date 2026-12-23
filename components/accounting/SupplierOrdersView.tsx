@@ -45,7 +45,8 @@ import DurationUnitSelector from '../shared/DurationUnitSelector';
 import {
   LINE_ITEM_NOTE_CELL_CLASSNAME,
   LINE_ITEM_NOTE_COLUMN_MIN_WIDTH,
-} from '../shared/lineItemNoteStyles';
+  LINE_ITEM_UNIT_COLUMN_MIN_WIDTH,
+} from '../shared/lineItemColumnStyles';
 import Modal from '../shared/Modal';
 import {
   ModalBody,
@@ -1024,7 +1025,7 @@ const SupplierOrderItemsSection: React.FC<{ controller: SupplierOrdersController
     {
       id: 'quantity',
       header: controller.t('sales:supplierQuotes.qty', { defaultValue: 'Qty' }),
-      minWidth: 174,
+      minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH,
       accessorKey: 'quantity',
       align: 'right',
       cell: ({ row }) => (
@@ -1042,7 +1043,7 @@ const SupplierOrderItemsSection: React.FC<{ controller: SupplierOrdersController
       header: controller.t('accounting:supplierOrders.durationColumn', {
         defaultValue: 'Duration',
       }),
-      minWidth: 174,
+      minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH,
       accessorFn: (item) => getEffectiveDurationMultiplier(item),
       align: 'right',
       cell: ({ row }) => (

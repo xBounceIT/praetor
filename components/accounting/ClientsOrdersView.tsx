@@ -66,6 +66,7 @@ import ProductSelectOrFallback from '../sales/ProductSelectOrFallback';
 import CostSummaryPanel from '../shared/CostSummaryPanel';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import DurationUnitSelector from '../shared/DurationUnitSelector';
+import { LINE_ITEM_UNIT_COLUMN_MIN_WIDTH } from '../shared/lineItemColumnStyles';
 import Modal from '../shared/Modal';
 import {
   ModalBody,
@@ -1292,7 +1293,7 @@ const OrderItemsSection: React.FC<{ controller: ClientsOrdersController }> = ({ 
     {
       id: 'quantity',
       header: controller.t('sales:clientQuotes.qty'),
-      minWidth: 174,
+      minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH,
       accessorKey: 'quantity',
       align: 'right',
       cell: ({ row }) => (
@@ -1311,7 +1312,7 @@ const OrderItemsSection: React.FC<{ controller: ClientsOrdersController }> = ({ 
     {
       id: 'duration',
       header: controller.t('sales:clientQuotes.durationColumn', { defaultValue: 'Duration' }),
-      minWidth: 174,
+      minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH,
       accessorFn: (item) => getClientsOrderItemPricing(item).durationMultiplier,
       align: 'right',
       cell: ({ row }) => (

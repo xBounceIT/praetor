@@ -94,7 +94,8 @@ import HeaderAddButton from '../shared/HeaderAddButton';
 import {
   LINE_ITEM_NOTE_CELL_CLASSNAME,
   LINE_ITEM_NOTE_COLUMN_MIN_WIDTH,
-} from '../shared/lineItemNoteStyles';
+  LINE_ITEM_UNIT_COLUMN_MIN_WIDTH,
+} from '../shared/lineItemColumnStyles';
 import Modal from '../shared/Modal';
 import {
   ModalBody,
@@ -2007,7 +2008,7 @@ const ClientOfferItemsSection: React.FC<{ controller: ClientOffersController }> 
     {
       id: 'quantity',
       header: t('sales:clientOffers.qty', { defaultValue: 'Qty' }),
-      minWidth: 174,
+      minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH,
       accessorKey: 'quantity',
       align: 'right',
       cell: ({ row }) => {
@@ -2028,7 +2029,7 @@ const ClientOfferItemsSection: React.FC<{ controller: ClientOffersController }> 
     {
       id: 'duration',
       header: t('sales:clientOffers.durationColumn', { defaultValue: 'Duration' }),
-      minWidth: 174,
+      minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH,
       accessorFn: (item) => getItemPricingContext(item).durationMultiplier,
       align: 'right',
       cell: ({ row }) => {

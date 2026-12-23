@@ -83,7 +83,7 @@ const DraftField = ({
   disabled: boolean;
   onChange: (value: string) => void;
 }) => (
-  <div className="min-w-44 space-y-1">
+  <div className="space-y-1">
     <Input
       type={type}
       value={value}

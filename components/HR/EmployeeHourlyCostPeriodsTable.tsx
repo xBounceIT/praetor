@@ -156,7 +156,7 @@ const useHourlyCostPeriodColumns = ({
 
           return (
             <div className="min-w-40 space-y-1">
-              <InputGroup>
+              <InputGroup data-standard-table-preserve-style="">
                 <InputGroupAddon align="inline-start">{currency}</InputGroupAddon>
                 <ValidatedNumberInput
                   data-slot="input-group-control"

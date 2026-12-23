@@ -489,7 +489,9 @@ describe('<ClientsOrdersView />', () => {
       'getDurationInputValue(item)',
       'value={item.discount}',
     ]);
-    expect((source.match(/minWidth: 174/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(
+      (source.match(/minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH/g) ?? []).length,
+    ).toBeGreaterThanOrEqual(2);
     expect(source).not.toContain('showColumnSettings={false}');
   });
 
