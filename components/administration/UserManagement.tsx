@@ -51,6 +51,8 @@ import type {
   ProjectTask,
   PublicSsoProvider,
   Role,
+  SsoUserIdentity,
+  UserRoleAssignment,
   User,
   UserAuthMethod,
 } from '../../types';
@@ -139,9 +141,9 @@ export interface UserManagementProps {
     name: string,
     username: string,
     password: string | undefined,
-    role: string,
+    role: string | UserRoleAssignment,
     email: string,
-    identity?: { authProviderId: string; authSubject: string },
+    identity?: SsoUserIdentity,
   ) => Promise<{ success: boolean; error?: string }>;
   onDeleteUser: (id: string) => void;
   onUpdateUser: (id: string, updates: Partial<User>) => void;
@@ -171,12 +173,14 @@ interface UserManagementState {
   newEmail: string;
   newUsername: string;
   newPassword: string;
-  newProviderId: string;
+  // null is local, an empty string means no SSO provider has been selected yet.
+  newProviderId: string | null;
   newProviderSubject: string;
-  newRole: string;
+  newRoles: UserRoleAssignment;
   formErrors: Record<string, string>;
   showNewPassword: boolean;
   isCreateModalOpen: boolean;
+  isCreating: boolean;
   // Task assignments and client/project access
   taskAssignmentsUserId: string | null;
   managingUserId: string | null;
@@ -210,18 +214,24 @@ interface UserManagementState {
   // Auth-method dialog
 }
 
+const singleRole = (id: string): UserRoleAssignment => ({
+  primaryRoleId: id,
+  roleIds: id ? [id] : [],
+});
+
 const getInitialUserManagementState = (defaultRole: string): UserManagementState => ({
   newFirstName: '',
   newSurname: '',
   newEmail: '',
   newUsername: '',
   newPassword: '',
-  newProviderId: '',
+  newProviderId: null,
   newProviderSubject: '',
-  newRole: defaultRole,
+  newRoles: singleRole(defaultRole),
   formErrors: {},
   showNewPassword: false,
   isCreateModalOpen: false,
+  isCreating: false,
   taskAssignmentsUserId: null,
   managingUserId: null,
   assignments: EMPTY_ASSIGNMENTS,
@@ -255,7 +265,6 @@ type UserManagementAction =
   | { type: 'set'; values: Partial<UserManagementState> }
   | { type: 'patchFormErrors'; value: Record<string, string> }
   | { type: 'patchEditFormErrors'; value: Record<string, string> }
-  | { type: 'toggleEditAssignedRole'; roleId: string }
   | { type: 'toggleAssignment'; assignments: AssignmentSelection };
 
 const userManagementReducer = (
@@ -269,13 +278,6 @@ const userManagementReducer = (
       return { ...state, formErrors: { ...state.formErrors, ...action.value } };
     case 'patchEditFormErrors':
       return { ...state, editFormErrors: { ...state.editFormErrors, ...action.value } };
-    case 'toggleEditAssignedRole':
-      return {
-        ...state,
-        editAssignedRoleIds: state.editAssignedRoleIds.includes(action.roleId)
-          ? state.editAssignedRoleIds.filter((id) => id !== action.roleId)
-          : [...state.editAssignedRoleIds, action.roleId],
-      };
     case 'toggleAssignment':
       return { ...state, assignments: action.assignments };
     default:
@@ -330,7 +332,7 @@ const useUserManagementController = ({
     newPassword,
     newProviderId,
     newProviderSubject,
-    newRole,
+    newRoles,
     managingUserId,
     assignments,
     clientSearch,
@@ -358,6 +360,12 @@ const useUserManagementController = ({
     permissions,
     buildPermission('administration.user_management', 'update'),
   );
+  const canAssignOnCreate =
+    canUpdateUsers && hasPermission(permissions, 'administration.user_management_all.view');
+  const canCreateAssignedRoles = canAssignOnCreate && roles.length > 0;
+  const createRoleOptions = canAssignOnCreate
+    ? roleOptions
+    : roleOptions.filter(({ id }) => id === 'user');
   const canDeleteUsers = hasPermission(
     permissions,
     buildPermission('administration.user_management', 'delete'),
@@ -366,9 +374,30 @@ const useUserManagementController = ({
   const canEditAssignments =
     canManageAssignments && hasPermission(permissions, 'hr.employee_assignments.update');
   const accessRequest = useRef(0);
+  const editRequest = useRef(0);
+  const createRequest = useRef(0);
+
+  const availableProviders = hasPermission(permissions, 'administration.authentication.update')
+    ? ssoProviders
+    : [];
+  const provider = availableProviders.find(({ id }) => id === newProviderId);
+  const isSso = newProviderId !== null;
+  const changeProvider = (id: string | null) => {
+    dispatch({
+      type: 'set',
+      values: {
+        newProviderId: id,
+        newPassword: '',
+        showNewPassword: false,
+        newProviderSubject: '',
+        formErrors: {},
+      },
+    });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (state.isCreating) return;
     dispatch({ type: 'set', values: { formErrors: {} } });
 
     const newErrors: Record<string, string> = {};
@@ -377,12 +406,29 @@ const useUserManagementController = ({
     if (!isValidEmail(newEmail.trim())) {
       newErrors.email = t('common:validation.invalidEmail');
     }
-    if (!newRole) newErrors.general = t('hr:workforce.authMethod.roleRequired');
-    if (!newUsername?.trim()) newErrors.username = t('common:validation.usernameRequired');
-    if (newProviderId && !newProviderSubject.trim()) {
-      newErrors.general = t('hr:workforce.authMethod.subjectRequired');
+    if (!newRoles.roleIds.length) {
+      newErrors.general = t('hr:workforce.assignedRolesRequired');
+    } else if (!newRoles.roleIds.includes(newRoles.primaryRoleId)) {
+      newErrors.general = t('hr:workforce.primaryRoleMustBeAssigned');
+    } else if (
+      (!canCreateAssignedRoles && newRoles.roleIds.length > 1) ||
+      newRoles.roleIds.some((id) => !createRoleOptions.some((role) => role.id === id))
+    ) {
+      newErrors.general = t('hr:workforce.authMethod.roleRequired');
     }
-    if (!newProviderId && (!newPassword.trim() || newPassword.length > 128)) {
+    if (!newUsername?.trim()) newErrors.username = t('common:validation.usernameRequired');
+    if (isSso && !provider) {
+      newErrors.general = t('hr:workforce.authMethod.providerRequired');
+    } else if (provider && !provider.bindOnFirstLogin && !newProviderSubject.trim()) {
+      newErrors.general = t('hr:workforce.authMethod.subjectRequired');
+    } else if (
+      provider?.bindOnFirstLogin &&
+      newUsername.trim() &&
+      newUsername.trim().toLowerCase() === newEmail.trim().toLowerCase()
+    ) {
+      newErrors.username = t('hr:workforce.authMethod.distinctUsername');
+    }
+    if (!isSso && (!newPassword.trim() || newPassword.length > 128)) {
       newErrors.password = t('common:validation.passwordLength');
     }
 
@@ -392,16 +438,23 @@ const useUserManagementController = ({
     }
 
     const fullName = buildFullName(newFirstName, newSurname);
+    const request = ++createRequest.current;
+    dispatch({ type: 'set', values: { isCreating: true } });
     const result = await onAddUser(
       fullName,
       newUsername.trim(),
-      newProviderId ? undefined : newPassword,
-      newRole,
+      isSso ? undefined : newPassword,
+      canCreateAssignedRoles ? newRoles : newRoles.primaryRoleId,
       newEmail.trim(),
-      newProviderId
-        ? { authProviderId: newProviderId, authSubject: newProviderSubject }
+      provider
+        ? {
+            authProviderId: provider.id,
+            ...(!provider.bindOnFirstLogin && { authSubject: newProviderSubject }),
+          }
         : undefined,
     );
+    if (createRequest.current !== request) return;
+    dispatch({ type: 'set', values: { isCreating: false } });
     if (!result.success) {
       if (result.error?.includes('Username already exists')) {
         dispatch({
@@ -409,6 +462,11 @@ const useUserManagementController = ({
           values: {
             formErrors: { username: t('common:validation.usernameAlreadyExists') || result.error },
           },
+        });
+      } else if (result.error?.includes('sign-in email already exists')) {
+        dispatch({
+          type: 'set',
+          values: { formErrors: { email: t('hr:workforce.authMethod.duplicateEmail') } },
         });
       } else if (result.error?.toLowerCase().includes('email')) {
         dispatch({
@@ -424,32 +482,29 @@ const useUserManagementController = ({
       return;
     }
 
-    resetCreateUserForm();
-    dispatch({ type: 'set', values: { isCreateModalOpen: false } });
+    closeCreateModal();
   };
 
-  const resetCreateUserForm = () => {
+  const closeCreateModal = () => {
+    createRequest.current++;
     usernameManuallyEdited.current = false;
     dispatch({
       type: 'set',
       values: {
+        isCreateModalOpen: false,
+        isCreating: false,
         newFirstName: '',
         newSurname: '',
         newEmail: '',
         newUsername: '',
         newPassword: '',
-        newProviderId: '',
+        newProviderId: null,
         newProviderSubject: '',
         showNewPassword: false,
-        newRole: defaultRoleId,
+        newRoles: singleRole(defaultRoleId),
         formErrors: {},
       },
     });
-  };
-
-  const closeCreateModal = () => {
-    dispatch({ type: 'set', values: { isCreateModalOpen: false } });
-    resetCreateUserForm();
   };
 
   if (filterClientId !== 'all' && filterProjectId !== 'all') {
@@ -570,29 +625,9 @@ const useUserManagementController = ({
 
   const handleEdit = (user: User) => {
     const { firstName, surname } = splitFullName(user.name);
-    // Multi-role edit state (admin-only in practice because roles are admin-scoped)
-    if (user.id === currentUserId || roles.length === 0) {
-      const fallback = [user.role];
-      dispatch({
-        type: 'set',
-        values: {
-          editingUser: user,
-          editFirstName: firstName,
-          editSurname: surname,
-          editEmail: user.email || '',
-          editRole: user.role,
-          editIsDisabled: !!user.isDisabled,
-          editFormErrors: {},
-          editRolesError: '',
-          editAssignedRoleIds: fallback,
-          editPrimaryRoleId: user.role,
-          initialEditAssignedRoleIds: fallback,
-          initialEditPrimaryRoleId: user.role,
-        },
-      });
-      return;
-    }
-
+    const request = ++editRequest.current;
+    const loadRoles = user.id !== currentUserId && roles.length > 0;
+    const fallback = [user.role];
     dispatch({
       type: 'set',
       values: {
@@ -604,12 +639,18 @@ const useUserManagementController = ({
         editIsDisabled: !!user.isDisabled,
         editFormErrors: {},
         editRolesError: '',
-        isLoadingEditRoles: true,
+        editAssignedRoleIds: fallback,
+        editPrimaryRoleId: user.role,
+        initialEditAssignedRoleIds: fallback,
+        initialEditPrimaryRoleId: user.role,
+        isLoadingEditRoles: loadRoles,
       },
     });
+    if (!loadRoles) return;
     usersApi
       .getRoles(user.id)
       .then(({ roleIds, primaryRoleId }) => {
+        if (editRequest.current !== request) return;
         const safeRoleIds = roleIds?.length ? roleIds : [user.role];
         const safePrimary = primaryRoleId || user.role;
         dispatch({
@@ -623,25 +664,23 @@ const useUserManagementController = ({
         });
       })
       .catch((err) => {
+        if (editRequest.current !== request) return;
         console.error('Failed to load user roles:', err);
-        const fallback = [user.role];
         dispatch({
           type: 'set',
           values: {
             editRolesError: (err as Error).message || 'Failed to load roles',
-            editAssignedRoleIds: fallback,
-            editPrimaryRoleId: user.role,
-            initialEditAssignedRoleIds: fallback,
-            initialEditPrimaryRoleId: user.role,
           },
         });
       })
       .finally(() => {
-        dispatch({ type: 'set', values: { isLoadingEditRoles: false } });
+        if (editRequest.current === request)
+          dispatch({ type: 'set', values: { isLoadingEditRoles: false } });
       });
   };
 
   const closeEditModal = () => {
+    editRequest.current++;
     dispatch({
       type: 'set',
       values: { editingUser: null, editRolesError: '', editFormErrors: {} },
@@ -649,7 +688,8 @@ const useUserManagementController = ({
   };
 
   const saveEdit = async () => {
-    if (editingUser) {
+    if (editingUser && !state.isLoadingEditRoles) {
+      const request = editRequest.current;
       const identityReadOnly = isProviderManagedIdentity(editingUser);
       const newErrors: Record<string, string> = {};
       const originalHasSurname = !!splitFullName(editingUser.name).surname.trim();
@@ -724,14 +764,15 @@ const useUserManagementController = ({
           // onUpdateUserRoles already surfaced an error
           return;
         } finally {
-          dispatch({ type: 'set', values: { isLoadingEditRoles: false } });
+          if (editRequest.current === request)
+            dispatch({ type: 'set', values: { isLoadingEditRoles: false } });
         }
       }
 
       if (Object.keys(updates).length > 0) {
         onUpdateUser(editingUser.id, updates);
       }
-      closeEditModal();
+      if (editRequest.current === request) closeEditModal();
     }
   };
 
@@ -1004,6 +1045,8 @@ const useUserManagementController = ({
 
   return {
     canCreateUsers,
+    canCreateAssignedRoles,
+    createRoleOptions,
     canEditAssignedRoles,
     canEditAssignments,
     canManageAssignments,
@@ -1029,9 +1072,10 @@ const useUserManagementController = ({
     projectFilterOptions,
     projects,
     roleOptions,
-    ssoProviders: hasPermission(permissions, 'administration.authentication.update')
-      ? ssoProviders
-      : [],
+    ssoProviders: availableProviders,
+    isSso,
+    provider,
+    changeProvider,
     roles,
     saveAssignments,
     saveEdit,
@@ -1131,7 +1175,7 @@ const UserDeleteDialog: React.FC<{ controller: UserManagementController }> = ({ 
 );
 
 const UserCreateDialog: React.FC<{ controller: UserManagementController }> = ({ controller }) => {
-  const { state } = controller;
+  const { state, t, isSso, provider, ssoProviders, changeProvider } = controller;
   if (!controller.canCreateUsers) return null;
 
   return (
@@ -1141,45 +1185,59 @@ const UserCreateDialog: React.FC<{ controller: UserManagementController }> = ({ 
         if (!open) controller.closeCreateModal();
       }}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto max-sm:gap-3 max-sm:p-4 sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <UserPlus className="size-5" aria-hidden="true" />
             {controller.t('hr:workforce.createNewUser')}
           </DialogTitle>
-          <DialogDescription>
-            {controller.t('hr:workforce.createNewUserDescription')}
+          <DialogDescription aria-live="polite">
+            {provider
+              ? t(
+                  provider.bindOnFirstLogin
+                    ? 'hr:workforce.authMethod.firstLogin'
+                    : 'hr:workforce.authMethod.manual',
+                  { provider: provider.name },
+                )
+              : t('hr:workforce.createNewUserDescription')}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={controller.handleSubmit} className="space-y-4" noValidate>
+        <form onSubmit={controller.handleSubmit} className="space-y-2.5 sm:space-y-3" noValidate>
+          {ssoProviders.length > 0 && (
+            <SelectControl
+              id="create-user-method"
+              label={t('hr:workforce.authMethod.methodLabel')}
+              options={[
+                { id: 'local', name: t('hr:workforce.authMethod.local') },
+                { id: 'sso', name: t('hr:workforce.authMethod.sso') },
+              ]}
+              value={isSso ? 'sso' : 'local'}
+              onChange={(value) =>
+                changeProvider(
+                  value === 'local' ? null : ssoProviders.length === 1 ? ssoProviders[0].id : '',
+                )
+              }
+              required
+            />
+          )}
+          {isSso && ssoProviders.length > 1 && (
+            <SelectControl
+              id="create-user-provider"
+              label={t('hr:workforce.authMethod.providerLabel')}
+              placeholder={t('hr:workforce.authMethod.providerPlaceholder')}
+              options={ssoProviders}
+              value={state.newProviderId ?? ''}
+              onChange={(value) => changeProvider(String(value))}
+              required
+            />
+          )}
           <div className="grid grid-cols-2 gap-3">
             <UserCreateNameField controller={controller} field="firstName" />
             <UserCreateNameField controller={controller} field="surname" />
           </div>
           <UserCreateEmailField controller={controller} />
           <UserCreateUsernameField controller={controller} />
-          {controller.ssoProviders.length > 0 && (
-            <SelectControl
-              id="create-user-provider"
-              label={controller.t('hr:workforce.authMethod.methodLabel')}
-              options={[
-                { id: 'local', name: controller.t('hr:workforce.authMethod.local') },
-                ...controller.ssoProviders,
-              ]}
-              value={state.newProviderId || 'local'}
-              onChange={(value) =>
-                controller.dispatch({
-                  type: 'set',
-                  values: {
-                    newProviderId: value === 'local' ? '' : String(value),
-                    newPassword: '',
-                    newProviderSubject: '',
-                  },
-                })
-              }
-            />
-          )}
-          {state.newProviderId ? (
+          {provider && !provider.bindOnFirstLogin && (
             <div className="space-y-2">
               <Label htmlFor="create-user-subject">
                 {controller.t('hr:workforce.authMethod.subject')}
@@ -1191,32 +1249,56 @@ const UserCreateDialog: React.FC<{ controller: UserManagementController }> = ({ 
                 onChange={(event) =>
                   controller.dispatch({
                     type: 'set',
-                    values: { newProviderSubject: event.target.value },
+                    values: {
+                      newProviderSubject: event.target.value,
+                      formErrors: { ...state.formErrors, general: '' },
+                    },
                   })
                 }
                 required
               />
             </div>
-          ) : (
-            <UserCreatePasswordField controller={controller} />
           )}
-          <SelectControl
-            id="create-user-role"
-            label={controller.t('hr:workforce.role')}
-            options={controller.roleOptions}
-            value={state.newRole}
-            onChange={(value) =>
-              controller.dispatch({ type: 'set', values: { newRole: value as string } })
-            }
-          />
+          {!isSso && <UserCreatePasswordField controller={controller} />}
+          {controller.canCreateAssignedRoles ? (
+            <UserAssignedRolesField
+              mode="create"
+              roles={controller.roles}
+              value={state.newRoles}
+              onChange={(newRoles) =>
+                controller.dispatch({
+                  type: 'set',
+                  values: { newRoles, formErrors: { ...state.formErrors, general: '' } },
+                })
+              }
+            />
+          ) : (
+            <SelectControl
+              id="create-user-role"
+              label={t('hr:workforce.role')}
+              required
+              options={controller.createRoleOptions}
+              value={state.newRoles.primaryRoleId}
+              onChange={(value) =>
+                controller.dispatch({
+                  type: 'set',
+                  values: { newRoles: singleRole(String(value)) },
+                })
+              }
+            />
+          )}
           {state.formErrors.general && (
-            <p className="text-sm font-medium text-destructive">{state.formErrors.general}</p>
+            <p role="alert" className="text-sm font-medium text-destructive">
+              {state.formErrors.general}
+            </p>
           )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={controller.closeCreateModal}>
               {controller.t('common:buttons.cancel')}
             </Button>
-            <Button type="submit">{controller.t('common:buttons.add')}</Button>
+            <Button type="submit" disabled={state.isCreating}>
+              {controller.t('common:buttons.add')}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -1250,7 +1332,10 @@ const UserCreateNameField: React.FC<{
           const values: Partial<UserManagementState> = isFirstName
             ? { newFirstName: nextValue }
             : { newSurname: nextValue };
-          if (!controller.usernameManuallyEdited.current) {
+          if (
+            !controller.provider?.bindOnFirstLogin &&
+            !controller.usernameManuallyEdited.current
+          ) {
             const first = sanitizeUsernamePart(isFirstName ? nextValue : otherValue);
             const surname = sanitizeUsernamePart(isFirstName ? otherValue : nextValue);
             values.newUsername = first && surname ? `${first}.${surname}` : first || surname;
@@ -1265,10 +1350,15 @@ const UserCreateNameField: React.FC<{
         }}
         placeholder={isFirstName ? 'e.g. Alice' : 'e.g. Smith'}
         aria-invalid={Boolean(controller.state.formErrors[errorKey])}
+        aria-describedby={
+          controller.state.formErrors[errorKey] ? `create-user-${field}-error` : undefined
+        }
         required
       />
       {controller.state.formErrors[errorKey] && (
-        <p className="text-xs text-destructive">{controller.state.formErrors[errorKey]}</p>
+        <p id={`create-user-${field}-error`} role="alert" className="text-xs text-destructive">
+          {controller.state.formErrors[errorKey]}
+        </p>
       )}
     </div>
   );
@@ -1296,10 +1386,13 @@ const UserCreateEmailField: React.FC<{ controller: UserManagementController }> =
       }}
       placeholder="e.g. alice.smith@example.com"
       aria-invalid={Boolean(controller.state.formErrors.email)}
+      aria-describedby={controller.state.formErrors.email ? 'create-user-email-error' : undefined}
       required
     />
     {controller.state.formErrors.email && (
-      <p className="text-xs text-destructive">{controller.state.formErrors.email}</p>
+      <p id="create-user-email-error" role="alert" className="text-xs text-destructive">
+        {controller.state.formErrors.email}
+      </p>
     )}
   </div>
 );
@@ -1316,6 +1409,7 @@ const UserCreateUsernameField: React.FC<{ controller: UserManagementController }
     </Label>
     <Input
       id="create-user-username"
+      maxLength={100}
       type="text"
       value={controller.state.newUsername}
       onChange={(event) => {
@@ -1327,10 +1421,15 @@ const UserCreateUsernameField: React.FC<{ controller: UserManagementController }
       }}
       placeholder="e.g. alice.smith"
       aria-invalid={Boolean(controller.state.formErrors.username)}
+      aria-describedby={
+        controller.state.formErrors.username ? 'create-user-username-error' : undefined
+      }
       required
     />
     {controller.state.formErrors.username && (
-      <p className="text-xs text-destructive">{controller.state.formErrors.username}</p>
+      <p id="create-user-username-error" role="alert" className="text-xs text-destructive">
+        {controller.state.formErrors.username}
+      </p>
     )}
   </div>
 );
@@ -1358,6 +1457,9 @@ const UserCreatePasswordField: React.FC<{ controller: UserManagementController }
         }}
         placeholder={controller.t('hr:workforce.password')}
         aria-invalid={Boolean(controller.state.formErrors.password)}
+        aria-describedby={
+          controller.state.formErrors.password ? 'create-user-password-error' : undefined
+        }
         autoComplete="new-password"
         required
         className="pr-9"
@@ -1386,7 +1488,9 @@ const UserCreatePasswordField: React.FC<{ controller: UserManagementController }
       </button>
     </div>
     {controller.state.formErrors.password && (
-      <p className="text-xs text-destructive">{controller.state.formErrors.password}</p>
+      <p id="create-user-password-error" role="alert" className="text-xs text-destructive">
+        {controller.state.formErrors.password}
+      </p>
     )}
   </div>
 );
@@ -1476,7 +1580,11 @@ const UserEditModal: React.FC<{ controller: UserManagementController }> = ({ con
               {controller.t('common:buttons.cancel')}
             </Button>
           </DialogClose>
-          <Button type="button" onClick={controller.saveEdit} disabled={!controller.hasEditChanges}>
+          <Button
+            type="button"
+            onClick={controller.saveEdit}
+            disabled={!controller.hasEditChanges || state.isLoadingEditRoles}
+          >
             {controller.t('hr:workforce.saveChanges')}
           </Button>
         </DialogFooter>
@@ -1560,17 +1668,17 @@ const UserEditTextField: React.FC<{
   );
 };
 
-type UserEditSelectOption = {
+type UserRoleSelectOption = {
   id: string;
   name: string;
 };
 
-const UserEditSelectField: React.FC<{
+const UserRoleSelectField: React.FC<{
   disabled?: boolean;
   id: string;
   label: string;
   onChange: (value: string) => void;
-  options: UserEditSelectOption[];
+  options: UserRoleSelectOption[];
   placeholder?: string;
   value: string;
 }> = ({ disabled = false, id, label, onChange, options, placeholder, value }) => (
@@ -1601,39 +1709,20 @@ const UserEditSelectField: React.FC<{
 const UserEditRolesField: React.FC<{ controller: UserManagementController }> = ({ controller }) =>
   controller.canEditAssignedRoles ? (
     <div className="space-y-3">
-      <FieldSet className="gap-2">
-        <FieldLegend
-          variant="label"
-          className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-        >
-          {controller.t('hr:workforce.assignedRoles')}
-        </FieldLegend>
-        <div className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-border bg-muted/30 p-1">
-          {controller.roles
-            .slice()
-            .sort((a, b) => a.name.localeCompare(b.name))
-            .map((role) => (
-              <UserEditRoleOption key={role.id} controller={controller} role={role} />
-            ))}
-        </div>
-        <FieldDescription className="text-xs">
-          {controller.t('hr:workforce.primaryRoleHelp')}
-        </FieldDescription>
-      </FieldSet>
-      <UserEditSelectField
-        id="edit-user-primary-role"
-        label={controller.t('hr:workforce.primaryRole')}
-        options={controller.state.editAssignedRoleIds.flatMap((id) => {
-          const role = controller.roles.find((item) => item.id === id);
-          return role ? [{ id: role.id, name: role.name }] : [];
-        })}
-        value={controller.state.editPrimaryRoleId}
-        onChange={(value) =>
-          controller.dispatch({ type: 'set', values: { editPrimaryRoleId: value } })
+      <UserAssignedRolesField
+        mode="edit"
+        roles={controller.roles}
+        value={{
+          roleIds: controller.state.editAssignedRoleIds,
+          primaryRoleId: controller.state.editPrimaryRoleId,
+        }}
+        onChange={({ roleIds, primaryRoleId }) =>
+          controller.dispatch({
+            type: 'set',
+            values: { editAssignedRoleIds: roleIds, editPrimaryRoleId: primaryRoleId },
+          })
         }
-        disabled={
-          controller.state.isLoadingEditRoles || controller.state.editAssignedRoleIds.length < 1
-        }
+        disabled={controller.state.isLoadingEditRoles || Boolean(controller.state.editRolesError)}
       />
       {controller.state.isLoadingEditRoles && (
         <p className="text-xs font-medium text-muted-foreground">
@@ -1646,7 +1735,7 @@ const UserEditRolesField: React.FC<{ controller: UserManagementController }> = (
     </div>
   ) : (
     <div className="space-y-2">
-      <UserEditSelectField
+      <UserRoleSelectField
         id="edit-user-role"
         label={controller.t('hr:workforce.role')}
         options={controller.roleOptions}
@@ -1662,39 +1751,77 @@ const UserEditRolesField: React.FC<{ controller: UserManagementController }> = (
     </div>
   );
 
-const UserEditRoleOption: React.FC<{
-  controller: UserManagementController;
-  role: Role;
-}> = ({ controller, role }) => {
-  const checked = controller.state.editAssignedRoleIds.includes(role.id);
-  const isPrimary = role.id === controller.state.editPrimaryRoleId;
-  const optionId = `edit-user-role-option-${role.id}`;
+const UserAssignedRolesField: React.FC<{
+  mode: 'create' | 'edit';
+  roles: Role[];
+  value: UserRoleAssignment;
+  onChange: (value: UserRoleAssignment) => void;
+  disabled?: boolean;
+}> = ({ mode, roles, value: { roleIds, primaryRoleId }, onChange, disabled = false }) => {
+  const { t } = useTranslation('hr');
+  const sorted = roles.slice().sort((a, b) => a.name.localeCompare(b.name));
+  const assigned = new Set(roleIds);
 
   return (
-    <div
-      className={`flex items-center justify-between gap-3 rounded-md px-3 py-2 transition-colors ${
-        checked ? 'bg-background shadow-sm' : 'hover:bg-accent'
-      }`}
-    >
-      <div className="flex items-center gap-3 min-w-0">
-        <Checkbox
-          id={optionId}
-          checked={checked}
-          disabled={isPrimary && checked}
-          onCheckedChange={() => {
-            if (isPrimary && checked) return;
-            controller.dispatch({ type: 'toggleEditAssignedRole', roleId: role.id });
-          }}
-        />
-        <FieldLabel htmlFor={optionId} className="min-w-0 cursor-pointer text-sm font-medium">
-          <span className="truncate">{role.name}</span>
-        </FieldLabel>
-      </div>
-      {isPrimary && (
-        <span className="rounded bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-          {controller.t('hr:workforce.primary')}
-        </span>
-      )}
+    <div className="space-y-3">
+      <FieldSet className="gap-2">
+        <FieldLegend
+          variant="label"
+          className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+        >
+          {t('hr:workforce.assignedRoles')}
+        </FieldLegend>
+        <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-border bg-muted/30 p-1">
+          {sorted.map((role) => {
+            const checked = assigned.has(role.id);
+            const isPrimary = role.id === primaryRoleId;
+            const optionId = `${mode}-user-role-option-${role.id}`;
+            return (
+              <div
+                key={role.id}
+                className={`flex items-center justify-between gap-3 rounded-md px-3 py-1.5 transition-colors ${
+                  checked ? 'bg-background shadow-sm' : 'hover:bg-accent'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Checkbox
+                    id={optionId}
+                    checked={checked}
+                    disabled={disabled || (isPrimary && checked)}
+                    onCheckedChange={() => {
+                      if (isPrimary && checked) return;
+                      const next = checked
+                        ? roleIds.filter((id) => id !== role.id)
+                        : [...roleIds, role.id];
+                      onChange({ roleIds: next, primaryRoleId: primaryRoleId || role.id });
+                    }}
+                  />
+                  <FieldLabel
+                    htmlFor={optionId}
+                    className="min-w-0 cursor-pointer text-sm font-medium"
+                  >
+                    <span className="truncate">{role.name}</span>
+                  </FieldLabel>
+                </div>
+                {isPrimary && (
+                  <span className="rounded bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    {t('hr:workforce.primary')}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <FieldDescription className="text-xs">{t('hr:workforce.primaryRoleHelp')}</FieldDescription>
+      </FieldSet>
+      <UserRoleSelectField
+        id={`${mode}-user-primary-role`}
+        label={t('hr:workforce.primaryRole')}
+        options={sorted.filter(({ id }) => assigned.has(id))}
+        value={primaryRoleId}
+        onChange={(id) => onChange({ roleIds, primaryRoleId: id })}
+        disabled={disabled || !roleIds.length}
+      />
     </div>
   );
 };

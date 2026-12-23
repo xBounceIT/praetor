@@ -63,9 +63,21 @@ The ID must match exactly. An empty or unknown ID, a URL, or an empty provider l
 
 Open `/#/login` to select a provider or use an existing local administrator account. After sign-out, cancellation or failure, Praetor offers manual sign-in without automatically retrying. Active sessions are preserved. Praetor keeps the requested view and any `filterId` in the same tab during sign-in. If the browser blocks tab storage, use manual sign-in. Account bindings and view permissions still apply.
 
-To provision an SSO user, choose the configured provider and enter the IdP subject (OIDC `sub` or SAML NameID) when creating the app user. The binding requires user-creation permission and **Authentication → Update**. The email you enter identifies the Praetor account. Role assignments come from Praetor. A directory can connect through your configured IdP.
-
 The identity provider manages any multi-factor authentication required during SSO.
+
+#### Add a user
+
+In **Administration → User Management → Add User**, open the **Authentication method** dropdown and choose **Local** to set a password or **Single sign-on** to use a company identity. SSO requires an interactive session and both `administration.user_management.create` and `administration.authentication.update`. If several providers are configured, select the user’s provider.
+
+For either method, check one or more **Assigned Roles** and choose the **Primary Role** from the selected roles. The primary role is the default at each sign-in. To remove it, first choose a different primary role. Praetor saves the user and all roles together.
+
+To assign multiple roles during creation, use a browser session with access to the role list and the `administration.user_management.create`, `administration.user_management.update` and `administration.user_management_all.view` permissions. A new user does not yet belong to a shared competence center. Create-only operators and personal API tokens can assign only the default `user` role. All other roles require the same permissions even when assigned individually.
+
+For OIDC providers with first sign-in binding enabled, enter the first name, last name, verified sign-in email, exact provider username and roles. Select **Add**. The user signs in through that provider. Praetor creates no local password and keeps the roles selected by the administrator.
+
+**Keycloak setup.** Use an organization-managed realm where users cannot choose, change or reuse another person’s username. Disable self-registration and username editing. Verify the email before provisioning and use a username distinct from the email. The signed ID token must include `preferred_username`, `email`, a boolean `email_verified` set to true and the usual stable `sub`. Check the mappers on the `profile` and `email` scopes. Add `"bindOnFirstLogin": true` to the provider object in the server’s `BETTER_AUTH_SSO_PROVIDERS` and restart Praetor. No Keycloak administrative permissions are needed.
+
+On first sign-in, Praetor checks the provider, issuer, case-sensitive username and verified email against an active, pre-provisioned SSO account. If they match, Praetor stores the `sub` for future sign-ins. If sign-in fails, check these values and the ID token claims. Email alone never links an account. If you cannot guarantee these conditions, leave the option off and supply the `sub` when creating the user. SAML still requires the signed NameID.
 
 ### Browser sessions
 

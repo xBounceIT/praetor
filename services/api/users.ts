@@ -4,6 +4,8 @@ import type {
   Project,
   ProjectTask,
   ResponsibleUserOption,
+  SsoUserIdentity,
+  UserRoleAssignment,
   User,
 } from '../../types';
 import type { TrackerCatalogs } from '../../utils/trackerCatalogs';
@@ -38,13 +40,20 @@ export const usersApi = {
     name: string,
     username: string,
     password: string | undefined,
-    role: string,
+    role: string | UserRoleAssignment,
     email: string,
-    identity?: { authProviderId: string; authSubject: string },
+    identity?: SsoUserIdentity,
   ): Promise<User> =>
     fetchApi<User>('/users', {
       method: 'POST',
-      body: JSON.stringify({ name, username, password, role, email, ...identity }),
+      body: JSON.stringify({
+        name,
+        username,
+        password,
+        email,
+        ...identity,
+        ...(typeof role === 'string' ? { role } : role),
+      }),
     }).then(normalizeUser),
 
   delete: (id: string): Promise<void> => fetchApi(`/users/${id}`, { method: 'DELETE' }),
@@ -81,14 +90,13 @@ export const usersApi = {
       body: JSON.stringify(updates),
     }).then(normalizeUser),
 
-  getRoles: (id: string): Promise<{ roleIds: string[]; primaryRoleId: string }> =>
-    fetchApi(`/users/${id}/roles`),
+  getRoles: (id: string): Promise<UserRoleAssignment> => fetchApi(`/users/${id}/roles`),
 
   updateRoles: (
     id: string,
     roleIds: string[],
     primaryRoleId: string,
-  ): Promise<{ roleIds: string[]; primaryRoleId: string }> =>
+  ): Promise<UserRoleAssignment> =>
     fetchApi(`/users/${id}/roles`, {
       method: 'PUT',
       body: JSON.stringify({ roleIds, primaryRoleId }),

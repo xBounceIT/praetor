@@ -28,7 +28,7 @@
         "tags": [
           "auth"
         ],
-        "description": "Returns id, name and protocol. Only the provider selected for automatic sign-in includes autoRedirect: true. This preference grants no access.",
+        "description": "Returns id, name and protocol. OIDC providers supporting first login binding include bindOnFirstLogin: true. Only the provider selected for automatic sign-in includes autoRedirect: true. This preference grants no access.",
         "security": [],
         "responses": {
           "200": {
@@ -915,6 +915,7 @@
       },
       "post": {
         "summary": "Create user",
+        "description": "For app users send either role or both roleIds and primaryRoleId. The set must be non-empty, contain distinct existing roles and include the primary role. Assigning a set or a single role other than user requires an interactive session, administration.user_management.update and administration.user_management_all.view in addition to create permission. SSO also requires an interactive session and administration.authentication.update.",
         "tags": [
           "users"
         ],
@@ -926,10 +927,12 @@
                 "type": "object",
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                   },
                   "username": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 100
                   },
                   "password": {
                     "type": "string",
@@ -942,7 +945,17 @@
                   },
                   "authSubject": {
                     "type": "string",
-                    "maxLength": 255
+                    "maxLength": 255,
+                    "description": "IdP subject. Omit only for OIDC providers with bindOnFirstLogin enabled. SSO users must omit password."
+                  },
+                  "roleIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "primaryRoleId": {
+                    "type": "string"
                   },
                   "role": {
                     "type": "string"

@@ -69,6 +69,7 @@ const oidcProvider = z.strictObject({
   jwksEndpoint: z.string(),
   userInfoEndpoint: z.string().optional(),
   trustPrivateEndpoints: z.boolean().optional(),
+  bindOnFirstLogin: z.boolean().optional(),
   tokenEndpointAuthentication: z.enum(['client_secret_basic', 'client_secret_post']).optional(),
   clientId: z.string().min(1),
   clientSecret: z.string().min(1),

@@ -7,6 +7,7 @@ import {
   MAX_PASSWORD_LENGTH,
   normalizeLoginEmail,
 } from '../auth/config.ts';
+import { isPendingOidcSubject, pendingOidcSubject } from '../auth/oidcBinding.ts';
 import { withDbTransaction } from '../db/drizzle.ts';
 import {
   authenticateToken,
@@ -167,11 +168,20 @@ const userSchema = {
   ],
 } as const;
 
+const userRolesSchema = {
+  type: 'object',
+  properties: {
+    roleIds: { type: 'array', items: { type: 'string' } },
+    primaryRoleId: { type: 'string' },
+  },
+  required: ['roleIds', 'primaryRoleId'],
+} as const;
+
 const userCreateBodySchema = {
   type: 'object',
   properties: {
-    name: { type: 'string' },
-    username: { type: 'string' },
+    name: { type: 'string', maxLength: 255 },
+    username: { type: 'string', maxLength: 100 },
     password: {
       type: 'string',
       maxLength: MAX_PASSWORD_LENGTH,
@@ -179,7 +189,13 @@ const userCreateBodySchema = {
         'Required for local accounts. Blank passwords and published defaults are rejected.',
     },
     authProviderId: { type: 'string', maxLength: 63 },
-    authSubject: { type: 'string', maxLength: 255 },
+    authSubject: {
+      type: 'string',
+      maxLength: 255,
+      description:
+        'IdP subject. Omit only for OIDC providers with bindOnFirstLogin enabled. SSO users must omit password.',
+    },
+    ...userRolesSchema.properties,
     role: { type: 'string' },
     email: { type: 'string' },
     costPerHour: { type: 'number' },
@@ -355,23 +371,23 @@ const sameAssignmentIds = (current: string[], expected: string[]) => {
   return current.length === expectedIds.size && current.every((id) => expectedIds.has(id));
 };
 
-const userRolesSchema = {
-  type: 'object',
-  properties: {
-    roleIds: { type: 'array', items: { type: 'string' } },
-    primaryRoleId: { type: 'string' },
-  },
-  required: ['roleIds', 'primaryRoleId'],
-} as const;
+const parseRoleAssignment = (ids: unknown, primary: unknown) => {
+  const roles = ensureArrayOfStrings(ids, 'roleIds');
+  if (!roles.ok) return roles;
+  if (!roles.value.length) return { ok: false, message: 'roleIds must not be empty' } as const;
+  const selected = requireNonEmptyString(primary, 'primaryRoleId');
+  if (!selected.ok) return selected;
+  if (!roles.value.includes(selected.value)) {
+    return { ok: false, message: 'primaryRoleId must be included in roleIds' } as const;
+  }
+  return { ok: true, roleIds: roles.value, primaryRoleId: selected.value } as const;
+};
 
-const userRolesUpdateBodySchema = {
-  type: 'object',
-  properties: {
-    roleIds: { type: 'array', items: { type: 'string' } },
-    primaryRoleId: { type: 'string' },
-  },
-  required: ['roleIds', 'primaryRoleId'],
-} as const;
+const validateRoleIds = async (ids: string[]) => {
+  const found = await rolesRepo.findExistingIds(ids);
+  const missing = ids.filter((id) => !found.has(id));
+  return missing.length ? `Invalid role(s): ${missing.join(', ')}` : null;
+};
 
 const canManageAllUsers = (request: FastifyRequest) =>
   canManageAllUsersWithPermissions(request.user?.permissions);
@@ -841,9 +857,22 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         authenticateToken,
         requireAnyPermission(USER_MANAGEMENT_CREATE_PERMISSION, HR_EXTERNAL_CREATE_PERMISSION),
       ],
+      // Fastify would otherwise coerce a scalar to a one-element array (and vice versa).
+      preValidation: async (request, reply) => {
+        const body = request.body as Record<string, unknown> | null;
+        const ids = body?.roleIds;
+        if (ids !== undefined && (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')))
+          return badRequest(reply, 'roleIds must be an array of strings');
+        for (const key of ['role', 'primaryRoleId', 'authProviderId', 'authSubject', 'username']) {
+          if (body?.[key] !== undefined && typeof body[key] !== 'string')
+            return badRequest(reply, `${key} must be a string`);
+        }
+      },
       schema: {
         tags: ['users'],
         summary: 'Create user',
+        description:
+          'For app users send either role or both roleIds and primaryRoleId. The set must be non-empty, contain distinct existing roles and include the primary role. Assigning a set or a single role other than user requires an interactive session, administration.user_management.update and administration.user_management_all.view in addition to create permission. SSO also requires an interactive session and administration.authentication.update.',
         body: userCreateBodySchema,
         response: {
           201: userSchema,
@@ -961,11 +990,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       let authMethod: usersRepo.AuthMethod = 'local';
       let authIssuer: string | undefined;
       let roleValue: string;
+      let assignedRoleIds: string[] | undefined;
+      const hasRoleSet = body.roleIds !== undefined || body.primaryRoleId !== undefined;
 
       if (effectiveEmployeeType === 'internal' || effectiveEmployeeType === 'external') {
         if (authProviderId !== undefined || authSubject !== undefined) {
           return badRequest(reply, 'Only app users can sign in');
         }
+        if (hasRoleSet) return badRequest(reply, 'Only app users can be assigned roles');
         usernameValue = generatePrefixedId('emp');
         roleValue = 'user';
       } else {
@@ -985,8 +1017,21 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               .send({ error: 'Insufficient permissions to bind an SSO identity' });
           }
           const provider = authConfiguration().providers.find(({ id }) => id === authProviderId);
-          if (!provider || !authSubject?.trim() || password !== undefined) {
-            return badRequest(reply, 'Select a configured provider and enter the IdP subject');
+          if (!provider || password !== undefined) {
+            return badRequest(reply, 'Select a configured provider and omit the password');
+          }
+          if (
+            authSubject === undefined &&
+            provider.protocol === 'oidc' &&
+            provider.bindOnFirstLogin
+          ) {
+            if (normalizeLoginEmail(usernameValue) === loginEmail)
+              return badRequest(reply, 'The SSO username must differ from the sign-in email');
+          } else if (
+            !authSubject?.trim() ||
+            (provider.protocol === 'oidc' && isPendingOidcSubject(authSubject))
+          ) {
+            return badRequest(reply, 'Enter the IdP subject');
           }
           authMethod = provider.protocol;
           authIssuer = provider.issuer;
@@ -997,18 +1042,43 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           );
         }
 
-        const roleResult = requireNonEmptyString(role, 'role');
-        if (!roleResult.ok) return badRequest(reply, roleResult.message);
-        roleValue = roleResult.value;
-
-        const [roleExists, usernameTaken] = await Promise.all([
-          rolesRepo.findById(roleValue),
-          usersRepo.existsByUsername(usernameValue),
-        ]);
-        if (!roleExists) return badRequest(reply, 'Invalid role');
-        if (usernameTaken) return badRequest(reply, 'Username already exists');
+        // An unassigned user is outside a scoped editor's reach. Keep the default
+        // role for create-only callers, but guard both assignment formats equally.
+        if (
+          (hasRoleSet || (role !== undefined && role.trim() !== 'user')) &&
+          (request.auth?.source !== 'session' ||
+            !hasPermission(request, 'administration.user_management.update') ||
+            !hasPermission(request, 'administration.user_management_all.view'))
+        ) {
+          return replyError(request, reply, {
+            statusCode: 403,
+            message: 'Insufficient permissions to assign user roles',
+            action: 'user.create.denied',
+            entityType: 'user',
+            details: { secondaryLabel: 'role_assignment_denied' },
+          });
+        }
+        if (hasRoleSet) {
+          if (role !== undefined) return badRequest(reply, 'Use either role or a role set');
+          const assignment = parseRoleAssignment(body.roleIds, body.primaryRoleId);
+          if (!assignment.ok) return badRequest(reply, assignment.message);
+          assignedRoleIds = assignment.roleIds;
+          if (new Set(assignedRoleIds).size !== assignedRoleIds.length)
+            return badRequest(reply, 'roleIds must contain distinct roles');
+          const error = await validateRoleIds(assignedRoleIds);
+          if (error) return badRequest(reply, error);
+          roleValue = assignment.primaryRoleId;
+        } else {
+          const roleResult = requireNonEmptyString(role, 'role');
+          if (!roleResult.ok) return badRequest(reply, roleResult.message);
+          roleValue = roleResult.value;
+          if (!(await rolesRepo.findById(roleValue))) return badRequest(reply, 'Invalid role');
+        }
+        if (await usersRepo.existsByUsername(usernameValue))
+          return badRequest(reply, 'Username already exists');
       }
 
+      const effectiveRoleIds = assignedRoleIds ?? [roleValue];
       const avatarInitials = computeAvatarInitials(nameResult.value);
       const id = generatePrefixedId('u');
       const responsibleUserError = await getResponsibleUserValidationError(hrDetails, id);
@@ -1018,10 +1088,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         : null;
 
       try {
-        // Atomic create: user row, primary user_roles entry, settings row, and (for top
-        // managers) auto-assignment fan-out commit or roll back together. Mirrors the PUT
-        // handler so a failed sync can't leave a user with TOP_MANAGER role but no
-        // auto-assignments - recovering from that requires re-saving the role manually.
+        // Keep the account, roles, settings and top-manager assignments atomic.
         await withDbTransaction(async (tx) => {
           await usersRepo.insertUser(
             {
@@ -1030,7 +1097,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               username: usernameValue,
               authMethod,
               authProviderId,
-              authSubject,
+              authSubject:
+                authMethod === 'oidc' ? (authSubject ?? pendingOidcSubject(id)) : authSubject,
               authIssuer,
               role: roleValue,
               avatarInitials,
@@ -1051,7 +1119,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
           // Keep user_roles in sync with users.role (primary/default role).
           await Promise.all([
-            usersRepo.addUserRole(id, roleValue, tx),
+            assignedRoleIds
+              ? usersRepo.replaceUserRolesAndSetPrimary(id, assignedRoleIds, roleValue, tx)
+              : usersRepo.addUserRole(id, roleValue, tx),
             settingsRepo.upsertForUser(
               id,
               {
@@ -1063,7 +1133,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             ),
           ]);
 
-          if (roleValue === TOP_MANAGER_ROLE_ID) {
+          if (effectiveRoleIds.includes(TOP_MANAGER_ROLE_ID)) {
             await userAssignmentsRepo.syncTopManagerAssignmentsForUser(id, tx);
           }
         });
@@ -1076,6 +1146,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           details: {
             targetLabel: nameResult.value,
             secondaryLabel: usernameValue,
+            counts: getAuditCounts({ roles: effectiveRoleIds.length }),
+            toValue: roleValue,
           },
         });
         const createdUser: usersRepo.UserListRow = {
@@ -1101,8 +1173,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           authMethod,
           authProviderId: authProviderId ?? null,
           authProviderName: authProviderId ?? null,
-          hasTopManagerRole: roleValue === TOP_MANAGER_ROLE_ID,
-          isAdminOnly: roleValue === ADMIN_ROLE_ID,
+          hasTopManagerRole: effectiveRoleIds.includes(TOP_MANAGER_ROLE_ID),
+          isAdminOnly: effectiveRoleIds.length === 1 && roleValue === ADMIN_ROLE_ID,
         };
 
         return reply.code(201).send(maskUserForRequest(request, createdUser));
@@ -1691,7 +1763,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         description:
           'Requires an interactive session and user-management update permission. Callers without administration.user_management_all.view may update only users they manage through a shared work unit.',
         params: idParamSchema,
-        body: userRolesUpdateBodySchema,
+        body: userRolesSchema,
         response: {
           200: userRolesSchema,
           ...standardErrorResponses,
@@ -1719,16 +1791,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         primaryRoleId?: unknown;
       };
 
-      const roleIdsResult = ensureArrayOfStrings(roleIds, 'roleIds');
-      if (!roleIdsResult.ok) return badRequest(reply, roleIdsResult.message);
-      if (roleIdsResult.value.length < 1) return badRequest(reply, 'roleIds must not be empty');
-
-      const primaryRoleIdResult = requireNonEmptyString(primaryRoleId, 'primaryRoleId');
-      if (!primaryRoleIdResult.ok) return badRequest(reply, primaryRoleIdResult.message);
-
-      if (!roleIdsResult.value.includes(primaryRoleIdResult.value)) {
-        return badRequest(reply, 'primaryRoleId must be included in roleIds');
-      }
+      const assignment = parseRoleAssignment(roleIds, primaryRoleId);
+      if (!assignment.ok) return badRequest(reply, assignment.message);
 
       const user = await usersRepo.findCoreById(idResult.value);
       if (!user) {
@@ -1754,15 +1818,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      const found = await rolesRepo.findExistingIds(roleIdsResult.value);
-      const missing = roleIdsResult.value.filter((rid) => !found.has(rid));
-      if (missing.length > 0) return badRequest(reply, `Invalid role(s): ${missing.join(', ')}`);
+      const error = await validateRoleIds(assignment.roleIds);
+      if (error) return badRequest(reply, error);
 
       await withDbTransaction(async (tx) => {
         await usersRepo.replaceUserRolesAndSetPrimary(
           idResult.value,
-          roleIdsResult.value,
-          primaryRoleIdResult.value,
+          assignment.roleIds,
+          assignment.primaryRoleId,
           tx,
         );
         // Sync runs inside the transaction so the role updates and the resulting
@@ -1778,11 +1841,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         details: {
           targetLabel: user.name,
           secondaryLabel: user.username,
-          counts: getAuditCounts({ roles: roleIdsResult.value.length }),
-          toValue: primaryRoleIdResult.value,
+          counts: getAuditCounts({ roles: assignment.roleIds.length }),
+          toValue: assignment.primaryRoleId,
         },
       });
-      return { roleIds: roleIdsResult.value, primaryRoleId: primaryRoleIdResult.value };
+      return { roleIds: assignment.roleIds, primaryRoleId: assignment.primaryRoleId };
     },
   );
 
