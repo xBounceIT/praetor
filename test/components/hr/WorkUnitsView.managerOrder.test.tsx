@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { fireEvent, screen, within } from '@testing-library/react';
+import { CurrentUserIdProvider } from '../../../contexts/CurrentUserContext';
 import type { User, WorkUnit } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
@@ -33,42 +34,42 @@ const WORK_UNIT: WorkUnit = {
 const noop = mock(async () => {});
 
 describe('<WorkUnitsView /> manager order', () => {
-  test('keeps the card order and assigned managers missing from the management options', () => {
+  test('keeps the displayed order and assigned managers missing from the management options', () => {
     render(
-      <WorkUnitsView
-        workUnits={[WORK_UNIT]}
-        users={USERS}
-        permissions={['hr.work_units.view', 'hr.work_units.update']}
-        onAddWorkUnit={noop}
-        onUpdateWorkUnit={noop}
-        onDeleteWorkUnit={noop}
-        refreshWorkUnits={noop}
-      />,
+      <CurrentUserIdProvider userId={USERS[0].id}>
+        <WorkUnitsView
+          workUnits={[WORK_UNIT]}
+          users={USERS}
+          permissions={['hr.work_units.view', 'hr.work_units.update']}
+          onAddWorkUnit={noop}
+          onUpdateWorkUnit={noop}
+          onDeleteWorkUnit={noop}
+          refreshWorkUnits={noop}
+        />
+      </CurrentUserIdProvider>,
     );
 
     const managerRegion = screen.getByRole('region', {
       name: 'hr:competenceCenters.managers: Offensive',
     });
-    const card = managerRegion.closest('[data-slot="card"]');
-    expect(card?.querySelector('[data-slot="card-header"]')).toHaveClass('px-4', 'py-3');
-    expect(card?.parentElement).toHaveClass('lg:grid-cols-2', 'xl:grid-cols-3');
-    expect(screen.getByRole('heading', { level: 3, name: 'Offensive' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'hr:competenceCenters.select' })).toHaveTextContent(
+      'Offensive',
+    );
+    expect(screen.getByRole('heading', { level: 2, name: 'Offensive' })).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { level: 4, name: 'hr:competenceCenters.managers' }),
+      screen.getByRole('heading', { level: 3, name: 'hr:competenceCenters.managers' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { level: 4, name: 'hr:competenceCenters.members' }),
+      screen.getByRole('heading', { level: 3, name: 'hr:competenceCenters.members' }),
     ).toBeInTheDocument();
-    const managerAvatars = within(managerRegion).getAllByRole('img');
-    expect(managerAvatars.map((avatar) => avatar.getAttribute('aria-label'))).toEqual([
-      'Emanuele Ciccioli',
-      "Daniel D'Angeli",
-    ]);
+    const managerRows = within(managerRegion).getAllByRole('listitem');
+    expect(managerRows).toHaveLength(2);
+    expect(managerRows[0]).toHaveTextContent('Emanuele Ciccioli');
+    expect(managerRows[1]).toHaveTextContent("Daniel D'Angeli");
     const memberRegion = screen.getByRole('region', {
       name: 'hr:competenceCenters.members: Offensive',
     });
-    const memberAvatar = within(memberRegion).getByRole('img', { name: 'Member User' });
-    expect(managerAvatars[0].className).toBe(memberAvatar.className);
+    expect(within(memberRegion).getByRole('listitem')).toHaveTextContent('Member User');
     expect(screen.getByLabelText('1 hr:competenceCenters.title')).toBeInTheDocument();
 
     const manageManagers = screen.getByRole('button', {
@@ -76,7 +77,7 @@ describe('<WorkUnitsView /> manager order', () => {
     });
     expect(manageManagers.getAttribute('data-slot')).toBe('button');
     expect(manageManagers.getAttribute('data-variant')).toBe('outline');
-    expect(manageManagers.getAttribute('data-size')).toBe('xs');
+    expect(manageManagers.getAttribute('data-size')).toBe('sm');
 
     fireEvent.click(screen.getByRole('button', { name: 'common:buttons.edit: Offensive' }));
     expect(

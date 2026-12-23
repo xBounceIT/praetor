@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { CurrentUserIdProvider } from '../../../contexts/CurrentUserContext';
 import type { User, WorkUnit } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
@@ -48,6 +49,7 @@ const UNIT: WorkUnit = {
 const PERMISSIONS = [
   'hr.work_units.create',
   'hr.work_units.update',
+  'hr.work_units.assign',
   'hr.work_units.delete',
   'hr.work_units.view',
 ];
@@ -58,15 +60,17 @@ describe('<WorkUnitsView /> assignment-load failure', () => {
     console.error = mock(() => {}) as unknown as typeof console.error;
     try {
       render(
-        <WorkUnitsView
-          workUnits={[UNIT]}
-          users={USERS}
-          permissions={PERMISSIONS}
-          onAddWorkUnit={mock(() => Promise.resolve()) as unknown as never}
-          onUpdateWorkUnit={mock(() => Promise.resolve()) as unknown as never}
-          onDeleteWorkUnit={mock(() => Promise.resolve()) as unknown as never}
-          refreshWorkUnits={mock(() => Promise.resolve()) as unknown as never}
-        />,
+        <CurrentUserIdProvider userId={USERS[0].id}>
+          <WorkUnitsView
+            workUnits={[UNIT]}
+            users={USERS}
+            permissions={PERMISSIONS}
+            onAddWorkUnit={mock(() => Promise.resolve()) as unknown as never}
+            onUpdateWorkUnit={mock(() => Promise.resolve()) as unknown as never}
+            onDeleteWorkUnit={mock(() => Promise.resolve()) as unknown as never}
+            refreshWorkUnits={mock(() => Promise.resolve()) as unknown as never}
+          />
+        </CurrentUserIdProvider>,
       );
 
       // Click Manage Members on the only work unit row.

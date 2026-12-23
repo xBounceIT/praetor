@@ -189,6 +189,7 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
     try {
       const unit = await api.workUnits.create(data);
       setWorkUnits((prev) => [...prev, unit]);
+      return unit.id;
     } catch (err) {
       console.error('Failed to add work unit:', err);
       throw err;

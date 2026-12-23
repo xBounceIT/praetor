@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { CurrentUserIdProvider } from '../../../contexts/CurrentUserContext';
 import type { User, WorkUnit } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
@@ -58,26 +59,33 @@ const UNIT: WorkUnit = {
 const PERMISSIONS = [
   'hr.work_units.create',
   'hr.work_units.update',
+  'hr.work_units.assign',
   'hr.work_units.delete',
   'hr.work_units.view',
 ];
+
+function renderUnit(onUpdate = async () => {}, refresh = async () => {}) {
+  render(
+    <CurrentUserIdProvider userId={USERS[0].id}>
+      <WorkUnitsView
+        workUnits={[UNIT]}
+        users={USERS}
+        permissions={PERMISSIONS}
+        onAddWorkUnit={async () => {}}
+        onUpdateWorkUnit={onUpdate}
+        onDeleteWorkUnit={async () => {}}
+        refreshWorkUnits={refresh}
+      />
+    </CurrentUserIdProvider>,
+  );
+}
 
 describe('<WorkUnitsView /> member assignments', () => {
   test('uses a dedicated dialog and partial update for manager assignments', async () => {
     const onUpdate = mock(() => Promise.resolve());
     const user = userEvent.setup();
 
-    render(
-      <WorkUnitsView
-        workUnits={[UNIT]}
-        users={USERS}
-        permissions={PERMISSIONS}
-        onAddWorkUnit={mock(() => Promise.resolve()) as unknown as never}
-        onUpdateWorkUnit={onUpdate as unknown as never}
-        onDeleteWorkUnit={mock(() => Promise.resolve()) as unknown as never}
-        refreshWorkUnits={mock(() => Promise.resolve()) as unknown as never}
-      />,
-    );
+    renderUnit(onUpdate);
 
     await user.click(
       screen.getByRole('button', {
@@ -105,17 +113,7 @@ describe('<WorkUnitsView /> member assignments', () => {
     const user = userEvent.setup();
     toastErrorMock.mockClear();
 
-    render(
-      <WorkUnitsView
-        workUnits={[UNIT]}
-        users={USERS}
-        permissions={PERMISSIONS}
-        onAddWorkUnit={mock(() => Promise.resolve()) as unknown as never}
-        onUpdateWorkUnit={onUpdate as unknown as never}
-        onDeleteWorkUnit={mock(() => Promise.resolve()) as unknown as never}
-        refreshWorkUnits={mock(() => Promise.resolve()) as unknown as never}
-      />,
-    );
+    renderUnit(onUpdate);
 
     await user.click(
       screen.getByRole('button', {
@@ -133,17 +131,7 @@ describe('<WorkUnitsView /> member assignments', () => {
   });
 
   test('renders the manage-members action as a native shadcn outline button', () => {
-    render(
-      <WorkUnitsView
-        workUnits={[UNIT]}
-        users={USERS}
-        permissions={PERMISSIONS}
-        onAddWorkUnit={mock(() => Promise.resolve()) as unknown as never}
-        onUpdateWorkUnit={mock(() => Promise.resolve()) as unknown as never}
-        onDeleteWorkUnit={mock(() => Promise.resolve()) as unknown as never}
-        refreshWorkUnits={mock(() => Promise.resolve()) as unknown as never}
-      />,
-    );
+    renderUnit();
 
     const trigger = screen.getByRole('button', {
       name: 'hr:competenceCenters.manageMembers: Engineering',
@@ -152,23 +140,13 @@ describe('<WorkUnitsView /> member assignments', () => {
     // <button> did not, so this fails on the pre-fix markup.
     expect(trigger.getAttribute('data-slot')).toBe('button');
     expect(trigger.getAttribute('data-variant')).toBe('outline');
-    expect(trigger.getAttribute('data-size')).toBe('xs');
+    expect(trigger.getAttribute('data-size')).toBe('sm');
   });
 
   test('uses the shared user assignment modal for competence-center members', async () => {
     const refresh = mock(() => Promise.resolve());
 
-    render(
-      <WorkUnitsView
-        workUnits={[UNIT]}
-        users={USERS}
-        permissions={PERMISSIONS}
-        onAddWorkUnit={mock(() => Promise.resolve()) as unknown as never}
-        onUpdateWorkUnit={mock(() => Promise.resolve()) as unknown as never}
-        onDeleteWorkUnit={mock(() => Promise.resolve()) as unknown as never}
-        refreshWorkUnits={refresh as unknown as never}
-      />,
-    );
+    renderUnit(undefined, refresh);
 
     fireEvent.click(screen.getByText('hr:competenceCenters.manageMembers'));
 
