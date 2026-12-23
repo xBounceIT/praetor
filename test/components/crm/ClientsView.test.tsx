@@ -1,8 +1,14 @@
-import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Workbook, type Worksheet } from 'exceljs';
+import { createInstance } from 'i18next';
 import type { ComponentProps } from 'react';
+import enCommon from '../../../locales/en/common.json';
+import enCrm from '../../../locales/en/crm.json';
+import itCommon from '../../../locales/it/common.json';
+import itCrm from '../../../locales/it/crm.json';
+import { viewsApi } from '../../../services/api/views';
 import type {
   BulkClientCreateResponse,
   Client,
@@ -29,6 +35,7 @@ import {
 } from '../modalStylingTestUtils';
 
 installI18nMock();
+spyOn(viewsApi, 'list').mockResolvedValue([]);
 
 const emptyProfileOptions: ClientProfileOptionsByCategory = {
   sector: [],
@@ -148,6 +155,51 @@ const makeClientWorkbookFile = async (
   });
 };
 
+describe('<ClientsView /> address columns', () => {
+  for (const [lng, common, crm] of [
+    ['it', itCommon, itCrm],
+    ['en', enCommon, enCrm],
+  ] as const) {
+    test(`distinguishes the full address and optional street in ${lng}`, async () => {
+      localStorage.clear();
+      const user = userEvent.setup();
+      const i18n = createInstance();
+      const t = await i18n.init({
+        lng,
+        defaultNS: 'common',
+        resources: { [lng]: { common, crm } },
+      });
+      mock.module('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
+      try {
+        const address = 'Via Esempio 12, 20100 Milano';
+        const addressLine = 'Via Esempio';
+        renderClientsView({ clients: [{ id: 'demo', name: 'Demo', address, addressLine }] });
+
+        expect(screen.getByRole('cell', { name: address })).toBeVisible();
+        expect(screen.queryByRole('cell', { name: addressLine })).toBeNull();
+        await user.click(screen.getByRole('button', { name: common.table.columnSettings }));
+        const labels = screen.getAllByRole('menuitemcheckbox').map((item) => item.textContent);
+        expect(new Set(labels).size).toBe(labels.length);
+        await user.click(screen.getByRole('menuitemcheckbox', { name: crm.clients.streetAddress }));
+        await user.keyboard('{Escape}');
+
+        expect(screen.getByText(crm.clients.tableHeaders.address)).toHaveAttribute(
+          'data-column-header-label',
+          'address',
+        );
+        expect(screen.getByText(crm.clients.streetAddress)).toHaveAttribute(
+          'data-column-header-label',
+          'addressLine',
+        );
+        expect(screen.getByRole('cell', { name: address })).toBeVisible();
+        expect(screen.getByRole('cell', { name: addressLine })).toBeVisible();
+      } finally {
+        installI18nMock();
+      }
+    });
+  }
+});
+
 describe('<ClientsView /> bulk creation actions', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -176,9 +228,11 @@ describe('<ClientsView /> bulk creation actions', () => {
     ).toBeInTheDocument();
   });
 
-  test('hides every creation action without create permission', () => {
+  test('hides every creation action without create permission', async () => {
     renderClientsView({ permissions: ['crm.clients.view'] });
-    expect(screen.getByRole('heading', { name: 'crm:clients.title', level: 1 })).toBeVisible();
+    expect(
+      await screen.findByRole('heading', { name: 'crm:clients.title', level: 1 }),
+    ).toBeVisible();
     expect(document.querySelector('[data-slot="page-action-row"]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'crm:clients.addClient' })).not.toBeInTheDocument();
     expect(
