@@ -47,11 +47,11 @@ export default function WorkUnitPeopleColumn({ unit, kind, onManage }: WorkUnitP
   const visible = matches.slice(start, start + PAGE_SIZE);
 
   return (
-    <section aria-label={`${title}: ${unit.name}`} className="flex min-w-0 flex-col text-sm">
-      <div className="space-y-3 px-4 py-3">
+    <section aria-label={`${title}: ${unit.name}`} className="min-w-0 text-sm">
+      <div className="space-y-3 pb-3">
         <div className="flex min-h-8 items-center gap-2">
           <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
-          <h3 className="font-semibold">{title}</h3>
+          <h2 className="text-base font-semibold">{title}</h2>
           <Badge variant="secondary" className="tabular-nums" aria-live="polite">
             {query && people?.length ? `${matches.length} / ${total}` : total}
           </Badge>
@@ -86,7 +86,7 @@ export default function WorkUnitPeopleColumn({ unit, kind, onManage }: WorkUnitP
         </InputGroup>
       </div>
       {visible.length ? (
-        <ul aria-label={title} className="mx-4 flex-1 divide-y border-t">
+        <ul aria-label={title} className="divide-y border-t">
           {visible.map((person) => (
             <li key={person.id} className="flex h-11 items-center gap-3">
               <Avatar size="sm" aria-hidden="true">
@@ -101,7 +101,7 @@ export default function WorkUnitPeopleColumn({ unit, kind, onManage }: WorkUnitP
       ) : (
         <p
           role="status"
-          className="mx-4 flex min-h-24 flex-1 items-center justify-center border-t text-muted-foreground"
+          className="flex min-h-24 items-center justify-center border-t text-muted-foreground"
         >
           {people?.length
             ? t('common:emptyStates.noResults')
@@ -117,7 +117,7 @@ export default function WorkUnitPeopleColumn({ unit, kind, onManage }: WorkUnitP
       {lastPage > 0 && (
         <Pagination
           aria-label={`${title}: ${t('common:pagination.page')}`}
-          className="border-t px-4 py-2.5"
+          className="border-t py-2.5"
         >
           <PaginationContent className="w-full gap-2">
             <PaginationItem

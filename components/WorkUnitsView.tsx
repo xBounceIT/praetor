@@ -288,7 +288,7 @@ const workUnitsReducer = (state: WorkUnitsState, action: WorkUnitsAction): WorkU
 function WorkUnitsEmptyState({ canCreate }: { canCreate: boolean }) {
   const { t } = useTranslation('hr');
   return (
-    <Empty className="min-h-72 border border-border">
+    <Empty className="min-h-72">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <Building2 aria-hidden="true" />
@@ -583,6 +583,7 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
               <SelectTrigger
                 className="h-10 min-w-0 flex-1 sm:max-w-xs"
                 aria-label={t('hr:competenceCenters.select')}
+                title={unit.name}
               >
                 <SelectValue />
               </SelectTrigger>
@@ -627,29 +628,19 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
         </div>
       )}
       {unit ? (
-        <div className="overflow-hidden rounded-xl border bg-card text-card-foreground">
-          <div className="space-y-1 border-b bg-muted/30 px-4 py-3">
-            <h2 className="truncate text-base font-semibold" title={unit.name}>
-              {unit.name}
-            </h2>
-            {unit.description && (
-              <p className="text-sm wrap-anywhere text-muted-foreground">{unit.description}</p>
-            )}
-          </div>
-          <div key={unit.id} className="grid grid-cols-2 divide-x">
-            <WorkUnitPeopleColumn
-              unit={unit}
-              kind="managers"
-              onManage={
-                canUpdate ? () => dispatch({ type: 'openManagerAssignments', unit }) : undefined
-              }
-            />
-            <WorkUnitPeopleColumn
-              unit={unit}
-              kind="members"
-              onManage={canAssign ? () => dispatch({ type: 'openAssignments' }) : undefined}
-            />
-          </div>
+        <div key={unit.id} className="grid grid-cols-2 gap-8">
+          <WorkUnitPeopleColumn
+            unit={unit}
+            kind="managers"
+            onManage={
+              canUpdate ? () => dispatch({ type: 'openManagerAssignments', unit }) : undefined
+            }
+          />
+          <WorkUnitPeopleColumn
+            unit={unit}
+            kind="members"
+            onManage={canAssign ? () => dispatch({ type: 'openAssignments' }) : undefined}
+          />
         </div>
       ) : (
         <WorkUnitsEmptyState canCreate={canCreate} />

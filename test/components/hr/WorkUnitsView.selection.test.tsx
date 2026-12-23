@@ -45,22 +45,38 @@ describe('Competence center selection', () => {
     const { refresh } = mount([view]);
     const user = userEvent.setup();
     expect(select()).toHaveTextContent('Alpha');
-    expect(screen.queryByText('Second team')).not.toBeInTheDocument();
+    expect(screen.queryByText('Test Manager')).not.toBeInTheDocument();
     expect(
       button(/edit|delete|manageMembers|manageManagers|newCompetenceCenter/),
     ).not.toBeInTheDocument();
     await user.click(select());
     await user.click(await screen.findByRole('option', { name: 'Beta' }));
-    expect(screen.getByText('Second team')).toBeVisible();
-    expect(screen.queryByText('First team')).not.toBeInTheDocument();
+    expect(screen.getByText('Test Manager')).toBeVisible();
+    expect(select()).toHaveTextContent('Beta');
     refresh([{ ...beta, name: 'Gamma' }, alpha]);
     expect(select()).toHaveTextContent('Gamma');
+    expect(select().title).toBe('Gamma');
     refresh([alpha]);
     expect(select()).toHaveTextContent('Alpha');
-    expect(screen.queryByText('Second team')).not.toBeInTheDocument();
+    expect(screen.queryByText('Test Manager')).not.toBeInTheDocument();
     refresh([]);
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.getByText(/noCompetenceCentersAssigned$/)).toBeVisible();
+  });
+
+  test('keeps the center details in the edit form without repeating them above the rosters', () => {
+    mount([view, 'hr.work_units_all.update'], [alpha]);
+    expect(select()).toHaveTextContent('Alpha');
+    expect(screen.queryByRole('heading', { name: 'Alpha' })).not.toBeInTheDocument();
+    expect(screen.queryByText('First team')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /edit: Alpha/ }));
+    expect(screen.getByRole('textbox', { name: 'hr:competenceCenters.unitName' })).toHaveValue(
+      'Alpha',
+    );
+    expect(screen.getByRole('textbox', { name: 'hr:competenceCenters.description' })).toHaveValue(
+      'First team',
+    );
   });
 
   test('global read does not grant writes outside managed centers', async () => {
@@ -108,7 +124,7 @@ describe('Competence center selection', () => {
     await user.click(select());
     const matches = await screen.findAllByRole('option', { name: 'Alpha' });
     await user.click(matches[1]);
-    expect(screen.getByText('Second team')).toBeVisible();
+    expect(screen.getByText('Test Manager')).toBeVisible();
     await user.click(screen.getByRole('button', { name: /delete: Alpha/ }));
     await user.click(screen.getByRole('button', { name: /yesDelete/ }));
     expect(remove).toHaveBeenCalledWith('b');

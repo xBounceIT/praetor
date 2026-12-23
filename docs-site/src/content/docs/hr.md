@@ -56,7 +56,7 @@ I Competence Center collegano persone, costi e assegnazioni. Mantieni aggiornate
 
 I permessi Competence Center senza ambito **All** restano limitati ai centri gestiti dall'utente: modifica, eliminazione e gestione dei membri richiedono che l'utente sia responsabile del centro. Durante la creazione o la modifica dei responsabili, l'utente deve mantenere sé stesso tra i responsabili e può aggiungere come ulteriori responsabili solo persone già comprese nel proprio ambito HR gestito. Il permesso **All** della singola azione abilita invece l'operazione trasversale.
 
-Seleziona un Competence Center dal menu in alto a sinistra. A destra trovi le azioni disponibili per il tuo ruolo. Con **Nuovo Competence Center** crei un centro e lo selezioni automaticamente. **Modifica** aggiorna solo il nome e la descrizione. Prima di confermare **Elimina**, verifica il nome del centro.
+Seleziona un Competence Center dal menu in alto a sinistra. A destra trovi le azioni disponibili per il tuo ruolo. Con **Nuovo Competence Center** crei un centro e lo selezioni automaticamente. Il nome del centro resta visibile nel menu. Se hai il permesso di modifica, apri **Modifica** per consultare o aggiornare il nome e la descrizione. Prima di confermare **Elimina**, verifica il nome del centro.
 
 A sinistra trovi i **Manager**, a destra i **Membri**. Ogni colonna mostra una persona per riga e indica il totale accanto al titolo. Digita un nome per cercare in tutte le pagine della colonna. Il contatore mostra quanti nomi corrispondono sul totale. Se ci sono più di sette risultati, scorri le pagine con le frecce in basso. La ricerca e la pagina dell’altra colonna restano invariate. Cambiando centro, entrambe le colonne tornano alla prima pagina senza filtri.
 
