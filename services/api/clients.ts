@@ -2,6 +2,7 @@ import type {
   BulkClientCreateInput,
   BulkClientCreateResponse,
   Client,
+  ClientConfigurationOption,
   ClientProfileOption,
   ClientProfileOptionCategory,
   ClientProfileOptionsByCategory,
@@ -22,6 +23,21 @@ const normalizeClientPayload = (payload: Partial<Client>): Partial<Client> => {
 };
 
 export const clientsApi = {
+  listClassifications: (signal?: AbortSignal) =>
+    fetchApi<ClientConfigurationOption[]>('/clients/classifications', { signal }),
+
+  saveClassification: (name: string, id?: string) =>
+    fetchApi<ClientConfigurationOption>(
+      id ? `/clients/classifications/${encodeURIComponent(id)}` : '/clients/classifications',
+      {
+        method: id ? 'PUT' : 'POST',
+        body: JSON.stringify({ name }),
+      },
+    ),
+
+  deleteClassification: (id: string) =>
+    fetchApi<void>(`/clients/classifications/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
   list: (): Promise<Client[]> =>
     fetchApi<Client[]>('/clients').then((clients) => clients.map(normalizeClient)),
 

@@ -15,6 +15,13 @@
       "when": 1798022387008,
       "tag": "0001_scope_asset_types",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798027461190,
+      "tag": "0002_client_classifications",
+      "breakpoints": true
     }
   ]
 }

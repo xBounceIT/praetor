@@ -360,23 +360,26 @@ const HeaderFilter = <T extends object>({
         </div>
         <div className="max-h-64 overflow-y-auto">
           {visibleOptions.length > 0 ? (
-            visibleOptions.map((option) => (
-              <DropdownMenuCheckboxItem
-                key={option || '__empty__'}
-                checked={selectedValueSet.has(option)}
-                onSelect={(event) => {
-                  event.preventDefault();
-                  const next = selectedValueSet.has(option)
-                    ? selectedValues.filter((value) => value !== option)
-                    : [...selectedValues, option];
-                  column.setFilterValue(next.length > 0 ? next : undefined);
-                  onResetPage();
-                }}
-                className="text-xs"
-              >
-                <span className="truncate">{option || t('table.empty')}</span>
-              </DropdownMenuCheckboxItem>
-            ))
+            visibleOptions.map((option) => {
+              const key = sourceColumn.filterKeys?.get(option) ?? option;
+              return (
+                <DropdownMenuCheckboxItem
+                  key={key || '__empty__'}
+                  checked={selectedValueSet.has(key)}
+                  onSelect={(event) => {
+                    event.preventDefault();
+                    const next = selectedValueSet.has(key)
+                      ? selectedValues.filter((value) => value !== key)
+                      : [...selectedValues, key];
+                    column.setFilterValue(next.length > 0 ? next : undefined);
+                    onResetPage();
+                  }}
+                  className="text-xs"
+                >
+                  <span className="truncate">{option || t('table.empty')}</span>
+                </DropdownMenuCheckboxItem>
+              );
+            })
           ) : (
             <DropdownMenuItem disabled className="text-xs">
               {t('table.noResults')}
@@ -726,6 +729,8 @@ export type Column<T> = {
   disableFiltering?: boolean;
   /** Column IDs for all data parents, listed from the root to the nearest parent. */
   filterParents?: readonly string[];
+  /** Persist stable keys when filter labels can be renamed. CSV uses the label. */
+  filterKeys?: ReadonlyMap<string, string>;
   filterFormat?: (value: T[keyof T] | string | number | boolean | null | undefined) => string;
   align?: 'left' | 'center' | 'right';
   hidden?: boolean;
@@ -1955,7 +1960,9 @@ const useStandardTableController = <T extends object>({
   const matchesFilter = useCallback(
     (row: T, col: Column<T>, values: string[]) => {
       if (values.length === 0) return true;
-      const formatted = formatForFilter(getValue(row, col), col).toLowerCase();
+      const label = formatForFilter(getValue(row, col), col);
+      if (col.filterKeys) return values.includes(col.filterKeys.get(label) ?? label);
+      const formatted = label.toLowerCase();
       return values.some((value) => {
         const legacy = decodeLegacyFilterValue(value);
         if (!legacy) return formatted === value.toLowerCase();

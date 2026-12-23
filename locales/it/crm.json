@@ -1,5 +1,15 @@
 {
   "clients": {
+    "classification": "Classificazione",
+    "configuration": "Configurazione",
+    "searchClassifications": "Cerca classificazione",
+    "defaultClassification": "Predefinita",
+    "optionName": "Nome",
+    "deleteClassification": "Elimina classificazione",
+    "duplicateClassification": "Questa classificazione è già presente.",
+    "classificationInUse": "Prima di eliminarla, assegna un’altra classificazione ai clienti che la usano.",
+    "classificationLoadError": "Impossibile caricare le classificazioni.",
+    "classificationSaveError": "Impossibile salvare la modifica. Riprova.",
     "tableHeaders": {
       "name": "Nome",
       "clientCode": "Codice",

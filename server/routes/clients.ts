@@ -5,6 +5,7 @@ import {
   requireAnyPermission,
   requireScopedPermission,
 } from '../middleware/auth.ts';
+import { isClassificationConflict } from '../repositories/clientClassificationsRepo.ts';
 import * as clientProfileOptionsRepo from '../repositories/clientProfileOptionsRepo.ts';
 import * as clientsRepo from '../repositories/clientsRepo.ts';
 import * as userAssignmentsRepo from '../repositories/userAssignmentsRepo.ts';
@@ -32,6 +33,7 @@ import {
   requireNonEmptyString,
   validateClientIdentifier,
 } from '../utils/validation.ts';
+import { classificationIdSchema, registerClientClassifications } from './client-classifications.ts';
 
 const PROFILE_OPTION_CATEGORIES = clientProfileOptionsRepo.PROFILE_OPTION_CATEGORIES;
 type ProfileOptionCategory = clientProfileOptionsRepo.ProfileOptionCategory;
@@ -132,6 +134,8 @@ const clientContactSchema = {
 const clientSchema = {
   type: 'object',
   properties: {
+    classificationId: classificationIdSchema,
+    classification: { type: 'string', readOnly: true },
     id: { type: 'string' },
     name: { type: 'string' },
     description: { type: ['string', 'null'] },
@@ -187,6 +191,7 @@ const clientListItemSchema = {
 const clientCreateBodySchema = {
   type: 'object',
   properties: {
+    classificationId: classificationIdSchema,
     name: { type: 'string' },
     type: { type: 'string' },
     contacts: { type: 'array', items: clientContactSchema },
@@ -218,6 +223,7 @@ const clientCreateBodySchema = {
 const bulkClientCreateItemSchema = {
   type: 'object',
   properties: {
+    classificationId: classificationIdSchema,
     clientCode: { type: 'string' },
     name: { type: 'string' },
     type: { type: 'string' },
@@ -305,6 +311,7 @@ const bulkClientResponseSchema = {
 const clientUpdateBodySchema = {
   type: 'object',
   properties: {
+    classificationId: classificationIdSchema,
     name: { type: ['string', 'null'] },
     isDisabled: { type: 'boolean' },
     type: { type: ['string', 'null'] },
@@ -428,7 +435,23 @@ const CLIENT_UNIQUE_VIOLATION_MESSAGES: Record<clientsRepo.ClientUniqueViolation
   fiscal_code: 'Fiscal code already exists',
 };
 
-const handleClientUniqueViolation = (err: unknown, reply: FastifyReply): boolean => {
+// Check the wire type before Ajv can coerce ['lead'] to a single string.
+const invalidClassification = (input: unknown) =>
+  input !== null &&
+  typeof input === 'object' &&
+  'classificationId' in input &&
+  typeof input.classificationId !== 'string';
+
+async function validateClassification(request: FastifyRequest, reply: FastifyReply) {
+  if (invalidClassification(request.body))
+    return badRequest(reply, 'classificationId must be a string');
+}
+
+const handleClientWriteViolation = (err: unknown, reply: FastifyReply): boolean => {
+  if (isClassificationConflict(err)) {
+    badRequest(reply, 'Unknown client classification');
+    return true;
+  }
   const kind = clientsRepo.classifyUniqueViolation(err);
   if (!kind) return false;
   badRequest(reply, CLIENT_UNIQUE_VIOLATION_MESSAGES[kind]);
@@ -436,6 +459,7 @@ const handleClientUniqueViolation = (err: unknown, reply: FastifyReply): boolean
 };
 
 export default async function (fastify: FastifyInstance, _opts: unknown) {
+  registerClientClassifications(fastify);
   fastify.get(
     '/',
     {
@@ -465,6 +489,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['clients'],
         summary: 'List clients',
+        querystring: { type: 'object', properties: { classificationId: classificationIdSchema } },
         response: {
           200: { type: 'array', items: clientListItemSchema },
           ...standardRateLimitedErrorResponses,
@@ -477,10 +502,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const canViewAllClients = hasPermission(request, 'crm.clients_all.view');
       const canViewClientDetails = hasPermission(request, 'crm.clients.view');
 
+      const { classificationId } = request.query as { classificationId?: string };
+      if (classificationId && !canViewClientDetails)
+        return reply.code(403).send({ error: 'Client details permission required' });
       const clients = await clientsRepo.list(
         canViewAllClients
-          ? { canViewAllClients: true }
-          : { canViewAllClients: false, userId: request.user.id },
+          ? { canViewAllClients: true, classificationId }
+          : { canViewAllClients: false, userId: request.user.id, classificationId },
       );
 
       return clients.map((client) => {
@@ -499,6 +527,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.post(
     '/',
     {
+      preValidation: validateClassification,
       onRequest: [authenticateToken, requireScopedPermission('crm.clients', 'create')],
       schema: {
         tags: ['clients'],
@@ -546,7 +575,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
         return reply.code(201).send(client);
       } catch (err) {
-        if (handleClientUniqueViolation(err, reply)) return reply;
+        if (handleClientWriteViolation(err, reply)) return reply;
         throw err;
       }
     },
@@ -556,6 +585,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     '/bulk',
     {
       bodyLimit: 10 * 1024 * 1024,
+      preValidation: async (request, reply) => {
+        const rows = (request.body as { clients?: unknown } | null)?.clients;
+        if (Array.isArray(rows) && rows.some(invalidClassification))
+          return badRequest(reply, 'classificationId must be a string');
+      },
       onRequest: [authenticateToken, requireScopedPermission('crm.clients', 'create')],
       schema: {
         tags: ['clients'],
@@ -692,6 +726,18 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             }
             return { index, success: true, client };
           } catch (err) {
+            if (isClassificationConflict(err))
+              return {
+                index,
+                success: false,
+                errors: [
+                  {
+                    field: 'classificationId',
+                    code: 'unknown_option',
+                    message: 'Unknown client classification',
+                  },
+                ],
+              };
             const duplicateKind = clientsRepo.classifyUniqueViolation(err);
             if (duplicateKind) {
               return {
@@ -737,6 +783,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.put(
     '/:id',
     {
+      preValidation: validateClassification,
       onRequest: [authenticateToken, requireScopedPermission('crm.clients', 'update')],
       schema: {
         tags: ['clients'],
@@ -915,6 +962,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       try {
         const client = await clientsRepo.update(idResult.value, {
+          classificationId: body.classificationId as string | undefined,
           name: hasName ? nameValue : null,
           isDisabled: hasIsDisabled ? (body.isDisabled as boolean | null) : null,
           type: hasType ? (body.type as string | null) : null,
@@ -962,6 +1010,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
 
         const changedFields = [
+          body.classificationId ? 'classificationId' : null,
           hasName ? 'name' : null,
           hasIsDisabled ? 'isDisabled' : null,
           hasType ? 'type' : null,
@@ -998,13 +1047,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           entityType: 'client',
           entityId: idResult.value,
           details: {
+            changedFields,
             targetLabel: client.name,
             secondaryLabel: client.clientCode ?? undefined,
           },
         });
         return client;
       } catch (err) {
-        if (handleClientUniqueViolation(err, reply)) return reply;
+        if (handleClientWriteViolation(err, reply)) return reply;
         throw err;
       }
     },

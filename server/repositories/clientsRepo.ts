@@ -1,4 +1,4 @@
-import { and, eq, ne, type SQL, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, ne, type SQL, sql } from 'drizzle-orm';
 import { type DbExecutor, db, executeRows } from '../db/drizzle.ts';
 import { clients } from '../db/schema/clients.ts';
 import { formatClientAddress } from '../utils/client-address.ts';
@@ -14,6 +14,8 @@ export type ClientContact = {
 };
 
 export type Client = {
+  classificationId: string;
+  classification: string;
   id: string;
   name: string;
   description: string | null;
@@ -133,6 +135,8 @@ export const mapClientRow = (c: Record<string, unknown>): Client => {
     null;
 
   return {
+    classificationId: String(c.classification_id ?? ''),
+    classification: String(c.classification ?? ''),
     id: typeof c.id === 'string' ? c.id : '',
     name: typeof c.name === 'string' ? c.name : '',
     description: stringOrNull(c.description),
@@ -176,9 +180,10 @@ export const mapClientRow = (c: Record<string, unknown>): Client => {
   };
 };
 
-export type ListOptions =
+export type ListOptions = { classificationId?: string } & (
   | { canViewAllClients: true }
-  | { canViewAllClients: false; userId: string };
+  | { canViewAllClients: false; userId: string }
+);
 
 export const list = async (options: ListOptions, exec: DbExecutor = db): Promise<Client[]> => {
   if (options.canViewAllClients) {
@@ -187,10 +192,11 @@ export const list = async (options: ListOptions, exec: DbExecutor = db): Promise
     // the query builder and the existing query is well-tested.
     const rows = await executeRows<Record<string, unknown>>(
       exec,
-      sql`SELECT c.*,
+      sql`SELECT c.*, cl.name AS classification,
           COALESCE(sq.total_sent_quotes, 0) as total_sent_quotes,
           COALESCE(so.total_accepted_orders, 0) as total_accepted_orders
         FROM clients c
+      JOIN client_classifications cl ON cl.id = c.classification_id
         LEFT JOIN (
           SELECT q.client_id,
             SUM(
@@ -213,6 +219,7 @@ export const list = async (options: ListOptions, exec: DbExecutor = db): Promise
           WHERE s.status = 'confirmed'
           GROUP BY s.client_id
         ) so ON so.client_id = c.id
+        ${options.classificationId ? sql`WHERE c.classification_id = ${options.classificationId}` : sql.empty()}
         ORDER BY c.name`,
     );
     return rows.map(mapClientRow);
@@ -220,7 +227,7 @@ export const list = async (options: ListOptions, exec: DbExecutor = db): Promise
 
   const rows = await executeRows<Record<string, unknown>>(
     exec,
-    sql`SELECT c.id, c.name, c.description, c.is_disabled, c.is_own_company, c.type,
+    sql`SELECT c.id, c.name, c.classification_id, cl.name AS classification, c.description, c.is_disabled, c.is_own_company, c.type,
         c.contacts, c.contact_name, c.client_code, c.email, c.phone, c.address,
         c.address_country, c.address_state, c.address_cap, c.address_province,
         c.address_civic_number, c.address_line,
@@ -230,8 +237,10 @@ export const list = async (options: ListOptions, exec: DbExecutor = db): Promise
         NULL::numeric as total_sent_quotes,
         NULL::numeric as total_accepted_orders
       FROM clients c
+      JOIN client_classifications cl ON cl.id = c.classification_id
       INNER JOIN user_clients uc ON c.id = uc.client_id
       WHERE uc.user_id = ${options.userId}
+      ${options.classificationId ? sql`AND c.classification_id = ${options.classificationId}` : sql.empty()}
       ORDER BY c.name`,
   );
   return rows.map(mapClientRow);
@@ -245,10 +254,11 @@ export const listByIds = async (
 
   const rows = await executeRows<Record<string, unknown>>(
     exec,
-    sql`SELECT c.*,
+    sql`SELECT c.*, cl.name AS classification,
         NULL::numeric as total_sent_quotes,
         NULL::numeric as total_accepted_orders
       FROM clients c
+      JOIN client_classifications cl ON cl.id = c.classification_id
       WHERE c.id = ANY(${sql.param(ids)}::text[])
       ORDER BY c.name`,
   );
@@ -390,6 +400,7 @@ export const findExistingIdentifiers = async (
 };
 
 export type NewClient = {
+  classificationId?: string;
   id: string;
   name: string;
   type: string;
@@ -417,11 +428,14 @@ export type NewClient = {
   officeCountRange: string | null;
 };
 
+const returningClassification = sql<string>`(SELECT name FROM client_classifications WHERE id = clients.classification_id)`;
+
 export const create = async (input: NewClient, exec: DbExecutor = db): Promise<Client> => {
   const rows = await exec
     .insert(clients)
     .values({
       id: input.id,
+      classificationId: input.classificationId,
       name: input.name,
       isDisabled: false,
       type: input.type,
@@ -448,13 +462,15 @@ export const create = async (input: NewClient, exec: DbExecutor = db): Promise<C
       taxCode: input.taxCode,
       officeCountRange: input.officeCountRange,
     })
-    .returning();
+    .returning({ ...getTableColumns(clients), classification: returningClassification });
   // Re-shape Drizzle's $inferSelect into the snake_case Record<string, unknown> that
   // mapClientRow expects. mapClientRow is shared with the executeRows-based paths above,
   // which receive raw snake_case rows.
   const row = rows[0];
   return mapClientRow({
     id: row.id,
+    classification_id: row.classificationId,
+    classification: row.classification,
     name: row.name,
     is_disabled: row.isDisabled,
     is_own_company: row.isOwnCompany,
@@ -486,6 +502,7 @@ export const create = async (input: NewClient, exec: DbExecutor = db): Promise<C
 };
 
 export type ClientUpdate = {
+  classificationId?: string;
   // COALESCE fields (null = keep existing)
   name: string | null;
   isDisabled: boolean | null;
@@ -536,6 +553,7 @@ export const update = async (
   const rows = await executeRows<Record<string, unknown>>(
     exec,
     sql`UPDATE clients SET
+        classification_id = COALESCE(${patch.classificationId ?? null}, classification_id),
         name = COALESCE(${patch.name}, name),
         is_disabled = COALESCE(${patch.isDisabled}, is_disabled),
         type = COALESCE(${patch.type}, type),
@@ -562,7 +580,7 @@ export const update = async (
         tax_code = CASE WHEN ${patch.taxCodeProvided} THEN ${patch.taxCode} ELSE tax_code END,
         office_count_range = CASE WHEN ${patch.officeCountRangeProvided} THEN ${patch.officeCountRange} ELSE office_count_range END
       WHERE id = ${id}
-      RETURNING *`,
+      RETURNING *, ${returningClassification} AS classification`,
   );
   return rows[0] ? mapClientRow(rows[0]) : null;
 };

@@ -67,3 +67,27 @@ LEFT JOIN inventory_options o ON o.id = a.type
 WHERE o.kind IS DISTINCT FROM 'type'
    OR o.scope IS DISTINCT FROM CASE WHEN a.placement = 'personal' THEN 'personal' ELSE 'internal' END;
 ```
+
+## Client classifications (0002)
+
+Back up the database and verify the backup before upgrading. Drain writers, apply
+`bun run db:migrate` and run `bun run db:ready` with the new server before switching
+the UI. The additive migration seeds six options, assigns the constant default ID
+`lead` to all existing clients (including disabled and own-company rows), and
+indexes and validates the foreign key. The constant default avoids rewriting
+client rows. Allow a maintenance window for the table lock, index build and scan.
+
+Compare the client count with the backup before accepting traffic. Immediately
+after migration the second count should be zero.
+
+```sql
+SELECT count(*) AS clients, count(*) FILTER (WHERE classification_id <> 'lead') AS exceptions
+FROM clients;
+```
+
+Older API callers may omit `classificationId`. Creation uses the default, updates
+preserve the assignment, and old Excel templates remain valid. Use
+`GET /api/clients/classifications` to resolve IDs. MCP clients can use
+`praetor_retrieve` and `praetor_mutate` on the same paths. The previous server
+rejects the newer ledger. Prefer a forward fix after writes resume. To roll back,
+stop writes, reconcile newer changes and restore the backup and matching image.

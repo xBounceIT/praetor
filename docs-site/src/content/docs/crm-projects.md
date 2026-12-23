@@ -15,6 +15,12 @@ Nelle tabelle anagrafiche, i riferimenti di contatto sono consultabili in colonn
 
 Nelle schede di clienti e fornitori puoi aggiungere più contatti, ciascuno con nome obbligatorio e ruolo, email e telefono facoltativi. Il primo contatto dell'elenco è quello principale e alimenta le colonne referente, email e telefono dell'anagrafica; eliminandolo, il contatto successivo diventa principale. Puoi anche lasciare l'elenco vuoto.
 
+### Classificazione dei clienti
+
+Ogni cliente ha una sola **Classificazione**. I clienti esistenti, le nuove schede e le importazioni da Excel partono da **Lead**. Puoi cambiare la scelta nella scheda del cliente o scegliere un valore per riga nella creazione multipla. Filtra la colonna **Classificazione** per vedere i clienti di un gruppo. Il CSV riporta i nomi delle classificazioni e rispetta filtri e colonne visibili.
+
+Con i permessi di lettura e modifica dei clienti, apri **Configurazione → Classificazione** accanto a **Aggiungi Nuovo Cliente**. Cerca un valore o premi **Aggiungi**, digita il nome nella nuova riga e premi **Salva**. Una rinomina aggiorna il nome per tutti i clienti associati. La voce predefinita resta protetta anche se la rinomini. Prima di confermare l’eliminazione di un’altra voce, riassegna tutti i clienti che la usano, compresi quelli disabilitati.
+
 ### Creare più clienti e fornitori
 
 Accanto a **Aggiungi Nuovo Cliente**, la freccia apre due azioni riservate a chi può creare clienti:

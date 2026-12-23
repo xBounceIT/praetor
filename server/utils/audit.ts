@@ -14,6 +14,7 @@ export const AUDIT_ENTITY_TYPES = [
   'client',
   'client_offer',
   'client_order',
+  'client_classification',
   'client_profile_option',
   'client_quote',
   'email_config',
