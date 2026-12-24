@@ -132,6 +132,7 @@ export const businessOperations: Readonly<Record<string, readonly string[]>> = {
   '/api/views': ['GET', 'POST'],
   '/api/views/directory': ['GET'],
   '/api/views/{id}': ['PUT', 'DELETE'],
+  '/api/views/{id}/default': ['PUT'],
   '/api/views/{id}/shares': ['GET', 'PUT'],
   '/api/work-units': ['GET', 'POST'],
   '/api/work-units/{id}': ['PUT', 'DELETE'],

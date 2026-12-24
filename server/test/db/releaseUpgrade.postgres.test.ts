@@ -10,6 +10,7 @@ const releaseServers = [
   ['v0.14.0', process.env.PRAETOR_V0140_SERVER, 'UTF8'],
   ['v0.14.0', process.env.PRAETOR_V0140_SERVER, 'LATIN9'],
   ['v0.15.0', process.env.PRAETOR_V0150_SERVER, 'UTF8'],
+  ['v0.15.1', process.env.PRAETOR_V0151_SERVER, 'UTF8'],
   ['main', process.env.PRAETOR_BASE_SERVER, 'UTF8'],
 ] as const;
 const candidate = resolve(import.meta.dirname, '../..');
@@ -103,6 +104,46 @@ for (const [version, previous, encoding] of releaseServers) {
             const permissions = () =>
               rows("SELECT * FROM role_permissions WHERE role_id='custom' ORDER BY permission");
             const before = await permissions();
+            if (baseline.length === 17) {
+              await client.query(`
+                INSERT INTO users(id,name,username,role,avatar_initials)
+                  VALUES ('member','Owner','owner','custom','O'), ('reader','Reader','reader','user','R');
+                INSERT INTO user_roles(user_id,role_id) VALUES ('member','custom');
+                INSERT INTO saved_views(id,owner_id,kind,scope_key,name,config)
+                  VALUES ('v','member','table','clients.directory','Existing','{"hiddenColIds":["phone"]}');
+                INSERT INTO saved_view_shares(view_id,user_id,permission) VALUES ('v','reader','read');
+              `);
+              const views = () =>
+                rows(
+                  'SELECT * FROM saved_views JOIN saved_view_shares ON saved_views.id = view_id',
+                );
+              const saved = await views();
+              const effective = await grants();
+              await client.query('BEGIN; LOCK TABLE saved_views IN ACCESS EXCLUSIVE MODE');
+              try {
+                start(candidate, true);
+              } finally {
+                await client.query('ROLLBACK');
+              }
+              expect(await ledger()).toEqual(baseline);
+              start(candidate);
+              expect(await rows('SELECT * FROM table_view_defaults')).toEqual([]);
+              await client.query(
+                "INSERT INTO table_view_defaults VALUES ('reader','clients.directory','v')",
+              );
+              start(candidate);
+              expect(await rows('SELECT * FROM table_view_defaults')).toEqual([
+                { user_id: 'reader', scope_key: 'clients.directory', view_id: 'v' },
+              ]);
+              expect(await views()).toEqual(saved);
+              expect(await permissions()).toEqual(before);
+              expect(await grants()).toEqual(effective);
+              expect(await supplier()).toEqual([original]);
+              expect((await ledger()).map((r) => r.hash)).toEqual(
+                readMigrations().map((m) => m.hash),
+              );
+              return;
+            }
             await client.query(`
               INSERT INTO internal_assets(id,code,type,placement,effective_on)
                 VALUES ('live','PC-42','pc','personal','2021-01-01');

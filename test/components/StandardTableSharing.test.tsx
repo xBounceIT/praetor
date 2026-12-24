@@ -65,6 +65,7 @@ const READ_SHARED_VIEW: SavedViewDto = {
 const listMock = mock(
   async (_kind: string, _scopeKey: string, _signal?: AbortSignal): Promise<SavedViewDto[]> => [],
 );
+const setDefaultMock = mock(async (_id: string, _enabled: boolean) => undefined);
 const createMock = mock(async (body: CreateViewBody): Promise<SavedViewDto> => ({
   id: `sv-new-${createMock.mock.calls.length}`,
   ownerId: CURRENT_USER_ID,
@@ -91,6 +92,7 @@ const replaceSharesMock = mock(
 
 mock.module('../../services/api/views', () => ({
   viewsApi: {
+    setDefault: setDefaultMock,
     list: listMock,
     create: createMock,
     update: updateMock,
@@ -143,6 +145,7 @@ describe('<StandardTable /> server-backed sharing', () => {
   beforeEach(() => {
     localStorage.clear();
     listMock.mockClear();
+    setDefaultMock.mockClear();
     createMock.mockClear();
     updateMock.mockClear();
     removeMock.mockClear();
@@ -156,6 +159,46 @@ describe('<StandardTable /> server-backed sharing', () => {
 
   afterEach(() => {
     localStorage.clear();
+  });
+
+  test('a shared default wins on entry without changing the last local selection', async () => {
+    localStorage.setItem('praetor_table_activeview_people', OWNED_VIEW.id);
+    listMock.mockImplementation(async () => [OWNED_VIEW, { ...READ_SHARED_VIEW, isDefault: true }]);
+    renderTable({ viewKey: 'people.directory' });
+    await waitFor(() => expect(screen.queryByText('Age')).toBeNull());
+    expect(localStorage.getItem('praetor_table_activeview_people')).toBe(OWNED_VIEW.id);
+    await openCustomViews();
+    await screen.findByText(/table.columns · Bob Shared View/);
+    fireEvent.click(screen.getByLabelText('table.removeDefaultView'));
+    await waitFor(() => expect(setDefaultMock).toHaveBeenCalledWith(READ_SHARED_VIEW.id, false));
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  test('automatic shared filters do not become fallback filters after revocation', async () => {
+    listMock.mockImplementation(async () => [
+      {
+        ...READ_SHARED_VIEW,
+        isDefault: true,
+        config: { ...READ_SHARED_VIEW.config, filterState: { name: ['Alice'] } },
+      },
+    ]);
+    const first = renderTable({ viewKey: 'people.directory' });
+    await waitFor(() => expect(screen.queryByText('Bob')).toBeNull());
+    first.unmount();
+    listMock.mockImplementation(async () => []);
+    renderTable({ viewKey: 'people.directory' });
+    await screen.findByText('Bob');
+    await openCustomViews();
+    expect(screen.queryByText('Bob Shared View')).toBeNull();
+  });
+
+  test('a deep link wins over the default', async () => {
+    listMock.mockImplementation(async () => [{ ...READ_SHARED_VIEW, isDefault: true }]);
+    renderTable({ viewKey: 'people.directory', initialFilterState: { name: ['Alice'] } });
+    await openCustomViews();
+    await screen.findByLabelText('table.removeDefaultView');
+    expect(screen.queryByText(/table.columns · Bob/)).toBeNull();
+    expect(screen.queryByText('Bob')).toBeNull();
   });
 
   test('viewKey set loads server views via viewsApi.list', async () => {
@@ -517,11 +560,54 @@ describe('<StandardTable /> legacy localStorage mode (no viewKey)', () => {
   beforeEach(() => {
     localStorage.clear();
     listMock.mockClear();
+    setDefaultMock.mockClear();
     createMock.mockClear();
   });
 
   afterEach(() => {
     localStorage.clear();
+  });
+
+  test('local defaults are isolated by user and table, even when tabs reuse a component', async () => {
+    const view = {
+      id: 'local',
+      name: 'Local',
+      hiddenColIds: ['age'],
+      sortState: null,
+      filterState: {},
+    };
+    for (const key of ['first', 'second'])
+      localStorage.setItem('praetor_table_customviews_' + key, JSON.stringify([view]));
+    const table = (userId: string, persistenceKey: string, localDefaultScope?: string) => (
+      <CurrentUserIdProvider userId={userId}>
+        <StandardTable
+          title="People"
+          persistenceKey={persistenceKey}
+          localDefaultScope={localDefaultScope}
+          localFallbackFilterState={{ name: ['Alice'] }}
+          data={sampleRows}
+          columns={sampleColumns}
+        />
+      </CurrentUserIdProvider>
+    );
+    const { rerender } = render(table('a', 'first'));
+    await openCustomViews();
+    fireEvent.click(screen.getByLabelText('table.setDefaultView'));
+    await screen.findByLabelText('table.removeDefaultView');
+    rerender(table('b', 'first'));
+    expect(screen.getByText('Age')).toBeInTheDocument();
+    rerender(table('a', 'first', 'another-page'));
+    expect(screen.getByText('Age')).toBeInTheDocument();
+    rerender(table('a', 'second'));
+    expect(screen.getByText('Age')).toBeInTheDocument();
+    expect(screen.queryByText('Bob')).toBeNull();
+    rerender(table('a', 'first'));
+    expect(screen.getByText('Bob')).toBeInTheDocument();
+    expect(screen.queryByText('Age')).toBeNull();
+    await openCustomViews();
+    fireEvent.click(screen.getByLabelText('table.deleteView'));
+    expect(localStorage.getItem('praetor_table_defaultview_first:a')).toBeNull();
+    expect(setDefaultMock).not.toHaveBeenCalled();
   });
 
   test('does not call the server and persists a created view to localStorage', async () => {

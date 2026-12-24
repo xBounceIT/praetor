@@ -120,6 +120,13 @@
       "when": 1798111135649,
       "tag": "0016_asset_archive",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798120082815,
+      "tag": "0017_table_view_defaults",
+      "breakpoints": true
     }
   ]
 }

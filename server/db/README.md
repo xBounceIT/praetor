@@ -5,6 +5,21 @@ The same path supports installations that already applied asset type scoping and
 classifications. Keep a verified backup of the database, uploads and secrets together.
 Never clear the ledger. An unrelated migration history is rejected.
 
+## Personal table defaults (0017)
+
+Drain writers and take a consistent backup with the previous image, configuration,
+uploads and secrets. Keep demo seeding disabled. Start one new backend first.
+The startup migration creates an empty preference table and indexes, taking brief
+foreign key locks on users and saved views. No backfill, reseed or grant change is
+needed. Verify the ledger through 0017, `bun run db:ready`, health and the existing
+views and shares before starting the remaining replicas and updating clients.
+Older clients ignore the optional list marker. Avoid mixed backend versions because
+older share handlers do not clean up preferences.
+
+The prior backend rejects the new ledger. Before writes resume, restore the verified
+pre-upgrade backup and matching image together. After writes resume, roll forward
+with a compatible fix to retain new data. Never remove migration ledger entries.
+
 ## Imported inventory history (0016)
 
 1. Drain old replicas, imports, background writers and long transactions. Keep demo

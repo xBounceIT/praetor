@@ -65,3 +65,21 @@ export const savedViewShares = pgTable(
     check('saved_view_shares_permission_check', sql`${table.permission} IN ('read', 'write')`),
   ],
 );
+
+// A personal preference, never an access grant. Only table views can be pinned.
+export const tableViewDefaults = pgTable(
+  'table_view_defaults',
+  {
+    userId: varchar('user_id', { length: 50 })
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    scopeKey: varchar('scope_key', { length: 150 }).notNull(),
+    viewId: varchar('view_id', { length: 50 })
+      .notNull()
+      .references(() => savedViews.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.scopeKey] }),
+    index('idx_table_view_defaults_view').on(table.viewId),
+  ],
+);

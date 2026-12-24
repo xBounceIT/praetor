@@ -16,6 +16,7 @@ export interface SavedViewDto {
   scopeKey: string;
   name: string;
   config: Record<string, unknown>;
+  isDefault?: boolean;
   access: SavedViewAccess;
   createdAt: number;
   updatedAt: number;
@@ -53,6 +54,12 @@ export const viewsApi = {
     const params = new URLSearchParams({ kind, scopeKey });
     return fetchApi<SavedViewDto[]>(`/views?${params.toString()}`, { signal });
   },
+
+  setDefault: (id: string, enabled: boolean): Promise<void> =>
+    fetchApi(`/views/${encodeURIComponent(id)}/default`, {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
+    }),
 
   create: (body: CreateViewBody): Promise<SavedViewDto> =>
     fetchApi<SavedViewDto>('/views', {

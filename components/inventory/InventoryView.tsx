@@ -484,7 +484,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
             title={tableLabel}
             data={rows}
             columns={columns}
-            initialFilterState={initialFilterState}
+            localFallbackFilterState={initialFilterState}
             getRowId={(row) => row.id}
             emptyState={t('empty')}
           />

@@ -51,6 +51,10 @@ const savedViewSchema = {
     scopeKey: { type: 'string' },
     name: { type: 'string' },
     config: { type: 'object', additionalProperties: true },
+    isDefault: {
+      type: 'boolean',
+      description: 'Personal table default, present on list results when selected',
+    },
     access: { type: 'string', enum: ['owner', 'read', 'write'] },
     createdAt: { type: 'number' },
     updatedAt: { type: 'number' },
@@ -360,6 +364,34 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!scopeKeyResult.ok) return badRequest(reply, scopeKeyResult.message);
 
       return viewsRepo.listForUser(request.user.id, kindResult.value, scopeKeyResult.value);
+    },
+  );
+
+  // Same visibility as list. This only changes the caller's preference, even for read shares.
+  fastify.put(
+    '/:id/default',
+    {
+      onRequest: [fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT)],
+      schema: {
+        tags: ['views'],
+        summary: 'Set or clear my default table view',
+        params: idParamSchema,
+        body: {
+          type: 'object',
+          properties: { enabled: { type: 'boolean' } },
+          required: ['enabled'],
+        },
+        response: { 204: { type: 'null' }, ...standardRateLimitedErrorResponses },
+      },
+    },
+    async (request, reply) => {
+      if (!assertAuthenticated(request, reply)) return;
+      const { id } = request.params as { id: string };
+      const { enabled } = request.body as { enabled: boolean };
+      if (!(await viewsRepo.setTableDefault(request.user.id, id, enabled))) {
+        return reply.code(404).send({ error: 'Table view not found' });
+      }
+      return reply.code(204).send();
     },
   );
 

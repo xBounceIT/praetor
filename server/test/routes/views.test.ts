@@ -29,6 +29,7 @@ const listDirectoryMock = mock();
 
 // viewsRepo
 const listForUserMock = mock();
+const setTableDefaultMock = mock();
 const findAccessMock = mock();
 const getViewKindMock = mock();
 const createMock = mock();
@@ -62,6 +63,7 @@ beforeAll(async () => {
   mock.module('../../repositories/viewsRepo.ts', () => ({
     ...viewsRepoSnap,
     listForUser: listForUserMock,
+    setTableDefault: setTableDefaultMock,
     findAccess: findAccessMock,
     getViewKind: getViewKindMock,
     create: createMock,
@@ -140,6 +142,7 @@ const allMocks = [
   getRolePermissionsMock,
   listDirectoryMock,
   listForUserMock,
+  setTableDefaultMock,
   findAccessMock,
   getViewKindMock,
   createMock,
@@ -720,5 +723,29 @@ describe('GET /api/views/directory', () => {
     const res = await testApp.inject({ method: 'GET', url: '/api/views/directory' });
     expect(res.statusCode).toBe(401);
     expect(listDirectoryMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('PUT /api/views/:id/default', () => {
+  const change = (headers = {}, enabled = true) =>
+    testApp.inject({
+      method: 'PUT',
+      url: '/api/views/sv-1/default',
+      headers,
+      payload: { enabled, userId: 'other' },
+    });
+  test('personal preference uses the authenticated viewer even without edit grants', async () => {
+    getRolePermissionsMock.mockResolvedValue([]);
+    setTableDefaultMock.mockResolvedValue(true);
+    expect((await change()).statusCode).toBe(401);
+    expect((await change(authHeader())).statusCode).toBe(204);
+    expect(setTableDefaultMock).toHaveBeenCalledWith('u1', 'sv-1', true);
+    expect((await change(authHeader(), false)).statusCode).toBe(204);
+    expect(setTableDefaultMock).toHaveBeenCalledWith('u1', 'sv-1', false);
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+  test('inaccessible and absent views are indistinguishable', async () => {
+    setTableDefaultMock.mockResolvedValue(false);
+    expect((await change(authHeader())).statusCode).toBe(404);
   });
 });
