@@ -402,8 +402,6 @@ const canViewTargetUserAssignments = async (request: FastifyRequest, targetUserI
   if (request.user?.id === targetUserId) return true;
 
   const hasAssignmentPermission =
-    hasPermission(request, 'administration.user_management.view') ||
-    hasPermission(request, 'administration.user_management.update') ||
     hasPermission(request, 'timesheets.tracker.view') ||
     hasPermission(request, 'hr.employee_assignments.update');
 
@@ -694,41 +692,14 @@ const getUserUniqueViolationMessage = (err: unknown) => {
   return null;
 };
 
-const ensureSubmittedAssignmentsInScope = async (
-  request: FastifyRequest,
-  {
-    clientIds,
-    projectIds,
-    taskIds,
-  }: {
-    clientIds?: string[];
-    projectIds?: string[];
-    taskIds?: string[];
+const assignmentScopes = {
+  clientIds: { all: 'crm.clients_all.view', filter: 'filterAssignedClientIds' },
+  projectIds: {
+    all: 'projects.manage_all.view',
+    filter: 'filterAssignedProjectIds',
   },
-) => {
-  const userId = request.user?.id;
-  if (!userId || hasPermission(request, 'administration.user_management_all.view')) return true;
-
-  if (clientIds && !hasPermission(request, 'crm.clients_all.view')) {
-    if (clientIds.length === 0) return false;
-    const allowed = await userAssignmentsRepo.filterAssignedClientIds(userId, clientIds);
-    if (clientIds.some((id) => !allowed.has(id))) return false;
-  }
-
-  if (projectIds && !hasPermission(request, 'projects.manage_all.view')) {
-    if (projectIds.length === 0) return false;
-    const allowed = await userAssignmentsRepo.filterAssignedProjectIds(userId, projectIds);
-    if (projectIds.some((id) => !allowed.has(id))) return false;
-  }
-
-  if (taskIds && !hasPermission(request, 'projects.tasks_all.view')) {
-    if (taskIds.length === 0) return false;
-    const allowed = await userAssignmentsRepo.filterAssignedTaskIds(userId, taskIds);
-    if (taskIds.some((id) => !allowed.has(id))) return false;
-  }
-
-  return true;
-};
+  taskIds: { all: 'projects.tasks_all.view', filter: 'filterAssignedTaskIds' },
+} as const;
 
 export default async function (fastify: FastifyInstance, _opts: unknown) {
   // GET / - List users
@@ -1871,6 +1842,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['users'],
         summary: 'Get user assignments',
+        description:
+          'Read your own assignments or those of managed users with HR assignment or Tracker permission. Task times require separate Tracker access.',
         params: idParamSchema,
         querystring: {
           type: 'object',
@@ -1922,6 +1895,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['users'],
         summary: 'Get tracker catalogs for user',
+        description:
+          'Requires assignment read access for this user or timesheets.tracker_all.view.',
         params: idParamSchema,
         response: {
           200: trackerCatalogsSchema,
@@ -2003,6 +1978,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['users'],
         summary: 'Update user assignments',
+        description:
+          'Requires hr.employee_assignments.update and target user scope. Project and task groups also require projects.assignments.projects and projects.assignments.tasks respectively. User administration does not grant catalog scope.',
         params: idParamSchema,
         body: assignmentsUpdateBodySchema,
         response: {
@@ -2073,17 +2050,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         return badRequest(reply, 'expectedAssignments must include each edited group');
       }
 
-      const assignmentsInScope = await ensureSubmittedAssignmentsInScope(request, submitted);
-      if (!assignmentsInScope) {
-        return replyError(request, reply, {
-          statusCode: 403,
-          message: 'Insufficient permissions',
-          action: 'user.assignments_update.denied',
-          entityType: 'user',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'assignments_out_of_scope' },
-        });
-      }
+      const scopedGroups = assignmentGroupKeys.filter(
+        (key) => submitted[key] && !hasPermission(request, assignmentScopes[key].all),
+      );
 
       const targetUser = await usersRepo.findCoreById(idResult.value);
       if (!targetUser) {
@@ -2101,10 +2070,22 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         if (await userAssignmentsRepo.userHasTopManagerRole(idResult.value, tx))
           return 'topManager';
 
-        if (expectedAssignments) {
+        if (expectedAssignments || scopedGroups.length) {
           const current = await usersRepo.getAssignments(idResult.value, tx);
+          // A replacement removes omitted IDs too. Check both sets under the target lock.
+          for (const key of scopedGroups) {
+            const ids = submitted[key];
+            if (!ids?.length || !request.user?.id) return 'denied';
+            const affected = [...current[key], ...ids];
+            const allowed = await userAssignmentsRepo[assignmentScopes[key].filter](
+              request.user.id,
+              affected,
+              tx,
+            );
+            if (affected.some((id) => !allowed.has(id))) return 'denied';
+          }
           for (const key of assignmentGroupKeys) {
-            const expected = expectedAssignments[key];
+            const expected = expectedAssignments?.[key];
             if (expected && !sameAssignmentIds(current[key], expected)) return 'stale';
           }
         }
@@ -2147,6 +2128,17 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         await userAssignmentsRepo.applyProjectCascadeToClients(idResult.value, tx);
         return 'saved';
       });
+
+      if (result === 'denied') {
+        return replyError(request, reply, {
+          statusCode: 403,
+          message: 'Insufficient permissions',
+          action: 'user.assignments_update.denied',
+          entityType: 'user',
+          entityId: idResult.value,
+          details: { secondaryLabel: 'assignments_out_of_scope' },
+        });
+      }
 
       if (result === 'topManager') {
         return replyError(request, reply, {

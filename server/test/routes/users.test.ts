@@ -277,6 +277,9 @@ const ALL_USER_PERMS = [
   'projects.assignments.tasks',
   'projects.assignments.projects',
   'hr.work_units_all.view',
+  'crm.clients_all.view',
+  'projects.manage_all.view',
+  'projects.tasks_all.view',
   'timesheets.tracker.view',
 ];
 
@@ -3004,7 +3007,26 @@ describe('PUT /api/users/:id/roles', () => {
 // =========================================================================
 
 describe('GET /api/users/:id/assignments', () => {
-  test('200 admin views any user assignments', async () => {
+  test('directory and role administration grant no access to another user’s assignments', async () => {
+    getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.view',
+      'administration.user_management.update',
+      'administration.user_management.assign',
+      'administration.user_management_all.view',
+    ]);
+    for (const endpoint of ['assignments?includeTaskDetails=true', 'tracker-catalogs']) {
+      const response = await testApp.inject({
+        method: 'GET',
+        url: '/api/users/u-target/' + endpoint,
+        headers: adminAuth(),
+      });
+      expect(response.statusCode).toBe(403);
+    }
+    expect(getAssignmentsMock).not.toHaveBeenCalled();
+    expect(listClientsMock).not.toHaveBeenCalled();
+  });
+
+  test('200 HR editor views assignments with global user scope', async () => {
     getAssignmentsMock.mockResolvedValue({
       clientIds: ['c1'],
       projectIds: ['p1'],
@@ -3251,7 +3273,52 @@ describe('GET /api/users/:id/tracker-catalogs', () => {
 // =========================================================================
 
 describe('POST /api/users/:id/assignments', () => {
-  test('200 admin updates assignments', async () => {
+  beforeEach(() => {
+    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
+    getAssignmentsMock.mockResolvedValue({ clientIds: [], projectIds: [], taskIds: [] });
+  });
+
+  test('a partial replacement cannot silently revoke out-of-scope tasks', async () => {
+    getRolePermissionsMock.mockResolvedValue([
+      'hr.employee_assignments.update',
+      'projects.assignments.tasks',
+      'administration.user_management_all.view',
+    ]);
+    getAssignmentsMock.mockResolvedValue({ clientIds: [], projectIds: [], taskIds: ['other'] });
+    const response = await testApp.inject({
+      method: 'POST',
+      url: '/api/users/u-target/assignments',
+      headers: adminAuth(),
+      payload: { taskIds: ['t1'] },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(replaceUserTasksMock).not.toHaveBeenCalled();
+  });
+
+  test('global user visibility cannot bypass resource scope for a combined HR role', async () => {
+    getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management_all.view',
+      'hr.employee_assignments.update',
+      'projects.assignments.tasks',
+      'projects.assignments.projects',
+    ]);
+    for (const payload of [
+      { clientIds: ['other'] },
+      { projectIds: ['other'] },
+      { taskIds: ['other'] },
+      { taskIds: [] },
+    ]) {
+      const response = await testApp.inject({
+        method: 'POST',
+        url: '/api/users/u-target/assignments',
+        headers: adminAuth(),
+        payload,
+      });
+      expect(response.statusCode).toBe(403);
+    }
+  });
+
+  test('200 HR editor updates assignments', async () => {
     findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
     userHasTopManagerRoleMock.mockResolvedValue(false);
 
@@ -3389,7 +3456,11 @@ describe('POST /api/users/:id/assignments', () => {
 
     expect(res.statusCode).toBe(403);
     expect(replaceUserClientsMock).not.toHaveBeenCalled();
-    expect(filterAssignedClientIdsMock).toHaveBeenCalledWith(MANAGER_USER.id, ['c-out']);
+    expect(filterAssignedClientIdsMock).toHaveBeenCalledWith(
+      MANAGER_USER.id,
+      ['c-out'],
+      TX_SENTINEL,
+    );
   });
 
   test('403 scoped manager cannot clear assignments with an empty array', async () => {

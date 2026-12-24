@@ -1,14 +1,4 @@
-import {
-  Eye,
-  EyeOff,
-  KeyRound,
-  Link2,
-  Trash2,
-  TriangleAlert,
-  UserPen,
-  UserPlus,
-  X,
-} from 'lucide-react';
+import { Eye, EyeOff, Trash2, TriangleAlert, UserPen, UserPlus } from 'lucide-react';
 import React, { useReducer, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -43,12 +33,8 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { ApiError } from '@/services/api/client';
 import { usersApi } from '../../services/api/users';
 import type {
-  Client,
-  Project,
-  ProjectTask,
   PublicSsoProvider,
   Role,
   SsoUserIdentity,
@@ -57,14 +43,11 @@ import type {
   UserAuthMethod,
 } from '../../types';
 import { buildPermission, hasPermission, TOP_MANAGER_ROLE_ID } from '../../utils/permissions';
-import { toastError } from '../../utils/toast';
 import HeaderAddButton from '../shared/HeaderAddButton';
-import Modal from '../shared/Modal';
 import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge, { type StatusType } from '../shared/StatusBadge';
 import { TABLE_ROW_AVATAR_CLASSNAME } from '../shared/tableControlStyles';
-import UserTaskAssignmentsDialog from './UserTaskAssignmentsDialog';
 
 const userRowId = (userId: string) => `user-management-row-${userId}`;
 
@@ -134,9 +117,6 @@ const getAuthMethodBadgeType = (user: User): StatusType => {
 
 export interface UserManagementProps {
   users: User[];
-  clients: Client[];
-  projects: Project[];
-  tasks: ProjectTask[];
   onAddUser: (
     name: string,
     username: string,
@@ -154,18 +134,6 @@ export interface UserManagementProps {
   ssoProviders: PublicSsoProvider[];
 }
 
-interface AssignmentSelection {
-  clientIds: string[];
-  projectIds: string[];
-  taskIds: string[];
-}
-
-const EMPTY_ASSIGNMENTS: AssignmentSelection = {
-  clientIds: [],
-  projectIds: [],
-  taskIds: [],
-};
-
 interface UserManagementState {
   // Create-user form
   newFirstName: string;
@@ -181,19 +149,6 @@ interface UserManagementState {
   showNewPassword: boolean;
   isCreateModalOpen: boolean;
   isCreating: boolean;
-  // Task assignments and client/project access
-  taskAssignmentsUserId: string | null;
-  managingUserId: string | null;
-  assignments: AssignmentSelection;
-  initialAssignments: AssignmentSelection;
-  clientSearch: string;
-  projectSearch: string;
-  filterClientId: string;
-  filterProjectId: string;
-  isLoadingAssignments: boolean;
-  assignmentLoadFailed: boolean;
-  assignmentSaveConflict: boolean;
-  isSavingAssignments: boolean;
   // Delete confirmation
   isDeleteConfirmOpen: boolean;
   userToDelete: User | null;
@@ -232,18 +187,6 @@ const getInitialUserManagementState = (defaultRole: string): UserManagementState
   showNewPassword: false,
   isCreateModalOpen: false,
   isCreating: false,
-  taskAssignmentsUserId: null,
-  managingUserId: null,
-  assignments: EMPTY_ASSIGNMENTS,
-  initialAssignments: EMPTY_ASSIGNMENTS,
-  clientSearch: '',
-  projectSearch: '',
-  filterClientId: 'all',
-  filterProjectId: 'all',
-  isLoadingAssignments: false,
-  assignmentLoadFailed: false,
-  assignmentSaveConflict: false,
-  isSavingAssignments: false,
   isDeleteConfirmOpen: false,
   userToDelete: null,
   editingUser: null,
@@ -264,8 +207,7 @@ const getInitialUserManagementState = (defaultRole: string): UserManagementState
 type UserManagementAction =
   | { type: 'set'; values: Partial<UserManagementState> }
   | { type: 'patchFormErrors'; value: Record<string, string> }
-  | { type: 'patchEditFormErrors'; value: Record<string, string> }
-  | { type: 'toggleAssignment'; assignments: AssignmentSelection };
+  | { type: 'patchEditFormErrors'; value: Record<string, string> };
 
 const userManagementReducer = (
   state: UserManagementState,
@@ -278,8 +220,6 @@ const userManagementReducer = (
       return { ...state, formErrors: { ...state.formErrors, ...action.value } };
     case 'patchEditFormErrors':
       return { ...state, editFormErrors: { ...state.editFormErrors, ...action.value } };
-    case 'toggleAssignment':
-      return { ...state, assignments: action.assignments };
     default:
       return state;
   }
@@ -287,8 +227,6 @@ const userManagementReducer = (
 
 const useUserManagementController = ({
   users,
-  clients,
-  projects,
   onAddUser,
   onDeleteUser,
   onUpdateUser,
@@ -333,12 +271,6 @@ const useUserManagementController = ({
     newProviderId,
     newProviderSubject,
     newRoles,
-    managingUserId,
-    assignments,
-    clientSearch,
-    projectSearch,
-    filterClientId,
-    filterProjectId,
     userToDelete,
     editingUser,
     editFirstName,
@@ -372,10 +304,6 @@ const useUserManagementController = ({
     permissions,
     buildPermission('administration.user_management', 'delete'),
   );
-  const canManageAssignments = canUpdateUsers;
-  const canEditAssignments =
-    canManageAssignments && hasPermission(permissions, 'hr.employee_assignments.update');
-  const accessRequest = useRef(0);
   const editRequest = useRef(0);
   const createRequest = useRef(0);
 
@@ -508,107 +436,6 @@ const useUserManagementController = ({
         newRoles: singleRole(defaultRoleId),
         formErrors: {},
       },
-    });
-  };
-
-  if (filterClientId !== 'all' && filterProjectId !== 'all') {
-    const selectedProject = projects.find((project) => project.id === filterProjectId);
-    if (!selectedProject || selectedProject.clientId !== filterClientId) {
-      dispatch({ type: 'set', values: { filterProjectId: 'all' } });
-    }
-  }
-
-  const openAssignments = async (userId: string) => {
-    if (!canManageAssignments) return;
-    const request = ++accessRequest.current;
-    dispatch({
-      type: 'set',
-      values: {
-        managingUserId: userId,
-        isLoadingAssignments: true,
-        assignmentLoadFailed: false,
-        assignmentSaveConflict: false,
-      },
-    });
-    try {
-      const data = await usersApi.getAssignments(userId);
-      if (request === accessRequest.current) {
-        dispatch({
-          type: 'set',
-          values: { assignments: data, initialAssignments: data, isLoadingAssignments: false },
-        });
-      }
-    } catch (err) {
-      if (request === accessRequest.current) {
-        console.error('Failed to load assignments', err);
-        dispatch({
-          type: 'set',
-          values: { isLoadingAssignments: false, assignmentLoadFailed: true },
-        });
-      }
-    }
-  };
-
-  const closeAssignments = () => {
-    accessRequest.current++;
-    dispatch({
-      type: 'set',
-      values: {
-        managingUserId: null,
-        assignments: EMPTY_ASSIGNMENTS,
-        initialAssignments: EMPTY_ASSIGNMENTS,
-        clientSearch: '',
-        projectSearch: '',
-        filterClientId: 'all',
-        filterProjectId: 'all',
-      },
-    });
-  };
-
-  const saveAssignments = async () => {
-    if (
-      !managingUserId ||
-      !canEditAssignments ||
-      state.isSavingAssignments ||
-      state.assignmentSaveConflict
-    )
-      return;
-    const { initialAssignments } = state;
-    const clientIds = sameStringSet(assignments.clientIds, initialAssignments.clientIds)
-      ? undefined
-      : assignments.clientIds;
-    const projectIds = sameStringSet(assignments.projectIds, initialAssignments.projectIds)
-      ? undefined
-      : assignments.projectIds;
-    if (!clientIds && !projectIds) return;
-
-    dispatch({ type: 'set', values: { isSavingAssignments: true } });
-    try {
-      await usersApi.updateAssignments(managingUserId, clientIds, projectIds, undefined, {
-        clientIds: clientIds ? initialAssignments.clientIds : undefined,
-        projectIds: projectIds ? initialAssignments.projectIds : undefined,
-      });
-      closeAssignments();
-    } catch (err) {
-      if (err instanceof ApiError && err.errorCode === 'stale_assignments') {
-        dispatch({ type: 'set', values: { assignmentSaveConflict: true } });
-      } else {
-        console.error('Failed to save assignments', err);
-        toastError(t('hr:competenceCenters.failedToSaveAssignments'));
-      }
-    } finally {
-      dispatch({ type: 'set', values: { isSavingAssignments: false } });
-    }
-  };
-
-  const toggleAssignment = (type: 'client' | 'project', id: string) => {
-    if (!canEditAssignments || state.isSavingAssignments) return;
-    const key = type === 'client' ? 'clientIds' : 'projectIds';
-    const list = assignments[key];
-    const next = list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
-    dispatch({
-      type: 'toggleAssignment',
-      assignments: { ...assignments, [key]: next },
     });
   };
 
@@ -780,7 +607,6 @@ const useUserManagementController = ({
     }
   };
 
-  const managingUser = users.find((u) => u.id === managingUserId);
   const isEditingSelf = editingUser?.id === currentUserId;
   const canEditRole = canAssignRoles && !isEditingSelf;
   const canEditAssignedRoles = canAssignRoles && !isEditingSelf && roles.length > 0;
@@ -790,40 +616,6 @@ const useUserManagementController = ({
     canEditAssignedRoles,
     canEditRole,
   });
-
-  const filteredProjectsForFilter =
-    filterClientId === 'all'
-      ? projects
-      : projects.filter((project) => project.clientId === filterClientId);
-
-  const clientFilterOptions = [
-    { id: 'all', name: t('hr:workforce.allClients') },
-    ...clients.map((client) => ({ id: client.id, name: client.name })),
-  ];
-
-  const projectFilterOptions = [
-    { id: 'all', name: t('hr:workforce.allProjects') },
-    ...filteredProjectsForFilter.map((project) => ({ id: project.id, name: project.name })),
-  ];
-
-  const searchClient = clientSearch.toLowerCase();
-  const searchProject = projectSearch.toLowerCase();
-  const visibleProjects = projects.filter((project) => {
-    const client = clients.find((item) => item.id === project.clientId);
-    return (
-      (filterProjectId === 'all' || project.id === filterProjectId) &&
-      (filterClientId === 'all' || project.clientId === filterClientId) &&
-      project.name.toLowerCase().includes(searchProject) &&
-      client?.name.toLowerCase().includes(searchClient)
-    );
-  });
-  const visibleClients = clients.filter(
-    (client) =>
-      (filterClientId === 'all' || client.id === filterClientId) &&
-      client.name.toLowerCase().includes(searchClient) &&
-      ((!searchProject && filterProjectId === 'all') ||
-        visibleProjects.some((project) => project.clientId === client.id)),
-  );
 
   const sortedUsers = React.useMemo(
     () =>
@@ -929,35 +721,8 @@ const useUserManagementController = ({
       disableSorting: true,
       disableFiltering: true,
       cell: ({ row }) => {
-        const hasManagedTopManagerAssignments =
-          row.hasTopManagerRole || row.role === TOP_MANAGER_ROLE_ID;
-
         return (
           <div className="flex items-center justify-end gap-2">
-            {canManageAssignments && !hasManagedTopManagerAssignments && (
-              <>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t('hr:workforce.manageAssignments')}
-                  onClick={() =>
-                    dispatch({ type: 'set', values: { taskAssignmentsUserId: row.id } })
-                  }
-                >
-                  <Link2 aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t('hr:workforce.manageClientProjectAccess')}
-                  onClick={() => openAssignments(row.id)}
-                >
-                  <KeyRound aria-hidden="true" />
-                </Button>
-              </>
-            )}
             {canUpdateUsers && (
               <>
                 <Tooltip>
@@ -1053,13 +818,8 @@ const useUserManagementController = ({
     canCreateAssignedRoles,
     createRoleOptions,
     canEditAssignedRoles,
-    canEditAssignments,
-    canManageAssignments,
     canUpdateUsers,
     cancelDelete,
-    clientFilterOptions,
-    clients,
-    closeAssignments,
     closeCreateModal,
     closeEditModal,
     currentUserId,
@@ -1071,27 +831,19 @@ const useUserManagementController = ({
     handleSubmit,
     hasEditChanges,
     isEditingSelf,
-    managingUser,
     noUsersFoundLabel,
-    openAssignments,
-    projectFilterOptions,
-    projects,
     roleOptions,
     ssoProviders: availableProviders,
     isSso,
     provider,
     changeProvider,
     roles,
-    saveAssignments,
     saveEdit,
     sortedUsers,
     state,
     t,
-    toggleAssignment,
     userColumns,
     usernameManuallyEdited,
-    visibleClients,
-    visibleProjects,
   };
 };
 
@@ -1099,50 +851,16 @@ type UserManagementController = ReturnType<typeof useUserManagementController>;
 
 const UserManagement: React.FC<UserManagementProps> = (props) => {
   const controller = useUserManagementController(props);
-  const { canManageAssignments, dispatch, state, t } = controller;
-  const usersHeading = useRef<HTMLSpanElement>(null);
-  const taskAssignmentsUser = canManageAssignments
-    ? props.users.find(
-        (user) =>
-          user.id === state.taskAssignmentsUserId &&
-          !user.hasTopManagerRole &&
-          user.role !== TOP_MANAGER_ROLE_ID,
-      )
-    : undefined;
-
   return (
     <div className="space-y-6">
       <UserDeleteDialog controller={controller} />
       <UserEditModal controller={controller} />
       <UserCreateDialog controller={controller} />
       <PageHeader
-        title={
-          <span ref={usersHeading} tabIndex={-1}>
-            {t('hr:workforce.title')}
-          </span>
-        }
+        title={controller.t('hr:workforce.title')}
         primaryAction={controller.canCreateUsers && <UserCreateButton controller={controller} />}
       />
-      <UserAssignmentsModal controller={controller} />
       <UserManagementTable controller={controller} />
-      {taskAssignmentsUser && (
-        <UserTaskAssignmentsDialog
-          key={taskAssignmentsUser.id}
-          user={taskAssignmentsUser}
-          clients={props.clients}
-          projects={props.projects}
-          tasks={props.tasks}
-          permissions={props.permissions}
-          onClose={() => dispatch({ type: 'set', values: { taskAssignmentsUserId: null } })}
-          onRestoreFocus={() => {
-            const row = document.getElementById(userRowId(taskAssignmentsUser.id));
-            const rowActions = row?.querySelector<HTMLButtonElement>(
-              'button[aria-haspopup="menu"]',
-            );
-            (rowActions ?? usersHeading.current)?.focus();
-          }}
-        />
-      )}
     </div>
   );
 };
@@ -1830,254 +1548,6 @@ const UserAssignedRolesField: React.FC<{
     </div>
   );
 };
-
-const UserAssignmentsModal: React.FC<{ controller: UserManagementController }> = ({
-  controller,
-}) => (
-  <Modal
-    isOpen={Boolean(controller.state.managingUserId)}
-    onClose={controller.state.isSavingAssignments ? () => {} : controller.closeAssignments}
-    ariaLabel={controller.t('hr:workforce.manageAccess', { name: controller.managingUser?.name })}
-    zIndex={50}
-    backdropClass="bg-zinc-900/50 backdrop-blur-sm"
-  >
-    <div className="bg-card rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 animation-duration-200">
-      <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted/50">
-        <h3 className="font-semibold text-lg text-foreground">
-          {controller.t('hr:workforce.manageAccess', { name: controller.managingUser?.name })}
-        </h3>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          onClick={controller.closeAssignments}
-          disabled={controller.state.isSavingAssignments}
-          aria-label={controller.t('common:buttons.close')}
-        >
-          <X aria-hidden="true" />
-        </Button>
-      </div>
-      <div className="p-6 overflow-y-auto flex-1">
-        {controller.state.isLoadingAssignments ? (
-          <div className="flex items-center justify-center py-12">
-            <i className="fa-solid fa-circle-notch fa-spin text-3xl text-praetor"></i>
-          </div>
-        ) : controller.state.assignmentLoadFailed ? (
-          <div className="space-y-3">
-            <p role="alert" className="text-sm text-destructive">
-              {controller.t('hr:workforce.failedToLoadAssignments')}
-            </p>
-            <Button
-              variant="outline"
-              onClick={() =>
-                controller.managingUser && controller.openAssignments(controller.managingUser.id)
-              }
-            >
-              {controller.t('common:buttons.retry')}
-            </Button>
-          </div>
-        ) : (
-          <UserAssignmentsBody controller={controller} />
-        )}
-        {controller.state.assignmentSaveConflict && (
-          <p role="alert" className="mt-3 text-sm text-destructive">
-            {controller.t('hr:workforce.staleAssignments')}
-          </p>
-        )}
-      </div>
-      <div className="p-6 border-t border-border bg-muted/50 flex justify-end gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={controller.closeAssignments}
-          disabled={controller.state.isSavingAssignments}
-        >
-          {controller.t('common:buttons.cancel')}
-        </Button>
-        {controller.state.assignmentSaveConflict ? (
-          <Button
-            onClick={() =>
-              controller.managingUser && controller.openAssignments(controller.managingUser.id)
-            }
-          >
-            {controller.t('hr:workforce.reloadAssignments')}
-          </Button>
-        ) : (
-          controller.canEditAssignments && (
-            <Button
-              onClick={controller.saveAssignments}
-              disabled={
-                controller.state.isLoadingAssignments ||
-                controller.state.assignmentLoadFailed ||
-                controller.state.isSavingAssignments ||
-                (sameStringSet(
-                  controller.state.assignments.clientIds,
-                  controller.state.initialAssignments.clientIds,
-                ) &&
-                  sameStringSet(
-                    controller.state.assignments.projectIds,
-                    controller.state.initialAssignments.projectIds,
-                  ))
-              }
-            >
-              {controller.state.isSavingAssignments
-                ? controller.t('common:states.saving')
-                : controller.t('hr:workforce.saveAssignments')}
-            </Button>
-          )
-        )}
-      </div>
-    </div>
-  </Modal>
-);
-
-const UserAssignmentsBody: React.FC<{ controller: UserManagementController }> = ({
-  controller,
-}) => {
-  const assignedClientIds = new Set(controller.state.assignments.clientIds);
-  const assignedProjectIds = new Set(controller.state.assignments.projectIds);
-  const clientNameById = new Map(controller.clients.map((client) => [client.id, client.name]));
-
-  return (
-    <>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-        <SelectControl
-          options={controller.clientFilterOptions}
-          value={controller.state.filterClientId}
-          onChange={(value) =>
-            controller.dispatch({ type: 'set', values: { filterClientId: value as string } })
-          }
-          placeholder={controller.t('hr:workforce.filterByClient')}
-          searchable={true}
-          buttonClassName="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm font-semibold text-foreground shadow-sm"
-        />
-        <SelectControl
-          options={controller.projectFilterOptions}
-          value={controller.state.filterProjectId}
-          onChange={(value) =>
-            controller.dispatch({ type: 'set', values: { filterProjectId: value as string } })
-          }
-          placeholder={controller.t('hr:workforce.filterByProject')}
-          searchable={true}
-          buttonClassName="w-full px-3 py-2 bg-background border border-border rounded-lg text-sm font-semibold text-foreground shadow-sm"
-          disabled={controller.projectFilterOptions.length === 1}
-        />
-      </div>
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <UserAssignmentColumn
-          disabled={!controller.canEditAssignments || controller.state.isSavingAssignments}
-          count={controller.state.assignments.clientIds.length}
-          empty={controller.t('hr:workforce.noClientsFound')}
-          items={controller.visibleClients.map((client) => ({
-            id: client.id,
-            name: client.name,
-            selected: assignedClientIds.has(client.id),
-          }))}
-          onSearch={(value) =>
-            controller.dispatch({ type: 'set', values: { clientSearch: value } })
-          }
-          onToggle={(id) => controller.toggleAssignment('client', id)}
-          placeholder={controller.t('hr:workforce.searchClients')}
-          searchValue={controller.state.clientSearch}
-          title={controller.t('hr:workforce.clients')}
-        />
-        <UserAssignmentColumn
-          disabled={!controller.canEditAssignments || controller.state.isSavingAssignments}
-          count={controller.state.assignments.projectIds.length}
-          empty={controller.t('hr:workforce.noProjectsFound')}
-          items={controller.visibleProjects.map((project) => ({
-            id: project.id,
-            name: project.name,
-            selected: assignedProjectIds.has(project.id),
-            subtitle:
-              clientNameById.get(project.clientId) || controller.t('hr:workforce.unknownClient'),
-          }))}
-          onSearch={(value) =>
-            controller.dispatch({ type: 'set', values: { projectSearch: value } })
-          }
-          onToggle={(id) => controller.toggleAssignment('project', id)}
-          placeholder={controller.t('hr:workforce.searchProjects')}
-          searchValue={controller.state.projectSearch}
-          title="Projects"
-        />
-      </div>
-    </>
-  );
-};
-
-const UserAssignmentColumn: React.FC<{
-  disabled: boolean;
-  count: number;
-  empty: string;
-  items: Array<{ id: string; name: string; selected: boolean; subtitle?: string }>;
-  onSearch: (value: string) => void;
-  onToggle: (id: string) => void;
-  placeholder: string;
-  searchValue: string;
-  title: string;
-}> = ({ disabled, count, empty, items, onSearch, onToggle, placeholder, searchValue, title }) => (
-  <div className="space-y-3">
-    <div className="sticky top-0 bg-card z-10 pb-2 border-b border-border mb-2">
-      <div className="flex items-center justify-between py-2">
-        <h4 className="font-semibold text-foreground text-sm uppercase tracking-wider">{title}</h4>
-        <span className="text-xs font-bold bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
-          {count}
-        </span>
-      </div>
-      <input
-        type="text"
-        placeholder={placeholder}
-        aria-label={placeholder}
-        value={searchValue}
-        onChange={(event) => onSearch(event.target.value)}
-        className="w-full px-3 py-1.5 text-sm border border-border bg-background text-foreground rounded-lg focus:ring-2 focus:ring-praetor outline-none placeholder:text-muted-foreground"
-      />
-    </div>
-    <div className="space-y-2">
-      {items.map((item) => (
-        <label
-          key={item.id}
-          className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
-            item.selected
-              ? 'bg-accent border-border shadow-sm'
-              : 'bg-card border-border hover:border-input'
-          }`}
-        >
-          <div className="relative flex items-center justify-center shrink-0">
-            <input
-              type="checkbox"
-              checked={item.selected}
-              disabled={disabled}
-              onChange={() => onToggle(item.id)}
-              aria-label={item.name}
-              className="sr-only peer"
-            />
-            <div className="size-5 rounded-full border-2 border-border relative transition-[background-color,border-color,box-shadow] peer-checked:bg-praetor peer-checked:border-praetor bg-background shadow-sm flex items-center justify-center">
-              <div
-                className={`size-2 rounded-full transition-[background-color,opacity,transform] duration-200 ${
-                  item.selected ? 'bg-white scale-100 opacity-100' : 'bg-zinc-200 scale-0 opacity-0'
-                }`}
-              ></div>
-            </div>
-          </div>
-          <div className="flex flex-col">
-            <span
-              className={`text-sm font-semibold ${
-                item.selected ? 'text-foreground' : 'text-muted-foreground'
-              }`}
-            >
-              {item.name}
-            </span>
-            {item.subtitle && (
-              <span className="text-[10px] text-muted-foreground">{item.subtitle}</span>
-            )}
-          </div>
-        </label>
-      ))}
-      {items.length === 0 && <p className="text-xs text-muted-foreground italic">{empty}</p>}
-    </div>
-  </div>
-);
 
 export default UserManagement;
 

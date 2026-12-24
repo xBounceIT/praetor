@@ -1097,6 +1097,24 @@ describe('/api/mcp', () => {
     expect(documentRequests).toEqual(['sales/supplier-quotes']);
   });
 
+  test('user management alone cannot read client or project catalogs via MCP', async () => {
+    currentPermissions = [
+      'administration.user_management.view',
+      'administration.user_management.update',
+      'administration.user_management_all.view',
+    ];
+    for (const name of ['praetor_list_clients', 'praetor_list_projects']) {
+      const res = await rpc({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name, arguments: {} },
+      });
+      expect(parseMcpBody(res.body).result.content[0].text).toBe('Insufficient permissions');
+    }
+    expect(clientsListMock).not.toHaveBeenCalled();
+  });
+
   test('enforces Praetor permissions inside tools', async () => {
     currentPermissions = [];
 

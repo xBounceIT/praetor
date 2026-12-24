@@ -1745,8 +1745,6 @@ export const buildBusinessDataset = async (
       'accounting.clients_invoices.view',
       'catalog.internal_listing.view',
       'sales.supplier_quotes.view',
-      'administration.user_management.view',
-      'administration.user_management.update',
     ];
     const supplierListPermissions = [
       'crm.suppliers.view',

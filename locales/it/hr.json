@@ -44,7 +44,6 @@
     "staleAssignments": "Le assegnazioni sono cambiate mentre la finestra era aperta. Ricaricale per modificare quelle attuali.",
     "reloadAssignments": "Ricarica assegnazioni",
     "manageAssignments": "Gestisci Assegnazioni",
-    "manageClientProjectAccess": "Gestisci accesso a clienti e progetti",
     "selectClients": "Seleziona Clienti",
     "selectProjects": "Seleziona Progetti",
     "selectTasks": "Seleziona Attività",

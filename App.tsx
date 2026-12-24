@@ -2334,8 +2334,6 @@ const useAppContentController = () => {
           buildPermission('accounting.clients_orders', 'view'),
           buildPermission('accounting.clients_invoices', 'view'),
           buildPermission('catalog.internal_listing', 'view'),
-          buildPermission('administration.user_management', 'view'),
-          buildPermission('administration.user_management', 'update'),
         ]);
         const canListProjects = hasAnyPermission(permissions, [
           ...equivalentPermissionsFor('projects.manage', 'view'),
@@ -2633,10 +2631,6 @@ const useAppContentController = () => {
             if (!canViewConfiguration) return;
             const shouldLoadUsers = canViewUserManagement;
             const shouldLoadRoles = canViewRoles || canViewUserManagement;
-            const shouldLoadAssignmentOptions =
-              shouldLoadUsers &&
-              hasPermission(permissions, 'administration.user_management.update');
-
             failedDatasets = await loadDatasets(
               module,
               [
@@ -2645,24 +2639,6 @@ const useAppContentController = () => {
                   shouldLoadUsers && canListUsers,
                   () => api.users.list(),
                   setUsers,
-                ),
-                listRequest(
-                  'clients',
-                  shouldLoadAssignmentOptions && canListClients,
-                  () => api.clients.list(),
-                  setClients,
-                ),
-                listRequest(
-                  'projects',
-                  shouldLoadAssignmentOptions && canListProjects,
-                  () => api.projects.list(),
-                  setProjects,
-                ),
-                listRequest(
-                  'tasks',
-                  shouldLoadAssignmentOptions && canManageEmployeeAssignments && canListTasks,
-                  () => api.tasks.list(),
-                  setProjectTasks,
                 ),
               ],
               { shouldApply: isCurrentModuleLoad },
@@ -2995,9 +2971,6 @@ const useAppContentController = () => {
 
       try {
         const canViewCatalogs = hasAnyPermission(currentUser.permissions, [
-          buildPermission('administration.user_management', 'view'),
-          buildPermission('administration.user_management', 'update'),
-          buildPermission('administration.user_management_all', 'view'),
           buildPermission('hr.employee_assignments', 'update'),
           buildPermission('timesheets.tracker', 'view'),
           buildPermission('timesheets.tracker_all', 'view'),
@@ -4731,7 +4704,6 @@ const AdministrationRoutes: React.FC<{ controller: AuthenticatedAppContentContro
   const {
     activeView,
     branding,
-    clients,
     currentUser,
     emailConfig,
     generalSettings,
@@ -4748,8 +4720,6 @@ const AdministrationRoutes: React.FC<{ controller: AuthenticatedAppContentContro
     handleUpdateRolePermissions,
     handleUpdateUser,
     handleUpdateUserRoles,
-    projectTasks,
-    projects,
     roles,
     ssoProviders,
     users,
@@ -4763,9 +4733,6 @@ const AdministrationRoutes: React.FC<{ controller: AuthenticatedAppContentContro
       {hasViewAccess(currentUser.permissions, 'administration/user-management') &&
         activeView === 'administration/user-management' && (
           <UserManagement
-            clients={clients}
-            projects={projects}
-            tasks={projectTasks}
             users={users}
             onAddUser={handleAddUser}
             onDeleteUser={handleDeleteUser}

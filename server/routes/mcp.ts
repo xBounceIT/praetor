@@ -75,8 +75,6 @@ const CLIENT_LIST_PERMISSIONS = [
   'accounting.clients_invoices.view',
   'catalog.internal_listing.view',
   'sales.supplier_quotes.view',
-  'administration.user_management.view',
-  'administration.user_management.update',
 ] as const;
 
 const SUPPLIER_LIST_PERMISSIONS = [

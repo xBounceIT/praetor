@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -20,7 +20,6 @@ import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
 import { TableActionTooltip } from '../shared/TableActionTooltip';
 import { TABLE_ROW_AVATAR_CLASSNAME } from '../shared/tableControlStyles';
-import EmployeeAssignmentsModal from './EmployeeAssignmentsModal';
 import {
   getEmployeeContactValue,
   LEGACY_CONTACT_COLUMN_ID,
@@ -40,6 +39,7 @@ import {
 } from './employeeHrProfile';
 import { employeeProfileColumns } from './employeeProfileColumns';
 import { useEmployeeViewState } from './useEmployeeViewState';
+import UserTaskAssignmentsDialog from './UserTaskAssignmentsDialog';
 
 export interface InternalEmployeesViewProps {
   users: User[];
@@ -282,22 +282,20 @@ const InternalEmployeesTable: React.FC<InternalEmployeesTableProps> = ({
         align: 'right' as const,
         cell: ({ row }) => (
           <div className="flex items-center justify-end gap-2">
-            {canManageEmployeeAssignments &&
-              !row.hasTopManagerRole &&
-              row.role !== TOP_MANAGER_ROLE_ID && (
-                <TableActionTooltip label={t('workforce.manageAssignments')}>
-                  {() => (
-                    <button
-                      type="button"
-                      onClick={() => onManageEmployee(row)}
-                      aria-label={t('workforce.manageAssignments')}
-                      className="p-2 text-muted-foreground hover:text-primary hover:bg-primary/5 rounded-lg transition-colors"
-                    >
-                      <i className="fa-solid fa-link"></i>
-                    </button>
-                  )}
-                </TableActionTooltip>
-              )}
+            {canManageEmployeeAssignments && hasEditableAssignments(row) && (
+              <TableActionTooltip label={t('workforce.manageAssignments')}>
+                {() => (
+                  <button
+                    type="button"
+                    onClick={() => onManageEmployee(row)}
+                    aria-label={t('workforce.manageAssignments')}
+                    className="p-2 text-muted-foreground hover:text-primary hover:bg-primary/5 rounded-lg transition-colors"
+                  >
+                    <i className="fa-solid fa-link"></i>
+                  </button>
+                )}
+              </TableActionTooltip>
+            )}
             {canOpenEmployee && (
               <TableActionTooltip
                 label={t(
@@ -373,6 +371,7 @@ const InternalEmployeesTable: React.FC<InternalEmployeesTableProps> = ({
     <StandardTable<User>
       title={t('internalEmployees.allEmployees')}
       data={displayEmployees}
+      getRowProps={(employee) => ({ id: employeeRowId(employee.id) })}
       columns={columns}
       onRowClick={canOpenEmployee ? onEditEmployee : undefined}
       emptyState={
@@ -384,6 +383,10 @@ const InternalEmployeesTable: React.FC<InternalEmployeesTableProps> = ({
     />
   );
 };
+
+const hasEditableAssignments = (user: User) =>
+  !user.hasTopManagerRole && user.role !== TOP_MANAGER_ROLE_ID;
+const employeeRowId = (id: string) => `internal-employee-${id}`;
 
 const InternalEmployeesView: React.FC<InternalEmployeesViewProps> = ({
   users,
@@ -454,6 +457,14 @@ const InternalEmployeesView: React.FC<InternalEmployeesViewProps> = ({
   const identityReadOnly = Boolean(editingEmployee && editingEmployee.authMethod !== 'local');
 
   const allEmployees = useMemo(() => getVisibleInternalEmployees(users), [users]);
+
+  const heading = useRef<HTMLSpanElement>(null);
+  const target =
+    canManageEmployeeAssignments && managingEmployee
+      ? allEmployees.find(
+          (employee) => employee.id === managingEmployee.id && hasEditableAssignments(employee),
+        )
+      : undefined;
 
   const openAddModal = () => {
     if (!canCreateEmployees) return;
@@ -634,7 +645,11 @@ const InternalEmployeesView: React.FC<InternalEmployeesViewProps> = ({
 
       {/* Header */}
       <PageHeader
-        title={t('internalEmployees.title')}
+        title={
+          <span ref={heading} tabIndex={-1}>
+            {t('internalEmployees.title')}
+          </span>
+        }
         primaryAction={
           canCreateEmployees && (
             <HeaderAddButton actionSize="tall" onClick={openAddModal}>
@@ -661,14 +676,22 @@ const InternalEmployeesView: React.FC<InternalEmployeesViewProps> = ({
         onDeleteEmployee={confirmDelete}
       />
 
-      <EmployeeAssignmentsModal
-        user={managingEmployee}
-        clients={clients}
-        projects={projects}
-        tasks={tasks}
-        isOpen={!!managingEmployee}
-        onClose={() => setManagingEmployee(null)}
-      />
+      {target && (
+        <UserTaskAssignmentsDialog
+          key={target.id}
+          user={target}
+          clients={clients}
+          projects={projects}
+          tasks={tasks}
+          permissions={permissions}
+          onClose={() => setManagingEmployee(null)}
+          onRestoreFocus={() => {
+            const row = document.getElementById(employeeRowId(target.id));
+            const actions = row?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+            (actions ?? heading.current)?.focus();
+          }}
+        />
+      )}
     </div>
   );
 };
