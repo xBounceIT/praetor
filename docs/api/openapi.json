@@ -41966,7 +41966,10 @@
                     ]
                   },
                   "linkedOfferId": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "clientId": {
                     "type": "string"
