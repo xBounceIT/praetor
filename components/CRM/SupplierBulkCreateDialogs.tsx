@@ -66,6 +66,8 @@ const supplierErrorMessage = (error: BulkSupplierError, t: Translate) => {
   if (error.code === 'creation_failed') {
     return t('crm:suppliers.bulk.errors.creationFailed');
   }
+  if (error.field === 'iban' || error.field === 'website' || error.field === 'pec')
+    return t(`crm:suppliers.${error.field}Invalid`);
   return t('crm:suppliers.bulk.errors.invalid');
 };
 
@@ -172,6 +174,9 @@ export function SupplierBulkCreateDialog({
       textColumn('contactRole', t('crm:suppliers.role'), t('crm:suppliers.rolePlaceholder')),
       textColumn('email', t('crm:suppliers.email'), t('crm:suppliers.emailPlaceholder'), 'email'),
       textColumn('phone', t('crm:suppliers.phone'), t('crm:suppliers.phonePlaceholder'), 'tel'),
+      textColumn('pec', t('crm:suppliers.pec'), t('crm:suppliers.pec')),
+      textColumn('iban', t('crm:suppliers.iban'), t('crm:suppliers.iban')),
+      textColumn('website', t('crm:suppliers.website'), t('crm:suppliers.website')),
       textColumn('address', t('crm:suppliers.address'), t('crm:suppliers.addressPlaceholder')),
       textColumn(
         'vatNumber',

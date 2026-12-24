@@ -2430,9 +2430,20 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           name: prefix,
           supplierCode: prefix,
           vatNumber: prefix,
+          pec: 'legal@example.test',
+          iban: 'IT60X0542811101000000123456',
+          website: 'https://example.test',
           notes: 'Private supplier notes',
         });
-        expect(supplier).toMatchObject({ status: 201, body: { name: prefix } });
+        expect(supplier).toMatchObject({
+          status: 201,
+          body: {
+            name: prefix,
+            pec: 'legal@example.test',
+            iban: 'IT60X0542811101000000123456',
+            website: 'https://example.test',
+          },
+        });
         const selector = await callTool<{
           suppliers: Array<{ id: string; name: string; isDisabled: boolean }>;
         }>(reader, 'praetor_list_suppliers');

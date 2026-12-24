@@ -99,6 +99,13 @@
       "when": 1798062660014,
       "tag": "0013_sale_basis",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798107257743,
+      "tag": "0014_supplier_details",
+      "breakpoints": true
     }
   ]
 }

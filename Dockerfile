@@ -23,6 +23,7 @@ FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a904
 WORKDIR /app
 COPY --exclude=docs-site --exclude=server --exclude=docker-compose.yml . .
 COPY server/package.json ./server/package.json
+COPY server/utils/supplierDetails.ts ./server/utils/
 COPY server/utils/actionCatalog.ts ./server/utils/actionCatalog.ts
 COPY server/utils/client-line-pricing.ts server/utils/cost-unit.ts server/utils/invoice-math.ts server/utils/duration-unit.ts server/utils/pricing-semantics.ts server/utils/parse.ts server/utils/packageGroup.ts ./server/utils/
 

@@ -1,5 +1,6 @@
 import * as suppliersRepo from '../repositories/suppliersRepo.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
+import { parseSupplierDetails, supplierDetailFields } from '../utils/supplierDetails.ts';
 import {
   optionalEmail,
   optionalNonEmptyString,
@@ -19,6 +20,7 @@ export const BULK_SUPPLIER_FIELDS = [
   'taxCode',
   'paymentTerms',
   'notes',
+  ...supplierDetailFields,
 ] as const;
 
 export type BulkSupplierField = (typeof BULK_SUPPLIER_FIELDS)[number];
@@ -90,6 +92,9 @@ export const validateBulkSupplierCreateInput = (
   const contactName = optionalString('contactName');
   const contactRole = optionalString('contactRole');
   const phone = optionalString('phone');
+  const details = parseSupplierDetails(input);
+  for (const field of details.invalid)
+    push({ field, code: 'invalid', message: 'Invalid ' + field });
   const address = optionalString('address');
   const taxCode = optionalString('taxCode');
   const paymentTerms = optionalString('paymentTerms');
@@ -149,6 +154,7 @@ export const validateBulkSupplierCreateInput = (
       contactName,
       email: email.ok ? email.value : null,
       phone,
+      ...details.values,
       address,
       vatNumber: vatNumber.value,
       taxCode,

@@ -20,6 +20,7 @@ import { getForeignKeyViolation } from '../utils/db-errors.ts';
 import { requestHasPermission } from '../utils/permissions.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { replyError } from '../utils/replyError.ts';
+import { parseSupplierDetails } from '../utils/supplierDetails.ts';
 import {
   badRequest,
   optionalEmail,
@@ -58,6 +59,15 @@ const supplierContactSchema = {
   required: ['fullName'],
 } as const;
 
+const supplierDetailSchema = {
+  pec: { type: ['string', 'null'], description: 'Certified email address (PEC)' },
+  iban: { type: ['string', 'null'], description: 'Valid IBAN, optionally grouped with spaces' },
+  website: {
+    type: ['string', 'null'],
+    description: 'Absolute HTTP or HTTPS website URL without credentials',
+  },
+} as const;
+
 const supplierSchema = {
   type: 'object',
   properties: {
@@ -69,6 +79,7 @@ const supplierSchema = {
     contactName: { type: ['string', 'null'] },
     email: { type: ['string', 'null'] },
     phone: { type: ['string', 'null'] },
+    ...supplierDetailSchema,
     address: { type: ['string', 'null'] },
     vatNumber: { type: ['string', 'null'] },
     taxCode: { type: ['string', 'null'] },
@@ -93,6 +104,7 @@ const supplierCreateBodySchema = {
     contactName: { type: 'string' },
     email: { type: 'string' },
     phone: { type: 'string' },
+    ...supplierDetailSchema,
     address: { type: 'string' },
     vatNumber: { type: 'string' },
     taxCode: { type: 'string' },
@@ -111,6 +123,7 @@ const bulkSupplierCreateItemSchema = {
     contactRole: { type: 'string' },
     email: { type: 'string' },
     phone: { type: 'string' },
+    ...supplierDetailSchema,
     address: { type: 'string' },
     vatNumber: { type: 'string' },
     taxCode: { type: 'string' },
@@ -189,6 +202,7 @@ const supplierUpdateBodySchema = {
     contactName: { type: 'string' },
     email: { type: 'string' },
     phone: { type: 'string' },
+    ...supplierDetailSchema,
     address: { type: 'string' },
     vatNumber: { type: 'string' },
     taxCode: { type: 'string' },
@@ -349,6 +363,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const phoneResult = optionalNonEmptyString(phone, 'phone');
       if (!phoneResult.ok) return badRequest(reply, phoneResult.message);
 
+      const details = parseSupplierDetails(body);
+      if (details.invalid.length) return badRequest(reply, 'Invalid ' + details.invalid[0]);
       const addressResult = optionalNonEmptyString(address, 'address');
       if (!addressResult.ok) return badRequest(reply, addressResult.message);
 
@@ -376,6 +392,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         supplierCode: supplierCodeResult.value,
         contacts: contactsResult.value,
         ...contactFields,
+        ...details.values,
         address: addressResult.value,
         vatNumber: vatNumberResult.value,
         taxCode: taxCodeResult.value,
@@ -616,6 +633,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const phoneResult = optionalNonEmptyString(phone, 'phone');
       if (!phoneResult.ok) return badRequest(reply, phoneResult.message);
 
+      const details = parseSupplierDetails(body);
+      if (details.invalid.length) return badRequest(reply, 'Invalid ' + details.invalid[0]);
       const addressResult = optionalNonEmptyString(address, 'address');
       if (!addressResult.ok) return badRequest(reply, addressResult.message);
 
@@ -643,7 +662,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!isDisabledResult.ok) return badRequest(reply, isDisabledResult.message);
       const isDisabledValue = isDisabledResult.value;
 
-      const patch: suppliersRepo.SupplierUpdate = {};
+      const patch: suppliersRepo.SupplierUpdate = { ...details.values };
       // Legacy clients send an empty name to preserve it. Optional fields can be cleared.
       if (Object.hasOwn(body, 'name') && nameResult.value !== null) patch.name = nameResult.value;
       if (isDisabledValue !== undefined) patch.isDisabled = isDisabledValue;
@@ -715,6 +734,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const updated = updateResult.supplier;
 
       const changedFields = [
+        ...Object.keys(details.values),
         Object.hasOwn(body, 'name') ? 'name' : null,
         Object.hasOwn(body, 'isDisabled') ? 'isDisabled' : null,
         Object.hasOwn(body, 'supplierCode') ? 'supplierCode' : null,

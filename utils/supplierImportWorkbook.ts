@@ -2,13 +2,14 @@ import type { Workbook } from 'exceljs';
 import type { Translate } from '../i18n';
 import type { BulkSupplierCreateInput } from '../types';
 import {
+  IMPORT_WORKSHEET_NAME,
   type ImportFieldDefinition,
   type ImportWorkbookDefinition,
   type ImportWorkbookParseResult,
   parseImportWorkbook,
 } from './entityImportWorkbook';
 
-export const SUPPLIER_IMPORT_FIELDS = [
+const legacySupplierFields = [
   'supplierCode',
   'name',
   'contactName',
@@ -22,6 +23,7 @@ export const SUPPLIER_IMPORT_FIELDS = [
   'notes',
 ] as const satisfies readonly (keyof BulkSupplierCreateInput)[];
 
+export const SUPPLIER_IMPORT_FIELDS = [...legacySupplierFields, 'pec', 'iban', 'website'] as const;
 export const REQUIRED_SUPPLIER_IMPORT_FIELDS = ['supplierCode', 'name', 'vatNumber'] as const;
 export const SUPPLIER_IMPORT_FILENAME = 'praetor-suppliers-import.xlsx';
 
@@ -128,6 +130,32 @@ export const buildSupplierImportDefinition = (
       example: 'Fornitore preferenziale',
       width: 36,
     },
+    {
+      key: 'pec',
+      label: t('crm:suppliers.pec'),
+      required: false,
+      accepted: t('crm:suppliers.bulk.excel.validEmail'),
+      example: 'pec@example.test',
+      width: 30,
+      maxLength: 255,
+    },
+    {
+      key: 'iban',
+      label: t('crm:suppliers.iban'),
+      required: false,
+      accepted: 'IBAN',
+      example: 'IT60X0542811101000000123456',
+      width: 38,
+    },
+    {
+      key: 'website',
+      label: t('crm:suppliers.website'),
+      required: false,
+      accepted: 'HTTP / HTTPS',
+      example: 'https://example.test',
+      width: 36,
+      maxLength: 2048,
+    },
   ];
 
   return {
@@ -154,5 +182,7 @@ export const parseSupplierImportWorkbook = (
   parseImportWorkbook(
     workbook,
     'suppliers',
-    SUPPLIER_IMPORT_FIELDS,
+    workbook.getWorksheet(IMPORT_WORKSHEET_NAME)?.columnCount === legacySupplierFields.length
+      ? legacySupplierFields
+      : SUPPLIER_IMPORT_FIELDS,
   ) as ImportWorkbookParseResult<BulkSupplierCreateInput>;
