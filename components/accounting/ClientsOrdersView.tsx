@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next';
 import type React from 'react';
 import { useCallback, useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
-import { PackageLines, PackagePicker } from '@/components/sales/PackageLines';
+import { PackageLines, AddLineMenu } from '@/components/sales/PackageLines';
 import { LinkedRecordHeaderButton } from '@/components/shared/LinkedRecordHeaderButton';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -72,7 +72,7 @@ import ProductSelectOrFallback from '../sales/ProductSelectOrFallback';
 import CostSummaryPanel from '../shared/CostSummaryPanel';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import DurationUnitSelector from '../shared/DurationUnitSelector';
-import { LINE_ITEM_UNIT_COLUMN_MIN_WIDTH } from '../shared/lineItemColumnStyles';
+import { CUSTOMER_UNIT_COLUMN } from '../shared/lineItemColumnStyles';
 import Modal from '../shared/Modal';
 import {
   ModalBody,
@@ -1281,11 +1281,11 @@ const OrderItemsSection: React.FC<{ controller: ClientsOrdersController }> = ({ 
     {
       id: 'quantity',
       header: controller.t('sales:clientQuotes.qty'),
-      minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH,
+      ...CUSTOMER_UNIT_COLUMN,
       accessorKey: 'quantity',
       align: 'right',
       cell: ({ row }) => (
-        <div className="min-w-[150px]">
+        <div className="w-max ml-auto">
           <OrderItemQuantityField
             controller={controller}
             item={row}
@@ -1301,11 +1301,11 @@ const OrderItemsSection: React.FC<{ controller: ClientsOrdersController }> = ({ 
     {
       id: 'duration',
       header: controller.t('sales:clientQuotes.durationColumn', { defaultValue: 'Duration' }),
-      minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH,
+      ...CUSTOMER_UNIT_COLUMN,
       accessorFn: (item) => getClientsOrderItemPricing(item).durationMultiplier,
       align: 'right',
       cell: ({ row }) => (
-        <div className="min-w-[150px]">
+        <div className="w-max ml-auto">
           <OrderItemDurationField
             controller={controller}
             index={getIndex(row)}
@@ -1454,31 +1454,21 @@ const OrderItemsSection: React.FC<{ controller: ClientsOrdersController }> = ({ 
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <OrderSectionTitle>{controller.t('sales:clientQuotes.productsServices')}</OrderSectionTitle>
-        <div className="flex items-center gap-2">
-          {controller.canViewInternalListing && !controller.isReadOnly && (
-            <PackagePicker
-              version={getDocumentPricingSemanticsVersion(items)}
-              onAdd={(lines) =>
-                controller.setFormData((prev) => ({
-                  ...prev,
-                  items: [
-                    ...(prev.items ?? []),
-                    ...lines.map((line) => ({ ...line, orderId: prev.id ?? '' })),
-                  ],
-                }))
-              }
-            />
-          )}
-          <Button
-            type="button"
-            size="sm"
-            onClick={controller.addProductRow}
-            disabled={controller.isReadOnly}
-          >
-            <i className="fa-solid fa-plus text-[10px]" aria-hidden="true"></i>
-            {controller.t('sales:clientQuotes.addProduct')}
-          </Button>
-        </div>
+        <AddLineMenu
+          canViewInternalListing={controller.canViewInternalListing}
+          disabled={controller.isReadOnly}
+          onAddItem={controller.addProductRow}
+          version={getDocumentPricingSemanticsVersion(items)}
+          onAddPackage={(lines) =>
+            controller.setFormData((prev) => ({
+              ...prev,
+              items: [
+                ...(prev.items ?? []),
+                ...lines.map((line) => ({ ...line, orderId: prev.id ?? '' })),
+              ],
+            }))
+          }
+        />
       </div>
       <FieldError className="text-xs">{controller.errors.items}</FieldError>
       <PackageLines<ClientsOrderItem>
@@ -1624,7 +1614,7 @@ const OrderItemQuantityField: React.FC<{
           );
         }}
         disabled={controller.isReadOnly || Boolean(item.supplierQuoteItemId)}
-        className="max-w-[5rem] flex-1 text-right"
+        className="field-sizing-content w-auto min-w-[5ch] flex-none text-right"
       />
       <span className="shrink-0 text-xs font-medium text-muted-foreground">/</span>
       <UnitTypeSelector
@@ -1660,7 +1650,7 @@ const OrderItemDurationField: React.FC<{
         value={durationValue}
         onValueChange={(value) => controller.handleDurationValueChange(index, value)}
         disabled={controller.isReadOnly || durationUnit === 'na'}
-        className={`${compactInputClass} max-w-[5rem]`}
+        className="field-sizing-content h-9 w-auto min-w-[5ch] flex-none text-right font-medium"
       />
       <span className="shrink-0 text-[9px] font-medium text-muted-foreground">/</span>
       <DurationUnitSelector

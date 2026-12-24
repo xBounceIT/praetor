@@ -884,7 +884,8 @@ describe('<ClientOffersView /> line discounts', () => {
 
     fireEvent.click(screen.getByText('O-ACME-DRAFT'));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'sales:clientOffers.addItem' }));
+    fireEvent.keyDown(screen.getByText('common:buttons.add'), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'sales:clientOffers.addItem' }));
 
     const lineDiscountInputs = within(dialog)
       .getAllByRole('textbox', { name: 'common:labels.discount' })

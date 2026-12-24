@@ -63,7 +63,7 @@ describe('sales modal styling', () => {
       'sales.clientQuotes.items',
       '<PackageLines<QuoteItem>',
       '<ClientQuoteSectionHeading label=',
-      'onClick={addProductRow}',
+      'onAddItem={addProductRow}',
     ],
     [
       'client offers',
@@ -71,7 +71,7 @@ describe('sales modal styling', () => {
       'sales.clientOffers.items',
       '<PackageLines<ClientOfferItem>',
       '<ClientOfferSectionHeading',
-      'onClick={addItem}',
+      'onAddItem={addItem}',
     ],
   ])(
     '%s item editor uses the shared StandardTable layout',
@@ -99,9 +99,7 @@ describe('sales modal styling', () => {
       ]);
       expect((source.match(/max-w-\[5rem\] flex-none/g) ?? []).length).toBeGreaterThanOrEqual(3);
       expect((source.match(/outline-none text-right/g) ?? []).length).toBeGreaterThanOrEqual(5);
-      expect(
-        (source.match(/minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH/g) ?? []).length,
-      ).toBeGreaterThanOrEqual(2);
+      expect((source.match(/CUSTOMER_UNIT_COLUMN,/g) ?? []).length).toBeGreaterThanOrEqual(2);
       expect((source.match(/placeholder="0,00"/g) ?? []).length).toBeGreaterThanOrEqual(4);
       expect(source).toContain('placeholder="0"');
       expect(source).toContain('quantity: Number.NaN');

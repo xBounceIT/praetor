@@ -2,7 +2,7 @@ import { RotateCcw } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useMemo, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { PackageLines, PackagePicker } from '@/components/sales/PackageLines';
+import { PackageLines, AddLineMenu } from '@/components/sales/PackageLines';
 import { LinkedRecordHeaderButton } from '@/components/shared/LinkedRecordHeaderButton';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -96,7 +96,8 @@ import HeaderAddButton from '../shared/HeaderAddButton';
 import {
   LINE_ITEM_NOTE_CELL_CLASSNAME,
   LINE_ITEM_NOTE_COLUMN_MIN_WIDTH,
-  LINE_ITEM_UNIT_COLUMN_MIN_WIDTH,
+  CUSTOMER_UNIT_COLUMN,
+  SUPPLIER_QUOTE_COLUMN,
 } from '../shared/lineItemColumnStyles';
 import Modal from '../shared/Modal';
 import {
@@ -1940,14 +1941,14 @@ const ClientOfferItemsSection: React.FC<{ controller: ClientOffersController }> 
     {
       id: 'supplierQuote',
       header: t('sales:clientQuotes.supplierQuoteColumn'),
-      minWidth: 264,
+      ...SUPPLIER_QUOTE_COLUMN,
       accessorFn: (item) =>
         controller.getSupplierQuoteItemDisplayValue(item.supplierQuoteItemId) || '',
       cell: ({ row }) => {
         const index = getIndex(row);
         const line = getLine(row);
         return (
-          <div className="relative flex min-w-[240px] items-center gap-1">
+          <div className="relative flex min-w-[196px] items-center gap-1">
             {line.supplierDataStale && line.linkedSupplierRef && (
               <StaleSupplierDataButton
                 onClick={() =>
@@ -1994,13 +1995,13 @@ const ClientOfferItemsSection: React.FC<{ controller: ClientOffersController }> 
     {
       id: 'quantity',
       header: t('sales:clientOffers.qty', { defaultValue: 'Qty' }),
-      minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH,
+      ...CUSTOMER_UNIT_COLUMN,
       accessorKey: 'quantity',
       align: 'right',
       cell: ({ row }) => {
         const index = getIndex(row);
         return (
-          <div className="min-w-[150px]">
+          <div className="w-max ml-auto">
             <ClientOfferQuantityEditor
               controller={controller}
               item={row}
@@ -2015,13 +2016,13 @@ const ClientOfferItemsSection: React.FC<{ controller: ClientOffersController }> 
     {
       id: 'duration',
       header: t('sales:clientOffers.durationColumn', { defaultValue: 'Duration' }),
-      minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH,
+      ...CUSTOMER_UNIT_COLUMN,
       accessorFn: (item) => getItemPricingContext(item).durationMultiplier,
       align: 'right',
       cell: ({ row }) => {
         const index = getIndex(row);
         return (
-          <div className="min-w-[150px]">
+          <div className="w-max ml-auto">
             <ClientOfferDurationEditor
               controller={controller}
               index={index}
@@ -2145,30 +2146,25 @@ const ClientOfferItemsSection: React.FC<{ controller: ClientOffersController }> 
         <ClientOfferSectionHeading
           label={t('sales:clientOffers.items', { defaultValue: 'Items' })}
         />
-        <div className="flex items-center gap-2">
-          {controller.canViewInternalListing && !controller.isReadOnly && (
-            <PackagePicker
-              version={
-                controller.editingOffer || controller.formData.linkedQuoteId
-                  ? getDocumentPricingSemanticsVersion(items)
-                  : undefined
-              }
-              onAdd={(lines) =>
-                controller.setFormData((prev) => ({
-                  ...prev,
-                  items: [
-                    ...(prev.items ?? []),
-                    ...lines.map((line) => ({ ...line, offerId: prev.id ?? '' })),
-                  ],
-                }))
-              }
-            />
-          )}
-          <Button type="button" size="sm" onClick={addItem} disabled={isReadOnly}>
-            <i className="fa-solid fa-plus text-[10px]" aria-hidden="true"></i>
-            {t('sales:clientOffers.addItem', { defaultValue: 'Add item' })}
-          </Button>
-        </div>
+        <AddLineMenu
+          canViewInternalListing={controller.canViewInternalListing}
+          disabled={isReadOnly}
+          onAddItem={addItem}
+          version={
+            controller.editingOffer || controller.formData.linkedQuoteId
+              ? getDocumentPricingSemanticsVersion(items)
+              : undefined
+          }
+          onAddPackage={(lines) =>
+            controller.setFormData((prev) => ({
+              ...prev,
+              items: [
+                ...(prev.items ?? []),
+                ...lines.map((line) => ({ ...line, offerId: prev.id ?? '' })),
+              ],
+            }))
+          }
+        />
       </div>
       {errors.items && <p className="ml-1 text-[10px] font-bold text-red-500">{errors.items}</p>}
       <PackageLines<ClientOfferItem>
@@ -2390,7 +2386,7 @@ const ClientOfferQuantityEditor: React.FC<{
         disabled={isReadOnly || line.supplierLineLocked}
         className={
           compact
-            ? 'w-full max-w-[5rem] text-sm p-2 bg-white border border-zinc-200 rounded-lg focus:ring-2 focus:ring-praetor outline-none text-right disabled:opacity-50 disabled:cursor-not-allowed'
+            ? 'field-sizing-content w-auto min-w-[5ch] flex-none text-sm p-2 bg-white border border-zinc-200 rounded-lg focus:ring-2 focus:ring-praetor outline-none text-right disabled:opacity-50 disabled:cursor-not-allowed'
             : 'w-full text-sm px-3 py-2 bg-white border border-zinc-200 rounded-lg focus:ring-2 focus:ring-praetor outline-none text-right disabled:opacity-50 disabled:cursor-not-allowed flex-1'
         }
       />
@@ -2426,7 +2422,7 @@ const ClientOfferDurationEditor: React.FC<{
         disabled={isReadOnly || line.durationUnit === 'na'}
         className={
           compact
-            ? 'w-full max-w-[5rem] text-sm px-1 py-2 bg-white border border-zinc-200 rounded-lg focus:ring-1 focus:ring-praetor outline-none text-right disabled:opacity-50 disabled:cursor-not-allowed'
+            ? 'field-sizing-content w-auto min-w-[5ch] flex-none text-sm px-1 py-2 bg-white border border-zinc-200 rounded-lg focus:ring-1 focus:ring-praetor outline-none text-right disabled:opacity-50 disabled:cursor-not-allowed'
             : 'w-full text-sm px-3 py-2 bg-white border border-zinc-200 rounded-lg focus:ring-2 focus:ring-praetor outline-none text-right disabled:opacity-50 disabled:cursor-not-allowed flex-1'
         }
       />
