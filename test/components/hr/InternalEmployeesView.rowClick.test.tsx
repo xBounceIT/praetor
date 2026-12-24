@@ -1,24 +1,45 @@
-import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
-import type { ResponsibleUserOption, User, WorkUnit } from '../../../types';
+import type { UserAssignments } from '../../../services/api/users';
+import { viewsApi } from '../../../services/api/views';
+import type {
+  Client,
+  Project,
+  ProjectTask,
+  ResponsibleUserOption,
+  User,
+  WorkUnit,
+} from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
+import { clearSpyStateAfterAll } from '../../helpers/mockCleanup';
 import { render } from '../../helpers/render';
 
 installI18nMock();
+clearSpyStateAfterAll();
+spyOn(viewsApi, 'list').mockResolvedValue([]);
 
 const getHourlyCostPeriodsMock = mock(async () => [
   { id: 1, effectiveFrom: null, effectiveTo: null, costPerHour: 31.5 },
 ]);
 
-mock.module('../../../services/api/users', () => ({
-  usersApi: { getHourlyCostPeriods: getHourlyCostPeriodsMock },
-}));
+const usersApiMock = {
+  getAssignments: mock(async (): Promise<UserAssignments> => ({
+    clientIds: [] as string[],
+    projectIds: [] as string[],
+    taskIds: [] as string[],
+  })),
+  getTrackerCatalogs: mock(async () => ({
+    clients: [] as Client[],
+    projects: [] as Project[],
+    projectTasks: [] as ProjectTask[],
+  })),
+  updateAssignments: mock(async () => {}),
+};
 
-// The assignments modal is outside this view's responsibility in these tests.
-mock.module('../../../components/HR/EmployeeAssignmentsModal', () => ({
-  default: () => null,
+mock.module('../../../services/api/users', () => ({
+  usersApi: { ...usersApiMock, getHourlyCostPeriods: getHourlyCostPeriodsMock },
 }));
 
 const InternalEmployeesView = (await import('../../../components/HR/InternalEmployeesView'))
@@ -85,6 +106,128 @@ const renderView = (overrides: Partial<ComponentProps<typeof InternalEmployeesVi
 describe('<InternalEmployeesView /> row click', () => {
   beforeEach(() => {
     getHourlyCostPeriodsMock.mockClear();
+  });
+
+  test('opens the task table in Internal Employees and saves a new task with the project it needs', async () => {
+    const user = userEvent.setup();
+    const clients = [{ id: 'c1', name: 'Customer' }];
+    const projects = [
+      { id: 'p1', name: 'Portal', clientId: 'c1' },
+      { id: 'p2', name: 'Archive', clientId: 'c1' },
+    ];
+    const existing = { id: 't1', name: 'Existing task', projectId: 'p1' };
+    const added = { id: 't2', name: 'New task', projectId: 'p2' };
+    usersApiMock.getAssignments.mockResolvedValueOnce({
+      clientIds: ['c1'],
+      projectIds: ['p1'],
+      taskIds: ['t1'],
+      taskDetails: [
+        {
+          taskId: 't1',
+          assignmentSource: 'manual',
+          time: { loggedHours: 0, entryCount: 1, lastEntryDate: '2026-06-17' },
+        },
+      ],
+    });
+    usersApiMock.getTrackerCatalogs.mockResolvedValueOnce({
+      clients,
+      projects,
+      projectTasks: [{ ...existing, isDisabled: true }],
+    });
+    renderView({
+      users: [{ ...employee, employeeType: 'app_user' }],
+      clients,
+      projects,
+      tasks: [{ ...existing, isDisabled: false }, added],
+      permissions: [
+        'hr.internal.view',
+        'hr.employee_assignments.update',
+        'projects.assignments.projects',
+        'projects.assignments.tasks',
+      ],
+    });
+    const userRow = screen.getByRole('row', { name: /Mario Rossi/ });
+    const rowActions = within(userRow).getByRole('button', { name: 'table.rowActions' });
+    await user.click(rowActions);
+    await user.click(await screen.findByRole('menuitem', { name: 'workforce.manageAssignments' }));
+    const assignments = await screen.findByRole('dialog', { name: 'hr:workforce.assignedTasks' });
+    const taskDialog = within(assignments);
+    expect(userRow).toBeVisible();
+    expect(taskDialog.getByText('Mario Rossi · mrossi')).toBeVisible();
+    expect(taskDialog.queryByRole('checkbox')).not.toBeInTheDocument();
+    const existingRow = await taskDialog.findByRole('row', { name: /Existing task/ });
+    expect(within(existingRow).getByRole('cell', { name: '0' })).toBeVisible();
+    expect(usersApiMock.getAssignments).toHaveBeenCalledWith('u1', true);
+    expect(taskDialog.queryByRole('columnheader', { name: /taskAssignmentSource/ })).toBeNull();
+    await user.click(taskDialog.getByRole('button', { name: 'table.columnSettings' }));
+    await user.click(
+      screen.getByRole('menuitemcheckbox', { name: 'hr:workforce.taskAssignmentSource' }),
+    );
+    await user.keyboard('{Escape}');
+    expect(
+      within(existingRow).getByRole('cell', { name: 'hr:workforce.taskAssignmentManual' }),
+    ).toBeVisible();
+    await user.click(taskDialog.getByRole('button', { name: 'table.columnSettings' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'hr:workforce.taskStatus' }));
+    await user.keyboard('{Escape}');
+    expect(
+      within(existingRow).getByRole('cell', { name: 'hr:workforce.taskDisabled' }),
+    ).toBeVisible();
+    expect(
+      taskDialog.queryByRole('columnheader', { name: 'hr:workforce.actions' }),
+    ).not.toBeInTheDocument();
+
+    await user.click(taskDialog.getByRole('button', { name: 'hr:workforce.addTaskAssociation' }));
+    const dialog = await screen.findByRole('dialog', { name: 'hr:workforce.addTaskAssociation' });
+    await user.click(within(dialog).getByRole('button', { name: 'common:labels.task' }));
+    expect(screen.queryByRole('option', { name: /Existing task/ })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('option', { name: /New task/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'common:buttons.confirm' }));
+    const pendingRow = await taskDialog.findByRole('row', { name: /New task/ });
+    expect(within(pendingRow).getAllByRole('cell', { name: '—' })).toHaveLength(3);
+    expect(usersApiMock.updateAssignments).not.toHaveBeenCalled();
+
+    usersApiMock.getAssignments.mockResolvedValueOnce({
+      clientIds: ['c1'],
+      projectIds: ['p1', 'p2'],
+      taskIds: ['t1', 't2'],
+    });
+    await user.click(taskDialog.getByRole('button', { name: 'hr:workforce.saveAssignments' }));
+    expect(usersApiMock.updateAssignments).toHaveBeenCalledWith(
+      'u1',
+      undefined,
+      ['p1', 'p2'],
+      ['t1', 't2'],
+      { taskIds: ['t1'], projectIds: ['p1'] },
+    );
+
+    const newTaskRow = taskDialog.getByRole('row', { name: /New task/ });
+    expect(
+      screen.queryByRole('menuitem', { name: 'hr:workforce.removeTaskAssociation' }),
+    ).toBeNull();
+    await user.click(within(newTaskRow).getByRole('button', { name: 'table.rowActions' }));
+    const menu = screen.getByRole('menu', { name: 'table.rowActions' });
+    const remove = within(menu).getByRole('menuitem', {
+      name: 'hr:workforce.removeTaskAssociation',
+    });
+    expect(remove).toBeVisible();
+    await user.click(remove);
+    expect(newTaskRow).not.toBeInTheDocument();
+    expect(taskDialog.getByRole('row', { name: /Existing task/ })).toBeVisible();
+    await waitFor(() =>
+      expect(
+        taskDialog.getByRole('button', { name: 'hr:workforce.addTaskAssociation' }),
+      ).toHaveFocus(),
+    );
+    expect(usersApiMock.updateAssignments).toHaveBeenCalledTimes(1);
+    expect(
+      taskDialog.queryByRole('columnheader', { name: 'hr:workforce.actions' }),
+    ).not.toBeInTheDocument();
+    await user.click(taskDialog.getByRole('button', { name: 'common:buttons.cancel' }));
+    expect(taskDialog.getByRole('row', { name: /New task/ })).toBeVisible();
+    await user.click(taskDialog.getByRole('button', { name: 'common:buttons.close' }));
+    await waitFor(() => expect(assignments).not.toBeInTheDocument());
+    await waitFor(() => expect(rowActions).toHaveFocus());
   });
 
   test('renders email and phone as separate table columns', () => {

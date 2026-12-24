@@ -44,7 +44,6 @@
     "staleAssignments": "Assignments changed while this dialog was open. Reload to edit the latest assignments.",
     "reloadAssignments": "Reload assignments",
     "manageAssignments": "Manage Assignments",
-    "manageClientProjectAccess": "Manage client and project access",
     "selectClients": "Select Clients",
     "selectProjects": "Select Projects",
     "selectTasks": "Select Tasks",

@@ -98,7 +98,6 @@ export default function UserTaskAssignmentsDialog({
   }, [user.id, loadState]);
 
   const {
-    canManageAllUsers,
     assignedIds,
     getTaskContext,
     dirty,
@@ -116,7 +115,6 @@ export default function UserTaskAssignmentsDialog({
     projects,
     clients,
     draft,
-    canManageAllUsers,
     permissions,
     tasks,
     assignedIds,
@@ -317,7 +315,6 @@ function getAvailableTaskOptions({
   projects,
   clients,
   draft,
-  canManageAllUsers,
   permissions,
   tasks,
   assignedIds,
@@ -326,7 +323,6 @@ function getAvailableTaskOptions({
   projects: Project[];
   clients: Client[];
   draft: AssignmentDraft | undefined;
-  canManageAllUsers: boolean;
   permissions: string[];
   tasks: ProjectTask[];
   assignedIds: Set<string>;
@@ -340,8 +336,7 @@ function getAvailableTaskOptions({
   const assignedProjectIds = new Set(draft?.projectIds);
   const canAddProject =
     hasPermission(permissions, 'projects.assignments.projects') &&
-    (canManageAllUsers ||
-      hasPermission(permissions, 'projects.manage_all.view') ||
+    (hasPermission(permissions, 'projects.manage_all.view') ||
       [...assignedProjectIds].every((id) => availableProjectById.has(id)));
   const options = [];
   for (const task of tasks) {
@@ -385,9 +380,7 @@ function getAssignmentRowsAndAccess({
   const canEdit =
     hasPermission(permissions, 'hr.employee_assignments.update') &&
     hasPermission(permissions, 'projects.assignments.tasks');
-  const canManageAllUsers = hasPermission(permissions, 'administration.user_management_all.view');
-  const canReplaceOutOfScope =
-    canManageAllUsers || hasPermission(permissions, 'projects.tasks_all.view');
+  const canReplaceOutOfScope = hasPermission(permissions, 'projects.tasks_all.view');
   const hasOutOfScopeTasks =
     !canReplaceOutOfScope && draft?.savedIds.some((id) => !eligibleIds.has(id));
   const canChange = Boolean(draft && canEdit && !hasOutOfScopeTasks);
@@ -429,7 +422,6 @@ function getAssignmentRowsAndAccess({
     };
   });
   return {
-    canManageAllUsers,
     assignedIds,
     getTaskContext,
     dirty,

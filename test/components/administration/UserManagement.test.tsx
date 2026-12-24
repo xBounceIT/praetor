@@ -2,9 +2,8 @@ import { beforeEach, describe, expect, mock, spyOn } from 'bun:test';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
-import type { UserAssignments } from '../../../services/api/users';
 import { viewsApi } from '../../../services/api/views';
-import type { Client, Project, ProjectTask, User } from '../../../types';
+import type { User } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
 import { reactTest as test } from '../../helpers/reactTest';
@@ -19,18 +18,7 @@ import {
 installI18nMock();
 
 const usersApiMock = {
-  getAssignments: mock(async (): Promise<UserAssignments> => ({
-    clientIds: [] as string[],
-    projectIds: [] as string[],
-    taskIds: [] as string[],
-  })),
-  getTrackerCatalogs: mock(async () => ({
-    clients: [] as Client[],
-    projects: [] as Project[],
-    projectTasks: [] as ProjectTask[],
-  })),
   getRoles: mock(async () => ({ roleIds: ['user'], primaryRoleId: 'user' })),
-  updateAssignments: mock(async () => {}),
 };
 
 mock.module('../../../services/api/users', () => ({
@@ -79,9 +67,6 @@ const users: User[] = [
 const renderUserManagement = (overrides: Partial<ComponentProps<typeof UserManagement>> = {}) => {
   const props: ComponentProps<typeof UserManagement> = {
     users,
-    clients: [],
-    projects: [],
-    tasks: [],
     onAddUser: mock(async () => ({ success: true })),
     onDeleteUser: mock(() => {}),
     onUpdateUser: mock(() => {}),
@@ -106,10 +91,7 @@ const getRowFor = (text: string) => {
 describe('<UserManagement />', () => {
   beforeEach(() => {
     localStorage.clear();
-    usersApiMock.getAssignments.mockClear();
-    usersApiMock.getTrackerCatalogs.mockClear();
     usersApiMock.getRoles.mockClear();
-    usersApiMock.updateAssignments.mockClear();
   });
 
   test('renders user details through StandardTable columns', () => {
@@ -125,163 +107,23 @@ describe('<UserManagement />', () => {
     expect(screen.getAllByText('common:common.active')).toHaveLength(2);
   });
 
-  test('opens the task table over Users and saves a new task with the project it needs', async () => {
+  test('omits task and client/project actions even with HR permissions', async () => {
     const user = userEvent.setup();
-    const clients = [{ id: 'c1', name: 'Customer' }];
-    const projects = [
-      { id: 'p1', name: 'Portal', clientId: 'c1' },
-      { id: 'p2', name: 'Archive', clientId: 'c1' },
-    ];
-    const existing = { id: 't1', name: 'Existing task', projectId: 'p1' };
-    const added = { id: 't2', name: 'New task', projectId: 'p2' };
-    usersApiMock.getAssignments.mockResolvedValueOnce({
-      clientIds: ['c1'],
-      projectIds: ['p1'],
-      taskIds: ['t1'],
-      taskDetails: [
-        {
-          taskId: 't1',
-          assignmentSource: 'manual',
-          time: { loggedHours: 0, entryCount: 1, lastEntryDate: '2026-06-17' },
-        },
-      ],
-    });
-    usersApiMock.getTrackerCatalogs.mockResolvedValueOnce({
-      clients,
-      projects,
-      projectTasks: [{ ...existing, isDisabled: true }],
-    });
     renderUserManagement({
-      clients,
-      projects,
-      tasks: [{ ...existing, isDisabled: false }, added],
       permissions: [
         updatePermission,
         'hr.employee_assignments.update',
-        'projects.assignments.projects',
         'projects.assignments.tasks',
+        'projects.assignments.projects',
       ],
     });
-
-    const userRow = getRowFor('Bob Brown');
-    const rowActions = within(userRow).getByRole('button', { name: 'table.rowActions' });
-    await user.click(rowActions);
-    await user.click(
-      await screen.findByRole('menuitem', { name: 'hr:workforce.manageAssignments' }),
-    );
-    const assignments = await screen.findByRole('dialog', { name: 'hr:workforce.assignedTasks' });
-    const taskDialog = within(assignments);
-    expect(userRow).toBeVisible();
-    expect(taskDialog.getByText('Bob Brown · bob.brown')).toBeVisible();
-    expect(taskDialog.queryByRole('checkbox')).not.toBeInTheDocument();
-    const existingRow = await taskDialog.findByRole('row', { name: /Existing task/ });
-    expect(within(existingRow).getByRole('cell', { name: '0' })).toBeVisible();
-    expect(usersApiMock.getAssignments).toHaveBeenCalledWith('u2', true);
-    expect(taskDialog.queryByRole('columnheader', { name: /taskAssignmentSource/ })).toBeNull();
-    await user.click(taskDialog.getByRole('button', { name: 'table.columnSettings' }));
-    await user.click(
-      screen.getByRole('menuitemcheckbox', { name: 'hr:workforce.taskAssignmentSource' }),
-    );
-    await user.keyboard('{Escape}');
-    expect(
-      within(existingRow).getByRole('cell', { name: 'hr:workforce.taskAssignmentManual' }),
-    ).toBeVisible();
-    await user.click(taskDialog.getByRole('button', { name: 'table.columnSettings' }));
-    await user.click(screen.getByRole('menuitemcheckbox', { name: 'hr:workforce.taskStatus' }));
-    await user.keyboard('{Escape}');
-    expect(
-      within(existingRow).getByRole('cell', { name: 'hr:workforce.taskDisabled' }),
-    ).toBeVisible();
-    expect(
-      taskDialog.queryByRole('columnheader', { name: 'hr:workforce.actions' }),
-    ).not.toBeInTheDocument();
-
-    await user.click(taskDialog.getByRole('button', { name: 'hr:workforce.addTaskAssociation' }));
-    const dialog = await screen.findByRole('dialog', { name: 'hr:workforce.addTaskAssociation' });
-    await user.click(within(dialog).getByRole('button', { name: 'common:labels.task' }));
-    expect(screen.queryByRole('option', { name: /Existing task/ })).not.toBeInTheDocument();
-    await user.click(await screen.findByRole('option', { name: /New task/ }));
-    await user.click(within(dialog).getByRole('button', { name: 'common:buttons.confirm' }));
-    const pendingRow = await taskDialog.findByRole('row', { name: /New task/ });
-    expect(within(pendingRow).getAllByRole('cell', { name: '—' })).toHaveLength(3);
-    expect(usersApiMock.updateAssignments).not.toHaveBeenCalled();
-
-    usersApiMock.getAssignments.mockResolvedValueOnce({
-      clientIds: ['c1'],
-      projectIds: ['p1', 'p2'],
-      taskIds: ['t1', 't2'],
-    });
-    await user.click(taskDialog.getByRole('button', { name: 'hr:workforce.saveAssignments' }));
-    expect(usersApiMock.updateAssignments).toHaveBeenCalledWith(
-      'u2',
-      undefined,
-      ['p1', 'p2'],
-      ['t1', 't2'],
-      { taskIds: ['t1'], projectIds: ['p1'] },
-    );
-
-    const newTaskRow = taskDialog.getByRole('row', { name: /New task/ });
-    expect(
-      screen.queryByRole('menuitem', { name: 'hr:workforce.removeTaskAssociation' }),
-    ).toBeNull();
-    await user.click(within(newTaskRow).getByRole('button', { name: 'table.rowActions' }));
-    const menu = screen.getByRole('menu', { name: 'table.rowActions' });
-    const remove = within(menu).getByRole('menuitem', {
-      name: 'hr:workforce.removeTaskAssociation',
-    });
-    expect(remove).toBeVisible();
-    await user.click(remove);
-    expect(newTaskRow).not.toBeInTheDocument();
-    expect(taskDialog.getByRole('row', { name: /Existing task/ })).toBeVisible();
-    await waitFor(() =>
-      expect(
-        taskDialog.getByRole('button', { name: 'hr:workforce.addTaskAssociation' }),
-      ).toHaveFocus(),
-    );
-    expect(usersApiMock.updateAssignments).toHaveBeenCalledTimes(1);
-    expect(
-      taskDialog.queryByRole('columnheader', { name: 'hr:workforce.actions' }),
-    ).not.toBeInTheDocument();
-    await user.click(taskDialog.getByRole('button', { name: 'common:buttons.cancel' }));
-    expect(taskDialog.getByRole('row', { name: /New task/ })).toBeVisible();
-    await user.click(taskDialog.getByRole('button', { name: 'common:buttons.close' }));
-    await waitFor(() => expect(assignments).not.toBeInTheDocument());
-    await waitFor(() => expect(rowActions).toHaveFocus());
-  });
-
-  test('changing a project leaves the separate client and task grants intact', async () => {
-    const user = userEvent.setup();
-    usersApiMock.getAssignments.mockResolvedValueOnce({
-      clientIds: ['c1'],
-      projectIds: ['p1'],
-      taskIds: ['task-outside-catalog'],
-    });
-    renderUserManagement({
-      clients: [{ id: 'c1', name: 'Customer' }],
-      projects: [{ id: 'p1', name: 'Portal', clientId: 'c1' }],
-      permissions: [
-        updatePermission,
-        'hr.employee_assignments.update',
-        'projects.assignments.projects',
-        'projects.assignments.tasks',
-        'administration.user_management_all.view',
-      ],
-    });
-
     await user.click(
       within(getRowFor('Bob Brown')).getByRole('button', { name: 'table.rowActions' }),
     );
-    await user.click(
-      screen.getByRole('menuitem', { name: 'hr:workforce.manageClientProjectAccess' }),
-    );
-    const dialog = within(await screen.findByRole('dialog'));
-    await user.click(await dialog.findByRole('checkbox', { name: 'Portal' }));
-    expect(dialog.getByRole('checkbox', { name: 'Customer' })).toBeChecked();
-    await user.click(dialog.getByRole('button', { name: 'hr:workforce.saveAssignments' }));
-    expect(usersApiMock.updateAssignments).toHaveBeenCalledWith('u2', undefined, [], undefined, {
-      clientIds: undefined,
-      projectIds: ['p1'],
-    });
+    await screen.findByRole('menuitem', { name: 'hr:workforce.editUser' });
+    expect(
+      screen.queryByRole('menuitem', { name: /manageAssignments|manageClientProjectAccess/ }),
+    ).toBeNull();
   });
 
   test('renders a distinct auth-method badge per protocol', () => {
@@ -802,9 +644,6 @@ describe('<UserManagement />', () => {
       const props: ComponentProps<typeof UserManagement> = {
         users: usersForCostTests,
         currentUserId: 'u-self',
-        clients: [],
-        projects: [],
-        tasks: [],
         onAddUser: mock(async () => ({ success: true })),
         onDeleteUser: mock(() => {}),
         onUpdateUser,

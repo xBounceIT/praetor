@@ -378,6 +378,18 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
     });
 
+    test('a full MCP token with user administration cannot read or replace another user’s assignments', async () => {
+      const path = `/api/users/${ownerId}/assignments`;
+      const read = await callTool(denied, 'praetor_retrieve', { path });
+      expect(read.body.result.structuredContent.status).toBe(403);
+      const write = await callTool(denied, 'praetor_mutate', {
+        method: 'POST',
+        path,
+        body: { taskIds: [] },
+      });
+      expect(write.body.result.structuredContent.status).toBe(403);
+    });
+
     test('daily product types use the existing HTTP and MCP catalog permissions', async () => {
       const path = '/api/products/internal-types';
       const body = { name: prefix + ' Daily', costUnit: 'days' };
@@ -3416,9 +3428,10 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       `/api/users/${userId}/assignments?includeTaskDetails=true`;
     const directoryPermission = 'administration.user_management_all.view';
     await db.transaction(async (tx) => {
-      await tx
-        .insert(rolePermissions)
-        .values({ roleId: memberRole, permission: directoryPermission });
+      await tx.insert(rolePermissions).values([
+        { roleId: memberRole, permission: directoryPermission },
+        { roleId: reviewerRole, permission: 'timesheets.tracker.view' },
+      ]);
       await tx.insert(tasks).values([
         { id: sharedTaskId, projectId, name: 'Shared task' },
         { id: emptyTaskId, projectId, name: 'No entries' },
@@ -3502,6 +3515,14 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       });
     } finally {
       await db.transaction(async (tx) => {
+        await tx
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, reviewerRole),
+              eq(rolePermissions.permission, 'timesheets.tracker.view'),
+            ),
+          );
         await tx
           .delete(rolePermissions)
           .where(
@@ -3647,10 +3668,12 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
   test('serializes competing assignment edits and retains the original association source', async () => {
     const first = `${prefix}-first-edit`;
     const second = `${prefix}-second-edit`;
-    const editPermission = 'hr.employee_assignments.update';
+    const editPermissions = ['hr.employee_assignments.update', 'projects.tasks_all.view'];
     const url = `/api/users/${ownerId}/assignments`;
     await db.transaction(async (tx) => {
-      await tx.insert(rolePermissions).values({ roleId: reviewerRole, permission: editPermission });
+      await tx
+        .insert(rolePermissions)
+        .values(editPermissions.map((permission) => ({ roleId: reviewerRole, permission })));
       await tx.insert(tasks).values([
         { id: first, projectId, name: 'First task edit' },
         { id: second, projectId, name: 'Second task edit' },
@@ -3696,7 +3719,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           .where(
             and(
               eq(rolePermissions.roleId, reviewerRole),
-              eq(rolePermissions.permission, editPermission),
+              inArray(rolePermissions.permission, editPermissions),
             ),
           );
         await tx.delete(tasks).where(inArray(tasks.id, [first, second]));

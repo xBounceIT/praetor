@@ -249,6 +249,17 @@ afterEach(async () => {
 const authHeader = () => ({ authorization: `Bearer ${sessionFixture({ userId: 'u1' })}` });
 
 describe('GET /api/clients', () => {
+  test('user management alone cannot list clients', async () => {
+    getRolePermissionsMock.mockResolvedValue([
+      'administration.user_management.view',
+      'administration.user_management.update',
+      'administration.user_management_all.view',
+    ]);
+    const res = await testApp.inject({ method: 'GET', url: '/api/clients', headers: authHeader() });
+    expect(res.statusCode).toBe(403);
+    expect(listClientsMock).not.toHaveBeenCalled();
+  });
+
   test('200 with clients_all.view → calls list({canViewAllClients: true})', async () => {
     listClientsMock.mockResolvedValue([SAMPLE_CLIENT]);
 
