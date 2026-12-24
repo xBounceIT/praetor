@@ -82,6 +82,11 @@ const contactAliasColumns = [
   },
 ];
 
+const switchToManualWidths = () => {
+  const toggle = screen.getByRole('button', { name: 'table.autoFitColumns', pressed: true });
+  act(() => fireEvent.click(toggle));
+};
+
 const clickSortHeader = (headerText: string) => {
   const headerCell = screen.getByText(headerText).closest('th') as HTMLTableCellElement;
   const btn = within(headerCell)
@@ -422,6 +427,7 @@ describe('<StandardTable />', () => {
         columns={sampleColumns}
       />,
     );
+    switchToManualWidths();
 
     const trigger = screen.getByRole('combobox');
     expect(trigger.textContent).toContain('5');
@@ -687,6 +693,7 @@ describe('<StandardTable />', () => {
       },
     ];
     render(<StandardTable<Row> title="People" data={sampleRows} columns={columns} />);
+    switchToManualWidths();
 
     // rows[0] is the header; rows[1] is Alice's data row.
     const aliceRow = screen.getAllByRole('row')[1];
@@ -729,6 +736,7 @@ describe('<StandardTable />', () => {
       },
     ];
     render(<StandardTable<Row> title="People" data={sampleRows} columns={columns} />);
+    switchToManualWidths();
 
     const headerRow = screen.getAllByRole('row')[0];
     const headerCells = headerRow.querySelectorAll('th');
@@ -960,6 +968,7 @@ describe('<StandardTable />', () => {
 
   test('simple resize handle click does not change or persist the column width', async () => {
     render(<StandardTable<Row> title="People" data={sampleRows} columns={sampleColumns} />);
+    switchToManualWidths();
 
     const headerCell = screen.getByText('Name').closest('th') as HTMLTableCellElement;
     const resizeHandle = headerCell.querySelector(
@@ -986,6 +995,7 @@ describe('<StandardTable />', () => {
 
   test('dragging a resize handle increases only the target column', async () => {
     render(<StandardTable<Row> title="Drag Widths" data={sampleRows} columns={sampleColumns} />);
+    switchToManualWidths();
 
     const nameHeader = screen.getByText('Name').closest('th') as HTMLTableCellElement;
     const ageHeader = screen.getByText('Age').closest('th') as HTMLTableCellElement;
@@ -1024,6 +1034,7 @@ describe('<StandardTable />', () => {
   test('dragging far left clamps to the deterministic header-control minimum', async () => {
     localStorage.setItem('praetor_table_colwidths_clamped_drag', JSON.stringify({ name: 220 }));
     render(<StandardTable<Row> title="Clamped Drag" data={sampleRows} columns={sampleColumns} />);
+    switchToManualWidths();
 
     const nameHeader = screen.getByText('Name').closest('th') as HTMLTableCellElement;
     const resizeHandle = nameHeader.querySelector(
@@ -1069,6 +1080,7 @@ describe('<StandardTable />', () => {
     render(
       <StandardTable<Row> title="Deterministic Headers" data={sampleRows} columns={columns} />,
     );
+    switchToManualWidths();
 
     const longHeaderCell = screen.getByText('Very Long Header').closest('th') as HTMLElement;
     expect(Number.parseInt(longHeaderCell.style.minWidth, 10)).toBe(196);
@@ -1079,6 +1091,7 @@ describe('<StandardTable />', () => {
     const columns = [{ header: 'Ruolo', accessorKey: 'name' as const, id: 'role' }];
 
     render(<StandardTable<Row> title="Role Width" data={sampleRows} columns={columns} />);
+    switchToManualWidths();
 
     const headerCell = screen.getByText('Ruolo').closest('th') as HTMLElement;
     await waitFor(() =>
@@ -1102,6 +1115,7 @@ describe('<StandardTable />', () => {
     ];
 
     render(<StandardTable<Row> title="Control Minimum" data={sampleRows} columns={columns} />);
+    switchToManualWidths();
 
     const headerCell = screen.getByText('Duration').closest('th') as HTMLElement;
     const bodyCell = screen.getByText('30').closest('td') as HTMLElement;
@@ -1116,6 +1130,7 @@ describe('<StandardTable />', () => {
     const { unmount } = render(
       <StandardTable<Row> title="Remount Width" data={sampleRows} columns={columns} />,
     );
+    switchToManualWidths();
 
     const firstHeader = screen.getByText('Ruolo').closest('th') as HTMLElement;
     await waitFor(() => expect(Number.parseInt(firstHeader.style.width, 10)).toBe(119));
@@ -1123,6 +1138,7 @@ describe('<StandardTable />', () => {
 
     unmount();
     render(<StandardTable<Row> title="Remount Width" data={sampleRows} columns={columns} />);
+    switchToManualWidths();
 
     const secondHeader = screen.getByText('Ruolo').closest('th') as HTMLElement;
     await waitFor(() => expect(Number.parseInt(secondHeader.style.width, 10)).toBe(119));
@@ -1135,6 +1151,7 @@ describe('<StandardTable />', () => {
     localStorage.setItem('praetor_table_colwidths_stale_widths', JSON.stringify({ missing: 160 }));
 
     render(<StandardTable<Row> title="Stale Widths" data={sampleRows} columns={sampleColumns} />);
+    switchToManualWidths();
 
     expect(screen.getByRole('table').className).toContain('table-fixed');
     expect(screen.getByText('Alice').closest('td')?.className).toContain('overflow-hidden');
@@ -2820,6 +2837,7 @@ describe('<StandardTable />', () => {
     const { container } = render(
       <StandardTable<Row> title="People" data={sampleRows} columns={sampleColumns} />,
     );
+    switchToManualWidths();
     const toggle = screen.getByRole('button', { name: 'table.autoFitColumns', pressed: false });
     expect(toggle.textContent).toBe('');
     expect(toggle.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
@@ -2893,7 +2911,7 @@ describe('<StandardTable />', () => {
       },
     );
     try {
-      act(() => fireEvent.click(toggle));
+      expect(toggle).toHaveAttribute('aria-pressed', 'true');
       expect(container.querySelector('[inert]')).toHaveAttribute('aria-hidden', 'true');
       await waitFor(() => expect(col?.style.width).toBe('511px'));
       expect(container.querySelector('[inert]')).toBeNull();
@@ -2928,7 +2946,7 @@ describe('<StandardTable />', () => {
       <StandardTable title="Limited" data={rows} columns={sampleColumns} />,
     );
     const toggle = screen.getByLabelText('table.autoFitColumns');
-    act(() => fireEvent.click(toggle));
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
     expect(container.querySelector('fieldset[inert]')).toBeDisabled();
     rerender(
       <StandardTable title="Limited" data={sampleRows} columns={sampleColumns} totalCount={2000} />,
@@ -2962,7 +2980,7 @@ describe('<StandardTable />', () => {
     localStorage.setItem('praetor_table_activeview_people', 'v');
     render(<StandardTable<Row> title="People" data={sampleRows} columns={sampleColumns} />);
     const toggle = screen.getByLabelText('table.autoFitColumns');
-    act(() => fireEvent.click(toggle));
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
     expect(getRenderedColumnIds()).toEqual(['age']);
     const user = await openColumnSettings();
     await user.click(screen.getByRole('menuitemcheckbox', { name: 'Name' }));

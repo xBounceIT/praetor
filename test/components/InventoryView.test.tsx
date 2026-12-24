@@ -85,10 +85,10 @@ test('the default subscription filter can be cleared without changing active cos
     expect(within(row).getByText('Studio').closest('td')).not.toBe(
       within(row).getByText('Cloud').closest('td'),
     );
-    expect(screen.queryByText('Old')).toBeNull();
+    expect(screen.queryByRole('row', { name: /Old/ })).toBeNull();
     expect(screen.queryByText('flagColumn')).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: 'table.clearFilters' }));
-    await screen.findByText('Old');
+    await screen.findByRole('row', { name: /Old/ });
     expect(screen.queryByText(/67[.,]00/)).toBeNull();
   } finally {
     request.mockRestore();
