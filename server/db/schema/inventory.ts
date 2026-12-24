@@ -152,3 +152,28 @@ export const internalSubscriptions = pgTable(
     ),
   ],
 );
+
+// Documentary snapshots, deliberately independent of current assets and login accounts.
+export const assetArchive = pgTable(
+  'asset_archive',
+  {
+    id: varchar('id', { length: 50 }).primaryKey(),
+    batchId: varchar('batch_id', { length: 50 }).notNull(),
+    actorId: varchar('actor_id', { length: 50 }).notNull(),
+    recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
+    code: varchar('code', { length: 100 }).notNull(),
+    employee: varchar('employee', { length: 255 }),
+    effectiveOn: date('effective_on', { mode: 'string' }),
+    returnedOn: date('returned_on', { mode: 'string' }),
+  },
+  (t) => [
+    check('archive_period', sql`${t.returnedOn} >= ${t.effectiveOn}`),
+    uniqueIndex('idx_asset_archive_event').on(
+      sql`lower(trim(${t.code}))`,
+      sql`lower(trim(coalesce(${t.employee}, '')))`,
+      sql`(coalesce(${t.effectiveOn}, '-infinity'::date))`,
+      sql`(coalesce(${t.returnedOn}, '-infinity'::date))`,
+    ),
+    index('idx_asset_archive_recorded').on(t.recordedAt, t.id),
+  ],
+);

@@ -19,6 +19,7 @@ import {
   quotes,
   customerOffers,
   internalAssets,
+  assetArchive,
   internalSubscriptions,
   inventoryOptions,
   inventoryUserFlags,
@@ -997,6 +998,86 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       }
     }, 30000);
 
+    test('inventory archive imports unknown dates without changing stock or accounts', async () => {
+      const path = '/api/inventory/archive';
+      const code = prefix + '-legacy';
+      const row = { code, employee: 'Ada Example' };
+      const post = (rows: object[]) =>
+        request(path, { method: 'POST', headers: member, payload: { rows } });
+      const grants = ['inventory.assets.view', 'inventory.assets.create', 'hr.work_units_all.view'];
+      const grant = async (permissions: string[]) =>
+        db
+          .insert(rolePermissions)
+          .values(permissions.map((permission) => ({ roleId: memberRole, permission })));
+      try {
+        await grant(grants.slice(0, 2));
+        expect((await post([row])).status).toBe(403);
+        expect((await request(path, { headers: member })).status).toBe(403);
+        await grant(grants.slice(2));
+        const count = await db.$count(users);
+        for (const invalid of [
+          { code: ' ' },
+          { code: 123 },
+          { code, placement: 'personal' },
+          { code, userId: reviewerId },
+          { code, effectiveOn: '0000-01-01' },
+          { code, effectiveOn: '2025-02-29' },
+          { code, effectiveOn: '2024-01-02', returnedOn: '2024-01-01' },
+        ]) {
+          expect((await post([row, invalid])).status).toBe(400);
+        }
+        const rows = [
+          row,
+          { code, returnedOn: '2020-02-29' },
+          { code: code.toUpperCase(), employee: ' ada example ', effectiveOn: null },
+        ];
+        expect(
+          (await callTool(reader, 'praetor_import_asset_archive', { rows })).body.result.isError,
+        ).toBe(true);
+        const result = await callTool<{
+          status: number;
+          body: { id: string; inserted: number; duplicates: number };
+        }>(writer, 'praetor_import_asset_archive', { rows });
+        expect(result.body.result.structuredContent).toMatchObject({
+          status: 201,
+          body: { inserted: 2, duplicates: 1 },
+        });
+        const batch = result.body.result.structuredContent.body.id;
+        const persisted = await db
+          .select()
+          .from(assetArchive)
+          .where(eq(assetArchive.batchId, batch));
+        expect(persisted).toHaveLength(2);
+        expect(persisted.every((item) => item.actorId === ownerId)).toBe(true);
+        expect((await post(rows)).body).toMatchObject({ inserted: 0, duplicates: 3 });
+        const list = await callTool<{ items: unknown[] }>(reader, 'praetor_list_asset_archive', {
+          search: code,
+        });
+        expect(list.body.result.structuredContent.items).toHaveLength(2);
+        expect(list.body.result.structuredContent.items).toContainEqual(
+          expect.objectContaining({ ...row, effectiveOn: null, returnedOn: null }),
+        );
+        expect(await db.$count(users)).toBe(count);
+        expect(await db.$count(internalAssets, eq(internalAssets.code, code))).toBe(0);
+        expect(
+          await db.$count(
+            auditLogs,
+            and(eq(auditLogs.entityId, batch), eq(auditLogs.action, 'asset_archive.imported')),
+          ),
+        ).toBe(1);
+      } finally {
+        await db.delete(assetArchive).where(inArray(assetArchive.code, [code, code.toUpperCase()]));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    }, 15000);
+
     test('advertises the domain tools through MCP discovery', async () => {
       const discovery = await request<{ result: { tools: Array<{ name: string }> } }>('/api/mcp', {
         method: 'POST',
@@ -1013,6 +1094,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           'praetor_list_assets',
           'praetor_get_asset',
           'praetor_asset_history',
+          'praetor_list_asset_archive',
+          'praetor_import_asset_archive',
           'praetor_save_asset',
           'praetor_move_asset',
           'praetor_list_subscriptions',

@@ -3,6 +3,7 @@ import { db, type DbExecutor, executeRows, runAtomically } from '../db/drizzle.t
 import {
   type AssetScope,
   assetHistory,
+  assetArchive,
   internalAssets as assets,
   internalSubscriptions as subscriptions,
   inventoryOptions as options,
@@ -221,7 +222,7 @@ export async function listAssets(scope: Scope, register?: AssetScope, exec: DbEx
       .orderBy(options.name, options.id),
     listPeople(scope, undefined, exec),
   ]);
-  return { assets: rows, catalog, people };
+  return { assets: rows, catalog, people, fullVisibility: scope.canViewAllUsers };
 }
 
 export async function history(scope: Scope, assetId: string, page?: Page, exec: DbExecutor = db) {
@@ -436,4 +437,30 @@ export async function saveSubscription(
     .where(and(eq(subscriptions.id, id), eq(subscriptions.version, version)))
     .returning({ id: subscriptions.id });
   return rows.length ? 'saved' : 'stale';
+}
+
+export async function importArchive(
+  rows: (typeof assetArchive.$inferInsert)[],
+  exec: DbExecutor = db,
+) {
+  const inserted = await exec
+    .insert(assetArchive)
+    .values(rows)
+    .onConflictDoNothing()
+    .returning({ id: assetArchive.id });
+  return { inserted: inserted.length, duplicates: rows.length - inserted.length };
+}
+
+export function listArchive(
+  { limit, offset, search }: Page & { search?: string },
+  exec: DbExecutor = db,
+) {
+  const { id, code, employee, effectiveOn, returnedOn, recordedAt } = assetArchive;
+  return exec
+    .select({ id, code, employee, effectiveOn, returnedOn, recordedAt })
+    .from(assetArchive)
+    .where(matches(search, code, employee))
+    .orderBy(desc(recordedAt), desc(id))
+    .limit(limit)
+    .offset(offset);
 }

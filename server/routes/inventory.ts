@@ -10,13 +10,14 @@ import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as inventoryRepo from '../repositories/inventoryRepo.ts';
 import { standardRateLimitedErrorResponses } from '../schemas/common.ts';
+import { archiveImport, type ArchiveImport } from '../schemas/inventoryArchive.ts';
 import { getUserVisibilityScope } from '../services/userVisibility.ts';
 import { logAudit } from '../utils/audit.ts';
 import { getForeignKeyViolation, getUniqueViolation } from '../utils/db-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import { numericForDb } from '../utils/parse.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
-import { badRequest } from '../utils/validation.ts';
+import { badRequest, forbidden } from '../utils/validation.ts';
 
 const text = (maxLength = 255) => ({ type: 'string', maxLength, pattern: '\\S' });
 const optional = (maxLength = 255) => ({ type: ['string', 'null'], maxLength });
@@ -155,6 +156,110 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
   fastify.addHook('onRequest', authenticateToken);
   fastify.addHook('onRequest', fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT));
   const viewAssets = 'inventory.assets.view';
+  // Free-text former employees have no account against which to check team visibility.
+  const archiveAccess = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!scope(request).canViewAllUsers) return forbidden(reply, 'Full people visibility required');
+  };
+  const archiveFields = {
+    code: asset.code,
+    employee: optional(),
+    effectiveOn: date,
+    returnedOn: date,
+  };
+  fastify.post<{ Body: ArchiveImport }>(
+    '/archive',
+    {
+      onRequest: [
+        requirePermission(viewAssets, 'inventory.assets.history', 'inventory.assets.create'),
+        archiveAccess,
+      ],
+      preValidation: async (request, reply) => {
+        // Reject extra live-placement fields and invalid types before Fastify coerces them.
+        const result = archiveImport.safeParse(request.body);
+        if (!result.success) return badRequest(reply, 'Invalid archive rows');
+        request.body = result.data;
+      },
+      schema: {
+        tags,
+        summary:
+          'Import historical records only. Omitted or null dates are unknown. Requires full people visibility.',
+        body: object({
+          rows: { ...array(object(archiveFields, ['code'])), minItems: 1, maxItems: 200 },
+        }),
+        response: response(
+          object({
+            id: identity.id,
+            inserted: { type: 'integer' },
+            duplicates: { type: 'integer' },
+          }),
+          201,
+        ),
+      },
+    },
+    async (request, reply) => {
+      const { rows } = request.body;
+      if (rows.some((r) => r.effectiveOn && r.returnedOn && r.returnedOn < r.effectiveOn))
+        return badRequest(reply, 'Return precedes assignment');
+      const id = generatePrefixedId('batch');
+      const { viewerId } = scope(request);
+      const counts = await inventoryRepo.importArchive(
+        rows.map((row) => ({
+          ...row,
+          employee: optionalText(row.employee),
+          id: generatePrefixedId('arch'),
+          batchId: id,
+          actorId: viewerId,
+        })),
+      );
+      await logAudit({
+        request,
+        action: 'asset_archive.imported',
+        entityType: 'internal_asset',
+        entityId: id,
+        details: { counts },
+      });
+      return reply.code(201).send({ id, ...counts });
+    },
+  );
+  fastify.get<{ Querystring: Parameters<typeof inventoryRepo.listArchive>[0] }>(
+    '/archive',
+    {
+      onRequest: [requirePermission(viewAssets, 'inventory.assets.history'), archiveAccess],
+      schema: {
+        tags,
+        summary:
+          'Read imported history by code or employee, latest imports first. Requires full people visibility.',
+        querystring: object(
+          {
+            search: text(),
+            limit: { type: 'integer', minimum: 1, maximum: 50, default: 25 },
+            offset: { type: 'integer', minimum: 0, maximum: 2147483647, default: 0 },
+          },
+          [],
+        ),
+        response: response(
+          object({
+            items: array(
+              object({
+                ...archiveFields,
+                id: identity.id,
+                recordedAt: { type: 'string', format: 'date-time' },
+              }),
+            ),
+            nextOffset: { type: ['integer', 'null'] },
+          }),
+        ),
+      },
+    },
+    async (request, reply) => {
+      const { limit, offset } = request.query;
+      const items = await inventoryRepo.listArchive({ ...request.query, limit: limit + 1 });
+      return reply.header('Cache-Control', 'private, no-store').send({
+        items: items.slice(0, limit),
+        nextOffset: items.length > limit ? offset + limit : null,
+      });
+    },
+  );
   const viewSubscriptions = 'inventory.subscriptions.view';
   const viewOwn = requirePermission('inventory.own_assets.view');
   fastify.get<{ Querystring: Parameters<typeof inventoryRepo.ownAssets>[1] }>(
@@ -235,6 +340,7 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
         response: response(
           object({
             assets: array(object({ ...identity, ...asset })),
+            fullVisibility: bool,
             catalog: array(catalogItem),
             people: array(
               object({ id: identity.id, name: text(), enabled: bool, flagIds: array(identity.id) }),

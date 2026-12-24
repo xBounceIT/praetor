@@ -110,5 +110,17 @@
   "ownAssets": "I miei asset",
   "myFlags": "I miei flag",
   "noAssignedFlags": "Nessun flag assegnato",
-  "assignedOn": "Data di assegnazione"
+  "assignedOn": "Data di assegnazione",
+  "archive": "Storico importato",
+  "archiveImport": "Importa storico",
+  "archiveSave": "Importa righe",
+  "archiveHelp": "I dati storici non modificano le disponibilità né le assegnazioni attuali. I nomi restano nello storico senza creare account.",
+  "archiveFormat": "Incolla fino a 200 righe da un foglio di calcolo, senza intestazioni. Colonne separate da tabulazioni in ordine di codice bene, persona, data di assegnazione e data di restituzione. Solo il codice è obbligatorio. Usa AAAA-MM-GG o lascia vuote le date ignote.",
+  "archiveSearch": "Cerca codice o persona",
+  "archiveResult": "Righe importate {{inserted}} · Duplicati ignorati {{duplicates}}",
+  "archiveInvalid": "Importazione non riuscita. Verifica le colonne, il codice e le date.",
+  "archiveEmployee": "Persona",
+  "archiveReturn": "Restituzione",
+  "archivePrev": "Precedente",
+  "archiveNext": "Successiva"
 }

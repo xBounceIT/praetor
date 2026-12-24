@@ -98,11 +98,14 @@ for (const [version, previous, encoding] of releaseServers) {
           const upgradedSupplier = { ...original, pec: null, iban: null, website: null };
           if (version !== 'v0.14.0') {
             await client.query(
-              "INSERT INTO roles(id,name) VALUES ('custom','Custom'); INSERT INTO role_permissions(role_id,permission) VALUES ('custom','crm.suppliers_all.view')",
+              "INSERT INTO roles(id,name) VALUES ('custom','Custom'); INSERT INTO role_permissions(role_id,permission) VALUES ('custom','crm.suppliers_all.view'),('custom','inventory.assets.view'),('custom','inventory.assets.history')",
             );
-            const permissions = () => rows("SELECT * FROM role_permissions WHERE role_id='custom'");
+            const permissions = () =>
+              rows("SELECT * FROM role_permissions WHERE role_id='custom' ORDER BY permission");
             const before = await permissions();
             await client.query(`
+              INSERT INTO internal_assets(id,code,type,placement,effective_on)
+                VALUES ('live','PC-42','pc','personal','2021-01-01');
               INSERT INTO clients(id,name) VALUES ('c','Client');
               INSERT INTO quotes(id,client_id,client_name,expiration_date,communication_channel_id)
                 VALUES ('q','c','Client',CURRENT_DATE,'qcc_email');
@@ -119,32 +122,83 @@ for (const [version, previous, encoding] of releaseServers) {
               rows(
                 `SELECT id, unit_price::float AS price, position FROM ${table} ORDER BY position,created_at,id`,
               );
-            await client.query('BEGIN; LOCK TABLE suppliers, sale_items IN ACCESS SHARE MODE');
-            try {
-              start(candidate, true);
-            } finally {
-              await client.query('ROLLBACK');
+            const inventory = () =>
+              rows(`SELECT to_jsonb(a) AS asset, to_jsonb(h) AS movement
+              FROM internal_assets a JOIN asset_history h ON h.asset_id=a.id WHERE a.id='live'`);
+            const existing = await inventory();
+            expect(existing).toHaveLength(1);
+            const details = {
+              pec: 'legal@example.test',
+              iban: 'IT60X0542811101000000123456',
+              website: 'https://supplier.example.test',
+            };
+            const tables = ['customer_offer_items', 'sale_items'];
+            const writeDetails = async () => {
+              await client.query(
+                "UPDATE suppliers SET pec=$1,iban=$2,website=$3 WHERE id='legacy-s'",
+                [details.pec, details.iban, details.website],
+              );
+              for (const table of tables)
+                await client.query(`UPDATE ${table} SET position=1 WHERE id='a'`);
+            };
+            const verifyDetails = async () => {
+              expect(await supplier()).toEqual([{ ...original, ...details }]);
+              for (const table of tables)
+                expect(await lines(table)).toEqual([
+                  { id: 'b', price: 125, position: 0 },
+                  { id: 'a', price: 100, position: 1 },
+                ]);
+            };
+            // The last pre-archive main already has supplier fields and ordered lines.
+            const ordered = baseline.length === 16;
+            if (ordered) {
+              await writeDetails();
+              await client.query('CREATE INDEX idx_asset_archive_event ON internal_assets(code)');
+              try {
+                start(candidate, true);
+              } finally {
+                await client.query('DROP INDEX idx_asset_archive_event');
+              }
+              expect(await ledger()).toEqual(baseline);
+              await verifyDetails();
+            } else {
+              await client.query('BEGIN; LOCK TABLE suppliers, sale_items IN ACCESS SHARE MODE');
+              try {
+                start(candidate, true);
+              } finally {
+                await client.query('ROLLBACK');
+              }
+              expect(await supplier()).toEqual([original]);
             }
-            expect(await supplier()).toEqual([original]);
+            expect(await rows("SELECT to_regclass('asset_archive') AS name")).toEqual([
+              { name: null },
+            ]);
+            expect(await inventory()).toEqual(existing);
             start(candidate);
-            expect(await supplier()).toEqual([upgradedSupplier]);
-            for (const table of ['customer_offer_items', 'sale_items']) {
-              expect(await lines(table)).toEqual([
-                { id: 'a', price: 100, position: 0 },
-                { id: 'b', price: 125, position: 0 },
-              ]);
-              await client.query(`UPDATE ${table} SET position=1 WHERE id='a'`);
+            if (!ordered) {
+              expect(await supplier()).toEqual([upgradedSupplier]);
+              for (const table of tables)
+                expect(await lines(table)).toEqual([
+                  { id: 'a', price: 100, position: 0 },
+                  { id: 'b', price: 125, position: 0 },
+                ]);
+              await writeDetails();
             }
+            await verifyDetails();
+            expect(await inventory()).toEqual(existing);
             const migrated = await ledger();
-            await client.query("UPDATE suppliers SET pec='legal@example.test' WHERE id='legacy-s'");
+            expect(migrated.map((r) => r.hash)).toEqual(readMigrations().map((m) => m.hash));
+            await client.query(
+              "INSERT INTO asset_archive(id,batch_id,actor_id,code,employee) VALUES ('event','import','u1','PC-42','Former Employee')",
+            );
             start(candidate);
-            expect(await supplier()).toEqual([{ ...upgradedSupplier, pec: 'legal@example.test' }]);
-            for (const table of ['customer_offer_items', 'sale_items']) {
-              expect(await lines(table)).toEqual([
-                { id: 'b', price: 125, position: 0 },
-                { id: 'a', price: 100, position: 1 },
-              ]);
-            }
+            await verifyDetails();
+            expect(await inventory()).toEqual(existing);
+            expect(
+              await rows('SELECT code,employee,effective_on,returned_on FROM asset_archive'),
+            ).toEqual([
+              { code: 'PC-42', employee: 'Former Employee', effective_on: null, returned_on: null },
+            ]);
             expect(await rows("SELECT position FROM quote_items WHERE id='qi'")).toEqual([
               { position: 7 },
             ]);

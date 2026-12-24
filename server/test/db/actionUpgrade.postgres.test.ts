@@ -103,6 +103,56 @@ async function inDisposableDatabase(run: (db: pg.PoolClient, database: string) =
 }
 
 describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upgrade', () => {
+  for (const [release, count] of [
+    ['v0.14.0', 1],
+    ['v0.15.0', 13],
+    ['sale basis', 14],
+  ] as const) {
+    test(
+      'preserves inventory and custom grants through archive upgrade from ' + release,
+      async () => {
+        await inDisposableDatabase(async (db, database) => {
+          await installPrevious(db, count);
+          await db.query(`
+          INSERT INTO roles(id,name) VALUES ('archivist','Archivist');
+          INSERT INTO role_permissions(role_id,permission) VALUES ('archivist','inventory.assets.history');
+          INSERT INTO internal_assets(id,code,type,placement,effective_on) VALUES ('existing','A','pc','personal','2020-03-01');
+        `);
+          const state = async () =>
+            (
+              await db.query(
+                `SELECT a.*,h.*,r.permission FROM internal_assets a JOIN asset_history h ON h.asset_id=a.id CROSS JOIN role_permissions r WHERE r.role_id='archivist' AND r.permission LIKE 'inventory.%'`,
+              )
+            ).rows;
+          const before = await state();
+          expect(before).toHaveLength(1);
+          if (count === 14) {
+            await db.query('CREATE INDEX idx_asset_archive_event ON internal_assets(code)');
+            start(database, 'already exists');
+            expect((await db.query("SELECT to_regclass('asset_archive') AS name")).rows).toEqual([
+              { name: null },
+            ]);
+            await db.query('DROP INDEX idx_asset_archive_event');
+          }
+          start(database);
+          expect(await state()).toEqual(before);
+          expect((await db.query('SELECT * FROM asset_archive')).rows).toEqual([]);
+          await db.query(
+            "INSERT INTO asset_archive(id,batch_id,actor_id,code) VALUES ('legacy','b','u1','A')",
+          );
+          start(database);
+          expect(await state()).toEqual(before);
+          expect(
+            (await db.query('SELECT code,effective_on,returned_on FROM asset_archive')).rows,
+          ).toEqual([{ code: 'A', effective_on: null, returned_on: null }]);
+          expect(
+            (await db.query('SELECT hash FROM drizzle.__drizzle_migrations ORDER BY id')).rows,
+          ).toEqual(readMigrations().map(({ hash }) => ({ hash })));
+        });
+      },
+      90000,
+    );
+  }
   test('boots a fresh installation and refuses traffic when a readiness probe fails', async () => {
     await inDisposableDatabase(async (db, database) => {
       start(database);
