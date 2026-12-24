@@ -8,6 +8,7 @@
 // underlying function reference (whose `.name` is `formatsPlugin`) - any wrapper would break
 // the dedupe and double-register the plugin.
 
+import AjvCompiler, { type ValidatorFactory } from '@fastify/ajv-compiler';
 import type { Plugin } from 'ajv';
 import addFormats, { type FormatsPluginOptions } from 'ajv-formats';
 
@@ -24,3 +25,18 @@ export const ajvFormatsPluginOptions: FormatsPluginOptions = {
   formats: ['date-time', 'date', 'time', 'email', 'uri', 'uuid'],
   keywords: true,
 };
+
+// JSON bodies already carry their types. Coercion can turn an explicit null
+// into a valid zero price or false flag. URLs and headers still arrive as text.
+export function requestSchemaController() {
+  const compile = AjvCompiler();
+  const buildValidator: ValidatorFactory = (schemas, options) => {
+    const standard = compile(schemas, options);
+    const body = compile(schemas, {
+      plugins: options?.plugins,
+      customOptions: { ...options?.customOptions, coerceTypes: false, useDefaults: false },
+    });
+    return (route) => (route.httpPart === 'body' ? body(route) : standard(route));
+  };
+  return { compilersFactory: { buildValidator } };
+}

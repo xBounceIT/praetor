@@ -116,14 +116,19 @@ const generalSettingsSchema = {
   ],
 } as const;
 
+// Keep the two legacy JSON strings previously accepted by Fastify for these settings.
+const settingsBoolean = {
+  anyOf: [{ type: 'boolean' }, { type: 'string', enum: ['true', 'false'] }],
+} as const;
+
 const generalSettingsUpdateBodySchema = {
   type: 'object',
   properties: {
     currency: { type: 'string' },
     dailyLimit: { type: 'number' },
     startOfWeek: { type: 'string' },
-    treatSaturdayAsHoliday: { type: 'boolean' },
-    enableAiReporting: { type: 'boolean' },
+    treatSaturdayAsHoliday: settingsBoolean,
+    enableAiReporting: settingsBoolean,
     geminiApiKey: { type: 'string' },
     aiProvider: { type: 'string' },
     openrouterApiKey: { type: 'string' },
@@ -136,7 +141,7 @@ const generalSettingsUpdateBodySchema = {
     anthropicModelId: { type: 'string' },
     openaiModelId: { type: 'string' },
     localModelId: { type: 'string' },
-    allowWeekendSelection: { type: 'boolean' },
+    allowWeekendSelection: settingsBoolean,
     defaultLocation: { type: 'string' },
     rilCompanyName: { type: 'string', maxLength: 255 },
     rilDefaultStartTime: { type: 'string' },

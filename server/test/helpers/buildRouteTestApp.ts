@@ -1,5 +1,9 @@
 import Fastify, { type FastifyInstance, type FastifyPluginAsync } from 'fastify';
-import { ajvFormatsPlugin, ajvFormatsPluginOptions } from '../../utils/ajv-formats.ts';
+import {
+  ajvFormatsPlugin,
+  ajvFormatsPluginOptions,
+  requestSchemaController,
+} from '../../utils/ajv-formats.ts';
 import { PATH_PARAMETER_MAX_LENGTH } from '../../utils/path-segments.ts';
 
 // Why no `@fastify/rate-limit`: the plugin's onResponse hook double-writes after
@@ -16,6 +20,7 @@ export const buildRouteTestApp = async (
   const app = Fastify({
     logger: false,
     routerOptions: { maxParamLength: PATH_PARAMETER_MAX_LENGTH },
+    schemaController: requestSchemaController(),
     ajv: {
       customOptions: {},
       plugins: [[ajvFormatsPlugin, ajvFormatsPluginOptions]],

@@ -21,6 +21,7 @@
     "@better-auth/drizzle-adapter": "1.7.29",
     "@better-auth/sso": "1.7.29",
     "@cfworker/json-schema": "^4.1.7",
+    "@fastify/ajv-compiler": "4.0.8",
     "@fastify/compress": "^9.3.1",
     "@fastify/cors": "^11.4.3",
     "@fastify/multipart": "^10.1.9",

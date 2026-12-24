@@ -156,7 +156,7 @@ const invoiceItemBodySchema = {
   type: 'object',
   properties: {
     id: { type: 'string' },
-    productId: { type: 'string' },
+    productId: { type: ['string', 'null'] },
     description: { type: 'string' },
     packageGroup: packageGroupSchema,
     unitOfMeasure: { type: 'string', enum: [...UNIT_OF_MEASURE_VALUES] },
@@ -197,7 +197,7 @@ const invoiceCreateBodySchema = {
     dueDate: { type: 'string', format: 'date' },
     status: { type: 'string' },
     amountPaid: { type: 'number' },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
     items: { type: 'array', items: invoiceItemBodySchema },
   },
   required: ['clientId', 'clientName', 'issueDate', 'dueDate', 'items'],

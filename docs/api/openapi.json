@@ -1080,7 +1080,17 @@
                         "format": "date"
                       },
                       {
-                        "type": "null"
+                        "type": "object",
+                        "nullable": true,
+                        "enum": [
+                          null
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          ""
+                        ]
                       }
                     ]
                   },
@@ -1091,7 +1101,17 @@
                         "format": "date"
                       },
                       {
-                        "type": "null"
+                        "type": "object",
+                        "nullable": true,
+                        "enum": [
+                          null
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          ""
+                        ]
                       }
                     ]
                   },
@@ -2258,7 +2278,17 @@
                         "format": "date"
                       },
                       {
-                        "type": "null"
+                        "type": "object",
+                        "nullable": true,
+                        "enum": [
+                          null
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          ""
+                        ]
                       }
                     ]
                   },
@@ -2269,7 +2299,17 @@
                         "format": "date"
                       },
                       {
-                        "type": "null"
+                        "type": "object",
+                        "nullable": true,
+                        "enum": [
+                          null
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          ""
+                        ]
                       }
                     ]
                   },
@@ -6605,7 +6645,8 @@
                   }
                 },
                 "required": [
-                  "name"
+                  "name",
+                  "clientCode"
                 ]
               }
             }
@@ -22179,10 +22220,32 @@
                     "type": "string"
                   },
                   "treatSaturdayAsHoliday": {
-                    "type": "boolean"
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "true",
+                          "false"
+                        ]
+                      }
+                    ]
                   },
                   "enableAiReporting": {
-                    "type": "boolean"
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "true",
+                          "false"
+                        ]
+                      }
+                    ]
                   },
                   "geminiApiKey": {
                     "type": "string"
@@ -22222,7 +22285,18 @@
                     "type": "string"
                   },
                   "allowWeekendSelection": {
-                    "type": "boolean"
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "true",
+                          "false"
+                        ]
+                      }
+                    ]
                   },
                   "defaultLocation": {
                     "type": "string"
@@ -29817,7 +29891,8 @@
                           "type": "string"
                         },
                         "supplierQuoteItemId": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "quantity": {
                           "type": "number"
@@ -29861,7 +29936,8 @@
                           "maximum": 100
                         },
                         "note": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "unitType": {
                           "type": "string",
@@ -29961,7 +30037,8 @@
                                 "type": "string"
                               },
                               "supplierQuoteItemId": {
-                                "type": "string"
+                                "type": "string",
+                                "nullable": true
                               },
                               "quantity": {
                                 "type": "number"
@@ -30005,7 +30082,8 @@
                                 "maximum": 100
                               },
                               "note": {
-                                "type": "string"
+                                "type": "string",
+                                "nullable": true
                               },
                               "unitType": {
                                 "type": "string",
@@ -30157,7 +30235,10 @@
                     "type": "string"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -30890,7 +30971,8 @@
                           "type": "string"
                         },
                         "supplierQuoteItemId": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "quantity": {
                           "type": "number"
@@ -30934,7 +31016,8 @@
                           "maximum": 100
                         },
                         "note": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "unitType": {
                           "type": "string",
@@ -31034,7 +31117,8 @@
                                 "type": "string"
                               },
                               "supplierQuoteItemId": {
-                                "type": "string"
+                                "type": "string",
+                                "nullable": true
                               },
                               "quantity": {
                                 "type": "number"
@@ -31078,7 +31162,8 @@
                                 "maximum": 100
                               },
                               "note": {
-                                "type": "string"
+                                "type": "string",
+                                "nullable": true
                               },
                               "unitType": {
                                 "type": "string",
@@ -31204,7 +31289,10 @@
                     "type": "string"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "removedPackageGroupIds": {
                     "type": "array",
@@ -36550,7 +36638,8 @@
                           "type": "string"
                         },
                         "productId": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "productName": {
                           "type": "string"
@@ -36623,7 +36712,8 @@
                           "maximum": 100
                         },
                         "note": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "durationMonths": {
                           "type": "number",
@@ -36708,7 +36798,10 @@
                     "format": "date"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -37211,7 +37304,8 @@
                           "type": "string"
                         },
                         "productId": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "productName": {
                           "type": "string"
@@ -37284,7 +37378,8 @@
                           "maximum": 100
                         },
                         "note": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "durationMonths": {
                           "type": "number",
@@ -37369,7 +37464,10 @@
                     "format": "date"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "removedPackageGroupIds": {
                     "type": "array",
@@ -41393,7 +41491,10 @@
                     "description": "Client orders are always created in draft status."
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -41865,7 +41966,10 @@
                     ]
                   },
                   "linkedOfferId": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "clientId": {
                     "type": "string"
@@ -43924,7 +44028,10 @@
                     "type": "number"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "items": {
                     "type": "array",
@@ -43935,7 +44042,8 @@
                           "type": "string"
                         },
                         "productId": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "description": {
                           "type": "string"
@@ -44380,7 +44488,8 @@
                           "type": "string"
                         },
                         "productId": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "description": {
                           "type": "string"
@@ -45224,7 +45333,8 @@
                     "type": "string"
                   },
                   "supplierCode": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "1–50 letters (A-Z, a-z), digits, underscores or hyphens after trimming. Omit on update to keep the stored code."
                   },
                   "contacts": {
                     "type": "array",
@@ -45285,6 +45395,7 @@
                 },
                 "required": [
                   "name",
+                  "supplierCode",
                   "vatNumber"
                 ]
               }
@@ -45555,7 +45666,8 @@
                       "type": "object",
                       "properties": {
                         "supplierCode": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "1–50 letters (A-Z, a-z), digits, underscores or hyphens after trimming. Omit on update to keep the stored code."
                         },
                         "name": {
                           "type": "string"
@@ -45975,7 +46087,8 @@
                     "type": "boolean"
                   },
                   "supplierCode": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "1–50 letters (A-Z, a-z), digits, underscores or hyphens after trimming. Omit on update to keep the stored code."
                   },
                   "contacts": {
                     "type": "array",
@@ -47835,7 +47948,8 @@
                           "type": "string"
                         },
                         "productId": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "productName": {
                           "type": "string"
@@ -47855,7 +47969,8 @@
                           "description": "On create, preserves an explicit authoritative cost when it differs from the list-price/discount formula; pricing edits derive it again."
                         },
                         "note": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "unitType": {
                           "type": "string",
@@ -47899,7 +48014,10 @@
                     "type": "string"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -48279,7 +48397,8 @@
                           "type": "string"
                         },
                         "productId": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "productName": {
                           "type": "string"
@@ -48299,7 +48418,8 @@
                           "description": "On create, preserves an explicit authoritative cost when it differs from the list-price/discount formula; pricing edits derive it again."
                         },
                         "note": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "unitType": {
                           "type": "string",
@@ -48343,7 +48463,10 @@
                     "type": "string"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 }
               }
@@ -50750,7 +50873,8 @@
                           "type": "string"
                         },
                         "productId": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "productName": {
                           "type": "string"
@@ -50778,7 +50902,8 @@
                           "type": "boolean"
                         },
                         "note": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "durationMonths": {
                           "type": "number",
@@ -50823,7 +50948,10 @@
                     ]
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -51157,7 +51285,8 @@
                           "type": "string"
                         },
                         "productId": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "productName": {
                           "type": "string"
@@ -51185,7 +51314,8 @@
                           "type": "boolean"
                         },
                         "note": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "durationMonths": {
                           "type": "number",
@@ -51230,7 +51360,10 @@
                     ]
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 }
               }
@@ -52781,7 +52914,10 @@
                     "type": "number"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "items": {
                     "type": "array",
@@ -52792,7 +52928,8 @@
                           "type": "string"
                         },
                         "productId": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "description": {
                           "type": "string"
@@ -53169,7 +53306,10 @@
                     "type": "number"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "items": {
                     "type": "array",
@@ -53180,7 +53320,8 @@
                           "type": "string"
                         },
                         "productId": {
-                          "type": "string"
+                          "type": "string",
+                          "nullable": true
                         },
                         "description": {
                           "type": "string"

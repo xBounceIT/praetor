@@ -311,7 +311,7 @@ const clientOrderCreateBodySchema = {
     discount: documentDiscountValueSchema,
     discountType: documentDiscountTypeSchema,
     status: draftClientOrderStatusSchema,
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
   },
   required: ['clientId', 'clientName', 'items'],
 } as const;
@@ -322,7 +322,7 @@ const clientOrderUpdateBodySchema = {
     removedPackageGroupIds: removedPackageGroupIdsSchema,
     id: manualOrderCodeUpdateSchema,
     description: { type: ['string', 'null'] },
-    linkedOfferId: { type: 'string' },
+    linkedOfferId: { type: ['string', 'null'] },
     clientId: { type: 'string' },
     clientName: { type: 'string' },
     items: { type: 'array', items: clientOrderItemBodySchema },

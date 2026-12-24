@@ -421,6 +421,21 @@ describe('PUT /api/clients-orders/:id document discount validation', () => {
     expect(coRenameMock).not.toHaveBeenCalled();
   });
 
+  test('200 edits an order whose editor returns a null source offer', async () => {
+    coFindExistingMock.mockResolvedValue(SAMPLE_ORDER);
+    coUpdateMock.mockResolvedValue({ ...SAMPLE_ORDER, notes: 'edited' });
+
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/clients-orders/o-1',
+      headers: authHeader(),
+      payload: { linkedOfferId: SAMPLE_ORDER.linkedOfferId, notes: 'edited' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ linkedOfferId: null, notes: 'edited' });
+  });
+
   test('200 allows unrelated updates to preserve a legacy percentage discount above 100', async () => {
     coFindExistingMock.mockResolvedValue({
       ...SAMPLE_ORDER,

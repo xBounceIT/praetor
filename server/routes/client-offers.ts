@@ -217,7 +217,7 @@ const offerItemBodySchema = {
   type: 'object',
   properties: {
     id: { type: 'string' },
-    productId: { type: 'string' },
+    productId: { type: ['string', 'null'] },
     packageGroup: packageGroupSchema,
     productName: { type: 'string' },
     quantity: { type: 'number' },
@@ -236,7 +236,7 @@ const offerItemBodySchema = {
     supplierQuoteBaseUnitPrice: { type: ['number', 'null'] },
     unitType: { type: 'string', enum: ['hours', 'days', 'unit'] },
     discount: { type: 'number', minimum: 0, maximum: 100 },
-    note: { type: 'string' },
+    note: { type: ['string', 'null'] },
     durationMonths: {
       type: 'number',
       description:
@@ -269,7 +269,7 @@ const offerCreateBodySchema = {
     status: { type: 'string' },
     deliveryDate: { type: ['string', 'null'], format: 'date' },
     expirationDate: { type: 'string', format: 'date' },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
   },
   required: ['linkedQuoteId', 'clientId', 'clientName', 'items', 'expirationDate'],
 } as const;
@@ -289,7 +289,7 @@ const offerUpdateBodySchema = {
     status: { type: 'string' },
     deliveryDate: { type: ['string', 'null'], format: 'date' },
     expirationDate: { type: 'string', format: 'date' },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
   },
 } as const;
 

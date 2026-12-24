@@ -64,7 +64,6 @@ export type ClientProfileOptionMaps = Record<ProfileField, ReadonlyMap<string, s
 export type NormalizedClientCreate = clientsRepo.NewClient;
 
 const MAX_LENGTHS: Partial<Record<BulkClientField | 'vatNumber' | 'taxCode', number>> = {
-  clientCode: 50,
   name: 255,
   type: 20,
   fiscalCode: 50,
@@ -162,9 +161,6 @@ const parseContacts = (
   return { value: contacts };
 };
 
-const codeForMessage = (message: string): ClientCreateErrorCode =>
-  message.includes('required') || message.includes('non-empty string') ? 'required' : 'invalid';
-
 export const validateClientCreateInput = (
   input: Record<string, unknown>,
   options: {
@@ -204,7 +200,7 @@ export const validateClientCreateInput = (
   if (!clientCode.ok) {
     push({
       field: 'clientCode',
-      code: codeForMessage(clientCode.message),
+      code: clientCode.code,
       message: clientCode.message,
     });
   }
@@ -322,7 +318,6 @@ export const validateClientCreateInput = (
   }
 
   const lengthValues: Partial<Record<BulkClientField | 'vatNumber' | 'taxCode', string | null>> = {
-    clientCode: clientCode.ok ? clientCode.value : null,
     name: name.ok ? name.value : null,
     type,
     fiscalCode: resolvedFiscalCode,

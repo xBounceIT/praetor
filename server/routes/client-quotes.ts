@@ -768,7 +768,7 @@ const quoteItemBodySchema = {
     productId: { type: ['string', 'null'] },
     packageGroup: packageGroupSchema,
     productName: { type: 'string' },
-    supplierQuoteItemId: { type: 'string' },
+    supplierQuoteItemId: { type: ['string', 'null'] },
     quantity: { type: 'number' },
     unitPrice: clientUnitPriceSchema,
     ...productCostFields,
@@ -785,7 +785,7 @@ const quoteItemBodySchema = {
     supplierQuoteBaseQuantity: { type: ['number', 'null'] },
     supplierQuoteBaseUnitPrice: { type: ['number', 'null'] },
     discount: { type: 'number', minimum: 0, maximum: 100 },
-    note: { type: 'string' },
+    note: { type: ['string', 'null'] },
     unitType: { type: 'string', enum: ['hours', 'days', 'unit'] },
     durationMonths: {
       type: 'number',
@@ -840,7 +840,7 @@ const quoteCreateBodySchema = {
     status: { type: 'string' },
     expirationDate: { type: 'string', format: 'date' },
     communicationChannelId: { type: 'string' },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
   },
   // Coordinated v2 contract: frontend and backend ship together, so the legacy flat create body is
   // intentionally not maintained in parallel. `items` remains response/update compatibility only.
@@ -863,7 +863,7 @@ const quoteUpdateBodySchema = {
     status: { type: 'string' },
     expirationDate: { type: 'string', format: 'date' },
     communicationChannelId: { type: 'string' },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
   },
 } as const;
 

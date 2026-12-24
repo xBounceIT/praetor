@@ -178,6 +178,11 @@ const userRolesSchema = {
   required: ['roleIds', 'primaryRoleId'],
 } as const;
 
+// Existing HR forms submit an empty string when clearing an optional date.
+const employeeDateInput = {
+  anyOf: [...nullableDateSchema.anyOf, { type: 'string', enum: [''] }],
+} as const;
+
 const userCreateBodySchema = {
   type: 'object',
   properties: {
@@ -209,8 +214,8 @@ const userCreateBodySchema = {
     department: nullableStringSchema,
     responsibleUserId: nullableStringSchema,
     employeeCode: nullableStringSchema,
-    hireDate: nullableDateSchema,
-    terminationDate: nullableDateSchema,
+    hireDate: employeeDateInput,
+    terminationDate: employeeDateInput,
     contractType: nullableContractTypeSchema,
     employmentStatus: nullableEmploymentStatusSchema,
     workLocation: nullableWorkLocationSchema,
@@ -238,8 +243,8 @@ const userUpdateBodySchema = {
     department: nullableStringSchema,
     responsibleUserId: nullableStringSchema,
     employeeCode: nullableStringSchema,
-    hireDate: nullableDateSchema,
-    terminationDate: nullableDateSchema,
+    hireDate: employeeDateInput,
+    terminationDate: employeeDateInput,
     contractType: nullableContractTypeSchema,
     employmentStatus: nullableEmploymentStatusSchema,
     workLocation: nullableWorkLocationSchema,
@@ -858,7 +863,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         authenticateToken,
         requireAnyPermission(USER_MANAGEMENT_CREATE_PERMISSION, HR_EXTERNAL_CREATE_PERMISSION),
       ],
-      // Fastify would otherwise coerce a scalar to a one-element array (and vice versa).
+      // Give identity fields a field-specific error before schema validation.
       preValidation: async (request, reply) => {
         const body = request.body as Record<string, unknown> | null;
         const ids = body?.roleIds;
