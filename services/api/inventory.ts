@@ -54,7 +54,12 @@ export type CatalogOption = RecordIdentity & {
   active: boolean;
 };
 export type Person = { id: string; name: string; flagIds: string[]; enabled: boolean };
-export type AssetDirectory = { assets: Asset[]; people: Person[]; catalog: CatalogOption[] };
+export type AssetDirectory = {
+  fullVisibility?: boolean;
+  assets: Asset[];
+  people: Person[];
+  catalog: CatalogOption[];
+};
 export type PlacementEvent = Pick<
   Asset,
   'placement' | 'destination' | 'version' | 'effectiveOn'
@@ -73,7 +78,27 @@ function save(path: string, { id, version, ...data }: Asset | Subscription | Cat
   });
 }
 
+export type ArchiveRow = {
+  code: string;
+  employee: string | null;
+  effectiveOn: string | null;
+  returnedOn: string | null;
+};
+export type ArchivedAsset = ArchiveRow & { id: string; recordedAt: string };
 export const inventoryApi = {
+  archive: (search: string, offset: number, signal: AbortSignal) => {
+    const params = new URLSearchParams({ offset: String(offset), limit: '25' });
+    if (search) params.set('search', search);
+    return fetchApi<{ items: ArchivedAsset[]; nextOffset: number | null }>(
+      '/inventory/archive?' + params,
+      { signal },
+    );
+  },
+  importArchive: (rows: ArchiveRow[]) =>
+    fetchApi<{ inserted: number; duplicates: number }>('/inventory/archive', {
+      method: 'POST',
+      body: JSON.stringify({ rows }),
+    }),
   async ownAssets(signal: AbortSignal): Promise<OwnInventory> {
     const assets: OwnAsset[] = [];
     let offset = 0;

@@ -4,6 +4,7 @@ import { ASSET_SCOPES, LICENSE_TYPES, PLACEMENTS } from '../db/schema/inventory.
 import { RESALE_BILLING_FREQUENCIES } from '../db/schema/resales.ts';
 import type { McpAuthenticatedUser } from '../middleware/mcpAuth.ts';
 import * as inventory from '../repositories/inventoryRepo.ts';
+import { archiveImport } from '../schemas/inventoryArchive.ts';
 import { getUserVisibilityScope } from '../services/userVisibility.ts';
 import { encodePathSegment } from '../utils/path-segments.ts';
 import { hasPermission } from '../utils/permissions.ts';
@@ -108,6 +109,36 @@ export function registerInventoryTools(
         })
       : mutate(ctx, 'POST', resource, record);
 
+  server.registerTool(
+    'praetor_import_asset_archive',
+    {
+      title: 'Import historical asset records',
+      description:
+        'Append up to 200 records without creating accounts or changing stock. Use employee names as historical labels. Missing dates are unknown. Requires full people visibility, asset view, history and create.',
+      annotations: write,
+      inputSchema: archiveImport,
+    },
+    async (args, ctx) => mutate(ctx, 'POST', 'archive', args),
+  );
+  server.registerTool(
+    'praetor_list_asset_archive',
+    {
+      title: 'List imported asset history',
+      description:
+        'Search historical codes or employees, most recently imported first. Requires full people visibility, asset view and history.',
+      annotations: read,
+      inputSchema: z.strictObject({ ...paging, search: text().optional() }),
+    },
+    async (args, ctx) => {
+      const user = requireUser(ctx);
+      if (
+        !scopeFor(user).canViewAllUsers ||
+        !hasPermission(user.permissions, 'inventory.assets.history')
+      )
+        return toolError('Insufficient permissions');
+      return page(ctx, view, args, (_, p) => inventory.listArchive({ ...args, ...p }));
+    },
+  );
   server.registerTool(
     'praetor_list_assets',
     {

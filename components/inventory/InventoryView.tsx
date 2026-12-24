@@ -45,6 +45,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
+import ArchiveDialog from './ArchiveDialog';
 import { CatalogDialog, FlagsDialog, HistoryDialog } from './InventoryDialogs';
 import InventoryEditor from './InventoryEditor';
 import OwnAssetsView from './OwnAssetsView';
@@ -54,6 +55,7 @@ type Props = { view: InventoryPage; permissions: string[]; currency: string };
 type Item = Asset | Subscription;
 const emptyDirectory: AssetDirectory = { assets: [], people: [], catalog: [] };
 type Dialog =
+  | { kind: 'archive' }
   | { kind: 'edit'; item: Item }
   | { kind: 'history'; asset: Asset }
   | { kind: 'flags'; userId: string }
@@ -382,14 +384,22 @@ function InventoryRegister({ view, permissions, currency }: Props) {
         },
       ];
   const showTools = !services && !failed && !loading;
+  const canArchive =
+    showTools && directory.fullVisibility && hasPermission(permissions, 'inventory.assets.history');
   const tableLabel = t(services ? 'services' : personal ? 'assignable' : 'stock');
   return (
     <section className="min-w-0 space-y-4">
       <PageHeader
         title={t(services ? 'subscriptions' : personal ? 'personal' : 'internal')}
         primaryAction={
-          ((showTools && (personal || canManage || canManageTypes)) || canCreate) && (
+          ((showTools && (personal || canManage || canManageTypes)) || canArchive || canCreate) && (
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+              {canArchive && (
+                <Button variant="outline" size="sm" onClick={() => setDialog({ kind: 'archive' })}>
+                  <History />
+                  {t('archive')}
+                </Button>
+              )}
               {showTools && personal && (
                 <Button
                   variant="outline"
@@ -518,6 +528,9 @@ function InventoryRegister({ view, permissions, currency }: Props) {
           refresh={refresh}
           close={close}
         />
+      )}
+      {dialog?.kind === 'archive' && canArchive && (
+        <ArchiveDialog close={close} canCreate={canCreate} />
       )}
       {dialog?.kind === 'history' && <HistoryDialog asset={dialog.asset} close={close} />}
     </section>

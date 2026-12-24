@@ -17,6 +17,23 @@ Puoi annotare le licenze SO e Office fornite con un computer. Per seguire singol
 
 Usa **Configurazione → Catalogo flag** per creare o rinominare le voci. Da **Flag per utente** scegli una persona e attiva o disattiva ogni voce separatamente, anche senza asset assegnati. Puoi anche selezionare il nome nell’elenco. Disattivare una voce del catalogo blocca le modifiche e conserva le selezioni esistenti fino alla riattivazione. Un flag non genera una sottoscrizione o un costo.
 
+## Storico importato
+
+In **Asset utenti** o **Asset interni** apri **Storico importato**. Cerca per codice o persona. Le righe più recenti per importazione appaiono per prime. Servono i permessi di lettura e storico degli asset e la visibilità di tutte le persone, perché i nomi storici possono appartenere a ex dipendenti senza account. Per importare serve anche il permesso di creazione degli asset.
+
+Con **Importa storico** incolla fino a 200 righe da un foglio di calcolo senza intestazioni. Usa quattro colonne separate da tabulazioni, nell’ordine seguente.
+
+| Codice bene | Persona | Assegnazione | Restituzione |
+| --- | --- | --- | --- |
+| PC-037 | Ada Rossi | 2019-03-01 | |
+| MON-021 | | | |
+
+Solo il codice è obbligatorio. Lascia vuote le date ignote. Una restituzione senza data non implica un’assegnazione in corso. Una data impossibile o una restituzione precedente all’assegnazione blocca l’intero invio. Seleziona **Importa righe** per confermare. A parità di codice, persona e date, gli spazi esterni e le maiuscole non contano e le ripetizioni vengono ignorate.
+
+L’archivio è separato dai movimenti correnti. Un codice può esistere anche solo qui. L’importazione non crea o riattiva account né modifica beni, disponibilità, assegnazioni o conteggi. L’autore e l’ora di importazione restano registrati separatamente dalle date del bene.
+
+API e MCP usano rispettivamente GET e POST su `/api/inventory/archive`, oppure `praetor_list_asset_archive` e `praetor_import_asset_archive`. Invia `{"rows":[{"code":"PC-037","employee":"Ada Rossi","effectiveOn":"2019-03-01","returnedOn":null}]}`. Puoi omettere le date ignote o usare `null`.
+
 ## Asset interni
 
 Da **Configurazione → Tipi di asset interni** gestisci le categorie degli apparati condivisi e ceduti, come server, NAS e UPS. Scegli **Uso interno** e compila l’ubicazione per un apparato condiviso. Per la cessione, crea un destinatario da **Configurazione → Destinatari**, modifica il bene, scegli **Ceduto** e seleziona l’organizzazione. Lo storico conserva il nome al momento della cessione anche dopo una rinomina o disattivazione.

@@ -484,3 +484,48 @@ test('an older type page cannot replace newer search results or discard a draft'
     types.mockRestore();
   }
 });
+
+test('pasting archive rows preserves empty dates and never sends current placements', async () => {
+  const assets = spyOn(inventoryApi, 'assets').mockResolvedValue({
+    assets: [],
+    catalog: [],
+    people: [],
+    fullVisibility: true,
+  });
+  const read = spyOn(inventoryApi, 'archive').mockResolvedValue({ items: [], nextOffset: null });
+  const save = spyOn(inventoryApi, 'importArchive').mockResolvedValue({
+    inserted: 2,
+    duplicates: 0,
+  });
+  try {
+    render(
+      <InventoryView
+        view="inventory/personal"
+        permissions={[
+          'inventory.assets.view',
+          'inventory.assets.history',
+          'inventory.assets.create',
+        ]}
+        currency="EUR"
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'archive' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'archiveImport' }));
+    const input = screen.getByRole('textbox', { name: 'archiveImport' });
+    fireEvent.change(input, { target: { value: 'ABC\tAlex\t2024-01-02\t2024-01-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'archiveSave' }));
+    await screen.findByText('archiveInvalid');
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: 'ABC\tAlex\t\t2024-01-01\r\nOLD' } });
+    fireEvent.click(screen.getByRole('button', { name: 'archiveSave' }));
+    await screen.findByText('archiveResult');
+    expect(save).toHaveBeenCalledWith([
+      { code: 'ABC', employee: 'Alex', effectiveOn: null, returnedOn: '2024-01-01' },
+      { code: 'OLD', employee: null, effectiveOn: null, returnedOn: null },
+    ]);
+  } finally {
+    assets.mockRestore();
+    read.mockRestore();
+    save.mockRestore();
+  }
+});

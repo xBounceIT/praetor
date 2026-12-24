@@ -17,6 +17,23 @@ Record whether a computer includes OS and Office licenses. To track an assigned 
 
 Use **Configuration → Flag catalog** to add or rename options. Open **Flags by user**, select a person and toggle each flag independently, even if they have no assets. You can also select a name in the table. Deactivating a catalog option preserves existing selections and locks changes until reactivation. Flags create no subscriptions or costs.
 
+## Imported history
+
+Open **Imported history** from **User assets** or **Internal assets**. Search by code or person. The latest imports appear first. Reading requires asset view and history permissions and visibility of all people because historical names can refer to former employees without accounts. Importing also requires asset creation permission.
+
+Choose **Import history** and paste up to 200 tab-separated spreadsheet rows without a header. Use these four columns in order.
+
+| Asset code | Person | Assigned on | Returned on |
+| --- | --- | --- | --- |
+| PC-037 | Ada Rossi | 2019-03-01 | |
+| MON-021 | | | |
+
+Only the code is required. Leave unknown dates blank. An unknown return date implies nothing about current assignments. Invalid dates or a return before assignment reject the whole batch. Select **Import rows** to confirm. Matching code, person and dates count as duplicates. Case and surrounding spaces are ignored.
+
+The archive is separate from live movements. Codes may exist only here. Importing never creates or reactivates accounts or changes assets, availability, assignments or totals. The importer and time of import are recorded separately from asset dates.
+
+Use GET and POST on `/api/inventory/archive` or MCP tools `praetor_list_asset_archive` and `praetor_import_asset_archive`. Send `{"rows":[{"code":"PC-037","employee":"Ada Rossi","effectiveOn":"2019-03-01","returnedOn":null}]}`. Omit unknown dates or send `null`.
+
 ## Internal assets
 
 Use **Configuration → Internal asset types** for shared or transferred equipment such as servers, NAS devices and UPS units. Select **Internal use** and enter a location for shared equipment. To transfer an asset, create an organization in **Configuration → Recipients**, edit the asset, choose **Transferred** and select the recipient. History preserves the name at transfer time even after renaming or deactivation.
