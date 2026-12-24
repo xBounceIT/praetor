@@ -156,7 +156,7 @@ const invoiceItemBodySchema = {
   type: 'object',
   properties: {
     id: { type: 'string' },
-    productId: { type: 'string' },
+    productId: { type: ['string', 'null'] },
     description: { type: 'string' },
     packageGroup: packageGroupSchema,
     unitOfMeasure: { type: 'string', enum: [...UNIT_OF_MEASURE_VALUES] },

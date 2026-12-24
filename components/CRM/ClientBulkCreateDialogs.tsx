@@ -18,6 +18,7 @@ import {
   REQUIRED_CLIENT_IMPORT_FIELDS,
 } from '../../utils/clientImportWorkbook';
 import {
+  formatImportError,
   type ImportWorkbookIssue,
   type ImportWorkbookParseResult,
   loadImportWorkbook,
@@ -555,6 +556,10 @@ export function ClientWorkbookImportDialog({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fileReadSequence = useRef(0);
   const { fileName, parsed, fileError, isSubmitting, processed, report } = state;
+  const definition = useMemo(
+    () => buildClientImportDefinition(profileOptions, t),
+    [profileOptions, t],
+  );
   const structuralIssues = useMemo(
     () => groupWorkbookIssues(parsed?.rowIssues ?? [], t),
     [parsed, t],
@@ -606,7 +611,9 @@ export function ClientWorkbookImportDialog({
         return [
           {
             line: sourceRow?.line,
-            messages: result.errors.map((error) => fieldErrorMessage(error, t)),
+            messages: result.errors.map((error) =>
+              formatImportError(definition.fields, error.field, fieldErrorMessage(error, t)),
+            ),
           },
         ];
       });
@@ -732,7 +739,7 @@ export function ClientWorkbookImportDialog({
           <WorkbookStructureTable
             entity="clients"
             t={t}
-            fields={buildClientImportDefinition(profileOptions, t).fields}
+            fields={definition.fields}
             requiredFields={REQUIRED_CLIENT_IMPORT_FIELDS}
           />
         </ModalBody>

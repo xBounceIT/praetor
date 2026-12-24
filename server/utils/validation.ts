@@ -640,16 +640,23 @@ export function optionalEmail(
 export function validateClientIdentifier(
   value: unknown,
   fieldName: string = 'id',
-): { ok: true; value: string } | { ok: false; message: string } {
+):
+  | { ok: true; value: string }
+  | { ok: false; code: 'required' | 'invalid' | 'too_long'; message: string } {
   const result = isNonEmptyString(value);
   if (!result.ok) {
-    return { ok: false, message: `${fieldName} must be a non-empty string` };
+    return { ok: false, code: 'required', message: `${fieldName} must be a non-empty string` };
+  }
+
+  if (result.value.length > 50) {
+    return { ok: false, code: 'too_long', message: `${fieldName} must be at most 50 characters` };
   }
 
   const regex = /^[a-zA-Z0-9_-]+$/;
   if (!regex.test(result.value)) {
     return {
       ok: false,
+      code: 'invalid',
       message: `${fieldName} can only contain letters, numbers, dashes (-), and underscores (_)`,
     };
   }

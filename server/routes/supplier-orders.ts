@@ -146,14 +146,14 @@ const itemBodySchema = {
   type: 'object',
   properties: {
     id: { type: 'string' },
-    productId: { type: 'string' },
+    productId: { type: ['string', 'null'] },
     productName: { type: 'string' },
     quantity: { type: 'number' },
     unitType: { type: 'string', enum: ['hours', 'days', 'unit'] },
     unitPrice: { type: 'number' },
     discount: { type: 'number', minimum: 0, maximum: 100 },
     legacyDiscountRounding: { type: 'boolean' },
-    note: { type: 'string' },
+    note: { type: ['string', 'null'] },
     durationMonths: {
       type: 'number',
       description:

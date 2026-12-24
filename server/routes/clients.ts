@@ -218,7 +218,7 @@ const clientCreateBodySchema = {
     vatNumber: { type: 'string' },
     taxCode: { type: 'string' },
   },
-  required: ['name'],
+  required: ['name', 'clientCode'],
 } as const;
 
 const bulkClientCreateItemSchema = {
@@ -436,13 +436,6 @@ const CLIENT_UNIQUE_VIOLATION_MESSAGES: Record<clientsRepo.ClientUniqueViolation
   fiscal_code: 'Fiscal code already exists',
 };
 
-// Check the wire type before Ajv can coerce ['lead'] to a single string.
-const invalidClassification = (input: unknown) =>
-  input !== null &&
-  typeof input === 'object' &&
-  'classificationId' in input &&
-  typeof input.classificationId !== 'string';
-
 async function guardClassification(request: FastifyRequest, reply: FastifyReply) {
   const body = request.body as { clients?: object[] };
   if (
@@ -451,11 +444,6 @@ async function guardClassification(request: FastifyRequest, reply: FastifyReply)
       body.clients.some((row) => row && Object.hasOwn(row, 'classificationId')))
   )
     return requireAction('crm.clients.classify')(request, reply);
-}
-
-async function validateClassification(request: FastifyRequest, reply: FastifyReply) {
-  if (invalidClassification(request.body))
-    return badRequest(reply, 'classificationId must be a string');
 }
 
 const handleClientWriteViolation = (err: unknown, reply: FastifyReply): boolean => {
@@ -539,7 +527,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     '/',
     {
       preHandler: guardClassification,
-      preValidation: validateClassification,
       onRequest: [authenticateToken, requireScopedPermission('crm.clients', 'create')],
       schema: {
         tags: ['clients'],
@@ -598,11 +585,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       preHandler: [requireAction('crm.clients.import'), guardClassification],
       bodyLimit: 10 * 1024 * 1024,
-      preValidation: async (request, reply) => {
-        const rows = (request.body as { clients?: unknown } | null)?.clients;
-        if (Array.isArray(rows) && rows.some(invalidClassification))
-          return badRequest(reply, 'classificationId must be a string');
-      },
       onRequest: [authenticateToken, requireScopedPermission('crm.clients', 'create')],
       schema: {
         tags: ['clients'],
@@ -797,7 +779,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     '/:id',
     {
       preHandler: guardClassification,
-      preValidation: validateClassification,
       onRequest: [authenticateToken, requireScopedPermission('crm.clients', 'update')],
       schema: {
         tags: ['clients'],

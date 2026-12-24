@@ -35,6 +35,15 @@ export type ImportFieldDefinition<Field extends string> = {
   options?: ImportListOption[];
 };
 
+export const formatImportError = (
+  fields: ReadonlyArray<Pick<ImportFieldDefinition<string>, 'key' | 'label'>>,
+  field: string | undefined,
+  message: string,
+) => {
+  const label = fields.find(({ key }) => key === field)?.label;
+  return label ? `${label} — ${message}` : message;
+};
+
 export type ImportWorkbookDefinition<Field extends string> = {
   entity: ImportWorkbookEntity;
   title: string;

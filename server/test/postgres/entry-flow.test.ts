@@ -1573,7 +1573,32 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           { subscription: { ...subscription, type: 'perpetual' } },
           400,
         );
+        const invalid = { ...subscription, active: null };
+        const path = '/api/inventory/subscriptions';
+        expect(
+          (await callTool(writer, 'praetor_save_subscription', { subscription: invalid })).body
+            .result.isError,
+        ).toBe(true);
+        const direct = await request(path, { method: 'POST', headers: member, payload: invalid });
+        expect(direct.status).toBe(400);
+        expect(direct.body).toMatchObject({ error: expect.stringContaining('active') });
+        const generic = await callTool(writer, 'praetor_mutate', {
+          method: 'POST',
+          path,
+          body: invalid,
+        });
+        expect(generic.body.result.structuredContent).toMatchObject({
+          status: 400,
+          body: direct.body,
+        });
+        expect((await list('praetor_list_subscriptions', { search: assetCode })).items).toEqual([]);
         const serviceId = await change('praetor_save_subscription', { subscription }, 201);
+        const invalidEdit = await callTool(writer, 'praetor_mutate', {
+          method: 'PUT',
+          path: path + '/' + serviceId,
+          body: { ...invalid, product: 'not saved', version: 1 },
+        });
+        expect(invalidEdit.body.result.structuredContent.status).toBe(400);
         const hidden = await callTool(denied, 'praetor_list_subscriptions', { id: serviceId });
         expect(hidden.body.result.isError).toBe(true);
         expect(JSON.stringify(hidden.body)).not.toContain('973.45');
@@ -2291,6 +2316,81 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           .where(inArray(clients.clientCode, [clientCode, clientCode + '2', clientCode + '3']));
         if (optionId)
           await db.delete(clientClassifications).where(eq(clientClassifications.id, optionId));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    }, 15000);
+
+    test('supplier writes enforce the same identity fields via REST and MCP without partial edits', async () => {
+      const grants = ['crm.suppliers.create', 'crm.suppliers_all.update', 'crm.suppliers.import'];
+      const path = '/api/suppliers';
+      const body = { name: prefix + '-required', vatNumber: prefix };
+      const missing = { method: 'POST', path, body };
+      const valid = { ...body, supplierCode: prefix + '-valid' };
+      try {
+        expect(
+          (await callTool(denied, 'praetor_mutate', missing)).body.result.structuredContent.status,
+        ).toBe(403);
+        await db
+          .insert(rolePermissions)
+          .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        expect(
+          (await callTool(reader, 'praetor_mutate', { ...missing, body: valid })).body.result
+            .isError,
+        ).toBe(true);
+        const direct = await request(path, { method: 'POST', headers: member, payload: body });
+        expect(direct.status).toBe(400);
+        expect(direct.body).toMatchObject({ error: expect.stringContaining('supplierCode') });
+        expect(
+          (await callTool(writer, 'praetor_mutate', missing)).body.result.structuredContent,
+        ).toMatchObject({ status: 400, body: direct.body });
+        const bulk = await callTool(writer, 'praetor_bulk_mutate', {
+          requests: [
+            missing,
+            { method: 'POST', path: path + '/bulk', body: { suppliers: [body, valid] } },
+          ],
+        });
+        expect(bulk.body.result.structuredContent).toMatchObject({
+          summary: { requested: 2, succeeded: 1, failed: 1 },
+          results: [
+            { status: 400 },
+            {
+              status: 200,
+              body: {
+                summary: { total: 2, succeeded: 1, failed: 1 },
+                results: [
+                  { success: false, errors: [{ field: 'supplierCode', code: 'required' }] },
+                  { success: true, supplier: { supplierCode: valid.supplierCode } },
+                ],
+              },
+            },
+          ],
+        });
+        const stored = () => db.select().from(suppliers).where(eq(suppliers.name, body.name));
+        const rows = await stored();
+        expect(rows).toHaveLength(1);
+        expect(rows[0].supplierCode).toBe(valid.supplierCode);
+        const patch = {
+          method: 'PUT',
+          path: path + '/' + rows[0].id,
+          body: { supplierCode: '', notes: 'must not persist' },
+        };
+        expect(
+          (await callTool(writer, 'praetor_mutate', patch)).body.result.structuredContent.status,
+        ).toBe(400);
+        expect(
+          (await request(patch.path, { method: 'PUT', headers: member, payload: patch.body }))
+            .status,
+        ).toBe(400);
+        expect(await stored()).toEqual(rows);
+      } finally {
+        await db.delete(suppliers).where(eq(suppliers.name, body.name));
         await db
           .delete(rolePermissions)
           .where(

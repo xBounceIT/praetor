@@ -768,7 +768,7 @@ const quoteItemBodySchema = {
     productId: { type: ['string', 'null'] },
     packageGroup: packageGroupSchema,
     productName: { type: 'string' },
-    supplierQuoteItemId: { type: 'string' },
+    supplierQuoteItemId: { type: ['string', 'null'] },
     quantity: { type: 'number' },
     unitPrice: clientUnitPriceSchema,
     ...productCostFields,
@@ -785,7 +785,7 @@ const quoteItemBodySchema = {
     supplierQuoteBaseQuantity: { type: ['number', 'null'] },
     supplierQuoteBaseUnitPrice: { type: ['number', 'null'] },
     discount: { type: 'number', minimum: 0, maximum: 100 },
-    note: { type: 'string' },
+    note: { type: ['string', 'null'] },
     unitType: { type: 'string', enum: ['hours', 'days', 'unit'] },
     durationMonths: {
       type: 'number',

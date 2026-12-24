@@ -26,6 +26,7 @@ import {
   optionalNonEmptyString,
   parseBooleanField,
   requireNonEmptyString,
+  validateClientIdentifier,
 } from '../utils/validation.ts';
 
 const BULK_SUPPLIER_CREATE_CONCURRENCY = 10;
@@ -78,11 +79,16 @@ const supplierSchema = {
   required: ['id', 'name', 'isDisabled'],
 } as const;
 
+const supplierCodeSchema = {
+  type: 'string',
+  description:
+    '1–50 letters (A-Z, a-z), digits, underscores or hyphens after trimming. Omit on update to keep the stored code.',
+};
 const supplierCreateBodySchema = {
   type: 'object',
   properties: {
     name: { type: 'string' },
-    supplierCode: { type: 'string' },
+    supplierCode: supplierCodeSchema,
     contacts: { type: 'array', items: supplierContactSchema },
     contactName: { type: 'string' },
     email: { type: 'string' },
@@ -93,13 +99,13 @@ const supplierCreateBodySchema = {
     paymentTerms: { type: 'string' },
     notes: { type: 'string' },
   },
-  required: ['name', 'vatNumber'],
+  required: ['name', 'supplierCode', 'vatNumber'],
 } as const;
 
 const bulkSupplierCreateItemSchema = {
   type: 'object',
   properties: {
-    supplierCode: { type: 'string' },
+    supplierCode: supplierCodeSchema,
     name: { type: 'string' },
     contactName: { type: 'string' },
     contactRole: { type: 'string' },
@@ -178,7 +184,7 @@ const supplierUpdateBodySchema = {
   properties: {
     name: { type: 'string' },
     isDisabled: { type: 'boolean' },
-    supplierCode: { type: 'string' },
+    supplierCode: supplierCodeSchema,
     contacts: { type: 'array', items: supplierContactSchema },
     contactName: { type: 'string' },
     email: { type: 'string' },
@@ -334,7 +340,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const emailResult = optionalEmail(email, 'email');
       if (!emailResult.ok) return badRequest(reply, emailResult.message);
 
-      const supplierCodeResult = optionalNonEmptyString(supplierCode, 'supplierCode');
+      const supplierCodeResult = validateClientIdentifier(supplierCode, 'supplierCode');
       if (!supplierCodeResult.ok) return badRequest(reply, supplierCodeResult.message);
 
       const contactNameResult = optionalNonEmptyString(contactName, 'contactName');
@@ -384,7 +390,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           entityType: 'supplier',
           details: {
             targetLabel: nameResult.value,
-            secondaryLabel: supplierCodeResult.value ?? undefined,
+            secondaryLabel: supplierCodeResult.value,
           },
         });
       }
@@ -397,7 +403,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         entityId: id,
         details: {
           targetLabel: nameResult.value,
-          secondaryLabel: supplierCodeResult.value ?? undefined,
+          secondaryLabel: supplierCodeResult.value,
         },
       });
       return reply.code(201).send(created);
@@ -597,8 +603,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const nameResult = optionalNonEmptyString(name, 'name');
       if (!nameResult.ok) return badRequest(reply, nameResult.message);
 
-      const supplierCodeResult = optionalNonEmptyString(supplierCode, 'supplierCode');
-      if (!supplierCodeResult.ok) return badRequest(reply, supplierCodeResult.message);
+      const supplierCodeResult =
+        supplierCode === undefined
+          ? undefined
+          : validateClientIdentifier(supplierCode, 'supplierCode');
+      if (supplierCodeResult && !supplierCodeResult.ok)
+        return badRequest(reply, supplierCodeResult.message);
 
       const contactNameResult = optionalNonEmptyString(contactName, 'contactName');
       if (!contactNameResult.ok) return badRequest(reply, contactNameResult.message);
@@ -634,12 +644,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const isDisabledValue = isDisabledResult.value;
 
       const patch: suppliersRepo.SupplierUpdate = {};
-      // `name` is NOT NULL in the DB - an empty payload here means "don't change",
-      // not "clear it". Every other field below is nullable; an explicit "" from the
-      // client must round-trip to NULL so users can actually unset stale data.
+      // Legacy clients send an empty name to preserve it. Optional fields can be cleared.
       if (Object.hasOwn(body, 'name') && nameResult.value !== null) patch.name = nameResult.value;
       if (isDisabledValue !== undefined) patch.isDisabled = isDisabledValue;
-      if (Object.hasOwn(body, 'supplierCode')) patch.supplierCode = supplierCodeResult.value;
+      if (supplierCodeResult) patch.supplierCode = supplierCodeResult.value;
       if (hasContacts) {
         patch.contacts = contactsResult.value;
         const primary = buildPrimaryFields(contactsResult.value);
@@ -692,7 +700,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             entityType: 'supplier',
             entityId: idResult.value,
             details: {
-              secondaryLabel: supplierCodeResult.value ?? undefined,
+              secondaryLabel: supplierCodeResult?.value,
             },
           });
         }

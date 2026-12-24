@@ -44,7 +44,11 @@ import usersRoutes from './routes/users.ts';
 import viewsRoutes from './routes/views.ts';
 import webhooksRoutes from './routes/webhooks.ts';
 import workUnitsRoutes from './routes/work-units.ts';
-import { ajvFormatsPlugin, ajvFormatsPluginOptions } from './utils/ajv-formats.ts';
+import {
+  ajvFormatsPlugin,
+  ajvFormatsPluginOptions,
+  requestSchemaController,
+} from './utils/ajv-formats.ts';
 import { APP_VERSION } from './utils/app-version.ts';
 import { logger, serializeError } from './utils/logger.ts';
 import { PATH_PARAMETER_MAX_LENGTH } from './utils/path-segments.ts';
@@ -105,6 +109,7 @@ export const buildApp = async ({ staticRoot }: { staticRoot?: string } = {}) => 
     // Register `ajv-formats` so JSON-schema `format` keywords (`date-time`, `date`, `email`, ...)
     // are actually validated. Without this, schemas like `{ type: 'string', format: 'date-time' }`
     // silently accept any string. See server/utils/ajv-formats.ts for the plugin wiring.
+    schemaController: requestSchemaController(),
     ajv: {
       customOptions: {},
       plugins: [[ajvFormatsPlugin, ajvFormatsPluginOptions]],

@@ -221,7 +221,24 @@ describe('GET /api/suppliers', () => {
   });
 });
 
+const invalidSupplierCodes = [null, '', '  ', 'a b', 'a'.repeat(51), false, ['abc']];
+
 describe('POST /api/suppliers', () => {
+  test.each([undefined, ...invalidSupplierCodes].map((supplierCode) => ({ supplierCode })))(
+    'rejects invalid supplierCode %j before writing',
+    async ({ supplierCode }) => {
+      const res = await testApp.inject({
+        method: 'POST',
+        url: '/api/suppliers',
+        headers: authHeader(),
+        payload: { name: 'ACME', vatNumber: 'IT123', supplierCode },
+      });
+      expect(res.statusCode).toBe(400);
+      if (typeof supplierCode === 'string') expect(res.json().error).toContain('supplierCode');
+      expect(createMock).not.toHaveBeenCalled();
+    },
+  );
+
   test('201 creates supplier with audit', async () => {
     createMock.mockResolvedValue(SAMPLE_SUPPLIER);
 
@@ -286,6 +303,7 @@ describe('POST /api/suppliers', () => {
       headers: authHeader(),
       payload: {
         name: 'ACME',
+        supplierCode: 'ACM',
         vatNumber: 'IT123',
         contactName: 'Stale legacy name',
         email: 'stale@example.test',
@@ -325,6 +343,7 @@ describe('POST /api/suppliers', () => {
       headers: authHeader(),
       payload: {
         name: 'ACME',
+        supplierCode: 'ACM',
         vatNumber: 'IT123',
         contacts: [{ fullName: '   ', phone: '123' }],
       },
@@ -341,6 +360,7 @@ describe('POST /api/suppliers', () => {
       headers: authHeader(),
       payload: {
         name: 'ACME',
+        supplierCode: 'ACM',
         vatNumber: 'IT123',
         contacts: [{ fullName: 'Jane', email: 'not-an-email' }],
       },
@@ -364,13 +384,13 @@ describe('POST /api/suppliers', () => {
           method: 'POST',
           url: '/api/suppliers',
           headers: authHeader(),
-          payload: { name: 'ACME 1', vatNumber: 'IT123' },
+          payload: { name: 'ACME 1', supplierCode: 'ACM1', vatNumber: 'IT123' },
         }),
         testApp.inject({
           method: 'POST',
           url: '/api/suppliers',
           headers: authHeader(),
-          payload: { name: 'ACME 2', vatNumber: 'IT456' },
+          payload: { name: 'ACME 2', supplierCode: 'ACM2', vatNumber: 'IT456' },
         }),
       ]);
 
@@ -401,6 +421,7 @@ describe('POST /api/suppliers', () => {
       headers: authHeader(),
       payload: {
         name: 'ACME',
+        supplierCode: 'ACM',
         vatNumber: 'IT123',
       },
     });
@@ -414,7 +435,7 @@ describe('POST /api/suppliers', () => {
       method: 'POST',
       url: '/api/suppliers',
       headers: authHeader(),
-      payload: { name: '   ', vatNumber: 'IT123' },
+      payload: { name: '   ', supplierCode: 'ACM', vatNumber: 'IT123' },
     });
     expect(res.statusCode).toBe(400);
   });
@@ -424,7 +445,7 @@ describe('POST /api/suppliers', () => {
       method: 'POST',
       url: '/api/suppliers',
       headers: authHeader(),
-      payload: { name: 'ACME' },
+      payload: { name: 'ACME', supplierCode: 'ACM' },
     });
     // Schema enforces vatNumber required
     expect(res.statusCode).toBe(400);
@@ -435,7 +456,7 @@ describe('POST /api/suppliers', () => {
       method: 'POST',
       url: '/api/suppliers',
       headers: authHeader(),
-      payload: { name: 'ACME', vatNumber: 'IT123', email: 'not-an-email' },
+      payload: { name: 'ACME', supplierCode: 'ACM', vatNumber: 'IT123', email: 'not-an-email' },
     });
     expect(res.statusCode).toBe(400);
   });
@@ -444,7 +465,7 @@ describe('POST /api/suppliers', () => {
     const res = await testApp.inject({
       method: 'POST',
       url: '/api/suppliers',
-      payload: { name: 'ACME', vatNumber: 'IT123' },
+      payload: { name: 'ACME', supplierCode: 'ACM', vatNumber: 'IT123' },
     });
     expect(res.statusCode).toBe(401);
   });
@@ -455,7 +476,7 @@ describe('POST /api/suppliers', () => {
       method: 'POST',
       url: '/api/suppliers',
       headers: authHeader(),
-      payload: { name: 'ACME', vatNumber: 'IT123' },
+      payload: { name: 'ACME', supplierCode: 'ACM', vatNumber: 'IT123' },
     });
     expect(res.statusCode).toBe(403);
   });
@@ -917,6 +938,21 @@ describe('PUT /api/suppliers/:id', () => {
       phone: null,
     });
   });
+
+  test.each(invalidSupplierCodes.map((supplierCode) => ({ supplierCode })))(
+    'rejects invalid supplierCode %j without applying other fields',
+    async ({ supplierCode }) => {
+      const res = await testApp.inject({
+        method: 'PUT',
+        url: '/api/suppliers/s-1',
+        headers: authHeader(),
+        payload: { supplierCode, notes: 'changed' },
+      });
+      expect(res.statusCode).toBe(400);
+      if (typeof supplierCode === 'string') expect(res.json().error).toContain('supplierCode');
+      expect(updateMock).not.toHaveBeenCalled();
+    },
+  );
 
   test('200 name="" is treated as "no change" (NOT NULL column)', async () => {
     updateMock.mockResolvedValue(SAMPLE_SUPPLIER);

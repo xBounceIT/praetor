@@ -12,6 +12,7 @@ import type {
 } from '../../types';
 import {
   downloadImportWorkbook,
+  formatImportError,
   type ImportWorkbookIssue,
   type ImportWorkbookParseResult,
   loadImportWorkbook,
@@ -493,7 +494,9 @@ export function SupplierWorkbookImportDialog({
         return [
           {
             line: sourceRow?.line,
-            messages: result.errors.map((error) => supplierErrorMessage(error, t)),
+            messages: result.errors.map((error) =>
+              formatImportError(definition.fields, error.field, supplierErrorMessage(error, t)),
+            ),
           },
         ];
       });

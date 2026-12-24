@@ -155,7 +155,7 @@ const invoiceItemBodySchema = {
   type: 'object',
   properties: {
     id: { type: 'string' },
-    productId: { type: 'string' },
+    productId: { type: ['string', 'null'] },
     description: { type: 'string' },
     quantity: { type: 'number' },
     unitPrice: { type: 'number' },

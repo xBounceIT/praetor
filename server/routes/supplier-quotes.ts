@@ -184,7 +184,7 @@ const supplierQuoteItemBodySchema = {
     // (in-place edit); anything else — including the form's tmp-* placeholders — is re-minted
     // server-side. Ignored on create.
     id: { type: 'string' },
-    productId: { type: 'string' },
+    productId: { type: ['string', 'null'] },
     productName: { type: 'string' },
     quantity: { type: 'number' },
     listPrice: { type: 'number' },
@@ -195,7 +195,7 @@ const supplierQuoteItemBodySchema = {
       description:
         'On create, preserves an explicit authoritative cost when it differs from the list-price/discount formula; pricing edits derive it again.',
     },
-    note: { type: 'string' },
+    note: { type: ['string', 'null'] },
     unitType: { type: 'string', enum: ['hours', 'days', 'unit'] },
     durationMonths: {
       type: 'number',

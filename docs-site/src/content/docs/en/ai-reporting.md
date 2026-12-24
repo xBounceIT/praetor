@@ -178,6 +178,8 @@ Bulk time-entry tools accept up to 100 items per call. They process each item in
 
 `praetor_list_api_operations` exposes the searchable, paginated OpenAPI catalog. The catalog helps discover route methods, paths, and descriptions; an operation appearing in it does not grant access. `praetor_retrieve` performs `GET` requests, while `praetor_mutate` performs `POST`, `PUT`, `PATCH`, or `DELETE`. Both accept paths under `/api/`, separate query parameters and, for mutations, a JSON body. `/api/auth/*` and `/api/mcp/*` routes cannot be called through the gateway.
 
+For REST and MCP writes, use the JSON types in the schema. For example, send `active: false` for an inactive subscription. A null value cannot stand in for false or a zero price. An invalid request returns an error and leaves other fields on the same record unchanged. For batches, check both the status of each request and the individual import row results.
+
 The bulk gateway variants accept up to 25 requests, with at most five operations running concurrently. They preserve input order and return each item's HTTP status, relevant headers, body, and outcome; binary responses are base64 encoded. A batch is not transactional: a failure does not roll back successful operations. Bodies larger than 2 MiB are omitted and each batch retains up to 4 MiB of bodies in total, while always preserving the target route's real HTTP status and outcome; a successful mutation is therefore not reported as failed and must not be retried solely because its body was truncated. Use route filters or pagination for larger datasets, or split the batch.
 
 ### Application workflows

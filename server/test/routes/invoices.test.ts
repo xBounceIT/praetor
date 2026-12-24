@@ -278,6 +278,25 @@ describe('POST /api/invoices', () => {
     ],
   };
 
+  test.each([null, false, ' ', [0]].map((unitPrice) => ({ unitPrice })))(
+    'rejects a non-numeric price %j before allocating or inserting the invoice',
+    async ({ unitPrice }) => {
+      const res = await testApp.inject({
+        method: 'POST',
+        url: '/api/invoices',
+        headers: authHeader(),
+        payload: {
+          ...validBody,
+          items: [validBody.items[0], { ...validBody.items[0], unitPrice }],
+        },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(generateNextIdMock).not.toHaveBeenCalled();
+      expect(createMock).not.toHaveBeenCalled();
+      expect(insertItemsMock).not.toHaveBeenCalled();
+    },
+  );
+
   test('201 happy path emits audit', async () => {
     generateNextIdMock.mockResolvedValue('inv-1');
     createMock.mockResolvedValue(SAMPLE_INVOICE);

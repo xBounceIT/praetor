@@ -178,6 +178,8 @@ Gli strumenti bulk per i consuntivi accettano fino a 100 elementi per chiamata. 
 
 `praetor_list_api_operations` espone il catalogo OpenAPI paginabile e ricercabile. Il catalogo serve per scoprire metodo, percorso e descrizione delle route; la presenza di una route nel catalogo non concede accesso. `praetor_retrieve` esegue richieste `GET`, mentre `praetor_mutate` esegue `POST`, `PUT`, `PATCH` o `DELETE`. Entrambi accettano percorsi sotto `/api/`, parametri query separati e, per le mutazioni, un corpo JSON. Le route `/api/auth/*` e `/api/mcp/*` non sono richiamabili dal gateway.
 
+Per le scritture via REST e MCP usa i tipi JSON indicati nello schema. Ad esempio, per un abbonamento invia `active: false` se è inattivo. Il valore `null` non equivale a `false` o a un prezzo pari a zero. Una richiesta non valida restituisce un errore senza salvare le altre modifiche allo stesso record. Per i lotti controlla sia lo stato di ciascuna richiesta sia i risultati delle singole righe di importazione.
+
 Le varianti bulk del gateway accettano fino a 25 richieste, eseguite con un massimo di cinque operazioni concorrenti. Mantengono l'ordine di input e restituiscono stato HTTP, header rilevanti, corpo e risultato per ogni elemento; una risposta binaria è codificata in base64. Il batch non è transazionale: un errore non annulla le operazioni già riuscite. I corpi oltre 2 MiB vengono omessi e un batch conserva complessivamente fino a 4 MiB di corpi, mantenendo sempre lo stato HTTP e l'esito reale della route; una mutazione riuscita non viene quindi riportata come fallita e non va ripetuta soltanto perché il corpo è stato troncato. Per dataset più grandi usa filtri o paginazione oppure dividi il batch.
 
 ### Operazioni applicative

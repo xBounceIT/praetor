@@ -8,6 +8,7 @@ import {
 } from '../../utils/clientImportWorkbook';
 import {
   buildImportWorkbook,
+  formatImportError,
   IMPORT_FIRST_DATA_ROW,
   IMPORT_HEADER_ROW,
   IMPORT_METADATA_SHEET_NAME,
@@ -320,4 +321,12 @@ describe('Praetor entity import workbooks', () => {
       'modified_structure',
     );
   });
+});
+
+test('import errors identify the translated column and keep row-level errors unchanged', () => {
+  const fields = [{ key: 'supplierCode', label: 'Codice Fornitore' }];
+  expect(formatImportError(fields, 'supplierCode', 'Obbligatorio')).toBe(
+    'Codice Fornitore — Obbligatorio',
+  );
+  expect(formatImportError(fields, undefined, 'Errore')).toBe('Errore');
 });

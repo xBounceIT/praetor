@@ -38,7 +38,6 @@ export type SupplierCreateValidationError = {
 export type NormalizedSupplierCreate = Omit<suppliersRepo.NewSupplier, 'id' | 'createdAt'>;
 
 const MAX_LENGTHS: Partial<Record<BulkSupplierField, number>> = {
-  supplierCode: 50,
   name: 255,
   contactName: 255,
   contactRole: 255,
@@ -47,9 +46,6 @@ const MAX_LENGTHS: Partial<Record<BulkSupplierField, number>> = {
   vatNumber: 50,
   taxCode: 50,
 };
-
-const codeForMessage = (message: string): SupplierCreateErrorCode =>
-  message.includes('required') || message.includes('non-empty string') ? 'required' : 'invalid';
 
 export const getSupplierCodeCandidate = (input: Record<string, unknown>): string | null => {
   if (typeof input.supplierCode !== 'string') return null;
@@ -69,7 +65,7 @@ export const validateBulkSupplierCreateInput = (
   if (!supplierCode.ok) {
     push({
       field: 'supplierCode',
-      code: codeForMessage(supplierCode.message),
+      code: supplierCode.code,
       message: supplierCode.message,
     });
   }
@@ -110,7 +106,6 @@ export const validateBulkSupplierCreateInput = (
   }
 
   const lengthValues: Partial<Record<BulkSupplierField, string | null>> = {
-    supplierCode: supplierCode.ok ? supplierCode.value : null,
     name: name.ok ? name.value : null,
     contactName,
     contactRole,
