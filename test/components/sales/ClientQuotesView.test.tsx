@@ -602,7 +602,7 @@ describe('<ClientQuotesView />', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
-  test('reorders quote items by drag and keyboard, then submits the new order', async () => {
+  test('reorders quote items by buttons and keyboard, then submits the new order', async () => {
     const reorderQuote: Quote = {
       ...quotes[0],
       id: 'Q-ORDER',
@@ -612,12 +612,14 @@ describe('<ClientQuotesView />', () => {
           id: 'item-first',
           quoteId: 'Q-ORDER',
           productName: 'First service',
+          note: 'item-first',
         },
         {
           ...quotes[0].items[0],
           id: 'item-second',
           quoteId: 'Q-ORDER',
           productName: 'Second service',
+          note: 'item-second',
         },
       ],
     };
@@ -639,34 +641,24 @@ describe('<ClientQuotesView />', () => {
 
     fireEvent.click(screen.getByText('Q-ORDER'));
     const dialog = await screen.findByRole('dialog');
-    const handles = within(dialog).getAllByRole('button', {
-      name: 'sales:clientQuotes.reorderItem',
-    });
-    expect(handles).toHaveLength(2);
-    const secondRow = handles[1].closest('[data-quote-item-id]');
-    expect(secondRow).not.toBeNull();
-    const dataTransfer = {
-      effectAllowed: 'none',
-      dropEffect: 'none',
-      setData: mock(() => {}),
-      getData: mock(() => ''),
-    };
-
-    fireEvent.dragStart(handles[0], { dataTransfer });
-    fireEvent.drop(secondRow as HTMLElement, { dataTransfer });
+    const up = within(dialog).getAllByRole('button', { name: 'sales:clientQuotes.moveItemUp' });
+    const down = within(dialog).getAllByRole('button', { name: 'sales:clientQuotes.moveItemDown' });
+    expect(up[0].hasAttribute('disabled')).toBe(true);
+    expect(down[1].hasAttribute('disabled')).toBe(true);
+    fireEvent.click(down[0]);
     const itemOrder = () =>
-      Array.from(dialog.querySelectorAll<HTMLElement>('[data-quote-item-id]')).map(
-        (row) => row.dataset.quoteItemId,
-      );
+      within(dialog)
+        .getAllByDisplayValue(/^item-(first|second)$/)
+        .map((field) => (field as HTMLInputElement).value);
     expect(itemOrder()).toEqual(['item-second', 'item-first']);
 
     fireEvent.keyDown(
-      within(dialog).getAllByRole('button', { name: 'sales:clientQuotes.reorderItem' })[0],
+      within(dialog).getAllByRole('button', { name: 'sales:clientQuotes.moveItemDown' })[0],
       { key: 'ArrowDown' },
     );
     expect(itemOrder()).toEqual(['item-first', 'item-second']);
     fireEvent.keyDown(
-      within(dialog).getAllByRole('button', { name: 'sales:clientQuotes.reorderItem' })[0],
+      within(dialog).getAllByRole('button', { name: 'sales:clientQuotes.moveItemDown' })[0],
       { key: 'End' },
     );
     expect(itemOrder()).toEqual(['item-second', 'item-first']);

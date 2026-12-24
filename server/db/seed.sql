@@ -827,6 +827,7 @@ ON CONFLICT (id) DO UPDATE SET
 
 INSERT INTO customer_offer_items (
     id,
+    position,
     offer_id,
     product_id,
     product_name,
@@ -841,6 +842,7 @@ INSERT INTO customer_offer_items (
 )
 SELECT
     v.id,
+    ROW_NUMBER() OVER (PARTITION BY v.offer_id ORDER BY v.id) - 1,
     v.offer_id,
     p.id,
     p.name,
@@ -865,6 +867,7 @@ FROM (
 ) AS v(id, offer_id, product_id, quantity, unit_price, discount, note)
 JOIN products p ON p.id = v.product_id
 ON CONFLICT (id) DO UPDATE SET
+    position = EXCLUDED.position,
     offer_id = EXCLUDED.offer_id,
     product_id = EXCLUDED.product_id,
     product_name = EXCLUDED.product_name,
@@ -913,6 +916,7 @@ ON CONFLICT (id) DO UPDATE SET
 
 INSERT INTO sale_items (
     id,
+    position,
     sale_id,
     product_id,
     product_name,
@@ -927,6 +931,7 @@ INSERT INTO sale_items (
 )
 SELECT
     v.id,
+    ROW_NUMBER() OVER (PARTITION BY v.sale_id ORDER BY v.id) - 1,
     v.sale_id,
     p.id,
     p.name,
@@ -951,6 +956,7 @@ FROM (
 ) AS v(id, sale_id, product_id, quantity, unit_price, discount, note)
 JOIN products p ON p.id = v.product_id
 ON CONFLICT (id) DO UPDATE SET
+    position = EXCLUDED.position,
     sale_id = EXCLUDED.sale_id,
     product_id = EXCLUDED.product_id,
     product_name = EXCLUDED.product_name,
@@ -1759,7 +1765,7 @@ SELECT
           'durationMonths', i.duration_months,
           'durationUnit', i.duration_unit,
           'pricingSemanticsVersion', i.pricing_semantics_version
-        ) ORDER BY i.created_at, i.id)
+        ) ORDER BY i.position, i.created_at, i.id)
         FROM customer_offer_items i WHERE i.offer_id = o.id
       ), '[]'::jsonb)
     )
@@ -2075,7 +2081,7 @@ SELECT
           'durationMonths', i.duration_months,
           'durationUnit', i.duration_unit,
           'pricingSemanticsVersion', i.pricing_semantics_version
-        ) ORDER BY i.created_at, i.id)
+        ) ORDER BY i.position, i.created_at, i.id)
         FROM customer_offer_items i WHERE i.offer_id = o.id
       ), '[]'::jsonb)
     )

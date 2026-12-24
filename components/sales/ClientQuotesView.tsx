@@ -1,4 +1,4 @@
-import { GripVertical, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -194,22 +194,6 @@ export interface ClientQuotesViewProps {
 }
 
 const EMPTY_OFFERS: ClientOffer[] = [];
-
-const moveQuoteItem = (items: QuoteItem[], fromIndex: number, toIndex: number): QuoteItem[] => {
-  if (
-    fromIndex === toIndex ||
-    fromIndex < 0 ||
-    toIndex < 0 ||
-    fromIndex >= items.length ||
-    toIndex >= items.length
-  ) {
-    return items;
-  }
-  const reordered = [...items];
-  const [movedItem] = reordered.splice(fromIndex, 1);
-  reordered.splice(toIndex, 0, movedItem);
-  return reordered;
-};
 
 const getDefaultFormData = (): Partial<Quote> => ({
   id: '',
@@ -635,7 +619,6 @@ const useClientQuotesController = ({
   const [promotionCandidateId, setPromotionCandidateId] = useState<string | null>(null);
   const [isPromoting, setIsPromoting] = useState(false);
   const [previewVersion, setPreviewVersion] = useState<QuoteVersion | null>(null);
-  const [draggedItemId, setDraggedItemId] = useState<string | null>(null);
   // Non-draft quotes (including sent) are fully read-only, matching offers. Expired quotes stay
   // read-only EXCEPT their expiration date, which remains editable so the user can revalidate
   // the quote (issue #779). Linked-offer quotes lock everything.
@@ -1426,68 +1409,6 @@ const useClientQuotesController = ({
     newItems.splice(index, 1);
     setFormData((prev) => ({ ...prev, items: newItems }));
   };
-
-  const moveProductRow = useCallback(
-    (fromIndex: number, toIndex: number) => {
-      if (isReadOnly || fromIndex === toIndex) return;
-      setFormData((prev) => {
-        const items = prev.items || [];
-        const reordered = moveQuoteItem(items, fromIndex, toIndex);
-        return reordered === items ? prev : { ...prev, items: reordered };
-      });
-    },
-    [isReadOnly],
-  );
-
-  const handleProductRowDragStart = useCallback(
-    (itemId: string, event: React.DragEvent<HTMLButtonElement>) => {
-      if (isReadOnly) return;
-      event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData('text/plain', itemId);
-      // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- Drag event handler queues one state transition.
-      setDraggedItemId(itemId);
-    },
-    [isReadOnly],
-  );
-
-  const handleProductRowDrop = useCallback(
-    (targetItemId: string, event: React.DragEvent<HTMLTableRowElement>) => {
-      event.preventDefault();
-      if (!isReadOnly && draggedItemId && draggedItemId !== targetItemId) {
-        setFormData((prev) => {
-          const items = prev.items || [];
-          const fromIndex = items.findIndex((item) => item.id === draggedItemId);
-          const toIndex = items.findIndex((item) => item.id === targetItemId);
-          const reordered = moveQuoteItem(items, fromIndex, toIndex);
-          return reordered === items ? prev : { ...prev, items: reordered };
-        });
-      }
-      setDraggedItemId(null);
-    },
-    [draggedItemId, isReadOnly],
-  );
-
-  const handleProductRowDragEnd = useCallback(() => {
-    setDraggedItemId(null);
-  }, []);
-
-  const handleProductRowKeyDown = useCallback(
-    (index: number, event: React.KeyboardEvent<HTMLButtonElement>) => {
-      if (isReadOnly) return;
-      const lastIndex = (formData.items?.length ?? 0) - 1;
-      let targetIndex = index;
-      if (event.key === 'ArrowUp') targetIndex = Math.max(0, index - 1);
-      else if (event.key === 'ArrowDown') targetIndex = Math.min(lastIndex, index + 1);
-      else if (event.key === 'Home') targetIndex = 0;
-      else if (event.key === 'End') targetIndex = lastIndex;
-      else return;
-
-      event.preventDefault();
-      // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- Drop event handler calls a row-move helper, not an updater callback.
-      moveProductRow(index, targetIndex);
-    },
-    [formData.items?.length, isReadOnly, moveProductRow],
-  );
 
   const updateProductRow = (
     index: number,
@@ -2439,11 +2360,6 @@ const useClientQuotesController = ({
     handleClientChangeReprice,
     addProductRow,
     removeProductRow,
-    draggedItemId,
-    handleProductRowDragStart,
-    handleProductRowDrop,
-    handleProductRowDragEnd,
-    handleProductRowKeyDown,
     updateProductRow,
     clientOptions,
     activeProductOptions,
@@ -3370,42 +3286,6 @@ const ClientQuoteExpirationField: React.FC<{ controller: ClientQuotesController 
   );
 };
 
-const ClientQuoteReorderButton: React.FC<{
-  controller: ClientQuotesController;
-  item: QuoteItem;
-  index: number;
-}> = ({ controller, item, index }) => {
-  if (controller.isReadOnly || (controller.formData.items?.length ?? 0) < 2) return null;
-
-  const label = controller.t('sales:clientQuotes.reorderItem', {
-    item: item.productName,
-    position: index + 1,
-    total: controller.formData.items?.length ?? 0,
-  });
-
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          draggable
-          aria-label={label}
-          aria-keyshortcuts="ArrowUp ArrowDown Home End"
-          onDragStart={(event) => controller.handleProductRowDragStart(item.id, event)}
-          onDragEnd={controller.handleProductRowDragEnd}
-          onKeyDown={(event) => controller.handleProductRowKeyDown(index, event)}
-          className="shrink-0 cursor-grab text-muted-foreground active:cursor-grabbing"
-        >
-          <GripVertical className="size-4" aria-hidden="true" />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{controller.t('sales:clientQuotes.reorderItemHint')}</TooltipContent>
-    </Tooltip>
-  );
-};
-
 const getClientQuoteItemRevenue = (item: QuoteItem) =>
   getClientQuoteItemPricingContext(item).netRevenue;
 
@@ -3430,7 +3310,6 @@ const ClientQuoteItemsSection: React.FC<{ controller: ClientQuotesController }> 
         const line = getLine(row);
         return (
           <div className="relative flex min-w-[240px] items-center gap-1">
-            <ClientQuoteReorderButton controller={controller} item={row} index={index} />
             {line.supplierDataStale && line.linkedSupplierRef && (
               <StaleSupplierDataButton
                 onClick={() =>
@@ -3651,6 +3530,7 @@ const ClientQuoteItemsSection: React.FC<{ controller: ClientQuotesController }> 
       </div>
       {errors.items && <p className="ml-1 text-[10px] font-bold text-red-500">{errors.items}</p>}
       <PackageLines<QuoteItem>
+        reorderable
         items={items ?? []}
         document={controller.formData}
         currency={controller.currency}
@@ -3659,17 +3539,6 @@ const ClientQuoteItemsSection: React.FC<{ controller: ClientQuotesController }> 
         title={t('sales:clientQuotes.productsServices')}
         persistenceKey="sales.clientQuotes.items"
         allowColumnHiding={false}
-        getRowProps={(item) => ({
-          'data-quote-item-id': item.id,
-          onDragOver: (event) => {
-            if (!controller.draggedItemId) return;
-            event.preventDefault();
-            event.dataTransfer.dropEffect = 'move';
-          },
-          onDrop: (event) => controller.handleProductRowDrop(item.id, event),
-          className:
-            controller.draggedItemId === item.id ? 'opacity-60 ring-2 ring-primary/40' : undefined,
-        })}
         columns={columns}
         defaultRowsPerPage={5}
         autoRevealNewRows

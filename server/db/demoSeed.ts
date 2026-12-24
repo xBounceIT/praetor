@@ -27,6 +27,7 @@ import {
   DEMO_NOTIFICATIONS,
   DEMO_PRICING_SEMANTICS_VERSION,
   DEMO_UNPRICED_BASIS_TABLES,
+  DEMO_SECOND_LINES,
   DEMO_PRODUCTS,
   DEMO_PROJECTS,
   DEMO_SUPPLIERS,
@@ -1468,19 +1469,25 @@ const verifyDemoDataset = async (client: PoolClient, seedYear: number) => {
     const requiredValueFilter = step.requiredNonEmptyColumn
       ? ` AND NULLIF(BTRIM(${step.requiredNonEmptyColumn}), '') IS NOT NULL`
       : '';
+    const checkPosition = step.table === 'customer_offer_items' || step.table === 'sale_items';
+    const positionFilter = checkPosition
+      ? ' AND position = CASE WHEN id = ANY($2::text[]) THEN 1 ELSE 0 END'
+      : '';
     const checkAssetTypes = step.table === 'internal_assets';
     const typeFilter = checkAssetTypes
       ? ` AND EXISTS (SELECT 1 FROM inventory_options o WHERE o.id = internal_assets.type
           AND o.kind = 'type' AND o.scope = internal_assets.placement
           AND o.scope = ($2::jsonb ->> internal_assets.id))`
       : '';
-    const params = checkAssetTypes
-      ? [step.ids, DEMO_ASSET_SCOPES]
-      : step.userIds
-        ? [step.ids, step.userIds]
-        : [step.ids];
+    const params = checkPosition
+      ? [step.ids, DEMO_SECOND_LINES]
+      : checkAssetTypes
+        ? [step.ids, DEMO_ASSET_SCOPES]
+        : step.userIds
+          ? [step.ids, step.userIds]
+          : [step.ids];
     const result = await client.query(
-      `SELECT COUNT(*)::int AS count FROM ${step.table} WHERE ${countColumn} = ANY($1::text[])${userFilter}${requiredValueFilter}${pricingSemanticsFilter}${saleBasisFilter}${typeFilter}`,
+      `SELECT COUNT(*)::int AS count FROM ${step.table} WHERE ${countColumn} = ANY($1::text[])${userFilter}${requiredValueFilter}${pricingSemanticsFilter}${saleBasisFilter}${positionFilter}${typeFilter}`,
       params,
     );
     const actual = Number(result.rows[0]?.count ?? 0);

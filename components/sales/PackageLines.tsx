@@ -1,4 +1,4 @@
-import { PackagePlus, Printer, FileText } from 'lucide-react';
+import { ChevronDown, ChevronUp, PackagePlus, Printer, FileText } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Modal from '@/components/shared/Modal';
@@ -30,6 +30,7 @@ import { productPackagesApi } from '@/services/api/productPackages';
 import { productsApi } from '@/services/api/products';
 import type { Product, ProductPackage } from '@/types';
 import { downloadCsv } from '@/utils/csv';
+import { createLineItemIndexResolver } from '@/utils/lineItemIndex';
 import {
   calculatePricingTotals,
   formatDecimal,
@@ -165,8 +166,110 @@ export function PackagePicker({ onAdd, version }: PickerProps) {
   );
 }
 
+function linePositionColumn<T extends PackageLine>(
+  items: T[],
+  visible: T[],
+  readOnly: boolean,
+  onChange: (items: T[]) => void,
+  t: ReturnType<typeof useTranslation>['t'],
+): Column<T> {
+  const indexOf = createLineItemIndexResolver(items);
+  const visibleIndex = visible === items ? indexOf : createLineItemIndexResolver(visible);
+  return {
+    id: 'position',
+    header: '#',
+    align: 'center',
+    minWidth: 76,
+    disableFiltering: true,
+    disableSorting: true,
+    accessorFn: (row) => indexOf(row) + 1,
+    cell: ({ row }) => {
+      const position = indexOf(row) + 1;
+      const from = visibleIndex(row);
+      const last = visible.length - 1;
+      const move = (to: number) => {
+        if (readOnly || from < 0 || from === to || to < 0 || to > last) return;
+        const reordered = [...visible];
+        reordered.splice(from, 1);
+        reordered.splice(to, 0, row);
+        // Keep collapsed package members in their document slots.
+        onChange(
+          visible === items
+            ? reordered
+            : items.map((item) =>
+                item.packageGroup?.collapsed ? item : reordered[visibleIndex(item)],
+              ),
+        );
+      };
+      const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+        let target: number;
+        switch (event.key) {
+          case 'ArrowUp':
+            target = from - 1;
+            break;
+          case 'ArrowDown':
+            target = from + 1;
+            break;
+          case 'Home':
+            target = 0;
+            break;
+          case 'End':
+            target = last;
+            break;
+          default:
+            return;
+        }
+        event.preventDefault();
+        move(target);
+      };
+      return (
+        <div className="flex flex-col items-center tabular-nums">
+          {!readOnly && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="max-h-4"
+              aria-keyshortcuts="ArrowUp ArrowDown Home End"
+              onKeyDown={handleKeyDown}
+              disabled={from === 0}
+              aria-label={t('sales:clientQuotes.moveItemUp', {
+                position,
+                item: row.productName ?? '',
+              })}
+              onClick={() => move(from - 1)}
+            >
+              <ChevronUp aria-hidden="true" />
+            </Button>
+          )}
+          <span className="flex h-[1em] items-center">{position}</span>
+          {!readOnly && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="max-h-4"
+              aria-keyshortcuts="ArrowUp ArrowDown Home End"
+              onKeyDown={handleKeyDown}
+              disabled={from === last}
+              aria-label={t('sales:clientQuotes.moveItemDown', {
+                position,
+                item: row.productName ?? '',
+              })}
+              onClick={() => move(from + 1)}
+            >
+              <ChevronDown aria-hidden="true" />
+            </Button>
+          )}
+        </div>
+      );
+    },
+  };
+}
+
 type SummaryProps<T extends PackageLine> = {
   items: T[];
+  reorderable?: boolean;
   currency: string;
   readOnly: boolean;
   onChange: (items: T[]) => void;
@@ -185,14 +288,29 @@ export function PackageLines<T extends PackageLine>({
   onChange,
   document: header,
   invoiceTaxRate,
+  reorderable = false,
   columns = [],
   ...table
 }: SummaryProps<T> & StandardTableProps<T>) {
   const { t } = useTranslation();
   const [preview, setPreview] = useState(false);
   const groups = packageSummary(items);
-  if (!groups.size) return <StandardTable<T> {...table} columns={columns} data={items} />;
-  const visibleItems = items.filter((item) => !item.packageGroup?.collapsed);
+  const visibleItems = items.some((item) => item.packageGroup?.collapsed)
+    ? items.filter((item) => !item.packageGroup?.collapsed)
+    : items;
+  const leading = reorderable
+    ? [linePositionColumn(items, visibleItems, readOnly, onChange, t)]
+    : [];
+  const rowId = reorderable ? (item: T) => item.id : table.getRowId;
+  if (!groups.size)
+    return (
+      <StandardTable<T>
+        {...table}
+        getRowId={rowId}
+        columns={[...leading, ...columns]}
+        data={items}
+      />
+    );
   const packageColumn: Column<T> = {
     id: 'package',
     header: t('crm:packages.single'),
@@ -239,7 +357,8 @@ export function PackageLines<T extends PackageLine>({
       {visibleItems.length > 0 && (
         <StandardTable<T>
           {...table}
-          columns={[packageColumn, ...columns]}
+          getRowId={rowId}
+          columns={[...leading, packageColumn, ...columns]}
           data={visibleItems}
           showExport={false}
         />

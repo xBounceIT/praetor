@@ -128,7 +128,11 @@ export const listAllItems = async (exec: DbExecutor = db): Promise<ClientOfferIt
   const rows = await exec
     .select()
     .from(customerOfferItems)
-    .orderBy(asc(customerOfferItems.createdAt), asc(customerOfferItems.id));
+    .orderBy(
+      asc(customerOfferItems.position),
+      asc(customerOfferItems.createdAt),
+      asc(customerOfferItems.id),
+    );
   return rows.map(mapItem);
 };
 
@@ -291,7 +295,11 @@ export const findItemsForOffer = async (
     .select()
     .from(customerOfferItems)
     .where(eq(customerOfferItems.offerId, offerId))
-    .orderBy(asc(customerOfferItems.createdAt), asc(customerOfferItems.id));
+    .orderBy(
+      asc(customerOfferItems.position),
+      asc(customerOfferItems.createdAt),
+      asc(customerOfferItems.id),
+    );
   return rows.map(mapItem);
 };
 
@@ -476,7 +484,8 @@ export const insertItems = async (
     const rows = await tx
       .insert(customerOfferItems)
       .values(
-        items.map((item) => ({
+        items.map((item, position) => ({
+          position,
           id: item.id,
           offerId,
           productId: item.productId,
@@ -502,7 +511,7 @@ export const insertItems = async (
         })),
       )
       .returning();
-    return rows.map(mapItem);
+    return rows.sort((a, b) => a.position - b.position).map(mapItem);
   });
 
 export const replaceItems = async (

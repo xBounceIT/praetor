@@ -149,7 +149,7 @@ export const listAllItems = async (exec: DbExecutor = db): Promise<ClientOrderIt
       )`,
     })
     .from(saleItems)
-    .orderBy(saleItems.createdAt);
+    .orderBy(asc(saleItems.position), asc(saleItems.createdAt), asc(saleItems.id));
   return rows.map(mapItem);
 };
 
@@ -359,7 +359,7 @@ export const findItemsForOrder = async (
     .select()
     .from(saleItems)
     .where(eq(saleItems.saleId, orderId))
-    .orderBy(asc(saleItems.createdAt), asc(saleItems.id));
+    .orderBy(asc(saleItems.position), asc(saleItems.createdAt), asc(saleItems.id));
   return rows.map(mapItem);
 };
 
@@ -553,7 +553,8 @@ export const insertItems = async (
     const rows = await tx
       .insert(saleItems)
       .values(
-        items.map((item) => ({
+        items.map((item, position) => ({
+          position,
           id: item.id,
           saleId: orderId,
           productId: item.productId,
@@ -582,7 +583,7 @@ export const insertItems = async (
         })),
       )
       .returning();
-    return rows.map(mapItem);
+    return rows.sort((a, b) => a.position - b.position).map(mapItem);
   });
 
 export const replaceItems = async (

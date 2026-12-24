@@ -1,7 +1,7 @@
 import { expect, mock } from 'bun:test';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { installI18nMock } from '../../helpers/i18n';
-import { reactTest as test } from '../../helpers/reactTest';
+import { reactTest as test, settleComponentTasks } from '../../helpers/reactTest';
 import { render, renderWithActions } from '../../helpers/render';
 
 installI18nMock();
@@ -62,4 +62,46 @@ test('a package grant alone does not grant catalog pricing or insertion', () => 
     'catalog.internal_listing.view',
   )(<PackagePicker onAdd={() => {}} />);
   expect(screen.getByText('crm:packages.add')).toBeTruthy();
+});
+
+test('moves duplicate products across pages without moving hidden package members', async () => {
+  const lines = Array.from({ length: 6 }, (_, index) => ({
+    id: 'line-' + index,
+    productId: 'service',
+    productName: 'Consulting',
+    unitPrice: 100 + index,
+    quantity: 1,
+    note: 'Edited ' + index,
+    packageGroup: null,
+  }));
+  const hidden = items.slice(0, 2);
+  const original = [...lines.slice(0, 5), ...hidden, lines[5]];
+  const changed = mock((_next: typeof original) => {});
+  const view = (data: typeof original, readOnly = false) => (
+    <PackageLines
+      {...props}
+      reorderable
+      items={data}
+      onChange={changed}
+      readOnly={readOnly}
+      defaultRowsPerPage={5}
+    />
+  );
+  const { rerender } = render(view(original));
+  const down = () => screen.getAllByRole('button', { name: 'sales:clientQuotes.moveItemDown' });
+  expect(down()).toHaveLength(5);
+  fireEvent.click(down()[4]);
+  const next = changed.mock.calls[0][0];
+  expect(next).toEqual([...lines.slice(0, 4), lines[5], ...hidden, lines[4]]);
+  rerender(view(next));
+  expect(down()[4].closest('td')?.textContent).toBe('5');
+  fireEvent.click(screen.getByText('buttons.next'));
+  expect(down()[0].closest('td')?.textContent).toBe('8');
+  expect(down()[0].hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'sales:clientQuotes.moveItemUp' }));
+  expect(changed.mock.calls[1][0]).toEqual(original);
+  rerender(view(original, true));
+  await act(settleComponentTasks);
+  expect(screen.queryByRole('button', { name: 'sales:clientQuotes.moveItemUp' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'sales:clientQuotes.moveItemDown' })).toBeNull();
 });
