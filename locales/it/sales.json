@@ -220,7 +220,7 @@
     "hour": "Ora",
     "hours": "Ore",
     "day": "Giorno",
-    "days": "Giorni",
+    "days": "Giorno",
     "unit": "Unità",
     "units": "Unità",
     "supplierQuoteCostTooltip": "Costo collegato al preventivo fornitore — le modifiche aggiornano anche il preventivo fornitore",
@@ -503,7 +503,7 @@
     "hour": "Ora",
     "hours": "Ore",
     "day": "Giorno",
-    "days": "Giorni",
+    "days": "Giorno",
     "unit": "Unità",
     "units": "Unità",
     "versionHistory": {
