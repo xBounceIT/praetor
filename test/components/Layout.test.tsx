@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type React from 'react';
+import { actionIds } from '../../server/utils/actionCatalog';
 import type { Role, User } from '../../types';
 import { buildPermission } from '../../utils/permissions';
 import { applyTheme, THEME_STORAGE_KEY } from '../../utils/theme';
@@ -57,6 +58,7 @@ window.matchMedia = (media: string) =>
     dispatchEvent: () => false,
   }) as MediaQueryList;
 
+const RolesView = (await import('../../components/administration/RolesView')).default;
 const Layout = (await import('../../components/Layout')).default;
 const DocsHubView = (await import('../../components/docs/DocsHubView')).default;
 const { PageHeader } = await import('../../components/shared/PageHeader');
@@ -100,6 +102,32 @@ describe('<Layout />', () => {
     setMobileViewport(false);
     localStorage.clear();
     document.documentElement.classList.remove('dark');
+  });
+
+  test('role sections use the same labels and icons as all sidebar modules', () => {
+    renderLayout({
+      currentUser: { ...mockUser, permissions: actionIds },
+      children: (
+        <RolesView
+          roles={[
+            { id: 'admin', name: 'Admin', isAdmin: true, isSystem: true, permissions: actionIds },
+          ]}
+          permissions={actionIds}
+          onCreateRole={async () => {}}
+          onRenameRole={async () => {}}
+          onDeleteRole={async () => {}}
+          onUpdateRolePermissions={async () => {}}
+        />
+      ),
+    });
+    const modules = screen.getAllByRole('button', { name: /^modules\./ });
+    expect(modules).toHaveLength(10);
+    for (const button of modules) {
+      const section = within(screen.getByRole('tablist'))
+        .getByText('layout:' + button.querySelector('span')?.textContent)
+        .closest('[role="tab"]');
+      expect(section?.querySelector('svg')?.innerHTML).toBe(button.querySelector('svg')?.innerHTML);
+    }
   });
 
   test('shows the current module and page next to the toggle without a separate title', async () => {
