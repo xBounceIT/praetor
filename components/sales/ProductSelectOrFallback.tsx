@@ -171,6 +171,8 @@ const ProductSelectOrFallback = ({
         >
           <div
             ref={content}
+            // Keep native wheel scrolling in this portal before the modal lock handles it on document.
+            onWheel={(event) => event.stopPropagation()}
             className="max-h-[min(32rem,var(--radix-tooltip-content-available-height))] overflow-y-auto overscroll-contain p-4"
           >
             {item.productName && item.productName !== product?.name && (

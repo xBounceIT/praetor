@@ -122,3 +122,19 @@ test('supplier name requires both catalog and supplier access', async () => {
   fireEvent.focus(screen.getByRole('button'));
   expect((await screen.findByRole('tooltip')).textContent).toContain(product.supplierName);
 });
+
+test('a document-level modal scroll lock cannot cancel scrolling inside product details', async () => {
+  render(<ProductSelectOrFallback {...props} />);
+  fireEvent.focus(screen.getByRole('button'));
+  await screen.findByRole('tooltip');
+  const lock = (event: WheelEvent) => event.preventDefault();
+  document.addEventListener('wheel', lock, { passive: false });
+  try {
+    expect(fireEvent.wheel(screen.getByText(/First line/), { deltaY: 100, cancelable: true })).toBe(
+      true,
+    );
+    expect(fireEvent.wheel(document.body, { deltaY: 100, cancelable: true })).toBe(false);
+  } finally {
+    document.removeEventListener('wheel', lock);
+  }
+});
