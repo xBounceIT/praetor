@@ -283,6 +283,8 @@
     "save": "Save",
     "cancel": "Cancel",
     "deleteView": "Delete view",
+    "setDefaultView": "Set as default",
+    "removeDefaultView": "Remove as default",
     "renameView": "Rename / edit",
     "reorderViewHandle": "Drag to reorder",
     "reorderColumnHandle": "Drag to reorder column",

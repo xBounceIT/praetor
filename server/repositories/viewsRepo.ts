@@ -22,6 +22,7 @@ export type SavedView = {
   scopeKey: string;
   name: string;
   config: Record<string, unknown>;
+  isDefault?: boolean;
   access: SavedViewAccess;
   createdAt: number;
   updatedAt: number;
@@ -54,6 +55,7 @@ type SavedViewRow = {
   scopeKey: string;
   name: string;
   config: Record<string, unknown>;
+  isDefault?: boolean;
   access: string;
   createdAt: string | Date | null;
   updatedAt: string | Date | null;
@@ -72,6 +74,7 @@ const mapViewRow = (row: SavedViewRow): SavedView => ({
   scopeKey: row.scopeKey,
   name: row.name,
   config: row.config,
+  ...(row.isDefault && { isDefault: true }),
   access: row.access as SavedViewAccess,
   createdAt: toEpochMs(row.createdAt),
   updatedAt: toEpochMs(row.updatedAt),
@@ -89,6 +92,9 @@ export const listForUser = async (
   const rows = await executeRows<SavedViewRow>(
     exec,
     sql`
+      WITH preference AS (
+        SELECT view_id FROM table_view_defaults WHERE user_id = ${userId} AND scope_key = ${scopeKey}
+      )
       SELECT v.id,
              v.owner_id AS "ownerId",
              u.name AS "ownerName",
@@ -96,6 +102,7 @@ export const listForUser = async (
              v.scope_key AS "scopeKey",
              v.name,
              v.config,
+             v.id IN (SELECT view_id FROM preference) AS "isDefault",
              'owner' AS access,
              v.created_at AS "createdAt",
              v.updated_at AS "updatedAt"
@@ -112,6 +119,7 @@ export const listForUser = async (
              v.scope_key AS "scopeKey",
              v.name,
              v.config,
+             v.id IN (SELECT view_id FROM preference) AS "isDefault",
              s.permission AS access,
              v.created_at AS "createdAt",
              v.updated_at AS "updatedAt"
@@ -307,4 +315,42 @@ export const replaceShares = (
         .insert(savedViewShares)
         .values(Array.from(byUser, ([userId, permission]) => ({ viewId, userId, permission })));
     }
+
+    // Only remove revoked recipients, including when all shares are cleared.
+    await tx.execute(sql`
+      DELETE FROM table_view_defaults d USING saved_views v
+      WHERE d.view_id = ${viewId} AND v.id = d.view_id AND d.user_id <> v.owner_id
+        AND NOT EXISTS (SELECT 1 FROM saved_view_shares s
+                        WHERE s.view_id = d.view_id AND s.user_id = d.user_id)`);
   });
+
+// Lock the grant until the upsert completes so a concurrent revocation either
+// removes the preference afterwards or prevents it from being written.
+export const setTableDefault = async (
+  userId: string,
+  viewId: string,
+  enabled: boolean,
+  exec: DbExecutor = db,
+): Promise<boolean> => {
+  if (!enabled) {
+    await exec.execute(
+      sql`DELETE FROM table_view_defaults WHERE user_id = ${userId} AND view_id = ${viewId}`,
+    );
+    return true;
+  }
+  const rows = await executeRows(
+    exec,
+    sql`
+    INSERT INTO table_view_defaults (user_id, scope_key, view_id)
+    SELECT ${userId}, v.scope_key, v.id FROM saved_views v
+    WHERE v.id = ${viewId} AND v.kind = 'table'
+      AND (v.owner_id = ${userId} OR EXISTS (
+        SELECT 1 FROM saved_view_shares s
+        WHERE s.view_id = v.id AND s.user_id = ${userId} FOR KEY SHARE
+      ))
+    FOR KEY SHARE OF v
+    ON CONFLICT (user_id, scope_key) DO UPDATE SET view_id = excluded.view_id
+    RETURNING view_id`,
+  );
+  return rows.length > 0;
+};

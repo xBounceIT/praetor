@@ -283,6 +283,8 @@
     "save": "Salva",
     "cancel": "Annulla",
     "deleteView": "Elimina vista",
+    "setDefaultView": "Imposta come predefinita",
+    "removeDefaultView": "Rimuovi come predefinita",
     "renameView": "Rinomina / modifica",
     "reorderViewHandle": "Trascina per riordinare",
     "reorderColumnHandle": "Trascina per riordinare la colonna",
