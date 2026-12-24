@@ -2078,6 +2078,9 @@ const InternalListingProductsTable: React.FC<{ controller: InternalListingContro
   />
 );
 
+// StandardTable saved Italian filters by label before the daily rate was renamed.
+const costUnitFilterKeys = new Map([['Giorno', 'Giorni']]);
+
 const getInternalListingProductColumns = (controller: InternalListingController) => [
   {
     header: controller.t('common:labels.name'),
@@ -2148,6 +2151,7 @@ const getInternalListingProductColumns = (controller: InternalListingController)
   {
     header: controller.t('crm:internalListing.unitOfMeasure'),
     id: 'costUnit',
+    filterKeys: costUnitFilterKeys,
     accessorFn: (row: Product) => getInternalListingUnitLabel(controller, row),
     defaultHidden: true,
   },
