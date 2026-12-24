@@ -137,25 +137,32 @@ const getCustomViewColumnIds = () =>
     (element) => element.dataset.customViewColumnId,
   );
 
-const dragColumnAfter = (sourceHeader: string, targetHeader: string) => {
+const dragColumnAfter = async (sourceHeader: string, targetHeader: string) => {
+  const user = await openColumnSettings();
   const dataTransfer = {
     effectAllowed: 'none',
     dropEffect: 'none',
     setData: mock(() => {}),
   };
   const handle = screen.getByLabelText(`table.reorderColumnHandle: ${sourceHeader}`);
-  const target = screen.getByText(targetHeader).closest('th') as HTMLTableCellElement;
-  target.getBoundingClientRect = () => ({ left: 0, width: 100 }) as DOMRect;
+  const target = screen.getByRole('menuitemcheckbox', { name: targetHeader });
   act(() => {
     fireEvent.dragStart(handle, { dataTransfer });
   });
   act(() => {
-    fireEvent.dragOver(target, { clientX: 1, dataTransfer });
+    fireEvent.dragOver(target, { dataTransfer });
   });
-  expect(target.getAttribute('data-column-drop-position')).toBe('after');
+  expect(target.parentElement?.getAttribute('data-column-drop-position')).toBe('after');
   act(() => {
-    fireEvent.drop(target, { clientX: 1, dataTransfer });
+    fireEvent.drop(target, { dataTransfer });
   });
+  expect(
+    screen
+      .getAllByRole('menuitemcheckbox')
+      .slice(0, 2)
+      .map((item) => item.textContent),
+  ).toEqual([targetHeader, sourceHeader]);
+  await user.keyboard('{Escape}');
 };
 
 const dragCustomViewColumnAfter = (sourceId: string, targetId: string) => {
@@ -531,10 +538,10 @@ describe('<StandardTable />', () => {
     expect(screen.getByText('Alice')).toBeInTheDocument();
     expect(screen.queryByText('table.export')).toBeNull();
   });
-  test('CSV export follows the displayed column order', () => {
+  test('CSV export follows the displayed column order', async () => {
     render(<StandardTable<Row> title="People" data={sampleRows} columns={sampleColumns} />);
     expect(screen.getByRole('table').parentElement?.className).toContain('rounded-lg');
-    dragColumnAfter('Name', 'Age');
+    await dragColumnAfter('Name', 'Age');
     const exportButton = screen.getByText('table.export');
     fireEvent.click(exportButton);
 
@@ -607,9 +614,17 @@ describe('<StandardTable />', () => {
       />,
     );
 
-    expect(document.querySelectorAll('[data-column-drag-handle]')).toHaveLength(2);
     const user = await openColumnSettings();
+    expect(document.querySelector('th [data-column-drag-handle]')).toBeNull();
+    expect(screen.getByRole('menu').querySelectorAll('[data-column-drag-handle]')).toHaveLength(2);
     expect(screen.queryAllByRole('menuitemcheckbox')).toHaveLength(0);
+    const handle = screen.getByRole('menuitem', { name: 'table.reorderColumnHandle: Name' });
+    handle.focus();
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
+    expect(getRenderedColumnIds()).toEqual(['age', 'name']);
+    expect(handle).toHaveFocus();
+    await user.keyboard('{ArrowLeft}');
+    expect(getRenderedColumnIds()).toEqual(['name', 'age']);
     expect(screen.getByText('table.resetColumns')).toBeInTheDocument();
 
     await user.click(screen.getByText('table.customViews'));
@@ -742,7 +757,7 @@ describe('<StandardTable />', () => {
   // ---------------------------------------------------------------------------
   // Column ordering
   // ---------------------------------------------------------------------------
-  test('drag and keyboard reorder headers and cells while actions stay fixed', () => {
+  test('drag and keyboard reorder headers and cells while actions stay fixed', async () => {
     const columns = [
       ...sampleColumns,
       {
@@ -756,17 +771,16 @@ describe('<StandardTable />', () => {
     ];
     render(<StandardTable<Row> title="Column Order" data={sampleRows} columns={columns} />);
 
-    expect(screen.getByLabelText('table.reorderColumnHandle: Name')).toBeInTheDocument();
-    expect(screen.getByLabelText('table.reorderColumnHandle: Age')).toBeInTheDocument();
-    expect(screen.queryByLabelText('table.reorderColumnHandle: Actions')).not.toBeInTheDocument();
-
-    dragColumnAfter('Name', 'Age');
+    expect(document.querySelector('th [data-column-drag-handle]')).toBeNull();
+    await dragColumnAfter('Name', 'Age');
     expect(getRenderedColumnIds()).toEqual(['age', 'name', 'actions']);
     const firstRowValues = Array.from(
       screen.getAllByRole('row')[1].querySelectorAll<HTMLElement>('.standard-table-value-cell'),
     ).map((cell) => cell.textContent);
     expect(firstRowValues).toEqual(['30', 'Alice']);
 
+    await openColumnSettings();
+    expect(screen.queryByLabelText('table.reorderColumnHandle: Actions')).not.toBeInTheDocument();
     const ageHandle = screen.getByLabelText('table.reorderColumnHandle: Age');
     act(() => fireEvent.keyDown(ageHandle, { key: 'ArrowRight' }));
     expect(getRenderedColumnIds()).toEqual(['name', 'age', 'actions']);
@@ -780,7 +794,7 @@ describe('<StandardTable />', () => {
       screen.queryByRole('button', { name: 'table.saveColumnOrderTip' }),
     ).not.toBeInTheDocument();
 
-    dragColumnAfter('Name', 'Age');
+    await dragColumnAfter('Name', 'Age');
     const saveOrderButton = screen.getByRole('button', { name: 'table.saveColumnOrderTip' });
     const exportButton = screen.getByRole('button', { name: 'table.exportToCsv' });
     expect(saveOrderButton).toHaveTextContent('table.saveColumnOrder');
@@ -806,7 +820,7 @@ describe('<StandardTable />', () => {
     ).toEqual([expect.objectContaining({ name: 'Age first', columnOrder: ['age', 'name'] })]);
   });
 
-  test('hides the save-order suggestion when columns return to their starting order', () => {
+  test('hides the save-order suggestion when columns return to their starting order', async () => {
     render(
       <StandardTable<Row>
         title="Reverted Column Order"
@@ -815,16 +829,16 @@ describe('<StandardTable />', () => {
       />,
     );
 
-    dragColumnAfter('Name', 'Age');
+    await dragColumnAfter('Name', 'Age');
     expect(screen.getByRole('button', { name: 'table.saveColumnOrderTip' })).toBeInTheDocument();
 
-    dragColumnAfter('Age', 'Name');
+    await dragColumnAfter('Age', 'Name');
     expect(
       screen.queryByRole('button', { name: 'table.saveColumnOrderTip' }),
     ).not.toBeInTheDocument();
   });
 
-  test('reconciles the changed-order baseline when columns are added or removed', () => {
+  test('reconciles the changed-order baseline when columns are added or removed', async () => {
     const rankColumn = {
       header: 'Rank',
       id: 'rank',
@@ -834,7 +848,7 @@ describe('<StandardTable />', () => {
       <StandardTable<Row> title="Dynamic Column Order" data={sampleRows} columns={sampleColumns} />,
     );
 
-    dragColumnAfter('Name', 'Age');
+    await dragColumnAfter('Name', 'Age');
     rerender(
       <StandardTable<Row>
         title="Dynamic Column Order"
@@ -842,12 +856,12 @@ describe('<StandardTable />', () => {
         columns={[...sampleColumns, rankColumn]}
       />,
     );
-    dragColumnAfter('Age', 'Name');
+    await dragColumnAfter('Age', 'Name');
     expect(
       screen.queryByRole('button', { name: 'table.saveColumnOrderTip' }),
     ).not.toBeInTheDocument();
 
-    dragColumnAfter('Name', 'Age');
+    await dragColumnAfter('Name', 'Age');
     expect(screen.getByRole('button', { name: 'table.saveColumnOrderTip' })).toBeInTheDocument();
     rerender(
       <StandardTable<Row>
@@ -864,7 +878,7 @@ describe('<StandardTable />', () => {
 
   test('reset columns restores the definition order after a drag', async () => {
     render(<StandardTable<Row> title="Reset Order" data={sampleRows} columns={sampleColumns} />);
-    dragColumnAfter('Name', 'Age');
+    await dragColumnAfter('Name', 'Age');
     expect(getRenderedColumnIds()).toEqual(['age', 'name']);
 
     const user = await openColumnSettings();
@@ -907,7 +921,7 @@ describe('<StandardTable />', () => {
 
     expect(sortButton.className).toContain('rounded-lg');
     expect(sortButton.className).not.toContain('-ml-2');
-    expect(screen.getByLabelText('table.reorderColumnHandle: Name').className).toContain('-ml-2');
+    expect(headerCell.querySelector('[draggable=true]')).toBeNull();
     expect(sortButton.className).toContain('font-semibold');
     expect(sortButton.className).toContain('hover:bg-accent');
     expect(sortButton.className).toContain('hover:text-accent-foreground');
@@ -923,9 +937,6 @@ describe('<StandardTable />', () => {
         .getAllByRole('button')
         .find((button) => button.textContent?.trim().startsWith(headerText)) as HTMLButtonElement;
       expect(sortButton.className).not.toContain('-ml-2');
-      expect(screen.getByLabelText(`table.reorderColumnHandle: ${headerText}`).className).toContain(
-        '-ml-2',
-      );
     }
   });
 
@@ -1036,12 +1047,12 @@ describe('<StandardTable />', () => {
       fireEvent.mouseUp(document);
     });
 
-    await waitFor(() => expect(Number.parseInt(nameHeader.style.width, 10)).toBe(140));
+    await waitFor(() => expect(Number.parseInt(nameHeader.style.width, 10)).toBe(112));
     await waitFor(() => {
       const saved = JSON.parse(
         localStorage.getItem('praetor_table_colwidths_clamped_drag') ?? '{}',
       );
-      expect(saved.name).toBe(140);
+      expect(saved.name).toBe(112);
     });
   });
 
@@ -1060,7 +1071,7 @@ describe('<StandardTable />', () => {
     );
 
     const longHeaderCell = screen.getByText('Very Long Header').closest('th') as HTMLElement;
-    expect(Number.parseInt(longHeaderCell.style.minWidth, 10)).toBeGreaterThan(190);
+    expect(Number.parseInt(longHeaderCell.style.minWidth, 10)).toBe(196);
   });
 
   test('stored column widths are clamped to the full header label width', async () => {
@@ -1107,14 +1118,14 @@ describe('<StandardTable />', () => {
     );
 
     const firstHeader = screen.getByText('Ruolo').closest('th') as HTMLElement;
-    await waitFor(() => expect(Number.parseInt(firstHeader.style.width, 10)).toBe(147));
+    await waitFor(() => expect(Number.parseInt(firstHeader.style.width, 10)).toBe(119));
     const savedAfterFirstRender = localStorage.getItem('praetor_table_colwidths_remount_width');
 
     unmount();
     render(<StandardTable<Row> title="Remount Width" data={sampleRows} columns={columns} />);
 
     const secondHeader = screen.getByText('Ruolo').closest('th') as HTMLElement;
-    await waitFor(() => expect(Number.parseInt(secondHeader.style.width, 10)).toBe(147));
+    await waitFor(() => expect(Number.parseInt(secondHeader.style.width, 10)).toBe(119));
     expect(localStorage.getItem('praetor_table_colwidths_remount_width')).toBe(
       savedAfterFirstRender,
     );
@@ -1649,7 +1660,7 @@ describe('<StandardTable />', () => {
     expect(screen.getByText('Active')).toHaveAttribute('data-status-badge');
   });
 
-  test('sticky-right data columns stay inline instead of becoming row actions', () => {
+  test('sticky-right data columns stay inline instead of becoming row actions', async () => {
     const cols = [
       { header: 'Name', accessorKey: 'name' as const, id: 'name' },
       { header: 'Age', accessorKey: 'age' as const, id: 'age', sticky: 'right' as const },
@@ -1673,6 +1684,8 @@ describe('<StandardTable />', () => {
     expect(screen.getByText('Age')).toBeInTheDocument();
     expect(screen.getByText('30')).toBeInTheDocument();
     expect(screen.queryByLabelText('table.rowActions')).not.toBeInTheDocument();
+    await openColumnSettings();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Age' })).toBeChecked();
     expect(screen.queryByLabelText('table.reorderColumnHandle: Age')).not.toBeInTheDocument();
     expect(getRenderedColumnIds()).toEqual(['name', 'age']);
   });
@@ -2439,7 +2452,7 @@ describe('<StandardTable />', () => {
     expect(importItem.className).toContain('flex-1');
   });
 
-  test('an older stored view restores its order and keeps new optional columns hidden', () => {
+  test('an older stored view restores its order and keeps new optional columns hidden', async () => {
     const stored = [
       {
         id: 'ordered-view',
@@ -2462,6 +2475,7 @@ describe('<StandardTable />', () => {
     expect(getRenderedColumnIds()).toEqual(['age', 'name']);
     expect(localStorage.getItem('praetor_table_activeview_columnload')).toBe('ordered-view');
 
+    await openColumnSettings();
     act(() =>
       fireEvent.keyDown(screen.getByLabelText('table.reorderColumnHandle: Age'), {
         key: 'ArrowRight',
@@ -2952,13 +2966,11 @@ describe('<StandardTable />', () => {
     expect(getRenderedColumnIds()).toEqual(['age']);
     const user = await openColumnSettings();
     await user.click(screen.getByRole('menuitemcheckbox', { name: 'Name' }));
-    await user.keyboard('{Escape}');
     expect(getRenderedColumnIds()).toEqual(['age', 'name']);
     const handle = screen.getByLabelText('table.reorderColumnHandle: Name');
     act(() => fireEvent.keyDown(handle, { key: 'ArrowLeft' }));
     expect(getRenderedColumnIds()).toEqual(['name', 'age']);
     expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    await openColumnSettings();
     await user.click(screen.getByText('table.resetColumns'));
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
     expect(getRenderedColumnIds()).toEqual(['name', 'age']);
