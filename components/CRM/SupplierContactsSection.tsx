@@ -155,6 +155,7 @@ const SupplierContactsSection: React.FC<SupplierContactsSectionProps> = ({
               </div>
             )}
             <StandardTable<SupplierContactRow>
+              localDefaultScope="suppliers.contacts"
               title={t('crm:suppliers.contactsList')}
               data={contactRows}
               columns={contactColumns}

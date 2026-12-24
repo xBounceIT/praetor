@@ -34,6 +34,7 @@ import {
   GripVertical,
   Lightbulb,
   MoveHorizontal,
+  Star,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -152,6 +153,7 @@ const STORAGE_SUFFIX = {
   filters: 'filters',
   customViews: 'customviews',
   activeView: 'activeview',
+  defaultView: 'defaultview',
 } as const;
 type StorageSuffix = (typeof STORAGE_SUFFIX)[keyof typeof STORAGE_SUFFIX];
 
@@ -900,8 +902,8 @@ const persistFilterState = (title: string, filterState: FilterState) => {
   } catch {}
 };
 
-const readStoredActiveViewId = (title: string, skipSavedView: boolean) => {
-  if (typeof window === 'undefined' || skipSavedView) return null;
+const readStoredActiveViewId = (title: string) => {
+  if (typeof window === 'undefined') return null;
   return localStorage.getItem(getStorageKey(title, STORAGE_SUFFIX.activeView));
 };
 
@@ -1049,28 +1051,19 @@ const createInitialTableViewState = <T,>({
   columns,
   initialFilterState,
   suppressSavedView,
-  showConfigurationControls,
+  skipSavedView,
+  defaultViewId,
   isServerBacked,
 }: {
   title: string;
   columns: Column<T>[] | undefined;
   initialFilterState: Record<string, string[]> | undefined;
   suppressSavedView: boolean;
-  showConfigurationControls: boolean;
+  skipSavedView: boolean;
+  defaultViewId: string | null;
   isServerBacked: boolean;
 }): TableViewState => {
-  // A programmatic filter (a quick-view deep link or a cross-view "view X"
-  // navigation) must win over a persisted saved view, which would otherwise
-  // overwrite the filter — and its hidden columns / sort would persist — once
-  // views hydrate after mount. Since the prop identity never changes, the sync
-  // effect wouldn't re-apply it. So skip hydrating the saved active view when a
-  // non-empty `initialFilterState` is present OR the caller forces deep-link mode
-  // (`suppressSavedView`) because its filter value resolves asynchronously.
-  const skipSavedView =
-    suppressSavedView ||
-    !showConfigurationControls ||
-    (initialFilterState != null && Object.keys(initialFilterState).length > 0);
-  const activeViewId = readStoredActiveViewId(title, skipSavedView);
+  const activeViewId = skipSavedView ? null : (defaultViewId ?? readStoredActiveViewId(title));
   const baseState: TableViewState = {
     sortState: null,
     filterState:
@@ -1110,6 +1103,8 @@ export type StandardTableProps<T extends object = object> = {
    * backward compatibility. Use this when multiple tables share the same translated title.
    */
   persistenceKey?: string;
+  /** Separate defaults where legacy tables share a translated title and local view list. */
+  localDefaultScope?: string;
   /** Override the header count, including when client-side data is supplied. */
   totalCount?: number;
   totalLabel?: string;
@@ -1157,6 +1152,8 @@ export type StandardTableProps<T extends object = object> = {
   disabledRow?: (row: T) => boolean;
   onRowClick?: (row: T) => void;
   initialFilterState?: Record<string, string[]>;
+  /** Built-in filter for a local table without a personal default. Direct links always win. */
+  localFallbackFilterState?: Record<string, string[]>;
   /**
    * Force programmatic/deep-link mode: skip hydrating the persisted saved view on
    * mount even when `initialFilterState` is still empty. Use when the filter value
@@ -1177,6 +1174,7 @@ export type StandardTableProps<T extends object = object> = {
 const useStandardTableController = <T extends object>({
   title,
   persistenceKey,
+  localDefaultScope,
   totalCount: externalTotalCount,
   totalLabel,
   headerExtras,
@@ -1206,7 +1204,8 @@ const useStandardTableController = <T extends object>({
   rowClassName,
   disabledRow,
   onRowClick,
-  initialFilterState,
+  initialFilterState: linkedFilterState,
+  localFallbackFilterState,
   suppressSavedView = false,
   viewKey,
 }: StandardTableProps<T>) => {
@@ -1225,13 +1224,36 @@ const useStandardTableController = <T extends object>({
   const manualColumnOrderBaselineRef = useRef<ColumnOrderState | null>(null);
   const manualHiddenColIdsBaselineRef = useRef<Set<string> | null>(null);
 
+  const localDefaultKey =
+    !isServerBacked && userId
+      ? `${getStorageKey(localDefaultScope ?? storageIdentity, STORAGE_SUFFIX.defaultView)}:${encodeURIComponent(userId)}`
+      : null;
+  const [localDefaultAtEntry] = useState(() => {
+    if (!localDefaultKey || typeof window === 'undefined') return null;
+    const id = localStorage.getItem(localDefaultKey);
+    return id && readInitialCustomViews(storageIdentity, false).some((view) => view.id === id)
+      ? id
+      : null;
+  });
+
+  const [defaultViewId, setDefaultViewId] = useState(localDefaultAtEntry);
+  const initialFilterState =
+    linkedFilterState ?? (localDefaultAtEntry ? undefined : localFallbackFilterState);
+  // Deep links take precedence over both the default and the last active view,
+  // including when the caller resolves a programmatic filter asynchronously.
+  const skipSavedView =
+    suppressSavedView ||
+    !showConfigurationControls ||
+    (initialFilterState != null && Object.keys(initialFilterState).length > 0);
+  const skipSavedViewRef = useLatestRef(skipSavedView);
   const [tableViewState, dispatchTableView] = useReducer(tableViewReducer, null, () =>
     createInitialTableViewState({
       title: storageIdentity,
       columns,
       initialFilterState,
       suppressSavedView,
-      showConfigurationControls,
+      skipSavedView,
+      defaultViewId,
       isServerBacked,
     }),
   );
@@ -1437,7 +1459,9 @@ const useStandardTableController = <T extends object>({
     hasResolvedColumns,
     hasTransientFilters: initialFilterState !== undefined || suppressSavedView,
   });
-  const skipNextFilterPersistenceRef = useRef(false);
+  // Automatic defaults must not copy a shared view's filters into the
+  // browser fallback that survives revocation or a change of account.
+  const skipNextFilterPersistenceRef = useRef(Boolean(defaultViewId && !skipSavedView));
   const copiedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const viewErrorTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const viewsAppliedOnceRef = useRef(!isServerBacked);
@@ -1640,13 +1664,16 @@ const useStandardTableController = <T extends object>({
           );
           setCustomViews(views);
           setViewsLoading(false);
-          const activeId = activeViewIdRef.current;
+          const preferred = dtos.find((dto) => dto.isDefault)?.id ?? null;
+          setDefaultViewId(preferred);
+          const activeId = skipSavedViewRef.current ? null : (preferred ?? activeViewIdRef.current);
           if (activeId) {
             const activeView = views.find((view) => view.id === activeId);
             if (activeView) {
               const application = getViewApplicationForColumns(activeView, columnsRef.current);
               clearSaveColumnLayoutTip();
-              dispatchTableView({ type: 'apply-view', application });
+              if (preferred) skipNextFilterPersistenceRef.current = true;
+              dispatchTableView({ type: 'apply-view', application, activeViewId: activeId });
             } else {
               updateActiveViewId(null);
             }
@@ -1665,6 +1692,7 @@ const useStandardTableController = <T extends object>({
   }, [
     isServerBacked,
     activeViewIdRef,
+    skipSavedViewRef,
     clearSaveColumnLayoutTip,
     columnsRef,
     hasResolvedColumns,
@@ -2740,9 +2768,29 @@ const useStandardTableController = <T extends object>({
     }
   };
 
+  const toggleDefault = async (id: string) => {
+    if (viewBusy) return;
+    const next = defaultViewId === id ? null : id;
+    setViewBusy(true);
+    try {
+      if (isServerBacked) await viewsApi.setDefault(id, next !== null);
+      else if (localDefaultKey) {
+        if (next) localStorage.setItem(localDefaultKey, next);
+        else localStorage.removeItem(localDefaultKey);
+      }
+      setDefaultViewId(next);
+    } catch (err) {
+      handleViewCrudError(err, 'views.saveFailed');
+      if (err instanceof ApiError && err.status === 404) reloadServerViews();
+    } finally {
+      setViewBusy(false);
+    }
+  };
+
   const deleteView = async (id: string) => {
     if (!isServerBacked) {
       updateCustomViews((prev) => prev.filter((v) => v.id !== id));
+      if (defaultViewId === id) void toggleDefault(id);
       if (activeViewId === id) updateActiveViewId(null);
       return;
     }
@@ -2756,6 +2804,7 @@ const useStandardTableController = <T extends object>({
     setViewBusy(true);
     try {
       await viewsApi.remove(id);
+      if (defaultViewId === id) setDefaultViewId(null);
       setServerViewMeta((prev) => {
         if (!prev.has(id)) return prev;
         const next = new Map(prev);
@@ -3018,6 +3067,9 @@ const useStandardTableController = <T extends object>({
     setPasteError,
     submitPasteImport,
     activeViewId,
+    defaultViewId,
+    toggleDefault,
+    canSetDefault: isServerBacked || Boolean(localDefaultKey),
   };
 };
 
@@ -3029,6 +3081,26 @@ type StandardTableRowInstance<T extends object> =
   StandardTableController<T>['paginatedRows'][number];
 
 const StandardTable = <T extends object>(props: StandardTableProps<T>) => {
+  const userId = useContext(CurrentUserIdContext);
+  // Tabs can reuse this component. Reset the controller and cancel pending loads
+  // when the principal or saved-view namespace changes.
+  const identity = props.viewKey ?? props.persistenceKey ?? props.title;
+  const waitingForLocalColumns = !props.viewKey && props.columns === undefined;
+  return (
+    <TableInstance
+      key={JSON.stringify([
+        userId,
+        Boolean(props.viewKey),
+        identity,
+        props.localDefaultScope,
+        waitingForLocalColumns,
+      ])}
+      {...props}
+    />
+  );
+};
+
+const TableInstance = <T extends object>(props: StandardTableProps<T>) => {
   // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- Custom-hook invocation is misclassified as a state updater.
   const controller = useStandardTableController(props);
   return (
@@ -3341,7 +3413,7 @@ const StandardTableViewsSubmenu = <T extends object>({
           <span className="ml-auto text-xs text-muted-foreground">{customViews.length}</span>
         )}
       </DropdownMenuSubTrigger>
-      <StandardTableDropdownMenuSubContent className="w-72">
+      <StandardTableDropdownMenuSubContent className="w-80">
         <DropdownMenuLabel className="text-xs">{t('table.customViews')}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {isServerBacked && viewsLoading && <StandardTableViewsLoading controller={controller} />}
@@ -3459,6 +3531,8 @@ const StandardTableViewRow = <T extends object>({
     setShareModalView,
     deleteView,
   } = controller;
+  const isDefault = view.id === controller.defaultViewId;
+  const defaultAction = t(isDefault ? 'table.removeDefaultView' : 'table.setDefaultView');
   const isActive = view.id === activeViewId;
   const isCopied = copiedViewId === view.id;
   const isDragOver = dragOverViewId === view.id && draggingViewId !== view.id;
@@ -3536,6 +3610,27 @@ const StandardTableViewRow = <T extends object>({
           )}
         </span>
       </button>
+      {controller.canSetDefault && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuItem
+              aria-label={defaultAction}
+              disabled={viewBusy}
+              onSelect={(event) => {
+                event.preventDefault();
+                void controller.toggleDefault(view.id);
+              }}
+              className="size-7 justify-center p-0"
+            >
+              <Star
+                className={isDefault ? 'fill-primary text-primary' : 'text-muted-foreground'}
+                aria-hidden
+              />
+            </DropdownMenuItem>
+          </TooltipTrigger>
+          <StandardTableTooltipContent side="bottom">{defaultAction}</StandardTableTooltipContent>
+        </Tooltip>
+      )}
       <StandardTableViewActions
         t={t}
         owned={owned}

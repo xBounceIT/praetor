@@ -1615,6 +1615,7 @@ const ProjectBillingFields: React.FC<{ controller: ProjectsController }> = ({ co
 const ProjectDraftTasksTable: React.FC<{ controller: ProjectsController }> = ({ controller }) => (
   <div className="space-y-2">
     <StandardTable<DraftTask>
+      localDefaultScope="projects.draftTasks"
       title={controller.t('projects:projects.projectTasks')}
       data={controller.draftTasks}
       columns={

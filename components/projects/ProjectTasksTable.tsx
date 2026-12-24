@@ -470,6 +470,7 @@ const ProjectTasksTable: React.FC<ProjectTasksTableProps> = ({
 
   return (
     <StandardTable<ProjectTask>
+      localDefaultScope="projects.tasks"
       title={t('projects:projects.projectTasks')}
       data={tasks}
       columns={

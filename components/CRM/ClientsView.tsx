@@ -1524,6 +1524,7 @@ const ClientProfileOptionsTable: React.FC<{ controller: ClientsController }> = (
 
   return (
     <StandardTable<ClientProfileOption>
+      localDefaultScope={`clients.options.${controller.manageCategory}`}
       title={controller.t('crm:clients.manageValues')}
       data={controller.profileOptions[controller.manageCategory]}
       defaultRowsPerPage={5}
@@ -1840,6 +1841,7 @@ const ClientContactsList: React.FC<{ controller: ClientsController }> = ({ contr
       <div className="space-y-4">
         {controller.contactDraft && <ClientContactDraftForm controller={controller} />}
         <StandardTable<ContactTableRow>
+          localDefaultScope="clients.contacts"
           title={controller.t('crm:clients.contactsList')}
           data={controller.contactTableRows}
           columns={controller.contactColumns}

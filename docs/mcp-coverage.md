@@ -281,6 +281,7 @@ Outside OpenAPI, GET /api/health is operational only. POST /api/mcp is the trans
 | views | GET | `/api/views/directory` | List users for the share picker | GET |  |
 | views | PUT | `/api/views/{id}` | Update a saved view | write |  |
 | views | DELETE | `/api/views/{id}` | Delete a saved view | write |  |
+| views | PUT | `/api/views/{id}/default` | Set or clear my default table view | write |  |
 | views | GET | `/api/views/{id}/shares` | List shares for a saved view | GET |  |
 | views | PUT | `/api/views/{id}/shares` | Replace shares for a saved view | write |  |
 | webhooks | GET | `/api/webhooks/` | List webhook targets | excluded · webhook |  |

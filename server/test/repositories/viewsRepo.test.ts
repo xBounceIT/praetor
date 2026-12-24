@@ -235,7 +235,7 @@ describe('replaceShares', () => {
       testDb,
     );
 
-    expect(exec.calls).toHaveLength(2);
+    expect(exec.calls[2].sql).toContain('DELETE FROM table_view_defaults');
     expect(exec.calls[0].sql.toLowerCase()).toContain('delete from "saved_view_shares"');
     expect(exec.calls[0].params).toContain('sv-own');
     expect(exec.calls[1].sql.toLowerCase()).toContain('insert into "saved_view_shares"');
@@ -244,12 +244,12 @@ describe('replaceShares', () => {
     );
   });
 
-  test('only issues the DELETE when the share list is empty (clears all shares)', async () => {
+  test('clears revoked preferences even when removing all shares', async () => {
     exec.enqueue({ rows: [], rowCount: 3 }); // DELETE only
 
     await replaceShares('sv-own', [], testDb);
 
-    expect(exec.calls).toHaveLength(1);
+    expect(exec.calls[1].sql).toContain('DELETE FROM table_view_defaults');
     expect(exec.calls[0].sql.toLowerCase()).toContain('delete from "saved_view_shares"');
   });
 
