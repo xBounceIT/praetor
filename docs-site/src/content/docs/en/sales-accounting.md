@@ -53,7 +53,7 @@ In create dialogs, the **Code** field for commercial and accounting documents ca
 
 Each quote line includes a **Duration** column, placed between **Quantity** and **Cost**: it sets how long the service runs. A selector next to the value lets you pick **Months** or **Years** using the same *value / unit* format as quantity. Duration always uses the displayed number without converting between units: **1 year** multiplies by 1, while a multiplier of 12 requires **12 months**. **Total cost** and **Revenue** are computed as *unit value × Quantity × displayed Duration*. For one-off items leave **Duration = 1 month** or select **N/A**.
 
-In customer quotes, offers and orders, **#** shows the line position in the document. When editing, use the arrows beside the number or focus a button and press **Up/Down** or **Home/End**. Collapsed package lines keep their positions. Expand the package to move them. Save the document to keep the new order.
+In customer quotes, offers and orders, **#** shows the line position in the document. When editing, use the arrows above and below the number or focus a button and press **Up/Down** or **Home/End**. Collapsed package lines keep their positions. Expand the package to move them. Save the document to keep the new order.
 
 **Duration** flows through the whole document chain: when you convert a quote into an offer and then into a sales order, the lines keep both the value and the unit (months or years) you set. When you convert a historical line, its duration calculation stays the same. **Customer invoices** also carry the Duration column and multiply the taxable amount, VAT, and total by the displayed value; on invoices the duration is set manually, since invoice lines are not copied automatically from an order.
 

@@ -223,43 +223,43 @@ function linePositionColumn<T extends PackageLine>(
         move(target);
       };
       return (
-        <div className="flex items-center justify-center gap-1 tabular-nums">
-          {position}
+        <div className="flex flex-col items-center tabular-nums">
           {!readOnly && (
-            <div className="flex flex-col">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                className="h-5"
-                aria-keyshortcuts="ArrowUp ArrowDown Home End"
-                onKeyDown={handleKeyDown}
-                disabled={from === 0}
-                aria-label={t('sales:clientQuotes.moveItemUp', {
-                  position,
-                  item: row.productName ?? '',
-                })}
-                onClick={() => move(from - 1)}
-              >
-                <ChevronUp aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                className="h-5"
-                aria-keyshortcuts="ArrowUp ArrowDown Home End"
-                onKeyDown={handleKeyDown}
-                disabled={from === last}
-                aria-label={t('sales:clientQuotes.moveItemDown', {
-                  position,
-                  item: row.productName ?? '',
-                })}
-                onClick={() => move(from + 1)}
-              >
-                <ChevronDown aria-hidden="true" />
-              </Button>
-            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="max-h-4"
+              aria-keyshortcuts="ArrowUp ArrowDown Home End"
+              onKeyDown={handleKeyDown}
+              disabled={from === 0}
+              aria-label={t('sales:clientQuotes.moveItemUp', {
+                position,
+                item: row.productName ?? '',
+              })}
+              onClick={() => move(from - 1)}
+            >
+              <ChevronUp aria-hidden="true" />
+            </Button>
+          )}
+          <span className="flex h-[1em] items-center">{position}</span>
+          {!readOnly && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="max-h-4"
+              aria-keyshortcuts="ArrowUp ArrowDown Home End"
+              onKeyDown={handleKeyDown}
+              disabled={from === last}
+              aria-label={t('sales:clientQuotes.moveItemDown', {
+                position,
+                item: row.productName ?? '',
+              })}
+              onClick={() => move(from + 1)}
+            >
+              <ChevronDown aria-hidden="true" />
+            </Button>
           )}
         </div>
       );
