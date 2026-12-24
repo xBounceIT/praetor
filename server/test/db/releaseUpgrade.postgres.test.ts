@@ -102,7 +102,24 @@ for (const [version, previous, encoding] of releaseServers) {
             );
             const permissions = () => rows("SELECT * FROM role_permissions WHERE role_id='custom'");
             const before = await permissions();
-            await client.query('BEGIN; LOCK TABLE suppliers IN ACCESS SHARE MODE');
+            await client.query(`
+              INSERT INTO clients(id,name) VALUES ('c','Client');
+              INSERT INTO quotes(id,client_id,client_name,expiration_date,communication_channel_id)
+                VALUES ('q','c','Client',CURRENT_DATE,'qcc_email');
+              INSERT INTO quote_items(id,quote_id,product_name,position) VALUES ('qi','q','Existing',7);
+              INSERT INTO customer_offers(id,linked_quote_id,client_id,client_name,expiration_date)
+                VALUES ('o','q','c','Client',CURRENT_DATE);
+              INSERT INTO sales(id,linked_offer_id,client_id,client_name) VALUES ('s','o','c','Client');
+              INSERT INTO customer_offer_items(id,offer_id,product_name,unit_price)
+                VALUES ('a','o','Same',100),('b','o','Same',125);
+              INSERT INTO sale_items(id,sale_id,product_name,unit_price)
+                VALUES ('a','s','Same',100),('b','s','Same',125);
+            `);
+            const lines = (table: string) =>
+              rows(
+                `SELECT id, unit_price::float AS price, position FROM ${table} ORDER BY position,created_at,id`,
+              );
+            await client.query('BEGIN; LOCK TABLE suppliers, sale_items IN ACCESS SHARE MODE');
             try {
               start(candidate, true);
             } finally {
@@ -111,10 +128,26 @@ for (const [version, previous, encoding] of releaseServers) {
             expect(await supplier()).toEqual([original]);
             start(candidate);
             expect(await supplier()).toEqual([upgradedSupplier]);
+            for (const table of ['customer_offer_items', 'sale_items']) {
+              expect(await lines(table)).toEqual([
+                { id: 'a', price: 100, position: 0 },
+                { id: 'b', price: 125, position: 0 },
+              ]);
+              await client.query(`UPDATE ${table} SET position=1 WHERE id='a'`);
+            }
             const migrated = await ledger();
             await client.query("UPDATE suppliers SET pec='legal@example.test' WHERE id='legacy-s'");
             start(candidate);
             expect(await supplier()).toEqual([{ ...upgradedSupplier, pec: 'legal@example.test' }]);
+            for (const table of ['customer_offer_items', 'sale_items']) {
+              expect(await lines(table)).toEqual([
+                { id: 'b', price: 125, position: 0 },
+                { id: 'a', price: 100, position: 1 },
+              ]);
+            }
+            expect(await rows("SELECT position FROM quote_items WHERE id='qi'")).toEqual([
+              { position: 7 },
+            ]);
             expect(await permissions()).toEqual(before);
             expect(await ledger()).toEqual(migrated);
             return;

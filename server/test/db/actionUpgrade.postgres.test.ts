@@ -204,7 +204,7 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
 
   test('keeps legacy offer and order lines in creation order across upgrade and restart', async () => {
     await inDisposableDatabase(async (db, database) => {
-      await installPrevious(db, 14);
+      await installPrevious(db, 15);
       await db.query(`
         INSERT INTO clients(id,name) VALUES ('c','Client');
         INSERT INTO quotes(id,client_id,client_name,expiration_date,communication_channel_id)
