@@ -1619,7 +1619,7 @@ const useClientQuotesController = ({
   // so a quick-view link only renders when its target still exists — a stale id
   // left on a quote line by a hard-deleted record would otherwise dead-end on the
   // full listing instead of the referenced record.
-  const allProductIds = useMemo(() => new Set(products.map((p) => p.id)), [products]);
+  const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const allSupplierQuoteIds = useMemo(
     () => new Set(supplierQuotes.map((q) => q.id)),
     [supplierQuotes],
@@ -2381,7 +2381,6 @@ const useClientQuotesController = ({
     i18n,
     quotes,
     offers,
-    products,
     communicationChannels,
     canManageCommunicationChannels,
     canEditRevisionTitles,
@@ -2448,7 +2447,7 @@ const useClientQuotesController = ({
     updateProductRow,
     clientOptions,
     activeProductOptions,
-    allProductIds,
+    productsById,
     allSupplierQuoteIds,
     supplierQuoteItemOptions,
     supplierQuoteItemIndex,
@@ -3457,7 +3456,7 @@ const ClientQuoteItemsSection: React.FC<{ controller: ClientQuotesController }> 
       minWidth: 244,
       accessorFn: (item) =>
         (item.packageGroup && item.productName) ||
-        controller.products.find((product) => product.id === item.productId)?.name ||
+        controller.productsById.get(item.productId)?.name ||
         item.productName ||
         '',
       cell: ({ row }) => {
@@ -3694,13 +3693,12 @@ const getClientQuoteLineContext = (
   index: number,
 ) => {
   const {
-    products,
     isReadOnly,
     readOnlyReason,
     supplierLockedReason,
     statusEditable,
     allSupplierQuoteIds,
-    allProductIds,
+    productsById,
     supplierQuoteItemIndex,
     quoteIdBySupplierQuoteItemId,
     setFormData,
@@ -3722,7 +3720,7 @@ const getClientQuoteLineContext = (
   const canEditRevenue = Number.isFinite(revenueMultiplier) && revenueMultiplier > 0;
   const durationUnit = normalizeDurationUnit(item.durationUnit);
   const durationValue = getDurationInputValue(item);
-  const product = products.find((p) => p.id === item.productId);
+  const product = productsById.get(item.productId);
   const isSupply = product?.type === 'supply' && !isTimeCostUnit(item.productCostUnit);
   const isLinkedToSupplierQuote = Boolean(item.supplierQuoteItemId);
   const linkedSupplierRef = item.supplierQuoteItemId
@@ -3735,7 +3733,7 @@ const getClientQuoteLineContext = (
     resolveLinkedSupplierQuoteId(item, quoteIdBySupplierQuoteItemId),
     allSupplierQuoteIds,
   );
-  const productHref = buildProductQuickViewHref(item.productId, allProductIds);
+  const productHref = buildProductQuickViewHref(item.productId, productsById);
   const linkedFieldStatus = getLinkedFieldStatus({
     isReadOnly,
     isLinkedToSupplierQuote,
@@ -3841,6 +3839,8 @@ const ClientQuoteProductPicker: React.FC<{
 
   return (
     <ProductSelectOrFallback
+      currency={controller.currency}
+      catalog={controller.canViewInternalListing ? controller.productsById : undefined}
       item={item}
       index={index}
       options={activeProductOptions}
@@ -3848,7 +3848,6 @@ const ClientQuoteProductPicker: React.FC<{
       isReadOnly={isReadOnly}
       ariaLabel={t('sales:clientQuotes.selectProduct', { defaultValue: 'Select product' })}
       placeholder={t('sales:clientQuotes.selectProduct')}
-      preserveUnavailableProductName
       onProductChange={updateProductSelection}
       className={className}
       buttonClassName={buttonClassName}

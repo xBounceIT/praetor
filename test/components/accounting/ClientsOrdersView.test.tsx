@@ -881,12 +881,10 @@ describe('<ClientsOrdersView /> draft-from-offer editability', () => {
     ).toBeNull();
   });
 
-  test('product selector and remove button stay enabled for a non-supplier draft line', async () => {
+  test('a missing catalog product keeps its line name and stays editable', async () => {
     const { dialog } = await openModal(draftLinkedOrder);
 
-    expect(
-      isDisabled(within(dialog).getByRole('button', { name: 'sales:clientQuotes.selectProduct' })),
-    ).toBe(false);
+    expect(isDisabled(within(dialog).getByRole('button', { name: 'Consulting' }))).toBe(false);
     expect(isDisabled(await openRowDeleteButton(dialog))).toBe(false);
   });
 });

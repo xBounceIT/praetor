@@ -1,4 +1,10 @@
 {
+  "productTooltip": {
+    "line": "Prodotto nella riga",
+    "catalog": "Listino attuale",
+    "unavailable": "Prodotto non disponibile nel listino",
+    "package": "Pacchetto"
+  },
   "fieldInfo": {
     "statusEditable": "Modificabile",
     "supplierQuote": "Collega questa voce a un preventivo fornitore per il tracciamento dei costi",

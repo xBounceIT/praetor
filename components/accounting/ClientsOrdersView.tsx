@@ -573,7 +573,7 @@ const useClientsOrdersController = ({
   const activeProducts = useMemo(() => products.filter((p) => !p.isDisabled), [products]);
   // All product ids (incl. archived) so the quick-view shortcut on a line that
   // references a now-disabled product still deep-links to that record.
-  const allProductIds = useMemo(() => new Set(products.map((p) => p.id)), [products]);
+  const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const allSupplierOrderIds = useMemo(
     () => new Set(supplierOrders.map((o) => o.id)),
     [supplierOrders],
@@ -967,7 +967,7 @@ const useClientsOrdersController = ({
   return {
     activeClients,
     addProductRow,
-    allProductIds,
+    productsById,
     allSupplierOrderIds,
     canViewInternalListing,
     canViewSupplierOrders,
@@ -1005,7 +1005,6 @@ const useClientsOrdersController = ({
     previewVersion,
     productOptions,
     productRowToDelete,
-    products,
     removeProductRow,
     setFormData,
     setIsDeleteConfirmOpen,
@@ -1270,7 +1269,7 @@ const OrderItemsSection: React.FC<{ controller: ClientsOrdersController }> = ({ 
       minWidth: 244,
       accessorFn: (item) =>
         (item.packageGroup && item.productName) ||
-        controller.products.find((product) => product.id === item.productId)?.name ||
+        (item.productId && controller.productsById.get(item.productId)?.name) ||
         item.productName ||
         '',
       cell: ({ row }) => (
@@ -1292,8 +1291,8 @@ const OrderItemsSection: React.FC<{ controller: ClientsOrdersController }> = ({ 
             item={row}
             index={getIndex(row)}
             isSupply={
-              controller.products.find((product) => product.id === row.productId)?.type ===
-                'supply' && !isTimeCostUnit(row.productCostUnit)
+              (row.productId && controller.productsById.get(row.productId)?.type) === 'supply' &&
+              !isTimeCostUnit(row.productCostUnit)
             }
           />
         </div>
@@ -1561,7 +1560,7 @@ const OrderItemProductField: React.FC<{
   item: ClientsOrderItem;
   index: number;
 }> = ({ controller, item, index }) => {
-  const productHref = buildProductQuickViewHref(item.productId, controller.allProductIds);
+  const productHref = buildProductQuickViewHref(item.productId, controller.productsById);
 
   return (
     <div className="min-w-0 space-y-1 lg:col-span-2 lg:space-y-0">
@@ -1570,6 +1569,8 @@ const OrderItemProductField: React.FC<{
       </FieldLabel>
       <div className="relative flex items-center gap-1">
         <ProductSelectOrFallback
+          currency={controller.currency}
+          catalog={controller.canViewInternalListing ? controller.productsById : undefined}
           item={item}
           index={index}
           options={controller.productOptions}

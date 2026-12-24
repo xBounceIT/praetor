@@ -5,6 +5,12 @@ sidebar:
   order: 5
 ---
 
+## Consultare il prodotto in una riga
+
+In un preventivo, un’offerta o un ordine cliente, passa il puntatore sul campo prodotto o raggiungilo con **Tab**. Se il nome della riga è diverso da quello attuale, li vedrai entrambi. Con accesso al **Listino Interno** puoi leggere il codice, il tipo, la categoria, la sottocategoria, l’unità, lo stato, la data di inserimento e la descrizione. Costo, MOL, prezzo di vendita e margine si riferiscono al listino attuale. Per vedere anche il nome del fornitore collegato occorre l’accesso ai fornitori CRM. Scorri le descrizioni lunghe con la rotellina o con **Pag↓** e **Pag↑**.
+
+Se il prodotto è disabilitato, la scheda lo segnala. Se manca il collegamento al listino, resta il nome della riga. Per i pacchetti in modalità **Voce unica**, espandi le righe per consultare i singoli prodotti. La consultazione lascia invariati i prezzi del documento.
+
 ## Clonare un prodotto o un pacchetto
 
 In **Catalogo → Listino Interno**, fai clic destro sulla riga in **Prodotti** o **Pacchetti** e scegli **Clona**. Puoi usare anche il menu con i tre puntini. L’azione è disponibile se puoi vedere e creare elementi di quel tipo.

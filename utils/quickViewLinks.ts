@@ -50,7 +50,7 @@ export const buildSupplierQuoteQuickViewHref = (
 // buildSupplierQuoteQuickViewHref above.
 export const buildProductQuickViewHref = (
   productId: string | null | undefined,
-  productIds: ReadonlySet<string>,
+  productIds: Pick<ReadonlySet<string>, 'has'>,
 ): string | null =>
   productId && productIds.has(productId)
     ? buildViewDeepLink('catalog/internal-listing', productId)
