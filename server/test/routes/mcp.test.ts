@@ -3,16 +3,9 @@ import swagger from '@fastify/swagger';
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { McpAuthenticatedUser } from '../../middleware/mcpAuth.ts';
 import * as realMcpAuth from '../../middleware/mcpAuth.ts';
-import * as realClientOffersRepo from '../../repositories/clientOffersRepo.ts';
-import * as realClientQuotesRepo from '../../repositories/clientQuotesRepo.ts';
-import * as realClientsOrdersRepo from '../../repositories/clientsOrdersRepo.ts';
 import * as realClientsRepo from '../../repositories/clientsRepo.ts';
-import * as realInvoicesRepo from '../../repositories/invoicesRepo.ts';
 import * as realNotificationsRepo from '../../repositories/notificationsRepo.ts';
 import * as realProjectsRepo from '../../repositories/projectsRepo.ts';
-import * as realSupplierInvoicesRepo from '../../repositories/supplierInvoicesRepo.ts';
-import * as realSupplierOrdersRepo from '../../repositories/supplierOrdersRepo.ts';
-import * as realSupplierQuotesRepo from '../../repositories/supplierQuotesRepo.ts';
 import * as realSuppliersRepo from '../../repositories/suppliersRepo.ts';
 import * as realTasksRepo from '../../repositories/tasksRepo.ts';
 import * as realUserHourlyCostPeriodsRepo from '../../repositories/userHourlyCostPeriodsRepo.ts';
@@ -23,16 +16,9 @@ import { APP_VERSION } from '../../utils/app-version.ts';
 import { buildRouteTestApp } from '../helpers/buildRouteTestApp.ts';
 
 const mcpAuthSnap = { ...realMcpAuth };
-const clientOffersRepoSnap = { ...realClientOffersRepo };
-const clientQuotesRepoSnap = { ...realClientQuotesRepo };
 const clientsRepoSnap = { ...realClientsRepo };
-const clientsOrdersRepoSnap = { ...realClientsOrdersRepo };
-const invoicesRepoSnap = { ...realInvoicesRepo };
 const suppliersRepoSnap = { ...realSuppliersRepo };
 const projectsRepoSnap = { ...realProjectsRepo };
-const supplierInvoicesRepoSnap = { ...realSupplierInvoicesRepo };
-const supplierOrdersRepoSnap = { ...realSupplierOrdersRepo };
-const supplierQuotesRepoSnap = { ...realSupplierQuotesRepo };
 const tasksRepoSnap = { ...realTasksRepo };
 const usersRepoSnap = { ...realUsersRepo };
 const userHourlyCostPeriodsRepoSnap = { ...realUserHourlyCostPeriodsRepo };
@@ -40,21 +26,9 @@ const workUnitsRepoSnap = { ...realWorkUnitsRepo };
 const notificationsRepoSnap = { ...realNotificationsRepo };
 const timeEntriesServiceSnap = { ...realTimeEntriesService };
 
-const clientOffersListAllMock = mock();
-const clientOffersListAllItemsMock = mock();
-const clientQuotesListAllMock = mock();
-const clientQuotesListAllItemsMock = mock();
 const clientsListMock = mock();
-const clientsOrdersListAllMock = mock();
-const clientsOrdersListAllItemsMock = mock();
-const invoicesListAllWithItemsMock = mock();
 const suppliersListAllMock = mock();
 const suppliersListOptionsMock = mock();
-const supplierInvoicesListAllWithItemsMock = mock();
-const supplierOrdersListAllMock = mock();
-const supplierOrdersListAllItemsMock = mock();
-const supplierQuotesListAllMock = mock();
-const supplierQuotesListAllItemsMock = mock();
 const projectsListAllMock = mock();
 const projectsListForUserMock = mock();
 const tasksListAllMock = mock();
@@ -118,47 +92,14 @@ beforeAll(async () => {
   mock.module('../../middleware/mcpAuth.ts', () => ({
     authenticateMcpToken: authenticateMcpTokenMock,
   }));
-  mock.module('../../repositories/clientOffersRepo.ts', () => ({
-    ...clientOffersRepoSnap,
-    listAll: clientOffersListAllMock,
-    listAllItems: clientOffersListAllItemsMock,
-  }));
-  mock.module('../../repositories/clientQuotesRepo.ts', () => ({
-    ...clientQuotesRepoSnap,
-    listAll: clientQuotesListAllMock,
-    listAllItems: clientQuotesListAllItemsMock,
-  }));
   mock.module('../../repositories/clientsRepo.ts', () => ({
     ...clientsRepoSnap,
     list: clientsListMock,
-  }));
-  mock.module('../../repositories/clientsOrdersRepo.ts', () => ({
-    ...clientsOrdersRepoSnap,
-    listAll: clientsOrdersListAllMock,
-    listAllItems: clientsOrdersListAllItemsMock,
-  }));
-  mock.module('../../repositories/invoicesRepo.ts', () => ({
-    ...invoicesRepoSnap,
-    listAllWithItems: invoicesListAllWithItemsMock,
   }));
   mock.module('../../repositories/suppliersRepo.ts', () => ({
     ...suppliersRepoSnap,
     listAll: suppliersListAllMock,
     listOptions: suppliersListOptionsMock,
-  }));
-  mock.module('../../repositories/supplierInvoicesRepo.ts', () => ({
-    ...supplierInvoicesRepoSnap,
-    listAllWithItems: supplierInvoicesListAllWithItemsMock,
-  }));
-  mock.module('../../repositories/supplierOrdersRepo.ts', () => ({
-    ...supplierOrdersRepoSnap,
-    listAll: supplierOrdersListAllMock,
-    listAllItems: supplierOrdersListAllItemsMock,
-  }));
-  mock.module('../../repositories/supplierQuotesRepo.ts', () => ({
-    ...supplierQuotesRepoSnap,
-    listAll: supplierQuotesListAllMock,
-    listAllItems: supplierQuotesListAllItemsMock,
   }));
   mock.module('../../repositories/projectsRepo.ts', () => ({
     ...projectsRepoSnap,
@@ -205,15 +146,8 @@ beforeAll(async () => {
 
 afterAll(() => {
   mock.module('../../middleware/mcpAuth.ts', () => mcpAuthSnap);
-  mock.module('../../repositories/clientOffersRepo.ts', () => clientOffersRepoSnap);
-  mock.module('../../repositories/clientQuotesRepo.ts', () => clientQuotesRepoSnap);
   mock.module('../../repositories/clientsRepo.ts', () => clientsRepoSnap);
-  mock.module('../../repositories/clientsOrdersRepo.ts', () => clientsOrdersRepoSnap);
-  mock.module('../../repositories/invoicesRepo.ts', () => invoicesRepoSnap);
   mock.module('../../repositories/suppliersRepo.ts', () => suppliersRepoSnap);
-  mock.module('../../repositories/supplierInvoicesRepo.ts', () => supplierInvoicesRepoSnap);
-  mock.module('../../repositories/supplierOrdersRepo.ts', () => supplierOrdersRepoSnap);
-  mock.module('../../repositories/supplierQuotesRepo.ts', () => supplierQuotesRepoSnap);
   mock.module('../../repositories/projectsRepo.ts', () => projectsRepoSnap);
   mock.module('../../repositories/tasksRepo.ts', () => tasksRepoSnap);
   mock.module('../../repositories/usersRepo.ts', () => usersRepoSnap);
@@ -226,24 +160,16 @@ afterAll(() => {
   mock.module('../../services/timeEntries.ts', () => timeEntriesServiceSnap);
 });
 
+let documentLists: Record<string, unknown[]>;
+let documentRequests: string[];
 beforeEach(async () => {
+  documentLists = {};
+  documentRequests = [];
   if (testApp) await testApp.close();
   for (const m of [
-    clientOffersListAllMock,
-    clientOffersListAllItemsMock,
-    clientQuotesListAllMock,
-    clientQuotesListAllItemsMock,
     clientsListMock,
-    clientsOrdersListAllMock,
-    clientsOrdersListAllItemsMock,
-    invoicesListAllWithItemsMock,
     suppliersListAllMock,
     suppliersListOptionsMock,
-    supplierInvoicesListAllWithItemsMock,
-    supplierOrdersListAllMock,
-    supplierOrdersListAllItemsMock,
-    supplierQuotesListAllMock,
-    supplierQuotesListAllItemsMock,
     projectsListAllMock,
     projectsListForUserMock,
     tasksListAllMock,
@@ -271,21 +197,9 @@ beforeEach(async () => {
   currentTokenScope = 'full';
   activeGatewayRequests = 0;
   maxActiveGatewayRequests = 0;
-  clientOffersListAllMock.mockResolvedValue([]);
-  clientOffersListAllItemsMock.mockResolvedValue([]);
-  clientQuotesListAllMock.mockResolvedValue([]);
-  clientQuotesListAllItemsMock.mockResolvedValue([]);
   clientsListMock.mockResolvedValue([{ id: 'c1', name: 'Client One', description: 'Private' }]);
-  clientsOrdersListAllMock.mockResolvedValue([]);
-  clientsOrdersListAllItemsMock.mockResolvedValue([]);
-  invoicesListAllWithItemsMock.mockResolvedValue([]);
   suppliersListAllMock.mockResolvedValue([]);
   suppliersListOptionsMock.mockResolvedValue([]);
-  supplierInvoicesListAllWithItemsMock.mockResolvedValue([]);
-  supplierOrdersListAllMock.mockResolvedValue([]);
-  supplierOrdersListAllItemsMock.mockResolvedValue([]);
-  supplierQuotesListAllMock.mockResolvedValue([]);
-  supplierQuotesListAllItemsMock.mockResolvedValue([]);
   projectsListAllMock.mockResolvedValue([]);
   projectsListForUserMock.mockResolvedValue([{ id: 'p1', name: 'Project One', clientId: 'c1' }]);
   tasksListAllMock.mockResolvedValue([]);
@@ -349,6 +263,30 @@ beforeEach(async () => {
         }
       };
 
+    for (const path of [
+      'sales/client-quotes',
+      'sales/supplier-quotes',
+      'sales/client-offers',
+      'clients-orders',
+      'accounting/supplier-orders',
+      'invoices',
+      'accounting/supplier-invoices',
+    ]) {
+      app.get('/api/' + path, async () => {
+        documentRequests.push(path);
+        return documentLists[path] ?? [];
+      });
+    }
+    app.get(
+      '/api/projects/:id',
+      { schema: { summary: 'Get gateway test', tags: ['gateway'] } },
+      async () => ({}),
+    );
+    app.put(
+      '/api/projects/:id',
+      { schema: { summary: 'Update gateway test', tags: ['gateway'] } },
+      async () => ({}),
+    );
     app.get(
       '/api/gateway-test/:id',
       {
@@ -576,13 +514,13 @@ describe('/api/mcp', () => {
     expect(content.operations).toEqual([
       {
         method: 'GET',
-        path: '/api/gateway-test/{id}',
+        path: '/api/projects/{id}',
         summary: 'Get gateway test',
         tags: ['gateway'],
       },
       {
-        method: 'PATCH',
-        path: '/api/gateway-test/{id}',
+        method: 'PUT',
+        path: '/api/projects/{id}',
         summary: 'Update gateway test',
         tags: ['gateway'],
       },
@@ -1058,40 +996,30 @@ describe('/api/mcp', () => {
       'accounting.clients_invoices.view',
       'accounting.supplier_invoices.view',
     ];
-    clientQuotesListAllMock.mockResolvedValue([
+    documentLists['sales/client-quotes'] = [
       {
         id: 'cq-1',
-        clientId: 'c1',
-        clientName: 'Client One',
-        status: 'draft',
-        expirationDate: '2000-01-01',
+        isExpired: true,
+        candidates: [{ id: 'primary' }],
+        items: [{ id: 'cqi-1', quoteId: 'cq-1' }],
       },
-    ]);
-    clientQuotesListAllItemsMock.mockResolvedValue([{ id: 'cqi-1', quoteId: 'cq-1' }]);
-    // Status is fully derived (#779): the linked client quote's `sent` drives the supplier quote.
-    supplierQuotesListAllMock.mockResolvedValue([
-      {
-        id: 'sq-1',
-        supplierId: 's1',
-        supplierName: 'Supplier One',
-        status: 'received',
-        linkedClientQuoteId: 'cq-9',
-        linkedClientQuoteStatus: 'sent',
-      },
-    ]);
-    supplierQuotesListAllItemsMock.mockResolvedValue([
-      { id: 'sqi-1', quoteId: 'sq-1', unitType: 'days' },
-    ]);
-    clientOffersListAllMock.mockResolvedValue([{ id: 'co-1', clientId: 'c1' }]);
-    clientOffersListAllItemsMock.mockResolvedValue([{ id: 'coi-1', offerId: 'co-1' }]);
-    clientsOrdersListAllMock.mockResolvedValue([{ id: 'ord-1', clientId: 'c1' }]);
-    clientsOrdersListAllItemsMock.mockResolvedValue([{ id: 'ordi-1', orderId: 'ord-1' }]);
-    supplierOrdersListAllMock.mockResolvedValue([{ id: 'sord-1', supplierId: 's1' }]);
-    supplierOrdersListAllItemsMock.mockResolvedValue([{ id: 'sordi-1', orderId: 'sord-1' }]);
-    invoicesListAllWithItemsMock.mockResolvedValue([{ id: 'inv-1', items: [{ id: 'invi-1' }] }]);
-    supplierInvoicesListAllWithItemsMock.mockResolvedValue([
-      { id: 'sinv-1', supplierId: 's1', items: [{ id: 'sinvi-1', invoiceId: 'sinv-1' }] },
-    ]);
+    ];
+    documentLists['sales/supplier-quotes'] = [
+      { id: 'sq-1', status: 'sent', items: [{ id: 'sqi-1', quoteId: 'sq-1', unitType: 'days' }] },
+    ];
+    documentLists['sales/client-offers'] = [
+      { id: 'co-1', items: [{ id: 'coi-1', offerId: 'co-1' }] },
+    ];
+    documentLists['clients-orders'] = [
+      { id: 'ord-1', items: [{ id: 'ordi-1', orderId: 'ord-1' }] },
+    ];
+    documentLists['accounting/supplier-orders'] = [
+      { id: 'sord-1', items: [{ id: 'sordi-1', orderId: 'sord-1' }] },
+    ];
+    documentLists.invoices = [{ id: 'inv-1', items: [{ id: 'invi-1' }] }];
+    documentLists['accounting/supplier-invoices'] = [
+      { id: 'sinv-1', items: [{ id: 'sinvi-1', invoiceId: 'sinv-1' }] },
+    ];
 
     const quotesRes = await rpc({
       jsonrpc: '2.0',
@@ -1102,6 +1030,9 @@ describe('/api/mcp', () => {
     const quotesBody = parseMcpBody(quotesRes.body);
     expect(quotesBody.result.structuredContent.clientQuotes[0].items).toEqual([
       { id: 'cqi-1', quoteId: 'cq-1' },
+    ]);
+    expect(quotesBody.result.structuredContent.clientQuotes[0].candidates).toEqual([
+      { id: 'primary' },
     ]);
     expect(quotesBody.result.structuredContent.clientQuotes[0].isExpired).toBe(true);
     expect(quotesBody.result.structuredContent.supplierQuotes[0].status).toBe('sent');
@@ -1163,8 +1094,7 @@ describe('/api/mcp', () => {
       includesClientQuotes: false,
       includesSupplierQuotes: true,
     });
-    expect(clientQuotesListAllMock).not.toHaveBeenCalled();
-    expect(supplierQuotesListAllMock).toHaveBeenCalled();
+    expect(documentRequests).toEqual(['sales/supplier-quotes']);
   });
 
   test('enforces Praetor permissions inside tools', async () => {

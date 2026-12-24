@@ -148,6 +148,12 @@ export function registerInventoryTools(
       annotations: read,
       inputSchema: z.strictObject({
         ...filters,
+        scope: z
+          .enum(ASSET_SCOPES)
+          .optional()
+          .describe(
+            'Internal includes transfers. Personal covers the personal register, limited to current assignments for own-only viewers.',
+          ),
         type: id.optional(),
         placement: z.enum(PLACEMENTS).optional(),
         userId: id.optional(),
@@ -160,8 +166,10 @@ export function registerInventoryTools(
         ctx,
         view,
         args,
-        (scope, p) => inventory.findAssets(scope, { ...args, ...p }),
-        (viewerId, p) => inventory.ownAssets(viewerId, { ...args, ...p }),
+        (scope, p) => inventory.findAssets(scope, { ...args, ...p }, args.scope),
+        args.scope === 'internal'
+          ? undefined
+          : (viewerId, p) => inventory.ownAssets(viewerId, { ...args, ...p }),
       ),
   );
 

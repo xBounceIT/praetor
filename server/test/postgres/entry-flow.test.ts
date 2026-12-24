@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -851,9 +851,16 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           ...line,
           packageGroup: { ...line.packageGroup, collapsed: false },
         }));
-        const edited = await send(offerUrl, { items: detailed }, 'PUT');
+        const edited = await send(offerUrl, { items: detailed.toReversed() }, 'PUT');
         expect(edited.status, JSON.stringify(edited.body)).toBe(200);
         assertLines(edited.body as Lines, false);
+        const offered = await callTool<{ offers: Lines[] }>(reader, 'praetor_list_offers');
+        const expectedOrder = detailed.map((item) => item.productId).reverse();
+        expect(
+          offered.body.result.structuredContent.offers
+            .find((item) => item.id === offer.id)
+            ?.items.map((item) => item.productId),
+        ).toEqual(expectedOrder);
         expect((await send(offerUrl, { status: 'sent' }, 'PUT')).status).toBe(200);
         const accepted = await send(offerUrl, { status: 'accepted' }, 'PUT');
         expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
@@ -863,6 +870,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const order = orders.body.find((o) => o.linkedOfferId === offer.id);
         if (!order) throw new Error('No generated order');
         assertLines(order, false);
+        const mcpOrders = await callTool<{ clientOrders: Lines[] }>(reader, 'praetor_list_orders');
+        expect(
+          mcpOrders.body.result.structuredContent.clientOrders.find((item) => item.id === order.id),
+        ).toEqual(order);
+        expect(order.items.map((item) => item.productId)).toEqual(expectedOrder);
         const orderPath = '/api/clients-orders/' + order.id;
         await rejectLostGroups(orderPath, { items: withoutGroups(order) });
         const updated = await send(
@@ -1004,7 +1016,12 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const row = { code, employee: 'Ada Example' };
       const post = (rows: object[]) =>
         request(path, { method: 'POST', headers: member, payload: { rows } });
-      const grants = ['inventory.assets.view', 'inventory.assets.create', 'hr.work_units_all.view'];
+      const grants = [
+        'inventory.assets.view',
+        'inventory.assets.create',
+        'hr.work_units_all.view',
+        'access.tables.export',
+      ];
       const grant = async (permissions: string[]) =>
         db
           .insert(rolePermissions)
@@ -1057,6 +1074,24 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(list.body.result.structuredContent.items).toContainEqual(
           expect.objectContaining({ ...row, effectiveOn: null, returnedOn: null }),
         );
+        for (const offset of [0, 1, 2]) {
+          const query = { search: code, limit: 1, offset };
+          const api = await request<{ items: unknown[]; nextOffset: number | null }>(
+            path + '?search=' + code + '&limit=1&offset=' + offset,
+            { headers: member },
+          );
+          const page = await callTool(reader, 'praetor_list_asset_archive', query);
+          expect(page.body.result.structuredContent).toMatchObject(api.body);
+          const gateway = await callTool(reader, 'praetor_retrieve', { path, query });
+          expect(gateway.body.result.structuredContent.body).toEqual(api.body);
+          const csv = await callTool<{ nextOffset: number | null; csv: string }>(
+            reader,
+            'praetor_export_records',
+            { resource: 'inventory/archive', ...query },
+          );
+          expect(csv.body.result.structuredContent.nextOffset).toBe(api.body.nextOffset);
+          expect(csv.body.result.structuredContent.csv.includes(code)).toBe(offset < 2);
+        }
         expect(await db.$count(users)).toBe(count);
         expect(await db.$count(internalAssets, eq(internalAssets.code, code))).toBe(0);
         expect(
@@ -1078,6 +1113,344 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       }
     }, 15000);
 
+    test('dedicated document tools preserve REST projections and scoped project counts', async () => {
+      const orders = await callTool<{ clientOrders: unknown[]; supplierOrders: unknown[] }>(
+        reader,
+        'praetor_list_orders',
+      );
+      const api = await request<unknown[]>('/api/clients-orders', { headers: member });
+      expect(orders.body.result.structuredContent.clientOrders).toEqual(api.body);
+      expect(orders.body.result.structuredContent.supplierOrders).toEqual([]);
+      const quotes = await callTool<{ clientQuotes: unknown[]; supplierQuotes: unknown[] }>(
+        reader,
+        'praetor_list_quotes',
+      );
+      expect(quotes.body.result.structuredContent.supplierQuotes).toEqual(
+        (await request<unknown[]>('/api/sales/supplier-quotes', { headers: member })).body,
+      );
+      expect(quotes.body.result.structuredContent.clientQuotes).toEqual([]);
+    });
+
+    test('business catalog excludes privileged operations and exposes scoped contracts', async () => {
+      const result = await callTool<{ operations: { method: string; path: string }[] }>(
+        writer,
+        'praetor_list_api_operations',
+        { limit: 500 },
+      );
+      const matrix = await readFile(
+        new URL('../../../docs/mcp-coverage.md', import.meta.url),
+        'utf8',
+      );
+      const rows = matrix
+        .split('\n')
+        .filter((line) => line.startsWith('| ') && line.includes('`/api/'))
+        .map((line) => line.split(' | '));
+      const key = (method: string, path: string) => method.toUpperCase() + ' ' + path;
+      const documented = rows.map(([, method, path]) => key(method, path.slice(1, -1)));
+      const spec = app?.swagger() as unknown as { paths: Record<string, Record<string, object>> };
+      const live = Object.entries(spec.paths).flatMap(([path, methods]) =>
+        Object.keys(methods).map((method) => key(method, path)),
+      );
+      expect(documented.sort()).toEqual(live.sort());
+      const allowed = rows
+        .filter((row) => !row[4].startsWith('excluded'))
+        .map(([, method, path]) => key(method, path.slice(1, -1)));
+      expect(
+        result.body.result.structuredContent.operations
+          .map(({ method, path }) => key(method, path))
+          .sort(),
+      ).toEqual(allowed.sort());
+      // Compare each wire contract, including path/query parameters, request and response
+      // schemas. Exercise the matched bearer guard even for operations hidden from discovery.
+      for (const [, method, template, , access] of rows) {
+        const path = template.slice(1, -1);
+        const label = key(method, path);
+        const described = await callTool<Record<string, unknown>>(
+          reader,
+          'praetor_describe_operation',
+          { method, path },
+        );
+        expect(described.status, label).toBe(200);
+        if (access.startsWith('excluded')) {
+          expect(described.body.result.isError, label).toBe(true);
+          const response = await fetch(origin + path.replace(/\{[^}]+\}/g, 'fixture'), {
+            method,
+            headers: { authorization: 'Bearer ' + writer },
+            redirect: 'manual',
+          });
+          expect(response.status, label).toBe(403);
+          expect(await response.json(), label).toMatchObject({ errorCode: 'mcp_operation_denied' });
+          continue;
+        }
+        const { scope, tool, ...contract } = described.body.result.structuredContent;
+        expect(scope, label).toBe(
+          access === 'GET' || access === 'query POST' ? 'read_only' : 'full',
+        );
+        expect(tool, label).toBe(
+          access === 'GET'
+            ? 'praetor_retrieve'
+            : access === 'write'
+              ? 'praetor_mutate'
+              : access === 'query POST'
+                ? 'praetor_time_report'
+                : path === '/api/branding/logo'
+                  ? 'praetor_upload_branding_logo'
+                  : 'praetor_upload_supplier_quote_attachment',
+        );
+        expect(contract, label).toEqual({
+          ...spec.paths[path][method.toLowerCase()],
+          method,
+          path,
+        });
+      }
+      const page = await callTool<{ operations: unknown[] }>(
+        reader,
+        'praetor_list_api_operations',
+        { offset: 1, limit: 3 },
+      );
+      expect(page.body.result.structuredContent.operations).toEqual(
+        result.body.result.structuredContent.operations.slice(1, 4),
+      );
+      const mixed = await callTool(writer, 'praetor_bulk_retrieve', {
+        requests: [{ path: '/api/clients' }, { path: '/api/settings/mcp-tokens' }],
+      });
+      expect(mixed.body.result.structuredContent).toMatchObject({
+        results: [{ status: 200 }, { status: 403, body: { errorCode: 'mcp_operation_denied' } }],
+      });
+      const blockedWrite = await callTool(writer, 'praetor_mutate', {
+        method: 'PUT',
+        path: '/api/users/' + ownerId + '/roles',
+        body: {},
+      });
+      expect(blockedWrite.body.result.structuredContent).toMatchObject({
+        status: 403,
+        body: { errorCode: 'mcp_operation_denied' },
+      });
+      expect(
+        (
+          await callTool(writer, 'praetor_describe_operation', {
+            method: 'POST',
+            path: '/api/webhooks/',
+          })
+        ).body.result.isError,
+      ).toBe(true);
+    }, 60000);
+
+    test('business search filters only visible fields, export and CRM writes enforce live grants', async () => {
+      const args = { resource: 'clients', search: prefix };
+      const id = prefix + '-crm';
+      const grants = [
+        'crm.clients_all.view',
+        'crm.clients.view',
+        'access.tables.export',
+        'crm.clients.create',
+        'crm.clients.import',
+      ];
+      await db
+        .insert(clients)
+        .values({ id, name: '=X,"' + prefix, description: 'hidden-' + prefix });
+      try {
+        expect((await callTool(reader, 'praetor_export_records', args)).body.result.isError).toBe(
+          true,
+        );
+        expect(
+          (await callTool(reader, 'praetor_import_crm', { resource: 'clients', rows: [{}] })).body
+            .result.isError,
+        ).toBe(true);
+        expect(
+          (
+            await callTool(reader, 'praetor_search_records', {
+              resource: 'clients',
+              search: 'hidden-' + prefix,
+            })
+          ).body.result.structuredContent,
+        ).toMatchObject({ items: [], total: 0 });
+        await db
+          .insert(rolePermissions)
+          .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        const search = await callTool(reader, 'praetor_search_records', { ...args, id });
+        expect(search.body.result.structuredContent).toMatchObject({
+          items: [{ id, name: '=X,"' + prefix }],
+          total: 1,
+          nextOffset: null,
+        });
+        const csv = await callTool<{ csv: string }>(reader, 'praetor_export_records', {
+          ...args,
+          id,
+        });
+        expect(csv.body.result.structuredContent.csv).toContain(`"'=X,""${prefix}"`);
+        const rows = [{}];
+        const imported = await callTool(writer, 'praetor_import_crm', {
+          resource: 'clients',
+          rows,
+        });
+        const api = await request('/api/clients/bulk', {
+          method: 'POST',
+          headers: member,
+          payload: { clients: rows },
+        });
+        expect(imported.body.result.structuredContent).toMatchObject({
+          status: api.status,
+          body: api.body,
+        });
+        expect(imported.body.result.structuredContent).toMatchObject({
+          status: 200,
+          body: {
+            summary: { total: 1, succeeded: 0, failed: 1 },
+            results: [{ index: 0, success: false }],
+          },
+        });
+        const invalid = await callTool(writer, 'praetor_save_crm_record', {
+          resource: 'clients',
+          record: {},
+        });
+        expect(invalid.body.result.isError).toBe(true);
+        expect(invalid.body.result.structuredContent.status).toBe(400);
+      } finally {
+        await db.delete(clients).where(eq(clients.id, id));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
+
+    test('supplier import, update and deletion respect masked searches and live role changes', async () => {
+      const grants = [
+        'crm.suppliers.create',
+        'crm.suppliers.import',
+        'crm.suppliers_all.update',
+        'crm.suppliers_all.delete',
+      ];
+      const resource = 'suppliers';
+      const row = {
+        supplierCode: prefix,
+        vatNumber: prefix,
+        name: prefix,
+        pec: 'legal@example.test',
+        iban: 'it60 x054 2811 1010 0000 0123 456',
+        website: 'https://example.test/vendor',
+        notes: 'confidential-' + prefix,
+      };
+      try {
+        await db
+          .insert(rolePermissions)
+          .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        const imported = await callTool(writer, 'praetor_import_crm', {
+          resource,
+          rows: [row, {}],
+        });
+        expect(imported.body.result.structuredContent).toMatchObject({
+          status: 200,
+          body: { summary: { total: 2, succeeded: 1, failed: 1 } },
+        });
+        const visible = await callTool<{
+          items: { id: string; name: string; isDisabled: boolean }[];
+        }>(reader, 'praetor_search_records', { resource, search: prefix });
+        const [{ id }] = visible.body.result.structuredContent.items;
+        expect(visible.body.result.structuredContent.items).toEqual([
+          { id, name: prefix, isDisabled: false },
+        ]);
+        expect(
+          (await callTool(reader, 'praetor_search_records', { resource, search: row.notes })).body
+            .result.structuredContent,
+        ).toMatchObject({ items: [], total: 0 });
+        expect(
+          (await callTool(reader, 'praetor_delete_crm_record', { resource, id })).body.result
+            .isError,
+        ).toBe(true);
+        for (const search of [row.pec, row.website, 'IT60X0542811101000000123456']) {
+          expect(
+            (await callTool(reader, 'praetor_search_records', { resource, search })).body.result
+              .structuredContent,
+          ).toMatchObject({ items: [], total: 0 });
+        }
+        const extra = ['crm.suppliers_all.view', 'access.tables.export'];
+        grants.push(...extra);
+        await db
+          .insert(rolePermissions)
+          .values(extra.map((permission) => ({ roleId: memberRole, permission })));
+        const details = { pec: row.pec, website: row.website, iban: 'IT60X0542811101000000123456' };
+        const api = await request<{ id: string }[]>('/api/suppliers', { headers: member });
+        const stored = api.body.find((item) => item.id === id);
+        expect(stored).toMatchObject(details);
+        const byId = async () =>
+          (await callTool<{ items: unknown[] }>(reader, 'praetor_search_records', { resource, id }))
+            .body.result.structuredContent.items;
+        expect(await byId()).toEqual([stored]);
+        const csv = await callTool<{ csv: string }>(reader, 'praetor_export_records', {
+          resource,
+          id,
+        });
+        for (const value of Object.values(details))
+          expect(csv.body.result.structuredContent.csv).toContain(value);
+        for (const invalid of [
+          { pec: 123 },
+          { iban: 'invalid' },
+          { website: 'https://a:b@example.test' },
+        ]) {
+          const record = { name: 'must not persist', ...invalid };
+          const direct = await request('/api/suppliers/' + id, {
+            headers: member,
+            method: 'PUT',
+            payload: record,
+          });
+          expect(direct.status).toBe(400);
+          const rejected = await callTool(writer, 'praetor_save_crm_record', {
+            resource,
+            id,
+            record,
+          });
+          expect(rejected.body.result.structuredContent).toMatchObject({
+            status: 400,
+            body: direct.body,
+          });
+          expect(await byId()).toEqual([stored]);
+        }
+        const change = { resource, id, record: { name: prefix + ' updated', website: null } };
+        expect(
+          (await callTool(writer, 'praetor_save_crm_record', change)).body.result.structuredContent
+            .status,
+        ).toBe(200);
+        expect(
+          (await callTool(reader, 'praetor_search_records', { resource, id })).body.result
+            .structuredContent,
+        ).toMatchObject({
+          items: [
+            { id, name: change.record.name, website: null, pec: details.pec, iban: details.iban },
+          ],
+        });
+        expect(
+          (await callTool(writer, 'praetor_delete_crm_record', { resource, id })).body.result
+            .structuredContent.status,
+        ).toBe(204);
+        expect(
+          (await callTool(reader, 'praetor_search_records', { resource, id })).body.result
+            .structuredContent,
+        ).toMatchObject({ items: [] });
+        const audit = await db
+          .select({ action: auditLogs.action, actor: auditLogs.userId })
+          .from(auditLogs)
+          .where(eq(auditLogs.entityId, id));
+        for (const action of ['supplier.created', 'supplier.updated', 'supplier.deleted'])
+          expect(audit).toContainEqual({ action, actor: ownerId });
+      } finally {
+        await db.delete(suppliers).where(eq(suppliers.supplierCode, prefix));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
+
     test('advertises the domain tools through MCP discovery', async () => {
       const discovery = await request<{ result: { tools: Array<{ name: string }> } }>('/api/mcp', {
         method: 'POST',
@@ -1089,8 +1462,28 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         payload: { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
       });
       expect(discovery.status).toBe(200);
+      const registered = discovery.body.result.tools.map((tool) => tool.name).sort();
+      for (const language of ['', 'en/']) {
+        const docs = await readFile(
+          new URL(
+            '../../../docs-site/src/content/docs/' + language + 'ai-reporting.md',
+            import.meta.url,
+          ),
+          'utf8',
+        );
+        const names = Array.from(docs.matchAll(/^- `(praetor_\w+)`$/gm), (match) => match[1]);
+        expect(names.sort()).toEqual(registered);
+      }
       expect(discovery.body.result.tools.map((tool) => tool.name)).toEqual(
         expect.arrayContaining([
+          'praetor_describe_operation',
+          'praetor_search_records',
+          'praetor_export_records',
+          'praetor_import_crm',
+          'praetor_save_crm_record',
+          'praetor_delete_crm_record',
+          'praetor_my_inventory',
+          'praetor_mark_all_notifications_read',
           'praetor_list_assets',
           'praetor_get_asset',
           'praetor_asset_history',
@@ -1303,6 +1696,12 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect((await list({ id: id('A') }, denied)).items).toMatchObject([
           { id: id('A'), amount: 590 },
         ]);
+        expect((await mcp(denied, 'praetor_my_inventory')).body).toEqual(
+          (await get(assets, other)).body,
+        );
+        expect((await list({ scope: 'internal' }, denied)).items).not.toContainEqual(
+          expect.objectContaining({ id: id('A') }),
+        );
         const move = (version: number, userId: string | null) =>
           request(path + '/assets/' + id('A'), {
             method: 'PUT',

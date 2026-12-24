@@ -146,6 +146,27 @@ Supported tools:
 
 - `praetor_get_current_user`
 - `praetor_list_api_operations`
+- `praetor_describe_operation`
+- `praetor_search_records`
+- `praetor_export_records`
+- `praetor_save_crm_record`
+- `praetor_delete_crm_record`
+- `praetor_import_crm`
+- `praetor_my_inventory`
+- `praetor_import_asset_archive`
+- `praetor_list_asset_archive`
+- `praetor_list_assets`
+- `praetor_get_asset`
+- `praetor_asset_history`
+- `praetor_save_asset`
+- `praetor_move_asset`
+- `praetor_list_subscriptions`
+- `praetor_save_subscription`
+- `praetor_inventory_directory`
+- `praetor_save_inventory_option`
+- `praetor_delete_asset_type`
+- `praetor_set_user_flag`
+- `praetor_mark_all_notifications_read`
 - `praetor_retrieve`
 - `praetor_bulk_retrieve`
 - `praetor_mutate`
@@ -179,6 +200,18 @@ Bulk time-entry tools accept up to 100 items per call. They process each item in
 `praetor_list_api_operations` exposes the searchable, paginated OpenAPI catalog. The catalog helps discover route methods, paths, and descriptions; an operation appearing in it does not grant access. `praetor_retrieve` performs `GET` requests, while `praetor_mutate` performs `POST`, `PUT`, `PATCH`, or `DELETE`. Both accept paths under `/api/`, separate query parameters and, for mutations, a JSON body. `/api/auth/*` and `/api/mcp/*` routes cannot be called through the gateway.
 
 For REST and MCP writes, use the JSON types in the schema. For example, send `active: false` for an inactive subscription. A null value cannot stand in for false or a zero price. An invalid request returns an error and leaves other fields on the same record unchanged. For batches, check both the status of each request and the individual import row results.
+
+Only reviewed business operations are available. Account and role administration, credentials, webhooks, logs, service configuration and interactive AI streams are excluded even for full tokens. This restriction also applies when using MCP tokens directly with REST. Supply the catalog method and path template to `praetor_describe_operation` to check the API schema, minimum scope and recommended tool. The current role and record permissions still apply.
+
+Use `praetor_search_records` with `resource`, optional exact `id`, text `search` and API `query` filters. It searches visible top-level fields. `praetor_export_records` accepts the same filters and requires `access.tables.export`. Each CSV page includes headers. Follow `nextOffset` until null. The source response must fit 2 MiB. For `inventory/archive` and `inventory/me/assets`, the API pages first (maximum 50, no total). For the archive use only `search`, `limit` and `offset`. Exporting `inventory/assets` omits the people and options directories.
+
+For `clients` and `suppliers`, pass `record` to `praetor_save_crm_record` and include `id` only for updates. Confirm the ID before using `praetor_delete_crm_record`. With create and import permission, send 1–500 parsed rows to `praetor_import_crm` in `rows`. Check individual errors even on HTTP 200.
+
+Use `praetor_my_inventory` for current assignments and flags. In `praetor_list_assets`, `scope` selects the personal or internal register. The latter includes transfers. Full inventory visibility may include other people in the personal register. Use `praetor_mark_all_notifications_read` for your own inbox.
+
+Client creation requires `name` and `clientCode`. Suppliers require `name`, `supplierCode` and `vatNumber`. Supplier `pec`, `iban` and `website` are optional. Only roles with `crm.suppliers_all.view` can search and export supplier details. Keep customer document lines in the intended order in `items`, including package metadata.
+
+Use `praetor_import_asset_archive` for 1–200 historical rows with `code` and optional `employee`, `effectiveOn`, `returnedOn`. Omitted dates remain unknown. Imports do not create accounts or alter current inventory. Check `inserted` and `duplicates`. Search by employee or code with `praetor_list_asset_archive`, following `nextOffset` (up to 50 per page). Both tools require full visibility of people and asset view and history permissions. Import also requires asset creation and a full token.
 
 The bulk gateway variants accept up to 25 requests, with at most five operations running concurrently. They preserve input order and return each item's HTTP status, relevant headers, body, and outcome; binary responses are base64 encoded. A batch is not transactional: a failure does not roll back successful operations. Bodies larger than 2 MiB are omitted and each batch retains up to 4 MiB of bodies in total, while always preserving the target route's real HTTP status and outcome; a successful mutation is therefore not reported as failed and must not be retried solely because its body was truncated. Use route filters or pagination for larger datasets, or split the batch.
 

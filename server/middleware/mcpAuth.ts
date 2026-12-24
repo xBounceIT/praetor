@@ -5,6 +5,7 @@ import * as mcpTokensRepo from '../repositories/mcpTokensRepo.ts';
 import * as rolesRepo from '../repositories/rolesRepo.ts';
 import * as usersRepo from '../repositories/usersRepo.ts';
 import { isReadAction } from '../utils/actionCatalog.ts';
+import { allowsMcpOperation } from '../utils/mcpOperations.ts';
 import { getRolePermissions } from '../utils/permissions.ts';
 import { resolvePositiveDurationMs } from '../utils/runtimeConfig.ts';
 
@@ -51,6 +52,21 @@ const parseBearerToken = (request: FastifyRequest): string | null => {
 
 export const isMcpToken = (token: string): boolean =>
   token.startsWith(mcpTokensRepo.MCP_TOKEN_PREFIX);
+
+// Check the matched route before even public handlers run, including for bulk injections.
+export const guardMcpOperation = async (request: FastifyRequest, reply: FastifyReply) => {
+  const token = parseBearerToken(request);
+  if (!token || !isMcpToken(token)) return;
+  const route = request.routeOptions.url;
+  if (
+    route &&
+    (route.replace(/\/$/, '') === '/api/mcp' || allowsMcpOperation(request.method, route))
+  )
+    return;
+  return reply
+    .code(403)
+    .send({ error: 'Operation unavailable through MCP', errorCode: 'mcp_operation_denied' });
+};
 
 const applyScope = (permissions: string[], scope: McpTokenScope): string[] =>
   scope === 'read_only' ? permissions.filter(isReadAction) : permissions;

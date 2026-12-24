@@ -12,17 +12,10 @@ import {
   type McpAuthenticatedUser,
   type McpAuthInfoExtra,
 } from '../middleware/mcpAuth.ts';
-import * as clientOffersRepo from '../repositories/clientOffersRepo.ts';
-import * as clientQuotesRepo from '../repositories/clientQuotesRepo.ts';
-import * as clientsOrdersRepo from '../repositories/clientsOrdersRepo.ts';
 import * as clientsRepo from '../repositories/clientsRepo.ts';
 import type { TimeEntry } from '../repositories/entriesRepo.ts';
-import * as invoicesRepo from '../repositories/invoicesRepo.ts';
 import * as notificationsRepo from '../repositories/notificationsRepo.ts';
 import * as projectsRepo from '../repositories/projectsRepo.ts';
-import * as supplierInvoicesRepo from '../repositories/supplierInvoicesRepo.ts';
-import * as supplierOrdersRepo from '../repositories/supplierOrdersRepo.ts';
-import * as supplierQuotesRepo from '../repositories/supplierQuotesRepo.ts';
 import * as suppliersRepo from '../repositories/suppliersRepo.ts';
 import * as tasksRepo from '../repositories/tasksRepo.ts';
 import * as userHourlyCostPeriodsRepo from '../repositories/userHourlyCostPeriodsRepo.ts';
@@ -50,17 +43,13 @@ import { mapWithConcurrency } from '../utils/concurrency.ts';
 import { todayLocalDateOnly } from '../utils/date.ts';
 import { ATTACHMENT_MAX_BYTES, BRANDING_LOGO_MAX_BYTES } from '../utils/fileStorage.ts';
 import { createChildLogger, serializeError } from '../utils/logger.ts';
+import { allowsMcpOperation } from '../utils/mcpOperations.ts';
 import { encodePathSegment } from '../utils/path-segments.ts';
 import { canViewProjectDetails, equivalentPermissionsFor } from '../utils/permissions.ts';
 import { projectAmounts } from '../utils/projectEconomics.ts';
-import {
-  effectiveQuoteStatusFromDate,
-  effectiveSupplierQuoteStatusFromDate,
-} from '../utils/quote-status.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
-import { normalizeUnitType } from '../utils/unit-type.ts';
 import { registerInventoryTools } from './inventory-mcp.ts';
-import { PERIOD_PRESETS, REPORT_FIELDS, REPORT_GROUPS } from './time-reports.ts';
+import { csvSafe, PERIOD_PRESETS, REPORT_FIELDS, REPORT_GROUPS } from './time-reports.ts';
 
 const mcpLogger = createChildLogger({ module: 'mcp' });
 
@@ -124,16 +113,6 @@ const USER_HIERARCHY_PERMISSIONS = [
   ...equivalentPermissionsFor('projects.manage', 'view'),
   ...equivalentPermissionsFor('projects.tasks', 'view'),
   ...equivalentPermissionsFor('hr.work_units', 'view'),
-] as const;
-
-const QUOTE_LIST_PERMISSIONS = ['sales.client_quotes.view', 'sales.supplier_quotes.view'] as const;
-const ORDER_LIST_PERMISSIONS = [
-  'accounting.clients_orders.view',
-  'accounting.supplier_orders.view',
-] as const;
-const INVOICE_LIST_PERMISSIONS = [
-  'accounting.clients_invoices.view',
-  'accounting.supplier_invoices.view',
 ] as const;
 
 const base64Length = (bytes: number) => 4 * Math.ceil(bytes / 3);
@@ -306,20 +285,6 @@ const requireUser = (ctx: ServerContext): McpAuthenticatedUser => {
 
 const enforce = (user: McpAuthenticatedUser, permission: string): CallToolResult | null =>
   hasPermission(user, permission) ? null : toolError('Insufficient permissions');
-
-const groupBy = <T>(items: T[], getKey: (item: T) => string) => {
-  const grouped = new Map<string, T[]>();
-  for (const item of items) {
-    const key = getKey(item);
-    const list = grouped.get(key);
-    if (list) list.push(item);
-    else grouped.set(key, [item]);
-  }
-  return grouped;
-};
-
-const listIfAllowed = <T>(allowed: boolean, list: () => Promise<T[]>): Promise<T[]> =>
-  allowed ? list() : Promise.resolve([]);
 
 const canViewAllWorkUnits = (user: McpAuthenticatedUser) =>
   hasPermission(user, 'hr.work_units_all.view');
@@ -626,10 +591,9 @@ const listApiOperations = (
   const search = options.search?.trim().toLowerCase();
   const spec = fastify.swagger() as unknown as OpenApiDocument;
   const operations = Object.entries(spec.paths ?? {}).flatMap(([path, pathItem]) => {
-    if (/^\/api\/(?:auth|mcp)(?:\/|$)/i.test(path)) return [];
     return Object.entries(pathItem as Partial<Record<string, OpenApiOperation>>).flatMap(
       ([method, operation]) => {
-        if (!['get', 'post', 'put', 'patch', 'delete'].includes(method) || !operation) return [];
+        if (!allowsMcpOperation(method, path) || !operation) return [];
         const item = {
           method: method.toUpperCase(),
           path,
@@ -652,13 +616,297 @@ const listApiOperations = (
   };
 };
 
+const selection = z.strictObject({
+  resource: z.enum([
+    'clients',
+    'suppliers',
+    'projects',
+    'tasks',
+    'products',
+    'v2/product-packages',
+    'sales/client-quotes',
+    'sales/supplier-quotes',
+    'sales/client-offers',
+    'clients-orders',
+    'accounting/supplier-orders',
+    'invoices',
+    'accounting/supplier-invoices',
+    'work-units',
+    'projects/resales',
+    'inventory/subscriptions',
+    'inventory/assets',
+    'inventory/me/assets',
+    'inventory/archive',
+  ]),
+  id: z.string().min(1).max(100).optional(),
+  search: z.string().trim().min(1).max(255).optional(),
+  query: querySchema,
+  limit: z.number().int().min(1).max(500).default(50),
+  offset: z.number().int().nonnegative().default(0),
+});
+const crm = z.enum(['clients', 'suppliers']);
+const crmRecord = z.record(z.string(), z.unknown());
+const crmId = z.string().trim().min(1).max(100);
+const documents = [
+  {
+    name: 'quotes',
+    title: 'Quotes',
+    sources: [
+      ['sales.client_quotes.view', 'sales/client-quotes', 'clientQuotes', 'includesClientQuotes'],
+      [
+        'sales.supplier_quotes.view',
+        'sales/supplier-quotes',
+        'supplierQuotes',
+        'includesSupplierQuotes',
+      ],
+    ],
+  },
+  {
+    name: 'offers',
+    title: 'Offers',
+    sources: [['sales.client_offers.view', 'sales/client-offers', 'offers', null]],
+  },
+  {
+    name: 'orders',
+    title: 'Orders',
+    sources: [
+      ['accounting.clients_orders.view', 'clients-orders', 'clientOrders', 'includesClientOrders'],
+      [
+        'accounting.supplier_orders.view',
+        'accounting/supplier-orders',
+        'supplierOrders',
+        'includesSupplierOrders',
+      ],
+    ],
+  },
+  {
+    name: 'invoices',
+    title: 'Invoices',
+    sources: [
+      ['accounting.clients_invoices.view', 'invoices', 'clientInvoices', 'includesClientInvoices'],
+      [
+        'accounting.supplier_invoices.view',
+        'accounting/supplier-invoices',
+        'supplierInvoices',
+        'includesSupplierInvoices',
+      ],
+    ],
+  },
+] as const;
+
+const operationTool = (method: string, path: string) => {
+  if (method === 'GET') return 'praetor_retrieve';
+  if (method === 'POST') {
+    if (path.startsWith('/api/reports/time-report/')) return 'praetor_time_report';
+    if (path === '/api/branding/logo') return 'praetor_upload_branding_logo';
+    if (path.endsWith('/attachments')) return 'praetor_upload_supplier_quote_attachment';
+  }
+  return 'praetor_mutate';
+};
+
 const buildServer = (fastify: FastifyInstance) => {
   const server = new McpServer(
     { name: 'praetor', version: APP_VERSION },
     {
       instructions:
-        'Use Praetor tools to inspect and update ERP data. Tool results are scoped to the authenticated MCP token user and their current Praetor role permissions. Use dedicated file tools for supplier quote attachments and the company logo, and praetor_time_report for time reports. Use praetor_list_api_operations to discover additional REST capabilities, praetor_retrieve for GET operations, and praetor_mutate only for explicitly requested writes.',
+        'Use Praetor tools to inspect and update ERP data. Tool results are scoped to the authenticated MCP token user and their current Praetor role permissions. Use dedicated file tools for supplier quote attachments and the company logo, and praetor_time_report for time reports. Use praetor_search_records for scoped searches, praetor_list_api_operations and praetor_describe_operation for REST contracts, praetor_retrieve for GET operations, and praetor_mutate only for explicitly requested writes.',
     },
+  );
+
+  const callApi = async (ctx: ServerContext, request: ApiGatewayRequest) => {
+    const { rawToken, clientIp, tokenScope } = requireMcpAuth(ctx);
+    if (request.method !== 'GET' && tokenScope === 'read_only')
+      return toolError('MCP token is read-only');
+    return domainResult((await runApiRequest(fastify, rawToken, clientIp, request)).response);
+  };
+  server.registerTool(
+    'praetor_describe_operation',
+    {
+      description:
+        'Look up the exact OpenAPI path template and method from praetor_list_api_operations. Returns parameters, JSON or multipart body and response contracts. Permissions and row scope still apply.',
+      annotations: { readOnlyHint: true },
+      inputSchema: z.strictObject({
+        path: apiPathSchema,
+        method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
+      }),
+    },
+    async ({ path, method }) => {
+      if (!allowsMcpOperation(method, path)) return toolError('Unknown business operation');
+      const spec = fastify.swagger() as unknown as OpenApiDocument;
+      const operation =
+        spec.paths?.[path]?.[method.toLowerCase()] ??
+        spec.paths?.[path + '/']?.[method.toLowerCase()];
+      if (!operation) return toolError('Unknown business operation');
+      const tool = operationTool(method, path);
+      return jsonResult({
+        ...operation,
+        path,
+        method,
+        scope: method === 'GET' || tool === 'praetor_time_report' ? 'read_only' : 'full',
+        tool,
+      });
+    },
+  );
+  const selectRecords = async (
+    ctx: ServerContext,
+    { resource, id, search, query, limit, offset }: z.infer<typeof selection>,
+    csv: boolean,
+  ) => {
+    if (csv && !hasPermission(requireUser(ctx), 'access.tables.export'))
+      return toolError('Insufficient permissions');
+    const archive = resource === 'inventory/archive';
+    const paged = archive || resource === 'inventory/me/assets';
+    if (paged && limit > 50) return toolError('Inventory pages accept up to 50 records');
+    if (archive && (id !== undefined || query !== undefined))
+      return toolError('Use search, limit and offset for archive records');
+    if (
+      paged &&
+      query &&
+      ['search', 'id', 'limit', 'offset'].some((key) => Object.hasOwn(query, key))
+    )
+      return toolError('Pass search, id, limit and offset outside query');
+    const { rawToken, clientIp } = requireMcpAuth(ctx);
+    const { response } = await runApiRequest(fastify, rawToken, clientIp, {
+      method: 'GET',
+      path: '/api/' + resource,
+      query: paged
+        ? { ...query, ...(id && { id }), ...(search && { search }), limit, offset }
+        : query,
+    });
+    if (!response.ok || response.bodyTruncated) return domainResult(response);
+    // Archive and assignment APIs already filter and page before serialization.
+    // Only export the records, never the sibling flags, people or catalogs.
+    const body = response.body as { items?: unknown; assets?: unknown; nextOffset: number | null };
+    const records = archive
+      ? body?.items
+      : resource.endsWith('/assets')
+        ? body?.assets
+        : response.body;
+    if (!Array.isArray(records)) return toolError('Expected a list response');
+    const rows = records as Record<string, unknown>[];
+    const term = search?.toLowerCase();
+    const matches = paged
+      ? rows
+      : rows.filter(
+          (row) =>
+            (id === undefined || row.id === id) &&
+            (!term ||
+              Object.values(row).some(
+                (value) =>
+                  value !== null &&
+                  typeof value !== 'object' &&
+                  String(value).toLowerCase().includes(term),
+              )),
+        );
+    const items = paged ? matches : matches.slice(offset, offset + limit);
+    const page = {
+      ...(paged ? {} : { total: matches.length }),
+      offset,
+      limit,
+      nextOffset: paged ? body.nextOffset : offset + limit < matches.length ? offset + limit : null,
+    };
+    if (!csv) return jsonResult({ ...page, items });
+    const columns = [...new Set(items.flatMap((item) => Object.keys(item)))];
+    const lines = columns.length ? [columns.map(csvSafe).join(',')] : [];
+    for (const item of items)
+      lines.push(
+        columns
+          .map((key) => {
+            const value = item[key];
+            return csvSafe(value && typeof value === 'object' ? JSON.stringify(value) : value);
+          })
+          .join(','),
+      );
+    const output = lines.join('\r\n');
+    if (Buffer.byteLength(output) > MAX_API_RESPONSE_BYTES)
+      return toolError('CSV too large. Reduce limit.');
+    return jsonResult({ ...page, csv: output });
+  };
+  server.registerTool(
+    'praetor_search_records',
+    {
+      description:
+        'Search visible top-level fields case-insensitively or select by exact id. Use inventory/archive with search only, or inventory/me/assets for assigned items (both max 50, no total). API query filters apply first. Follow nextOffset for more results. The source response must fit 2 MiB.',
+      inputSchema: selection,
+      annotations: { readOnlyHint: true },
+    },
+    async (args, ctx) => selectRecords(ctx, args, false),
+  );
+  server.registerTool(
+    'praetor_export_records',
+    {
+      description:
+        'Export one page of praetor_search_records as quoted CSV with a header. Requires access.tables.export and list access. Nested values are JSON. Inventory archive and personal assignment pages allow at most 50. Follow nextOffset.',
+      inputSchema: selection,
+      annotations: { readOnlyHint: true },
+    },
+    async (args, ctx) => selectRecords(ctx, args, true),
+  );
+  server.registerTool(
+    'praetor_save_crm_record',
+    {
+      description:
+        'Create a CRM record or update by id. Pass the API fields in record. Check praetor_describe_operation for the POST or PUT contract.',
+      inputSchema: z.strictObject({ resource: crm, id: crmId.optional(), record: crmRecord }),
+      annotations: { destructiveHint: true, idempotentHint: false },
+    },
+    async ({ resource, id, record }, ctx) =>
+      callApi(ctx, {
+        method: id ? 'PUT' : 'POST',
+        path: '/api/' + resource + (id ? '/' + encodePathSegment(id) : ''),
+        body: record,
+      }),
+  );
+  server.registerTool(
+    'praetor_delete_crm_record',
+    {
+      description:
+        'Delete a client or supplier by exact ID after confirmation. The API checks references and scope.',
+      inputSchema: z.strictObject({ resource: crm, id: crmId }),
+      annotations: { destructiveHint: true },
+    },
+    async ({ resource, id }, ctx) =>
+      callApi(ctx, { method: 'DELETE', path: '/api/' + resource + '/' + encodePathSegment(id) }),
+  );
+  server.registerTool(
+    'praetor_import_crm',
+    {
+      description:
+        'Submit 1–500 parsed client or supplier rows to the bulk API with create and import permissions. Inspect individual row results even on HTTP success.',
+      inputSchema: z.strictObject({ resource: crm, rows: z.array(crmRecord).min(1).max(500) }),
+      annotations: { destructiveHint: true, idempotentHint: false },
+    },
+    async ({ resource, rows }, ctx) =>
+      callApi(ctx, {
+        method: 'POST',
+        path: '/api/' + resource + '/bulk',
+        body: { [resource]: rows },
+      }),
+  );
+  server.registerTool(
+    'praetor_my_inventory',
+    {
+      description:
+        'Read my current assignments and selected flags even if I can also view the whole register. Requires inventory.own_assets.view.',
+      inputSchema: z.strictObject({
+        search: z.string().max(255).optional(),
+        id: z.string().min(1).max(50).optional(),
+        type: z.string().min(1).max(50).optional(),
+        expiry: z.enum(['expired', 'soon', 'later', 'none']).optional(),
+        limit: z.number().int().min(1).max(50).default(25),
+        offset: z.number().int().min(0).max(2147483647).default(0),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async (query, ctx) => callApi(ctx, { method: 'GET', path: '/api/inventory/me/assets', query }),
+  );
+  server.registerTool(
+    'praetor_mark_all_notifications_read',
+    {
+      description: 'Mark all notifications in my own inbox as read.',
+      annotations: { destructiveHint: false, idempotentHint: true },
+    },
+    async (ctx) => callApi(ctx, { method: 'PUT', path: '/api/notifications/read-all' }),
   );
 
   registerInventoryTools(server, {
@@ -666,16 +914,8 @@ const buildServer = (fastify: FastifyInstance) => {
     requireUser,
     jsonResult,
     toolError,
-    mutate: async (ctx, method, path, body) => {
-      const { rawToken, clientIp, tokenScope } = requireMcpAuth(ctx);
-      if (tokenScope === 'read_only') return toolError('MCP token is read-only');
-      const { response } = await runApiRequest(fastify, rawToken, clientIp, {
-        method,
-        path: '/api/inventory/' + path,
-        body,
-      });
-      return domainResult(response);
-    },
+    mutate: (ctx, method, path, body) =>
+      callApi(ctx, { method, path: '/api/inventory/' + path, body }),
   });
 
   server.registerTool(
@@ -722,7 +962,7 @@ const buildServer = (fastify: FastifyInstance) => {
     {
       title: 'Retrieve API Data',
       description:
-        'Call any JSON, text, or file GET route under /api using the authenticated MCP token. The target route applies the same permission and row-scope checks as the Praetor app.',
+        'Call a listed business JSON, text, or file GET route under /api using the authenticated MCP token. The target route applies the same permission and row-scope checks as the Praetor app.',
       inputSchema: retrieveRequestSchema,
       annotations: { readOnlyHint: true },
     },
@@ -765,7 +1005,7 @@ const buildServer = (fastify: FastifyInstance) => {
     {
       title: 'Mutate API Data',
       description:
-        'Call any POST, PUT, PATCH, or DELETE route under /api using the authenticated full-access MCP token. The target route remains authoritative for permissions, validation, row scope, audit logging, and conflicts.',
+        'Call a listed business POST, PUT, PATCH, or DELETE route under /api using the authenticated full-access MCP token. The target route remains authoritative for permissions, validation, row scope, audit logging, and conflicts.',
       inputSchema: mutationRequestSchema,
       annotations: { destructiveHint: true, idempotentHint: false },
     },
@@ -997,169 +1237,44 @@ const buildServer = (fastify: FastifyInstance) => {
     },
   );
 
-  server.registerTool(
-    'praetor_list_quotes',
-    {
-      title: 'List Quotes',
-      description:
-        'List client and supplier quotes visible to the authenticated user based on Praetor permissions.',
-      annotations: { readOnlyHint: true },
-    },
-    async (ctx) => {
-      const user = requireUser(ctx);
-      const denied = enforceAny(user, QUOTE_LIST_PERMISSIONS);
-      if (denied) return denied;
-
-      const canViewClientQuotes = hasPermission(user, 'sales.client_quotes.view');
-      const canViewSupplierQuotes = hasPermission(user, 'sales.supplier_quotes.view');
-      const [clientQuotes, clientQuoteItems, supplierQuotes, supplierQuoteItems] =
-        await Promise.all([
-          listIfAllowed(canViewClientQuotes, clientQuotesRepo.listAll),
-          listIfAllowed(canViewClientQuotes, clientQuotesRepo.listAllItems),
-          listIfAllowed(canViewSupplierQuotes, supplierQuotesRepo.listAll),
-          listIfAllowed(canViewSupplierQuotes, supplierQuotesRepo.listAllItems),
-        ]);
-
-      const clientItemsByQuote = groupBy(clientQuoteItems, (item) => item.quoteId);
-      const supplierItemsByQuote = groupBy(supplierQuoteItems, (item) => item.quoteId);
-
-      return jsonResult({
-        clientQuotes: clientQuotes.map((quote) => {
-          const effectiveStatus = effectiveQuoteStatusFromDate(quote.status, quote.expirationDate);
-          return {
-            ...quote,
-            items: clientItemsByQuote.get(quote.id) ?? [],
-            effectiveStatus,
-            isExpired: effectiveStatus === 'expired',
-          };
-        }),
-        supplierQuotes: supplierQuotes.map((quote) => ({
-          ...quote,
-          // Fully derived status (issue #779): unlinked → draft; linked → follows the client
-          // quote/offer chain, with the expiry overlays.
-          status: effectiveSupplierQuoteStatusFromDate({
-            expirationDate: quote.expirationDate,
-            linkedClientStatus: quote.linkedClientQuoteStatus,
-            linkedClientQuoteExpiration: quote.linkedClientQuoteExpiration,
-            linkedOfferStatus: quote.linkedOfferStatus,
-            linkedOfferExpiration: quote.linkedOfferExpiration,
-          }),
-          items: (supplierItemsByQuote.get(quote.id) ?? []).map((item) => ({
-            ...item,
-            unitType: normalizeUnitType(item.unitType),
+  // Preserve the combined MCP envelopes, but use the same projections as the app
+  // (including candidate selection, effective status and scoped project counts).
+  for (const { name, title, sources } of documents) {
+    server.registerTool(
+      'praetor_list_' + name,
+      {
+        title: 'List ' + title,
+        description:
+          'List visible ' + name + ' using the application’s document permissions and projections.',
+        annotations: { readOnlyHint: true },
+      },
+      async (ctx) => {
+        const user = requireUser(ctx);
+        const visible = sources.filter(([permission]) => hasPermission(user, permission));
+        if (!visible.length) return toolError('Insufficient permissions');
+        const { rawToken, clientIp } = requireMcpAuth(ctx);
+        const results = await Promise.all(
+          visible.map(async ([, path, key]) => ({
+            key,
+            response: await injectApi(fastify, rawToken, clientIp, 'GET', '/api/' + path),
           })),
-        })),
-        scope: {
-          includesClientQuotes: canViewClientQuotes,
-          includesSupplierQuotes: canViewSupplierQuotes,
-        },
-      });
-    },
-  );
-
-  server.registerTool(
-    'praetor_list_offers',
-    {
-      title: 'List Offers',
-      description: 'List client offers visible to the authenticated user.',
-      annotations: { readOnlyHint: true },
-    },
-    async (ctx) => {
-      const user = requireUser(ctx);
-      const denied = enforce(user, 'sales.client_offers.view');
-      if (denied) return denied;
-
-      const [offers, items] = await Promise.all([
-        clientOffersRepo.listAll(),
-        clientOffersRepo.listAllItems(),
-      ]);
-      const itemsByOffer = groupBy(items, (item) => item.offerId);
-
-      return jsonResult({
-        offers: offers.map((offer) => ({
-          ...offer,
-          // Derived #779 status: `expired` overrides draft/sent once the expiration date has
-          // passed; accepted/denied are frozen and never expire.
-          effectiveStatus: effectiveQuoteStatusFromDate(offer.status, offer.expirationDate),
-          items: itemsByOffer.get(offer.id) ?? [],
-        })),
-      });
-    },
-  );
-
-  server.registerTool(
-    'praetor_list_orders',
-    {
-      title: 'List Orders',
-      description:
-        'List client and supplier orders visible to the authenticated user based on Praetor permissions.',
-      annotations: { readOnlyHint: true },
-    },
-    async (ctx) => {
-      const user = requireUser(ctx);
-      const denied = enforceAny(user, ORDER_LIST_PERMISSIONS);
-      if (denied) return denied;
-
-      const canViewClientOrders = hasPermission(user, 'accounting.clients_orders.view');
-      const canViewSupplierOrders = hasPermission(user, 'accounting.supplier_orders.view');
-      const [clientOrders, clientOrderItems, supplierOrders, supplierOrderItems] =
-        await Promise.all([
-          listIfAllowed(canViewClientOrders, clientsOrdersRepo.listAll),
-          listIfAllowed(canViewClientOrders, clientsOrdersRepo.listAllItems),
-          listIfAllowed(canViewSupplierOrders, supplierOrdersRepo.listAll),
-          listIfAllowed(canViewSupplierOrders, supplierOrdersRepo.listAllItems),
-        ]);
-
-      const clientItemsByOrder = groupBy(clientOrderItems, (item) => item.orderId);
-      const supplierItemsByOrder = groupBy(supplierOrderItems, (item) => item.orderId);
-
-      return jsonResult({
-        clientOrders: clientOrders.map((order) => ({
-          ...order,
-          items: clientItemsByOrder.get(order.id) ?? [],
-        })),
-        supplierOrders: supplierOrders.map((order) => ({
-          ...order,
-          items: supplierItemsByOrder.get(order.id) ?? [],
-        })),
-        scope: {
-          includesClientOrders: canViewClientOrders,
-          includesSupplierOrders: canViewSupplierOrders,
-        },
-      });
-    },
-  );
-
-  server.registerTool(
-    'praetor_list_invoices',
-    {
-      title: 'List Invoices',
-      description:
-        'List client and supplier invoices visible to the authenticated user based on Praetor permissions.',
-      annotations: { readOnlyHint: true },
-    },
-    async (ctx) => {
-      const user = requireUser(ctx);
-      const denied = enforceAny(user, INVOICE_LIST_PERMISSIONS);
-      if (denied) return denied;
-
-      const canViewClientInvoices = hasPermission(user, 'accounting.clients_invoices.view');
-      const canViewSupplierInvoices = hasPermission(user, 'accounting.supplier_invoices.view');
-      const [clientInvoices, supplierInvoices] = await Promise.all([
-        listIfAllowed(canViewClientInvoices, invoicesRepo.listAllWithItems),
-        listIfAllowed(canViewSupplierInvoices, supplierInvoicesRepo.listAllWithItems),
-      ]);
-
-      return jsonResult({
-        clientInvoices,
-        supplierInvoices,
-        scope: {
-          includesClientInvoices: canViewClientInvoices,
-          includesSupplierInvoices: canViewSupplierInvoices,
-        },
-      });
-    },
-  );
+        );
+        const output: Record<string, unknown> = {};
+        const scope: Record<string, boolean> = {};
+        for (const [permission, , key, flag] of sources) {
+          output[key] = [];
+          if (flag) scope[flag] = hasPermission(user, permission);
+        }
+        for (const { key, response } of results) {
+          if (response.statusCode !== 200)
+            return domainResult(formatApiResponse(response).response);
+          output[key] = response.json();
+        }
+        if (Object.keys(scope).length) output.scope = scope;
+        return jsonResult(output);
+      },
+    );
+  }
 
   server.registerTool(
     'praetor_get_users_hierarchy',
