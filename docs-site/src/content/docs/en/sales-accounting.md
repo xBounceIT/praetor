@@ -5,6 +5,12 @@ sidebar:
   order: 5
 ---
 
+## Check a product on a line item
+
+In a customer quote, offer or order, hover over the product field or use **Tab** to focus it. If the line item name differs from the current product name, both appear. With access to the **Internal Listing**, you can read the current product code, type, category, subcategory, unit and description. Scroll through long descriptions with the mouse wheel or **Page Down** and **Page Up**.
+
+The tooltip flags disabled products. If there is no catalog link, the line item name remains available. Expand grouped packages to inspect individual products. Viewing the details leaves document prices unchanged.
+
 ## Clone a product or package
 
 In **Catalog → Internal Listing**, right-click a row under **Products** or **Packages** and select **Clone**. You can also use the three-dot menu. You need permission to view and create entries of that kind.

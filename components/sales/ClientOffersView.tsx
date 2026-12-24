@@ -425,7 +425,7 @@ const useClientOffersController = ({
   // options) so a quick-view shortcut on a line that references a now-archived
   // supplier quote / product still lands on the referenced record instead of the
   // full listing.
-  const allProductIds = useMemo(() => new Set(products.map((p) => p.id)), [products]);
+  const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const allSupplierQuoteIds = useMemo(
     () => new Set(supplierQuotes.map((q) => q.id)),
     [supplierQuotes],
@@ -1423,7 +1423,6 @@ const useClientOffersController = ({
     i18n,
     offers,
     quotes,
-    products,
     onAddOffer,
     onViewQuote,
     currency,
@@ -1438,7 +1437,7 @@ const useClientOffersController = ({
     getSupplierQuoteItemDisplayValue,
     refreshLineFromSupplier,
     isLinkedProductMissing,
-    allProductIds,
+    productsById,
     allSupplierQuoteIds,
     quoteIdBySupplierQuoteItemId,
     updateProductSelection,
@@ -1974,7 +1973,7 @@ const ClientOfferItemsSection: React.FC<{ controller: ClientOffersController }> 
       minWidth: 244,
       accessorFn: (item) =>
         (item.packageGroup && item.productName) ||
-        controller.products.find((product) => product.id === item.productId)?.name ||
+        controller.productsById.get(item.productId)?.name ||
         item.productName ||
         '',
       cell: ({ row }) => {
@@ -2207,13 +2206,12 @@ const getClientOfferLineContext = (
   index: number,
 ) => {
   const {
-    products,
     isReadOnly,
     readOnlyReason,
     supplierLockedReason,
     statusEditable,
     allSupplierQuoteIds,
-    allProductIds,
+    productsById,
     supplierQuoteItemIndex,
     quoteIdBySupplierQuoteItemId,
     setFormData,
@@ -2235,7 +2233,7 @@ const getClientOfferLineContext = (
   const canEditRevenue = Number.isFinite(revenueMultiplier) && revenueMultiplier > 0;
   const durationUnit = normalizeDurationUnit(item.durationUnit);
   const durationValue = getDurationInputValue(item);
-  const product = products.find((p) => p.id === item.productId);
+  const product = productsById.get(item.productId);
   const isSupply = product?.type === 'supply' && !isTimeCostUnit(item.productCostUnit);
   const isLinkedToSupplierQuote = Boolean(item.supplierQuoteItemId);
   const linkedSupplierRef = item.supplierQuoteItemId
@@ -2248,7 +2246,7 @@ const getClientOfferLineContext = (
     resolveLinkedSupplierQuoteId(item, quoteIdBySupplierQuoteItemId),
     allSupplierQuoteIds,
   );
-  const productHref = buildProductQuickViewHref(item.productId, allProductIds);
+  const productHref = buildProductQuickViewHref(item.productId, productsById);
   const linkedFieldStatus = getLinkedFieldStatus({
     isReadOnly,
     isLinkedToSupplierQuote,
@@ -2351,6 +2349,7 @@ const ClientOfferProductPicker: React.FC<{
 
   return (
     <ProductSelectOrFallback
+      catalog={controller.canViewInternalListing ? controller.productsById : undefined}
       item={item}
       index={index}
       options={productOptions}

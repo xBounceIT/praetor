@@ -1,4 +1,10 @@
 {
+  "productTooltip": {
+    "line": "Line item product",
+    "catalog": "Current catalog",
+    "unavailable": "Product unavailable in the catalog",
+    "package": "Package"
+  },
   "fieldInfo": {
     "statusEditable": "Editable",
     "supplierQuote": "Link this item to a supplier quote for cost tracking",

@@ -1,0 +1,98 @@
+import { expect, mock } from 'bun:test';
+import { screen, fireEvent } from '@testing-library/react';
+import { installI18nMock } from '../helpers/i18n';
+import { reactTest as test } from '../helpers/reactTest';
+import { render } from '../helpers/render';
+
+installI18nMock();
+const ProductSelectOrFallback = (await import('../../components/sales/ProductSelectOrFallback'))
+  .default;
+const product = {
+  id: 'p',
+  name: 'Current name',
+  productCode: 'CODE-1',
+  description: 'First line\n' + 'x'.repeat(2000),
+  type: 'Training',
+  category: 'Software',
+  subcategory: 'Design',
+  costUnit: 'hours' as const,
+  costo: 89123,
+  molPercentage: 47,
+  supplierName: 'Private supplier',
+};
+const props = {
+  item: { productName: 'Saved name', productId: 'p', packageGroup: { name: 'Bundle' } },
+  index: 0,
+  options: [{ id: 'p', name: product.name }],
+  isProductMissing: false,
+  isReadOnly: false,
+  ariaLabel: 'Product',
+  placeholder: 'Choose',
+  onProductChange: mock(() => {}),
+  catalog: new Map([[product.id, product]]),
+};
+
+test('focus distinguishes package line and current catalog, including the complete description', async () => {
+  render(<ProductSelectOrFallback {...props} />);
+  fireEvent.focus(screen.getByRole('button'));
+  const tip = await screen.findByRole('tooltip');
+  for (const field of [
+    'Saved name',
+    'Bundle',
+    product.name,
+    product.productCode,
+    product.description,
+    product.type,
+    product.category,
+    product.subcategory,
+    'crm:internalListing.hour',
+  ])
+    expect(tip.textContent).toContain(field);
+  expect(tip.textContent).not.toMatch(/89123|47|Private supplier/);
+  expect(props.onProductChange).not.toHaveBeenCalled();
+});
+
+test('without catalog access the read-only line exposes only its snapshot', async () => {
+  render(<ProductSelectOrFallback {...props} isReadOnly catalog={undefined} />);
+  const trigger = screen.getByRole('group', { name: 'Saved name' });
+  fireEvent.focus(trigger);
+  const tip = await screen.findByRole('tooltip');
+  expect(tip.textContent).toContain('Saved name');
+  expect(tip.textContent).not.toMatch(/Current name|CODE-1|First line|unavailable/);
+});
+
+test('missing linked and standalone products keep their own names', async () => {
+  const { rerender } = render(
+    <ProductSelectOrFallback
+      {...props}
+      isProductMissing
+      item={{ productId: 'gone', productName: 'Removed' }}
+    />,
+  );
+  fireEvent.focus(screen.getByRole('textbox'));
+  const tip = await screen.findByRole('tooltip');
+  expect(tip.textContent).toContain('Removed');
+  expect(tip.textContent).toContain('sales:productTooltip.unavailable');
+  rerender(
+    <ProductSelectOrFallback {...props} isProductMissing item={{ productName: 'Standalone' }} />,
+  );
+  expect(tip.textContent).toContain('Standalone');
+  expect(tip.textContent).not.toMatch(/unavailable|Removed|CODE-1/);
+});
+
+test('inactive products keep their document label and identify the disabled entry', async () => {
+  render(
+    <ProductSelectOrFallback
+      {...props}
+      options={[]}
+      item={{ productId: 'p', productName: 'Original' }}
+      catalog={new Map([['p', { ...product, isDisabled: true }]])}
+    />,
+  );
+  const button = screen.getByRole('button');
+  expect(button).toHaveTextContent('Original');
+  fireEvent.focus(button);
+  const tip = await screen.findByRole('tooltip');
+  expect(tip.textContent).toContain('crm:internalListing.isDisabled');
+  expect(tip.textContent).toContain(product.productCode);
+});

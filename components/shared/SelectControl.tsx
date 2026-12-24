@@ -49,6 +49,7 @@ export interface SelectControlProps {
   className?: string;
   disabled?: boolean;
   searchable?: boolean;
+  hideTriggerTooltip?: boolean;
   isMulti?: boolean;
   buttonClassName?: string;
   displayValue?: string;
@@ -156,17 +157,19 @@ const SelectLabel = ({
 };
 
 const TriggerLabel = ({
+  hideTriggerTooltip,
   icon,
   isPlaceholder,
   label,
   valueClassName,
 }: {
+  hideTriggerTooltip?: boolean;
   icon?: React.ReactNode;
   isPlaceholder: boolean;
   label: string;
   valueClassName?: string;
 }) => {
-  const tooltipLabel = label.trim() === '' ? null : label;
+  const tooltipLabel = hideTriggerTooltip || label.trim() === '' ? null : label;
 
   return (
     <TooltipProvider>
@@ -313,6 +316,7 @@ const PlainSelectControl = ({
 };
 
 const SearchableSelectControl = ({
+  hideTriggerTooltip,
   buttonClassName,
   className,
   disabled,
@@ -479,6 +483,7 @@ const SearchableSelectControl = ({
               </span>
             ) : (
               <TriggerLabel
+                hideTriggerTooltip={hideTriggerTooltip}
                 icon={renderOptionIcon(selectedOption?.icon)}
                 isPlaceholder={isPlaceholder}
                 label={buttonLabel}
