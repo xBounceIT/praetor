@@ -55,7 +55,6 @@ type Props = { view: InventoryPage; permissions: string[]; currency: string };
 type Item = Asset | Subscription;
 const emptyDirectory: AssetDirectory = { assets: [], people: [], catalog: [] };
 type Dialog =
-  | { kind: 'archive' }
   | { kind: 'edit'; item: Item }
   | { kind: 'history'; asset: Asset }
   | { kind: 'flags'; userId: string }
@@ -394,12 +393,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
         primaryAction={
           ((showTools && (personal || canManage || canManageTypes)) || canArchive || canCreate) && (
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-              {canArchive && (
-                <Button variant="outline" size="sm" onClick={() => setDialog({ kind: 'archive' })}>
-                  <History />
-                  {t('archive')}
-                </Button>
-              )}
+              {canArchive && <ArchiveAction canCreate={canCreate} />}
               {showTools && personal && (
                 <Button
                   variant="outline"
@@ -529,10 +523,22 @@ function InventoryRegister({ view, permissions, currency }: Props) {
           close={close}
         />
       )}
-      {dialog?.kind === 'archive' && canArchive && (
-        <ArchiveDialog close={close} canCreate={canCreate} />
-      )}
       {dialog?.kind === 'history' && <HistoryDialog asset={dialog.asset} close={close} />}
     </section>
+  );
+}
+
+// Keep archive navigation local so opening it doesn't invalidate the register's AutoFit measurements.
+function ArchiveAction({ canCreate }: { canCreate: boolean }) {
+  const { t } = useTranslation('inventory');
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+        <History />
+        {t('archive')}
+      </Button>
+      {open && <ArchiveDialog close={() => setOpen(false)} canCreate={canCreate} />}
+    </>
   );
 }
