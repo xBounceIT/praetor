@@ -6,6 +6,7 @@ import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import rateLimit, { type errorResponseBuilderContext } from 'fastify-rate-limit';
 import { authConfiguration } from './auth/betterAuth.ts';
 import { AUTH_COOKIE_PREFIX } from './auth/config.ts';
+import { guardMcpOperation } from './middleware/mcpAuth.ts';
 import aiRoutes from './routes/ai.ts';
 import authRoutes from './routes/auth.ts';
 import brandingRoutes from './routes/branding.ts';
@@ -165,6 +166,7 @@ export const buildApp = async ({ staticRoot }: { staticRoot?: string } = {}) => 
     },
   });
 
+  fastify.addHook('onRequest', guardMcpOperation);
   fastify.register(authRoutes, { prefix: '/api/auth' });
   fastify.register(aiRoutes, { prefix: '/api/ai' });
   fastify.register(usersRoutes, { prefix: '/api/users' });

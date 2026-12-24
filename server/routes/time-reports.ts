@@ -246,7 +246,7 @@ const formatDuration = (hours: number): string => {
   return `${Math.floor(minutes / 60)}:${String(Math.abs(minutes % 60)).padStart(2, '0')}`;
 };
 
-const csvSafe = (value: unknown): string => {
+export const csvSafe = (value: unknown): string => {
   let text = value === null || value === undefined ? '' : String(value);
   if (/^(?:\s*[=+\-@]|[\t\r\n])/.test(text)) text = `'${text}`;
   return `"${text.replace(/"/g, '""')}"`;

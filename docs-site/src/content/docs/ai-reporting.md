@@ -146,6 +146,27 @@ Strumenti supportati:
 
 - `praetor_get_current_user`
 - `praetor_list_api_operations`
+- `praetor_describe_operation`
+- `praetor_search_records`
+- `praetor_export_records`
+- `praetor_save_crm_record`
+- `praetor_delete_crm_record`
+- `praetor_import_crm`
+- `praetor_my_inventory`
+- `praetor_import_asset_archive`
+- `praetor_list_asset_archive`
+- `praetor_list_assets`
+- `praetor_get_asset`
+- `praetor_asset_history`
+- `praetor_save_asset`
+- `praetor_move_asset`
+- `praetor_list_subscriptions`
+- `praetor_save_subscription`
+- `praetor_inventory_directory`
+- `praetor_save_inventory_option`
+- `praetor_delete_asset_type`
+- `praetor_set_user_flag`
+- `praetor_mark_all_notifications_read`
 - `praetor_retrieve`
 - `praetor_bulk_retrieve`
 - `praetor_mutate`
@@ -179,6 +200,18 @@ Gli strumenti bulk per i consuntivi accettano fino a 100 elementi per chiamata. 
 `praetor_list_api_operations` espone il catalogo OpenAPI paginabile e ricercabile. Il catalogo serve per scoprire metodo, percorso e descrizione delle route; la presenza di una route nel catalogo non concede accesso. `praetor_retrieve` esegue richieste `GET`, mentre `praetor_mutate` esegue `POST`, `PUT`, `PATCH` o `DELETE`. Entrambi accettano percorsi sotto `/api/`, parametri query separati e, per le mutazioni, un corpo JSON. Le route `/api/auth/*` e `/api/mcp/*` non sono richiamabili dal gateway.
 
 Per le scritture via REST e MCP usa i tipi JSON indicati nello schema. Ad esempio, per un abbonamento invia `active: false` se è inattivo. Il valore `null` non equivale a `false` o a un prezzo pari a zero. Una richiesta non valida restituisce un errore senza salvare le altre modifiche allo stesso record. Per i lotti controlla sia lo stato di ciascuna richiesta sia i risultati delle singole righe di importazione.
+
+Sono disponibili solo le operazioni applicative verificate. Gestione di account e ruoli, credenziali, webhook, log, configurazione dei servizi e flussi AI interattivi sono esclusi anche per i token completi. Il limite vale anche usando il token MCP direttamente sulle API REST. Passa metodo e percorso del catalogo a `praetor_describe_operation` per consultare lo schema API, l'ambito minimo e lo strumento consigliato. Valgono sempre i permessi del ruolo e la visibilità dei record.
+
+Usa `praetor_search_records` con `resource` e, se necessario, `id` esatto, testo `search` e filtri API `query`. La ricerca considera i campi visibili di primo livello. `praetor_export_records` accetta gli stessi filtri e richiede `access.tables.export`. Ogni pagina CSV include le intestazioni. Segui `nextOffset` finché è nullo. La risposta di origine deve rientrare in 2 MiB. Per `inventory/archive` e `inventory/me/assets` la paginazione avviene prima, tramite API (massimo 50, senza totale). Per lo storico usa solo `search`, `limit` e `offset`. L’esportazione di `inventory/assets` esclude gli elenchi di persone e opzioni.
+
+Per `clients` e `suppliers`, passa `record` a `praetor_save_crm_record` e specifica `id` solo per le modifiche. Conferma l'ID prima di usare `praetor_delete_crm_record`. Con i permessi di creazione e importazione invia da 1 a 500 righe già estratte in `rows` a `praetor_import_crm`. Controlla gli errori per riga anche con HTTP 200.
+
+Usa `praetor_my_inventory` per le assegnazioni correnti e i tuoi flag. In `praetor_list_assets`, `scope` seleziona il registro personale o interno. Quello interno include i trasferimenti. Con visibilità generale, il registro personale può includere altre persone. `praetor_mark_all_notifications_read` contrassegna come lette tutte le tue notifiche.
+
+Per creare un cliente servono `name` e `clientCode`. Per un fornitore servono `name`, `supplierCode` e `vatNumber`. I campi `pec`, `iban` e `website` sono facoltativi. Solo i ruoli con `crm.suppliers_all.view` possono cercare ed esportare i dettagli dei fornitori. Nei documenti cliente invia le righe di `items` nell'ordine desiderato, conservando i dati dei pacchetti.
+
+Usa `praetor_import_asset_archive` per 1–200 righe storiche con `code` e i campi facoltativi `employee`, `effectiveOn`, `returnedOn`. Le date omesse restano sconosciute. L'importazione non crea account e non modifica le giacenze. Controlla `inserted` e `duplicates`. Cerca per persona o codice con `praetor_list_asset_archive` e segui `nextOffset` (massimo 50 righe per pagina). Entrambi gli strumenti richiedono visibilità completa delle persone e permessi di lettura dei beni e dello storico. Per importare servono anche il permesso di creazione dei beni e un token completo.
 
 Le varianti bulk del gateway accettano fino a 25 richieste, eseguite con un massimo di cinque operazioni concorrenti. Mantengono l'ordine di input e restituiscono stato HTTP, header rilevanti, corpo e risultato per ogni elemento; una risposta binaria è codificata in base64. Il batch non è transazionale: un errore non annulla le operazioni già riuscite. I corpi oltre 2 MiB vengono omessi e un batch conserva complessivamente fino a 4 MiB di corpi, mantenendo sempre lo stato HTTP e l'esito reale della route; una mutazione riuscita non viene quindi riportata come fallita e non va ripetuta soltanto perché il corpo è stato troncato. Per dataset più grandi usa filtri o paginazione oppure dividi il batch.
 
