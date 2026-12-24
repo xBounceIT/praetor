@@ -45156,6 +45156,21 @@
                       },
                       "createdAt": {
                         "type": "number"
+                      },
+                      "pec": {
+                        "type": "string",
+                        "description": "Certified email address (PEC)",
+                        "nullable": true
+                      },
+                      "iban": {
+                        "type": "string",
+                        "description": "Valid IBAN, optionally grouped with spaces",
+                        "nullable": true
+                      },
+                      "website": {
+                        "type": "string",
+                        "description": "Absolute HTTP or HTTPS website URL without credentials",
+                        "nullable": true
                       }
                     },
                     "required": [
@@ -45391,6 +45406,21 @@
                   },
                   "notes": {
                     "type": "string"
+                  },
+                  "pec": {
+                    "type": "string",
+                    "description": "Certified email address (PEC)",
+                    "nullable": true
+                  },
+                  "iban": {
+                    "type": "string",
+                    "description": "Valid IBAN, optionally grouped with spaces",
+                    "nullable": true
+                  },
+                  "website": {
+                    "type": "string",
+                    "description": "Absolute HTTP or HTTPS website URL without credentials",
+                    "nullable": true
                   }
                 },
                 "required": [
@@ -45507,6 +45537,21 @@
                     },
                     "createdAt": {
                       "type": "number"
+                    },
+                    "pec": {
+                      "type": "string",
+                      "description": "Certified email address (PEC)",
+                      "nullable": true
+                    },
+                    "iban": {
+                      "type": "string",
+                      "description": "Valid IBAN, optionally grouped with spaces",
+                      "nullable": true
+                    },
+                    "website": {
+                      "type": "string",
+                      "description": "Absolute HTTP or HTTPS website URL without credentials",
+                      "nullable": true
                     }
                   },
                   "required": [
@@ -45698,6 +45743,21 @@
                         },
                         "notes": {
                           "type": "string"
+                        },
+                        "pec": {
+                          "type": "string",
+                          "description": "Certified email address (PEC)",
+                          "nullable": true
+                        },
+                        "iban": {
+                          "type": "string",
+                          "description": "Valid IBAN, optionally grouped with spaces",
+                          "nullable": true
+                        },
+                        "website": {
+                          "type": "string",
+                          "description": "Absolute HTTP or HTTPS website URL without credentials",
+                          "nullable": true
                         }
                       },
                       "required": [],
@@ -45859,6 +45919,21 @@
                                   },
                                   "createdAt": {
                                     "type": "number"
+                                  },
+                                  "pec": {
+                                    "type": "string",
+                                    "description": "Certified email address (PEC)",
+                                    "nullable": true
+                                  },
+                                  "iban": {
+                                    "type": "string",
+                                    "description": "Valid IBAN, optionally grouped with spaces",
+                                    "nullable": true
+                                  },
+                                  "website": {
+                                    "type": "string",
+                                    "description": "Absolute HTTP or HTTPS website URL without credentials",
+                                    "nullable": true
                                   }
                                 },
                                 "required": [
@@ -46145,6 +46220,21 @@
                   },
                   "notes": {
                     "type": "string"
+                  },
+                  "pec": {
+                    "type": "string",
+                    "description": "Certified email address (PEC)",
+                    "nullable": true
+                  },
+                  "iban": {
+                    "type": "string",
+                    "description": "Valid IBAN, optionally grouped with spaces",
+                    "nullable": true
+                  },
+                  "website": {
+                    "type": "string",
+                    "description": "Absolute HTTP or HTTPS website URL without credentials",
+                    "nullable": true
                   }
                 }
               }
@@ -46266,6 +46356,21 @@
                     },
                     "createdAt": {
                       "type": "number"
+                    },
+                    "pec": {
+                      "type": "string",
+                      "description": "Certified email address (PEC)",
+                      "nullable": true
+                    },
+                    "iban": {
+                      "type": "string",
+                      "description": "Valid IBAN, optionally grouped with spaces",
+                      "nullable": true
+                    },
+                    "website": {
+                      "type": "string",
+                      "description": "Absolute HTTP or HTTPS website URL without credentials",
+                      "nullable": true
                     }
                   },
                   "required": [

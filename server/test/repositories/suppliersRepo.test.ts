@@ -15,7 +15,7 @@ beforeEach(() => {
 // in the column-declaration order from db/schema/suppliers.ts.
 //
 // Order: id, name, is_disabled, supplier_code, contact_name, email, phone, contacts,
-//        address, vat_number, tax_code, payment_terms, notes, created_at
+//        address, vat_number, tax_code, payment_terms, notes, created_at, pec, iban, website
 const SUPPLIER_ROW: readonly unknown[] = [
   's-1',
   'Acme Co',
@@ -31,6 +31,9 @@ const SUPPLIER_ROW: readonly unknown[] = [
   'net30',
   'preferred',
   new Date('2026-04-30T12:00:00Z'),
+  'legal@example.test',
+  'IT60X0542811101000000123456',
+  'https://example.test',
 ];
 
 const mappedRow = {
@@ -47,6 +50,9 @@ const mappedRow = {
   taxCode: 'TC1',
   paymentTerms: 'net30',
   notes: 'preferred',
+  pec: 'legal@example.test',
+  iban: 'IT60X0542811101000000123456',
+  website: 'https://example.test',
   createdAt: new Date('2026-04-30T12:00:00Z').getTime(),
 };
 

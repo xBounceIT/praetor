@@ -164,6 +164,19 @@ describe('Praetor entity import workbooks', () => {
     );
   });
 
+  test('still accepts the original eleven supplier columns', async () => {
+    const definition = buildSupplierImportDefinition(translator('it'));
+    const workbook = await buildImportWorkbook(new Workbook(), {
+      ...definition,
+      fields: definition.fields.slice(0, 11),
+    });
+    const sheet = requireWorksheet(workbook, IMPORT_WORKSHEET_NAME);
+    sheet.getCell(IMPORT_FIRST_DATA_ROW, 1).value = 'LEG';
+    expect(parseSupplierImportWorkbook(workbook).rows).toEqual([
+      { line: IMPORT_FIRST_DATA_ROW, item: { supplierCode: 'LEG' } },
+    ]);
+  });
+
   test('generates the supplier workbook with no pre-filled example row', async () => {
     const workbook = await buildImportWorkbook(
       new Workbook(),
@@ -197,6 +210,10 @@ describe('Praetor entity import workbooks', () => {
     sheet.getCell(IMPORT_FIRST_DATA_ROW, supplierColumn('contactRole')).value = 'Buyer';
     sheet.getCell(IMPORT_FIRST_DATA_ROW, supplierColumn('email')).value = 'jane@example.test';
     sheet.getCell(IMPORT_FIRST_DATA_ROW, supplierColumn('phone')).value = '+39 123';
+    sheet.getCell(IMPORT_FIRST_DATA_ROW, supplierColumn('pec')).value = 'legal@example.test';
+    sheet.getCell(IMPORT_FIRST_DATA_ROW, supplierColumn('iban')).value =
+      'IT60X0542811101000000123456';
+    sheet.getCell(IMPORT_FIRST_DATA_ROW, supplierColumn('website')).value = 'https://example.test';
 
     expect(parseSupplierImportWorkbook(workbook).rows).toEqual([
       {
@@ -204,6 +221,9 @@ describe('Praetor entity import workbooks', () => {
         item: {
           supplierCode: 'SUP-001',
           name: 'Supplier One',
+          pec: 'legal@example.test',
+          iban: 'IT60X0542811101000000123456',
+          website: 'https://example.test',
           vatNumber: '123456789',
           contactName: 'Jane',
           contactRole: 'Buyer',

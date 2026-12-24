@@ -165,6 +165,19 @@ describe.skipIf(skipPostgresTest('RUN_BASELINE_TEST'))('Praetor database baselin
     await expect(client.query(statement)).rejects.toMatchObject({ code: '23505', constraint });
   });
 
+  test('keeps new supplier details null on minimal inserts and unpopulated demo records', async () => {
+    const { rows } = await client.query(
+      "INSERT INTO suppliers(id,name) VALUES ('minimal','Minimal') RETURNING pec, iban, website",
+    );
+    expect(rows).toEqual([{ pec: null, iban: null, website: null }]);
+    const seed = await Bun.file(new URL('../../db/seed.sql', import.meta.url)).text();
+    const insert = seed.match(/INSERT INTO suppliers\s*\([^;]+;/)?.[0];
+    if (!insert) throw new Error('Supplier seed missing');
+    const demo = await client.query(insert.slice(0, -1) + ' RETURNING pec, iban, website');
+    expect(demo.rows.length).toBeGreaterThan(0);
+    for (const row of demo.rows) expect(row).toEqual({ pec: null, iban: null, website: null });
+  });
+
   test('keeps revision titles optional and bounded', async () => {
     const columns = await client.query(`
       SELECT table_name FROM information_schema.columns WHERE table_schema='public'

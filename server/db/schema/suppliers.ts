@@ -39,6 +39,9 @@ export const suppliers = pgTable(
     paymentTerms: text('payment_terms'),
     notes: text('notes'),
     createdAt: timestamp('created_at').default(sql`CURRENT_TIMESTAMP`),
+    pec: varchar('pec', { length: 255 }),
+    iban: varchar('iban', { length: 34 }),
+    website: varchar('website', { length: 2048 }),
   },
   (table) => [
     index('idx_suppliers_name').on(table.name),

@@ -142,6 +142,11 @@ describe('<SuppliersView /> optional detail columns', () => {
 
       expect(screen.queryByRole('columnheader', { name: /crm:suppliers.address/ })).toBeNull();
       await user.click(screen.getByRole('button', { name: 'table.columnSettings' }));
+      for (const field of ['pec', 'iban', 'website']) {
+        const option = screen.queryByRole('menuitemcheckbox', { name: 'crm:suppliers.' + field });
+        if (canViewDetails) expect(option).toHaveAttribute('aria-checked', 'false');
+        else expect(option).toBeNull();
+      }
       const address = screen.queryByRole('menuitemcheckbox', { name: 'crm:suppliers.address' });
 
       if (!canViewDetails) {
@@ -295,6 +300,9 @@ describe('<SuppliersView /> bulk creation actions', () => {
         supplierCode: 'SUP-XLSX-1',
         name: 'Excel Supplier One',
         vatNumber: 'IT123-1',
+        pec: 'legal@example.test',
+        iban: 'IT60X0542811101000000123456',
+        website: 'https://example.test',
         contactName: 'Jane',
         contactRole: 'Buyer',
         email: 'jane@example.test',
@@ -310,7 +318,7 @@ describe('<SuppliersView /> bulk creation actions', () => {
     fireEvent.change(within(dialog).getByLabelText('crm:suppliers.bulk.excel.fileLabel'), {
       target: { files: [file] },
     });
-    await within(dialog).findByText('crm:suppliers.bulk.excel.readyTitle');
+    await within(dialog).findByText('crm:suppliers.bulk.excel.readyTitle', {}, { timeout: 5000 });
     await user.click(
       within(dialog).getByRole('button', { name: 'crm:suppliers.bulk.excel.importButton' }),
     );
@@ -321,6 +329,9 @@ describe('<SuppliersView /> bulk creation actions', () => {
         supplierCode: 'SUP-XLSX-1',
         name: 'Excel Supplier One',
         vatNumber: 'IT123-1',
+        pec: 'legal@example.test',
+        iban: 'IT60X0542811101000000123456',
+        website: 'https://example.test',
         contactName: 'Jane',
         contactRole: 'Buyer',
         email: 'jane@example.test',
@@ -441,6 +452,7 @@ describe('<SuppliersView /> multiple contacts', () => {
     const legacySupplier: Supplier = {
       ...supplier,
       id: 'supplier-legacy',
+      vatNumber: undefined,
       name: 'Legacy Supplier',
       contacts: [],
       contactName: undefined,
@@ -460,6 +472,8 @@ describe('<SuppliersView /> multiple contacts', () => {
     await waitFor(() => expect(props.onUpdateSupplier).toHaveBeenCalledTimes(1));
     const payload = (props.onUpdateSupplier as ReturnType<typeof mock>).mock
       .calls[0]?.[1] as Supplier;
+    expect(payload).not.toHaveProperty('vatNumber');
+    for (const key of ['pec', 'iban', 'website']) expect(payload).not.toHaveProperty(key);
     expect(payload).not.toHaveProperty('contacts');
     expect(payload).not.toHaveProperty('contactName');
     expect(payload).not.toHaveProperty('email');

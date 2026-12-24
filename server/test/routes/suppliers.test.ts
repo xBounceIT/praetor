@@ -504,6 +504,9 @@ describe('POST /api/suppliers/bulk', () => {
           {
             supplierCode: ' SUP-001 ',
             name: ' First Supplier ',
+            pec: 'legal@example.test',
+            iban: 'IT60X0542811101000000123456',
+            website: 'https://example.test',
             vatNumber: ' IT123 ',
             contactName: ' Jane Doe ',
             contactRole: ' Buyer ',
@@ -524,6 +527,9 @@ describe('POST /api/suppliers/bulk', () => {
       expect.objectContaining({
         supplierCode: 'SUP-001',
         name: 'First Supplier',
+        pec: 'legal@example.test',
+        iban: 'IT60X0542811101000000123456',
+        website: 'https://example.test',
         vatNumber: 'IT123',
         contacts: [
           {
@@ -1161,5 +1167,85 @@ describe('DELETE /api/suppliers/:id', () => {
 
     expect(res.statusCode).toBe(409);
     expect(JSON.parse(res.body).error).toContain('financial documents');
+  });
+});
+
+describe('supplier details', () => {
+  const values = {
+    pec: 'legal@example.test',
+    iban: 'IT60X0542811101000000123456',
+    website: 'https://example.test/shop',
+  };
+  const create = (details: Record<string, unknown>) =>
+    testApp.inject({
+      method: 'POST',
+      url: '/api/suppliers',
+      headers: authHeader(),
+      payload: { name: 'Acme', supplierCode: 'ACM', vatNumber: 'IT123', ...details },
+    });
+  test('round trips independent company fields without a contact', async () => {
+    createMock.mockImplementation(async (input: Record<string, unknown>) => ({
+      ...SAMPLE_SUPPLIER,
+      ...input,
+    }));
+    const response = await create({
+      ...values,
+      iban: 'it60 x054 2811 1010 0000 0123 456',
+      pec: ' legal@example.test ',
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject(values);
+    expect(createMock.mock.calls[0][0]).toMatchObject(values);
+  });
+  test.each([
+    { pec: 'broken' },
+    { iban: 'IT61X0542811101000000123456' },
+    { website: 'javascript:alert(1)' },
+    { website: 'https:///example.org' },
+    { website: 'https://[' },
+    { website: 'https://example.test/abc\0def' },
+    { website: 'https://example.test/abc\nxyz' },
+    { website: 'https://user:pass@example.test' },
+    { website: 'https://example.test/' + 'a'.repeat(2048) },
+  ])('rejects invalid details %j', async (details) => {
+    expect((await create(details)).statusCode).toBe(400);
+    expect(createMock).not.toHaveBeenCalled();
+  });
+  test('returns bulk errors by field without saving a partial supplier', async () => {
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/suppliers/bulk',
+      headers: authHeader(),
+      payload: {
+        suppliers: [
+          {
+            supplierCode: 'ONE',
+            name: 'One',
+            vatNumber: 'IT1',
+            iban: 'DE00',
+            pec: 'broken',
+            website: 'file:///tmp',
+          },
+        ],
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().results[0].errors.map((e: { field: string }) => e.field)).toEqual([
+      'pec',
+      'iban',
+      'website',
+    ]);
+    expect(createMock).not.toHaveBeenCalled();
+  });
+  test('only clears explicitly supplied fields', async () => {
+    updateMock.mockResolvedValue(SAMPLE_SUPPLIER);
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/suppliers/s-1',
+      headers: authHeader(),
+      payload: { pec: ' ', website: null },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(updateMock.mock.calls[0][1]).toEqual({ pec: null, website: null });
   });
 });

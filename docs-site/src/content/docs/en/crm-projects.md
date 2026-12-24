@@ -15,6 +15,8 @@ In master-data tables, contact references are available in dedicated columns. Su
 
 Customer and supplier records can contain multiple contacts, each with a required name and optional role, email, and phone. The first contact is the primary contact and supplies the contact-person, email, and phone columns in the directory; when it is removed, the next contact becomes primary. The contact list may also be left empty.
 
+Certified email (PEC), IBAN and website are optional and independent of contacts. Enter an email address for PEC, an IBAN with or without spaces and a full HTTP or HTTPS URL without credentials. Users with access to supplier details can select these columns for display and export.
+
 ### Customer classification
 
 Each customer has one **Classification**. Existing customers, new records and Excel imports start with **Lead**. Choose a different value on the customer form or per row when adding multiple customers. Filter the **Classification** column to see a group of customers. The CSV contains classification names and follows the current filters and visible columns.
@@ -35,7 +37,7 @@ The arrow beside **Add New Supplier** offers the same workflows:
 - **Add Multiple Suppliers** opens the table for entering and correcting a batch.
 - **Import from Excel** downloads `praetor-suppliers-import.xlsx` and applies the same limits and structural checks as the client template.
 
-Each supplier requires `supplierCode`, `name`, and `vatNumber`. The template identifies the primary-contact group with **Contact Name**, **Contact Role**, **Contact Email**, and **Contact Phone**, corresponding to `contactName`, `contactRole`, `email`, and `phone`; `address`, `taxCode`, `paymentTerms`, and `notes` are also optional. If role, email, or phone is entered, the contact name is also required; the import creates one primary contact per row. Additional contacts can be added later from the supplier record. Supplier codes must be unique case-insensitively on create, import, and update.
+Each supplier requires `supplierCode`, `name`, and `vatNumber`. The template identifies the primary-contact group with **Contact Name**, **Contact Role**, **Contact Email**, and **Contact Phone**, corresponding to `contactName`, `contactRole`, `email`, and `phone`; `pec`, `iban`, `website`, `address`, `taxCode`, `paymentTerms`, and `notes` are also optional. If role, email, or phone is entered, the contact name is also required; the import creates one primary contact per row. Additional contacts can be added later from the supplier record. Supplier codes must be unique case-insensitively on create, import, and update.
 
 API and MCP creation require the same codes as the form. Client and supplier codes accept 1 to 50 ASCII letters, digits, hyphens and underscores. Omit the code on update to preserve the stored value. A blank or invalid code rejects the entire edit. Send text fields as JSON strings, even for all-digit codes.
 

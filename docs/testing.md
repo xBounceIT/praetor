@@ -74,6 +74,10 @@ backends without static files,
 interrupts the asset index build, checks that startup exits before listening,
 then retries and compares data, grants, index validity and the ledger after restart.
 
+For supplier upgrades, set `PRAETOR_V0150_SERVER` and `PRAETOR_BASE_SERVER` to equivalent
+server paths for v0.15.0 and the pre-change main revision. These UTF-8 checks hold a read
+lock on suppliers to interrupt migration, then verify data and grants on retry and restart.
+
 CI also checks Drizzle file drift and demo-seed readiness, and builds and smoke-tests the Praetor image in **Docker Stack Deploy &
 Health**. If branch protection still requires the old standalone **Frontend Build** check,
 replace it with **Docker Stack Deploy & Health** before merging the CI change.

@@ -15,6 +15,8 @@ Nelle tabelle anagrafiche, i riferimenti di contatto sono consultabili in colonn
 
 Nelle schede di clienti e fornitori puoi aggiungere più contatti, ciascuno con nome obbligatorio e ruolo, email e telefono facoltativi. Il primo contatto dell'elenco è quello principale e alimenta le colonne referente, email e telefono dell'anagrafica; eliminandolo, il contatto successivo diventa principale. Puoi anche lasciare l'elenco vuoto.
 
+PEC, IBAN e sito web sono facoltativi e indipendenti dai contatti. Inserisci la PEC come indirizzo email, l’IBAN anche con spazi e il sito completo di http:// o https:// senza credenziali. Chi può vedere i dettagli può selezionare le colonne da mostrare ed esportare.
+
 ### Classificazione dei clienti
 
 Ogni cliente ha una sola **Classificazione**. I clienti esistenti, le nuove schede e le importazioni da Excel partono da **Lead**. Puoi cambiare la scelta nella scheda del cliente o scegliere un valore per riga nella creazione multipla. Filtra la colonna **Classificazione** per vedere i clienti di un gruppo. Il CSV riporta i nomi delle classificazioni e rispetta filtri e colonne visibili.
@@ -35,7 +37,7 @@ La freccia accanto a **Aggiungi Nuovo Fornitore** offre le stesse modalità:
 - **Aggiungi molteplici fornitori** apre la tabella per inserire e correggere un lotto.
 - **Importa da Excel** scarica `praetor-suppliers-import.xlsx` e applica gli stessi limiti e controlli strutturali del modello clienti.
 
-Per ogni fornitore sono obbligatori `supplierCode`, `name` e `vatNumber`. Il modello evidenzia il gruppo del referente con le colonne **Nome Contatto**, **Ruolo Contatto**, **Email Contatto** e **Telefono Contatto**, corrispondenti a `contactName`, `contactRole`, `email` e `phone`; sono disponibili anche `address`, `taxCode`, `paymentTerms` e `notes`. Se compili ruolo, email o telefono devi indicare anche il nome del referente; l'import crea un solo contatto principale per riga. Ulteriori contatti possono essere aggiunti successivamente dalla scheda fornitore. I codici fornitore devono essere univoci senza distinzione tra maiuscole e minuscole in creazione, import e aggiornamento.
+Per ogni fornitore sono obbligatori `supplierCode`, `name` e `vatNumber`. Il modello evidenzia il gruppo del referente con le colonne **Nome Contatto**, **Ruolo Contatto**, **Email Contatto** e **Telefono Contatto**, corrispondenti a `contactName`, `contactRole`, `email` e `phone`; sono disponibili anche `pec`, `iban`, `website`, `address`, `taxCode`, `paymentTerms` e `notes`. Se compili ruolo, email o telefono devi indicare anche il nome del referente; l'import crea un solo contatto principale per riga. Ulteriori contatti possono essere aggiunti successivamente dalla scheda fornitore. I codici fornitore devono essere univoci senza distinzione tra maiuscole e minuscole in creazione, import e aggiornamento.
 
 La creazione via API e MCP richiede gli stessi codici del modulo. I codici cliente e fornitore ammettono da 1 a 50 lettere ASCII, cifre, trattini e trattini bassi. In modifica, ometti il codice per lasciare invariato il dato storico. Un codice vuoto o non valido blocca l’intera modifica. Invia i campi testuali come stringhe JSON, anche quando il codice contiene solo cifre.
 

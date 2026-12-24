@@ -6,7 +6,12 @@ import pg from 'pg';
 import { readMigrations } from '../../db/migrationLedger.ts';
 import { getPostgresTestConfig } from '../helpers/postgresTestConfig.ts';
 
-const previous = process.env.PRAETOR_V0140_SERVER ?? '';
+const releaseServers = [
+  ['v0.14.0', process.env.PRAETOR_V0140_SERVER, 'UTF8'],
+  ['v0.14.0', process.env.PRAETOR_V0140_SERVER, 'LATIN9'],
+  ['v0.15.0', process.env.PRAETOR_V0150_SERVER, 'UTF8'],
+  ['main', process.env.PRAETOR_BASE_SERVER, 'UTF8'],
+] as const;
 const candidate = resolve(import.meta.dirname, '../..');
 
 // Use each checkout's own startup, dependencies and migration journal. Only
@@ -22,9 +27,9 @@ const boot = `
   process.exit(response.ok ? 0 : 2);
 `;
 
-for (const encoding of ['UTF8', 'LATIN9']) {
+for (const [version, previous, encoding] of releaseServers) {
   test.skipIf(!previous)(
-    `v0.14.0 startup upgrade recovers from interrupted indexing (${encoding})`,
+    `${version} startup upgrade recovers from interruption (${encoding})`,
     async () => {
       const config = getPostgresTestConfig();
       const database = 'upgrade_' + randomUUID().replaceAll('-', '') + '_test';
@@ -80,9 +85,40 @@ for (const encoding of ['UTF8', 'LATIN9']) {
           `CREATE DATABASE ${database} TEMPLATE template0 LOCALE 'C' ENCODING '${encoding}'`,
         );
         try {
+          if (!previous) throw new Error('Missing release server');
           start(previous);
           await client.connect();
           const baseline = await ledger();
+          await client.query(`
+            INSERT INTO suppliers(id,name,supplier_code,contacts,notes)
+            VALUES ('legacy-s','Original','LEG','[{"fullName":"Jane"}]','keep')
+          `);
+          const supplier = () => rows("SELECT * FROM suppliers WHERE id='legacy-s'");
+          const [original] = await supplier();
+          const upgradedSupplier = { ...original, pec: null, iban: null, website: null };
+          if (version !== 'v0.14.0') {
+            await client.query(
+              "INSERT INTO roles(id,name) VALUES ('custom','Custom'); INSERT INTO role_permissions(role_id,permission) VALUES ('custom','crm.suppliers_all.view')",
+            );
+            const permissions = () => rows("SELECT * FROM role_permissions WHERE role_id='custom'");
+            const before = await permissions();
+            await client.query('BEGIN; LOCK TABLE suppliers IN ACCESS SHARE MODE');
+            try {
+              start(candidate, true);
+            } finally {
+              await client.query('ROLLBACK');
+            }
+            expect(await supplier()).toEqual([original]);
+            start(candidate);
+            expect(await supplier()).toEqual([upgradedSupplier]);
+            const migrated = await ledger();
+            await client.query("UPDATE suppliers SET pec='legal@example.test' WHERE id='legacy-s'");
+            start(candidate);
+            expect(await supplier()).toEqual([{ ...upgradedSupplier, pec: 'legal@example.test' }]);
+            expect(await permissions()).toEqual(before);
+            expect(await ledger()).toEqual(migrated);
+            return;
+          }
           expect(baseline).toEqual([
             {
               hash: '3cdcacc62966335e918372f51a76994e08ad4a1541df6ed46b2ca68daeebc0a7',
@@ -120,6 +156,7 @@ for (const encoding of ['UTF8', 'LATIN9']) {
           expect(await index()).toEqual([{ indisvalid: false, indisready: false }]);
           start(candidate);
           expect(await index()).toEqual([{ indisvalid: true, indisready: true }]);
+          expect(await supplier()).toEqual([upgradedSupplier]);
           const upgraded = await assets();
           expect(upgraded).toEqual([
             {

@@ -15,6 +15,7 @@ import {
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { parseSupplierDetails, supplierDetailFields } from '../../server/utils/supplierDetails';
 import type {
   BulkSupplierCreateInput,
   BulkSupplierCreateResponse,
@@ -122,6 +123,9 @@ const createEmptySupplierForm = (): Partial<Supplier> => ({
   name: '',
   supplierCode: '',
   contacts: [],
+  pec: '',
+  iban: '',
+  website: '',
   address: '',
   vatNumber: '',
   taxCode: '',
@@ -133,6 +137,9 @@ const createSupplierForm = (supplier: Supplier): Partial<Supplier> => ({
   name: supplier.name || '',
   supplierCode: supplier.supplierCode || '',
   contacts: hydrateContactsForEdit(supplier, normalizeContacts(supplier.contacts)),
+  pec: supplier.pec || '',
+  iban: supplier.iban || '',
+  website: supplier.website || '',
   address: supplier.address || '',
   vatNumber: supplier.vatNumber || '',
   taxCode: supplier.taxCode || '',
@@ -582,6 +589,28 @@ const SupplierFormModal: React.FC<SupplierFormModalProps> = ({
                 {t('crm:suppliers.adminFiscal')}
               </h4>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {supplierDetailFields.map((field) => (
+                  <Field
+                    key={field}
+                    className={field === 'website' ? 'md:col-span-2' : undefined}
+                    data-invalid={Boolean(errors[field])}
+                  >
+                    <FieldLabel htmlFor={`supplier-${field}`}>
+                      {t(`crm:suppliers.${field}`)}
+                    </FieldLabel>
+                    <Input
+                      id={`supplier-${field}`}
+                      type={field === 'pec' ? 'email' : field === 'website' ? 'url' : 'text'}
+                      value={formData[field]}
+                      aria-invalid={Boolean(errors[field])}
+                      onChange={(e) => {
+                        dispatch({ type: 'patchForm', patch: { [field]: e.target.value } });
+                        dispatch({ type: 'clearError', field });
+                      }}
+                    />
+                    <FieldError className="text-xs">{errors[field]}</FieldError>
+                  </Field>
+                ))}
                 <Field data-invalid={Boolean(errors.vatNumber)}>
                   <FieldLabel htmlFor="supplier-vat-number" required={!editingSupplier}>
                     {t('crm:suppliers.vatNumber')}
@@ -759,6 +788,10 @@ const SuppliersTable: React.FC<SuppliersTableProps> = ({
       },
       ...(canViewSupplierDetails
         ? [
+            ...supplierDetailFields.map((field) => ({
+              ...optionalTextColumn<Supplier>(t(`crm:suppliers.${field}`), field),
+              minWidth: 250,
+            })),
             optionalTextColumn<Supplier>(t('crm:suppliers.address'), 'address'),
             optionalTextColumn<Supplier>(t('crm:suppliers.paymentTerms'), 'paymentTerms'),
             optionalTextColumn<Supplier>(t('crm:suppliers.notes'), 'notes'),
@@ -984,6 +1017,9 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
       newErrors.vatNumber = t('crm:suppliers.vatRequired');
     }
 
+    const details = parseSupplierDetails(formData);
+    for (const field of details.invalid) newErrors[field] = t(`crm:suppliers.${field}Invalid`);
+
     if (Object.keys(newErrors).length > 0) {
       dispatch({ type: 'setErrors', errors: newErrors });
       return;
@@ -995,6 +1031,12 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
       supplierCode: trimmedSupplierCode,
       vatNumber: trimmedVatNumber,
     };
+    if (editingSupplier) {
+      if (!editingSupplier.vatNumber && !trimmedVatNumber) delete payload.vatNumber;
+      for (const field of supplierDetailFields) {
+        if ((editingSupplier[field] ?? null) === details.values[field]) delete payload[field];
+      }
+    }
     delete payload.contacts;
     delete payload.contactName;
     delete payload.email;

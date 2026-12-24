@@ -19,6 +19,9 @@ export type Supplier = {
   contactName: string | null;
   email: string | null;
   phone: string | null;
+  pec?: string | null;
+  iban?: string | null;
+  website?: string | null;
   address: string | null;
   vatNumber: string | null;
   taxCode: string | null;
@@ -67,6 +70,9 @@ const mapRow = (row: typeof suppliers.$inferSelect): Supplier => {
     contactName: primary ? primary.fullName : row.contactName,
     email: primary ? (primary.email ?? null) : row.email,
     phone: primary ? (primary.phone ?? null) : row.phone,
+    pec: row.pec,
+    iban: row.iban,
+    website: row.website,
     address: row.address,
     vatNumber: row.vatNumber,
     taxCode: row.taxCode,
@@ -159,6 +165,9 @@ export type NewSupplier = {
   contactName: string | null;
   email: string | null;
   phone: string | null;
+  pec?: string | null;
+  iban?: string | null;
+  website?: string | null;
   address: string | null;
   vatNumber: string | null;
   taxCode: string | null;
@@ -179,6 +188,9 @@ export const create = async (input: NewSupplier, exec: DbExecutor = db): Promise
       contactName: input.contactName,
       email: input.email,
       phone: input.phone,
+      pec: input.pec,
+      iban: input.iban,
+      website: input.website,
       address: input.address,
       vatNumber: input.vatNumber,
       taxCode: input.taxCode,
@@ -221,6 +233,9 @@ export type SupplierUpdate = {
   contactName?: string | null;
   email?: string | null;
   phone?: string | null;
+  pec?: string | null;
+  iban?: string | null;
+  website?: string | null;
   address?: string | null;
   vatNumber?: string | null;
   taxCode?: string | null;
@@ -241,6 +256,9 @@ export const update = async (
   if (patch.contactName !== undefined) set.contactName = patch.contactName;
   if (patch.email !== undefined) set.email = patch.email;
   if (patch.phone !== undefined) set.phone = patch.phone;
+  if (patch.pec !== undefined) set.pec = patch.pec;
+  if (patch.iban !== undefined) set.iban = patch.iban;
+  if (patch.website !== undefined) set.website = patch.website;
   if (patch.address !== undefined) set.address = patch.address;
   if (patch.vatNumber !== undefined) set.vatNumber = patch.vatNumber;
   if (patch.taxCode !== undefined) set.taxCode = patch.taxCode;

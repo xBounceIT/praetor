@@ -1291,6 +1291,9 @@ export interface Supplier {
   contactName?: string;
   email?: string;
   phone?: string;
+  pec?: string;
+  iban?: string;
+  website?: string;
   address?: string;
   vatNumber?: string;
   taxCode?: string;
@@ -1306,6 +1309,9 @@ export interface BulkSupplierCreateInput {
   contactRole?: string;
   email?: string;
   phone?: string;
+  pec?: string;
+  iban?: string;
+  website?: string;
   address?: string;
   vatNumber?: string;
   taxCode?: string;
