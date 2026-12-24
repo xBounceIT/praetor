@@ -1270,11 +1270,17 @@ describe('<ClientOffersView /> paginated item validation', () => {
     );
     fireEvent.click(screen.getByText(offerId));
 
-    await waitFor(() => expect(screen.getByText('1 / 2')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'common:buttons.update' }));
+    expect(await screen.findByText('1 / 2')).toBeInTheDocument();
+    const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'common:buttons.update' });
+    expect(submit).toBeEnabled();
+    expect(submit.type).toBe('submit');
+    if (!submit.form) throw new Error('Update must submit the offer form');
+    fireEvent.submit(submit.form);
 
+    expect(
+      await screen.findByText('common:validation.positiveQuantityRequired'),
+    ).toBeInTheDocument();
     expect(onUpdateOffer).not.toHaveBeenCalled();
-    expect(screen.getByText('common:validation.positiveQuantityRequired')).toBeInTheDocument();
   });
 });
 
