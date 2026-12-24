@@ -181,9 +181,11 @@ describe('<StandardTable /> server-backed sharing', () => {
     renderTable({ viewKey: 'people.directory' });
     await waitFor(() => expect(listMock).toHaveBeenCalledTimes(1));
 
+    await userEvent.click(screen.getByLabelText('table.columnSettings'));
     fireEvent.keyDown(screen.getByLabelText('table.reorderColumnHandle: Name'), {
       key: 'ArrowRight',
     });
+    await userEvent.keyboard('{Escape}');
     const saveOrderButton = screen.getByRole('button', { name: 'table.saveColumnOrderTip' });
     expect(saveOrderButton).toBeDisabled();
 

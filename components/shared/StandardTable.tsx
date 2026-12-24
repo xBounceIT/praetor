@@ -578,8 +578,6 @@ const HEADER_SORT_ICON_WIDTH = 12;
 const HEADER_SORT_ICON_GAP = 4;
 const HEADER_FILTER_BUTTON_WIDTH = 24;
 const HEADER_CONTENT_GAP = 4;
-const HEADER_DRAG_HANDLE_WIDTH = 24;
-const HEADER_DRAG_HANDLE_GAP = 4;
 const ACTION_COLUMN_WIDTH = 64;
 const STICKY_ACTION_COLUMN_SEPARATOR_CLASS = 'shadow-[-1px_0_0_0_var(--border)]';
 const ROW_VALUE_CELL_HOVER_CLASS =
@@ -634,7 +632,6 @@ const getNestedTableModalZIndex = (popupZIndex: number | undefined) =>
   popupZIndex === undefined ? undefined : popupZIndex - 10;
 
 type ViewModalState = { kind: 'create' } | { kind: 'edit'; view: CustomView } | null;
-type ColumnDropTarget = { columnId: string; position: DropPosition };
 type StateUpdate<T> = T | ((prev: T) => T);
 type TableViewApplication = ReturnType<typeof computeViewApplication>;
 const columnOrdersEqual = (left: readonly string[], right: readonly string[]) =>
@@ -965,8 +962,6 @@ type StandardTableUiState = {
   modalState: ViewModalState;
   draggingViewId: string | null;
   dragOverViewId: string | null;
-  draggingColumnId: string | null;
-  columnDropTarget: ColumnDropTarget | null;
   copiedViewId: string | null;
   viewError: string | null;
   pasteModalOpen: boolean;
@@ -1012,8 +1007,6 @@ const createInitialStandardTableUiState = ({
   modalState: null,
   draggingViewId: null,
   dragOverViewId: null,
-  draggingColumnId: null,
-  columnDropTarget: null,
   copiedViewId: null,
   viewError: null,
   pasteModalOpen: false,
@@ -1267,8 +1260,6 @@ const useStandardTableController = <T extends object>({
     modalState,
     draggingViewId,
     dragOverViewId,
-    draggingColumnId,
-    columnDropTarget,
     copiedViewId,
     viewError,
     pasteModalOpen,
@@ -1350,10 +1341,6 @@ const useStandardTableController = <T extends object>({
   );
   const setDragOverViewId = useCallback(
     (update: StateUpdate<string | null>) => setTableUiField('dragOverViewId', update),
-    [setTableUiField],
-  );
-  const setColumnDropTarget = useCallback(
-    (update: StateUpdate<ColumnDropTarget | null>) => setTableUiField('columnDropTarget', update),
     [setTableUiField],
   );
   const setCopiedViewId = useCallback(
@@ -1783,8 +1770,6 @@ const useStandardTableController = <T extends object>({
             HEADER_SORT_ICON_GAP +
             HEADER_SORT_ICON_WIDTH +
             filterWidth +
-            HEADER_DRAG_HANDLE_GAP +
-            HEADER_DRAG_HANDLE_WIDTH +
             HEADER_CELL_HORIZONTAL_PADDING +
             HEADER_RESIZE_GUTTER_WIDTH,
         ),
@@ -2622,20 +2607,6 @@ const useStandardTableController = <T extends object>({
     [reorderableColumnIdSet, table],
   );
 
-  const beginColumnDrag = useCallback((columnId: string) => {
-    dispatchTableUi({
-      type: 'patch',
-      values: { draggingColumnId: columnId, columnDropTarget: null },
-    });
-  }, []);
-
-  const clearColumnDragState = useCallback(() => {
-    dispatchTableUi({
-      type: 'patch',
-      values: { draggingColumnId: null, columnDropTarget: null },
-    });
-  }, []);
-
   const resetColumnVisibility = () => {
     setTableUiField('autoFit', false);
     table.setColumnVisibility(
@@ -3026,11 +2997,6 @@ const useStandardTableController = <T extends object>({
     activeView,
     table,
     colsById,
-    draggingColumnId,
-    columnDropTarget,
-    beginColumnDrag,
-    setColumnDropTarget,
-    clearColumnDragState,
     reorderColumn,
     moveColumnByDelta,
     resetColumnVisibility,
@@ -3238,16 +3204,7 @@ const StandardTableColumnSettingsMenu = <T extends object>({
 }: {
   controller: StandardTableController<T>;
 }) => {
-  const {
-    t,
-    gearOpen,
-    handleGearOpenChange,
-    activeView,
-    table,
-    colsById,
-    resetColumnVisibility,
-    allowColumnHiding,
-  } = controller;
+  const { t, gearOpen, handleGearOpenChange, activeView, resetColumnVisibility } = controller;
 
   return (
     <DropdownMenu open={gearOpen} onOpenChange={handleGearOpenChange}>
@@ -3271,12 +3228,8 @@ const StandardTableColumnSettingsMenu = <T extends object>({
           {activeView ? `${t('table.columns')} · ${activeView.name}` : t('table.columns')}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {allowColumnHiding && (
-          <>
-            <StandardTableColumnVisibilityItems table={table} colsById={colsById} />
-            <DropdownMenuSeparator />
-          </>
-        )}
+        <StandardTableColumnItems controller={controller} />
+        <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={(e) => {
             e.preventDefault();
@@ -3293,39 +3246,111 @@ const StandardTableColumnSettingsMenu = <T extends object>({
   );
 };
 
-const StandardTableColumnVisibilityItems = <T extends object>({
-  table,
-  colsById,
+const StandardTableColumnItems = <T extends object>({
+  controller,
 }: {
-  table: StandardTableController<T>['table'];
-  colsById: StandardTableController<T>['colsById'];
+  controller: StandardTableController<T>;
 }) => {
-  const hideableColumns = table
-    .getAllColumns()
-    .filter((column) => column.getCanHide() && colsById.has(column.id));
-  const visibleHideableColumnCount = table
-    .getVisibleLeafColumns()
-    .filter((visibleColumn) => visibleColumn.getCanHide()).length;
+  const { table, colsById, normalizedColumnOrder, moveColumnByDelta, reorderColumn, t } =
+    controller;
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [target, setTarget] = useState<string | null>(null);
+  const clearDrag = () => {
+    setDragging(null);
+    setTarget(null);
+  };
+  const visibleCount = table.getVisibleLeafColumns().filter((column) => column.getCanHide()).length;
 
   return (
     <div className="max-h-64 overflow-y-auto">
-      {hideableColumns.map((column) => {
-        const sourceColumn = colsById.get(column.id);
-        const isVisible = column.getIsVisible();
-        const isLastVisible = visibleHideableColumnCount === 1 && isVisible;
+      {table.getAllLeafColumns().map((column) => {
+        const { id } = column;
+        const source = colsById.get(id);
+        if (!source) return null;
+        const movable = isTableReorderableColumn(source);
+        if (!movable && !column.getCanHide()) return null;
+        const visible = column.getIsVisible();
+        const lastVisible = visibleCount === 1 && visible;
+        const label = `${t('table.reorderColumnHandle')}: ${source.header}`;
+        const canDrop = movable && dragging !== null && dragging !== id;
+        const drop =
+          canDrop && target === id
+            ? getDirectionalDropPosition(normalizedColumnOrder, dragging, id)
+            : null;
         return (
-          <DropdownMenuCheckboxItem
-            key={column.id}
-            checked={isVisible}
-            disabled={isLastVisible}
-            onSelect={(event) => {
+          <div
+            key={id}
+            className={`flex items-center ${drop === 'before' ? 'shadow-[inset_0_2px_var(--primary)]' : drop === 'after' ? 'shadow-[inset_0_-2px_var(--primary)]' : ''}`}
+            data-column-drop-position={drop ?? undefined}
+            onDragOver={(event) => {
+              if (!canDrop) return;
               event.preventDefault();
-              if (!isLastVisible) column.toggleVisibility(!isVisible);
+              event.dataTransfer.dropEffect = 'move';
+              setTarget(id);
             }}
-            className="text-xs"
+            onDragLeave={(event) => {
+              if (
+                event.relatedTarget instanceof Node &&
+                event.currentTarget.contains(event.relatedTarget)
+              )
+                return;
+              if (target === id) setTarget(null);
+            }}
+            onDrop={(event) => {
+              if (!canDrop) return;
+              event.preventDefault();
+              reorderColumn(
+                dragging,
+                id,
+                getDirectionalDropPosition(normalizedColumnOrder, dragging, id),
+              );
+              clearDrag();
+            }}
           >
-            <span className="truncate">{sourceColumn?.header ?? column.id}</span>
-          </DropdownMenuCheckboxItem>
+            {movable && (
+              <DropdownMenuItem
+                draggable
+                data-column-drag-handle={id}
+                title={label}
+                aria-label={label}
+                aria-keyshortcuts="ArrowLeft ArrowRight Alt+ArrowUp Alt+ArrowDown"
+                onSelect={(event) => event.preventDefault()}
+                onKeyDown={(event) => {
+                  const backward =
+                    event.key === 'ArrowLeft' || (event.altKey && event.key === 'ArrowUp');
+                  const forward =
+                    event.key === 'ArrowRight' || (event.altKey && event.key === 'ArrowDown');
+                  if (!backward && !forward) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  moveColumnByDelta(id, backward ? -1 : 1);
+                }}
+                onDragStart={(event) => {
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('text/plain', id);
+                  setDragging(id);
+                }}
+                onDragEnd={clearDrag}
+                className="cursor-grab px-1 text-xs active:cursor-grabbing"
+              >
+                <GripVertical className="size-4" aria-hidden="true" />
+                {!column.getCanHide() && <span className="truncate">{source.header}</span>}
+              </DropdownMenuItem>
+            )}
+            {column.getCanHide() && (
+              <DropdownMenuCheckboxItem
+                checked={visible}
+                disabled={lastVisible}
+                onSelect={(event) => {
+                  event.preventDefault();
+                  if (!lastVisible) column.toggleVisibility(!visible);
+                }}
+                className="min-w-0 flex-1 text-xs"
+              >
+                <span className="truncate">{source.header}</span>
+              </DropdownMenuCheckboxItem>
+            )}
+          </div>
         );
       })}
     </div>
@@ -3895,12 +3920,6 @@ function getCellLayout<T>(col: Column<T>, index: number, count: number) {
   return { isActionColumn, isStickyRightColumn, paddingClass, alignClass, stickyBorderClass };
 }
 
-const columnDropClasses = {
-  before:
-    'before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-30 before:w-0.5 before:bg-primary',
-  after:
-    'after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:z-30 after:w-0.5 after:bg-primary',
-};
 const StandardTableHeaderCell = <T extends object>({
   controller,
   header,
@@ -3923,27 +3942,15 @@ const StandardTableHeaderCell = <T extends object>({
     updateFilterSearch,
     clearFilterSearch,
     resetFilterPage,
-    draggingColumnId,
-    columnDropTarget,
-    setColumnDropTarget,
-    clearColumnDragState,
-    reorderColumn,
-    normalizedColumnOrder,
   } = controller;
   const col = colsById.get(header.column.id);
   if (!col) return null;
   const colId = getColId(col);
   const { isActionColumn, isStickyRightColumn, paddingClass, alignClass, stickyBorderClass } =
     getCellLayout(col, colIdx, headerCount);
-  const isReorderableColumn = isTableReorderableColumn(col);
   const minColumnWidth = getColumnMinWidth(col);
   const colWidth = Math.max(header.getSize(), minColumnWidth);
   const sorted = header.column.getIsSorted();
-  const dropPosition =
-    columnDropTarget?.columnId === colId && draggingColumnId !== colId
-      ? columnDropTarget.position
-      : null;
-
   return (
     <Fragment>
       {shouldAnchorTrailingActionColumn && isActionColumn && (
@@ -3960,43 +3967,9 @@ const StandardTableHeaderCell = <T extends object>({
             : { width: colWidth, minWidth: minColumnWidth }
         }
         aria-label={isActionColumn ? col.header : undefined}
-        data-column-drop-position={dropPosition ?? undefined}
-        onDragOver={(event) => {
-          if (!draggingColumnId || draggingColumnId === colId || !isReorderableColumn) return;
-          event.preventDefault();
-          event.stopPropagation();
-          event.dataTransfer.dropEffect = 'move';
-          const position = getDirectionalDropPosition(
-            normalizedColumnOrder,
-            draggingColumnId,
-            colId,
-          );
-          setColumnDropTarget((current) =>
-            current?.columnId === colId && current.position === position
-              ? current
-              : { columnId: colId, position },
-          );
-        }}
-        onDragLeave={(event) => {
-          const nextTarget = event.relatedTarget;
-          if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) return;
-          if (columnDropTarget?.columnId === colId) setColumnDropTarget(null);
-        }}
-        onDrop={(event) => {
-          if (!draggingColumnId || draggingColumnId === colId || !isReorderableColumn) return;
-          event.preventDefault();
-          event.stopPropagation();
-          const position = getDirectionalDropPosition(
-            normalizedColumnOrder,
-            draggingColumnId,
-            colId,
-          );
-          reorderColumn(draggingColumnId, colId, position);
-          clearColumnDragState();
-        }}
         className={`relative group h-10 border-border ${
           paddingClass
-        } whitespace-nowrap ${dropPosition ? columnDropClasses[dropPosition] : ''} ${isActionColumn && !col.inlineActions ? 'text-center' : alignClass} ${
+        } whitespace-nowrap ${isActionColumn && !col.inlineActions ? 'text-center' : alignClass} ${
           isStickyRightColumn ? `sticky right-0 z-20 bg-background ${stickyBorderClass}` : ''
         } ${col.headerClassName || ''}`}
       >
@@ -4051,52 +4024,6 @@ const StandardTableActionHeader = <T extends object>({
   </div>
 );
 
-const StandardTableColumnDragHandle = <T extends object>({
-  controller,
-  columnId,
-  columnName,
-}: {
-  controller: StandardTableController<T>;
-  columnId: string;
-  columnName: string;
-}) => {
-  const { t, beginColumnDrag, clearColumnDragState, moveColumnByDelta } = controller;
-  const label = `${t('table.reorderColumnHandle')}: ${columnName}`;
-
-  return (
-    <button
-      type="button"
-      draggable
-      data-column-drag-handle={columnId}
-      title={label}
-      aria-label={label}
-      aria-keyshortcuts="ArrowLeft ArrowRight"
-      onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => {
-        if (event.key === 'ArrowLeft') {
-          event.preventDefault();
-          event.stopPropagation();
-          moveColumnByDelta(columnId, -1);
-        } else if (event.key === 'ArrowRight') {
-          event.preventDefault();
-          event.stopPropagation();
-          moveColumnByDelta(columnId, 1);
-        }
-      }}
-      onDragStart={(event) => {
-        event.stopPropagation();
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', columnId);
-        beginColumnDrag(columnId);
-      }}
-      onDragEnd={clearColumnDragState}
-      className="flex size-6 shrink-0 -ml-2 cursor-grab items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 active:cursor-grabbing"
-    >
-      <GripVertical className="size-3" aria-hidden="true" />
-    </button>
-  );
-};
-
 const StandardTableSortableHeader = <T extends object>({
   controller,
   header,
@@ -4121,13 +4048,6 @@ const StandardTableSortableHeader = <T extends object>({
   onResetPage: () => void;
 }) => (
   <div data-column-header-content={colId} className="inline-flex w-max items-center gap-1">
-    {isTableReorderableColumn(col) && (
-      <StandardTableColumnDragHandle
-        controller={controller}
-        columnId={colId}
-        columnName={col.header}
-      />
-    )}
     <button
       type="button"
       disabled={!header.column.getCanSort()}
