@@ -1,4 +1,4 @@
-import { Building2, Pencil, Plus, Trash2, TriangleAlert, UserRoundCog } from 'lucide-react';
+import { Building2, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type React from 'react';
 import { useMemo, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -26,7 +26,6 @@ import { useCurrentUserId } from '../contexts/useCurrentUserId';
 import { workUnitsApi } from '../services/api/workUnits';
 import type { User, WorkUnit, WorkUnitMutationPayload } from '../types';
 import { hasPermission, hasScopedActionPermission } from '../utils/permissions';
-import { toastError } from '../utils/toast';
 import WorkUnitPeopleColumn from './HR/WorkUnitPeopleColumn';
 import HeaderAddButton from './shared/HeaderAddButton';
 import Modal from './shared/Modal';
@@ -71,8 +70,10 @@ type WorkUnitsState = {
 
 type WorkUnitsAction =
   | { type: 'select'; id?: string }
-  | { type: 'openCreate' | 'openAssignments' | 'confirmDelete' | 'close' }
-  | { type: 'openEdit' | 'openManagerAssignments'; unit: WorkUnit }
+  | {
+      type: 'openCreate' | 'openManagerAssignments' | 'openAssignments' | 'confirmDelete' | 'close';
+    }
+  | { type: 'openEdit'; unit: WorkUnit }
   | { type: 'setName'; name: string }
   | { type: 'setSelectedManagerIds'; selectedManagerIds: string[] }
   | { type: 'setDescription'; description: string }
@@ -257,11 +258,7 @@ const workUnitsReducer = (state: WorkUnitsState, action: WorkUnitsAction): WorkU
         errors: {},
       };
     case 'openManagerAssignments':
-      return {
-        ...state,
-        selectedManagerIds: action.unit.managers.map((manager) => manager.id),
-        dialog: 'managers',
-      };
+      return { ...state, dialog: 'managers' };
     case 'openAssignments':
       return { ...state, dialog: 'members' };
     case 'confirmDelete':
@@ -309,76 +306,6 @@ function WorkUnitsEmptyState({ canCreate }: { canCreate: boolean }) {
     </Empty>
   );
 }
-
-const WorkUnitManagerAssignmentModal: React.FC<{
-  isOpen: boolean;
-  unit: WorkUnit | null;
-  managerOptions: Option[];
-  selectedManagerIds: string[];
-  isSubmitting: boolean;
-  onClose: () => void;
-  onSubmit: (event: React.FormEvent) => Promise<void>;
-  onSelectedManagerIdsChange: (managerIds: string[]) => void;
-}> = ({
-  isOpen,
-  unit,
-  managerOptions,
-  selectedManagerIds,
-  isSubmitting,
-  onClose,
-  onSubmit,
-  onSelectedManagerIdsChange,
-}) => {
-  const { t } = useTranslation(['hr', 'common']);
-
-  return (
-    <Modal isOpen={isOpen} onClose={onClose} ariaLabel={null}>
-      {() => (
-        <ModalContent size="lg">
-          <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
-            <ModalHeader>
-              <div className="flex min-w-0 items-start gap-3">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <UserRoundCog className="size-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 space-y-1">
-                  <ModalTitle>{t('hr:competenceCenters.manageManagers')}</ModalTitle>
-                  <ModalDescription>
-                    {t('hr:competenceCenters.manageManagersDescription', { name: unit?.name })}
-                  </ModalDescription>
-                </div>
-              </div>
-              <ModalCloseButton onClick={onClose} disabled={isSubmitting} />
-            </ModalHeader>
-
-            <ModalBody className="space-y-5">
-              <SelectControl
-                id="work-unit-manager-assignments"
-                label={t('hr:competenceCenters.managers')}
-                options={managerOptions}
-                value={selectedManagerIds}
-                onChange={(value) => onSelectedManagerIdsChange(value as string[])}
-                isMulti={true}
-                searchable={true}
-                placeholder={t('hr:competenceCenters.selectManagers')}
-                disabled={isSubmitting}
-              />
-            </ModalBody>
-
-            <ModalFooter>
-              <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
-                {t('common:buttons.cancel')}
-              </Button>
-              <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting ? t('common:buttons.saving') : t('hr:competenceCenters.saveManagers')}
-              </Button>
-            </ModalFooter>
-          </form>
-        </ModalContent>
-      )}
-    </Modal>
-  );
-};
 
 const WorkUnitDeleteConfirmModal: React.FC<{
   isOpen: boolean;
@@ -518,22 +445,6 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
     }
   };
 
-  const handleManagerUpdate = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!unit || isSubmitting) return;
-
-    dispatch({ type: 'setSubmitting', isSubmitting: true });
-    try {
-      await onUpdateWorkUnit(unit.id, { managerIds: selectedManagerIds });
-      dispatch({ type: 'close' });
-    } catch (error) {
-      console.error('Failed to update competence center managers', error);
-      toastError(t('hr:competenceCenters.failedToSaveManagers'));
-    } finally {
-      dispatch({ type: 'setSubmitting', isSubmitting: false });
-    }
-  };
-
   const loadAssignedUnitUserIds = (signal?: AbortSignal) => {
     if (!unit) return Promise.resolve([]);
     return workUnitsApi.getUsers(unit.id, signal);
@@ -546,16 +457,11 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
   };
 
   const managerOptions = useMemo(() => {
-    if (dialog !== 'create' && dialog !== 'managers') return EMPTY_MANAGER_OPTIONS;
-    const options = users.map((user) => ({ id: user.id, name: user.name }));
-    if (dialog === 'create' || !unit) return options;
-    const knownManagerIds = new Set(options.map((option) => option.id));
-    for (const manager of unit.managers) {
-      if (knownManagerIds.has(manager.id)) continue;
-      knownManagerIds.add(manager.id);
-      options.push(manager);
-    }
-    return options;
+    if (dialog === 'create') return users.map(({ id, name }) => ({ id, name }));
+    if (dialog !== 'managers' || !unit) return EMPTY_MANAGER_OPTIONS;
+    // Keep assigned managers visible even outside the current user directory.
+    const knownIds = new Set(users.map((user) => user.id));
+    return [...users, ...unit.managers.filter((manager) => !knownIds.has(manager.id))];
   }, [dialog, unit, users]);
 
   return (
@@ -632,9 +538,7 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
           <WorkUnitPeopleColumn
             unit={unit}
             kind="managers"
-            onManage={
-              canUpdate ? () => dispatch({ type: 'openManagerAssignments', unit }) : undefined
-            }
+            onManage={canUpdate ? () => dispatch({ type: 'openManagerAssignments' }) : undefined}
           />
           <WorkUnitPeopleColumn
             unit={unit}
@@ -698,17 +602,21 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
         onClearError={(field) => dispatch({ type: 'clearError', field })}
       />
 
-      <WorkUnitManagerAssignmentModal
+      <UserAssignmentModal
         isOpen={dialog === 'managers' && !!unit && canUpdate}
-        unit={unit ?? null}
-        managerOptions={managerOptions}
-        selectedManagerIds={selectedManagerIds}
-        isSubmitting={isSubmitting}
         onClose={closeDialog}
-        onSubmit={handleManagerUpdate}
-        onSelectedManagerIdsChange={(managerIds) =>
-          dispatch({ type: 'setSelectedManagerIds', selectedManagerIds: managerIds })
-        }
+        users={managerOptions}
+        loadAssignedUserIds={async () => unit?.managers.map((manager) => manager.id) ?? []}
+        saveAssignedUserIds={async (managerIds) => {
+          if (unit) await onUpdateWorkUnit(unit.id, { managerIds });
+        }}
+        entityLabel={t('hr:competenceCenters.title')}
+        entityName={unit?.name || ''}
+        title={t('hr:competenceCenters.manageManagers')}
+        description={t('hr:competenceCenters.manageManagersDescription', { name: unit?.name })}
+        saveErrorMessage={t('hr:competenceCenters.failedToSaveManagers')}
+        saveButtonLabel={t('hr:competenceCenters.saveManagers')}
+        disabled={!canUpdate}
       />
 
       <UserAssignmentModal
