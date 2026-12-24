@@ -103,7 +103,10 @@ describe('<ClientsInvoicesView /> duration unit (issue #757)', () => {
     const dialog = await openEditModal(buildInvoice('INV-FIT', 'months'));
     const cell = within(dialog).getByDisplayValue('24').closest('td');
     if (!cell) throw new Error('Duration cell not found');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'table.autoFitColumns' }));
+    expect(within(dialog).getByRole('button', { name: 'table.autoFitColumns' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
 
     const column = cell.closest('table')?.querySelectorAll('col')[cell.cellIndex];
     // Number, slash with gaps, translated "Months" at the largest density and cell padding.

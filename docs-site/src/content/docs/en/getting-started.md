@@ -35,9 +35,9 @@ The sidebar groups the main modules. Available items depend on your role:
 
 Most lists in Praetor (projects, tasks, customers, suppliers, accounting documents, users) use a shared table where you can show or hide columns, sort, and apply filters. You can save a combination as a **named view** to recall it later.
 
-Use **Fit columns to content** (↔) next to **Decrease font size** to fit visible columns to their headers and widest values. Scroll horizontally within the table when needed. You can still change the font size while the button is active.
+**Fit columns to content** (↔) next to **Decrease font size** is on by default each time you open a table. Visible columns fit their headers and widest values. Scroll horizontally within the table when needed. You can still change the font size while the button is active.
 
-The calculation includes every row available to the table, even on other local pages or excluded by table filters. If the server sends only part of the results, Praetor uses the rows received and updates the widths when the data changes. Press the button again to restore your manual widths and resume dragging column edges. **Reset columns** also turns off automatic sizing. This setting is temporary and leaves saved views unchanged.
+The calculation includes every row available to the table, even on other local pages or excluded by table filters. If the server sends only part of the results, Praetor uses the rows received and updates the widths when the data changes. Press the button to restore your manual widths and resume dragging column edges. **Reset columns** also turns off automatic sizing. This setting is temporary and leaves saved views unchanged.
 
 In table rows, a border marks fields where you can enter text or numbers. Press **Tab** to move to the next control.
 

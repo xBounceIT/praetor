@@ -2470,7 +2470,8 @@ describe('<ClientQuotesView /> appended item visibility', () => {
     );
     fireEvent.click(screen.getByText(quoteId));
     const dialog = await screen.findByRole('dialog');
-    await waitFor(() => expect(within(dialog).queryByText('Product 2')).not.toBeInTheDocument());
+    expect(await within(dialog).findByRole('row', { name: /Product 1/ })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('row', { name: /Product 2/ })).not.toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'sales:clientQuotes.addProduct' }));
 
