@@ -311,7 +311,7 @@ describe('POST /api/supplier-invoices', () => {
       method: 'POST',
       url: '/api/supplier-invoices',
       headers: authHeader(),
-      payload: validBody,
+      payload: { ...validBody, notes: null },
     });
 
     expect(res.statusCode).toBe(201);
@@ -860,7 +860,7 @@ describe('PUT /api/supplier-invoices/:id', () => {
       method: 'PUT',
       url: '/api/supplier-invoices/SINV-2025-0001',
       headers: authHeader(),
-      payload: { status: 'sent' },
+      payload: { status: 'sent', notes: null },
     });
 
     expect(res.statusCode).toBe(200);

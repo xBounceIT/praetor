@@ -182,7 +182,7 @@ const createBodySchema = {
     discount: documentDiscountValueSchema,
     discountType: documentDiscountTypeSchema,
     status: { type: 'string', enum: ['draft', 'sent'] },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
   },
   required: ['linkedQuoteId', 'supplierId', 'supplierName', 'items'],
 } as const;
@@ -198,7 +198,7 @@ const updateBodySchema = {
     discount: documentDiscountValueSchema,
     discountType: documentDiscountTypeSchema,
     status: { type: 'string', enum: ['draft', 'sent'] },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
   },
 } as const;
 

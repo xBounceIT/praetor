@@ -311,7 +311,7 @@ const clientOrderCreateBodySchema = {
     discount: documentDiscountValueSchema,
     discountType: documentDiscountTypeSchema,
     status: draftClientOrderStatusSchema,
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
   },
   required: ['clientId', 'clientName', 'items'],
 } as const;

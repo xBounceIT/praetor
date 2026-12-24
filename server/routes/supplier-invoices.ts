@@ -189,7 +189,7 @@ const createBodySchema = {
     subtotal: { type: 'number' },
     total: { type: 'number' },
     amountPaid: { type: 'number' },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
     items: { type: 'array', items: invoiceItemBodySchema },
   },
   required: ['supplierId', 'supplierName', 'issueDate', 'dueDate', 'items'],
@@ -207,7 +207,7 @@ const updateBodySchema = {
     subtotal: { type: 'number' },
     total: { type: 'number' },
     amountPaid: { type: 'number' },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
     items: { type: 'array', items: invoiceItemBodySchema },
   },
 } as const;

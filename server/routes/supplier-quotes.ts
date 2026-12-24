@@ -236,7 +236,7 @@ const supplierQuoteCreateBodySchema = {
     status: { type: 'string' },
     expirationDate: { type: 'string', format: 'date' },
     communicationChannelId: { type: 'string' },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
   },
   required: ['supplierId', 'items', 'expirationDate', 'communicationChannelId'],
 } as const;
@@ -265,7 +265,7 @@ const supplierQuoteUpdateBodySchema = {
     status: { type: 'string' },
     expirationDate: { type: 'string', format: 'date' },
     communicationChannelId: { type: 'string' },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
   },
 } as const;
 

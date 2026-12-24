@@ -466,6 +466,20 @@ describe('supplier-order mutation serialization', () => {
 });
 
 describe('PUT /api/accounting/supplier-orders/:id document discount validation', () => {
+  test('200 edits a draft carrying null notes from the order editor', async () => {
+    soFindExistingMock.mockResolvedValue(SAMPLE_ORDER);
+    soUpdateMock.mockResolvedValue({ ...SAMPLE_ORDER, paymentTerms: 'immediate' });
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/accounting/supplier-orders/so-1',
+      headers: authHeader(),
+      payload: { paymentTerms: 'immediate', notes: null },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(soUpdateMock).toHaveBeenCalled();
+  });
+
   test('200 allows unrelated updates to preserve a legacy percentage discount above 100', async () => {
     soFindExistingMock.mockResolvedValue({
       ...SAMPLE_ORDER,
@@ -607,7 +621,7 @@ describe('POST /api/accounting/supplier-orders', () => {
       method: 'POST',
       url: '/api/accounting/supplier-orders',
       headers: authHeader(),
-      payload: validBody,
+      payload: { ...validBody, notes: null },
     });
 
     expect(res.statusCode).toBe(201);
@@ -616,7 +630,7 @@ describe('POST /api/accounting/supplier-orders', () => {
       sourceCode: 'sq-1',
     });
     expect(soCreateMock).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'SORD-2999-0001' }),
+      expect.objectContaining({ id: 'SORD-2999-0001', notes: null }),
       expect.anything(),
     );
     expect(soInsertItemsMock.mock.calls[0][1][0]).toEqual(

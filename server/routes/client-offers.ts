@@ -269,7 +269,7 @@ const offerCreateBodySchema = {
     status: { type: 'string' },
     deliveryDate: { type: ['string', 'null'], format: 'date' },
     expirationDate: { type: 'string', format: 'date' },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
   },
   required: ['linkedQuoteId', 'clientId', 'clientName', 'items', 'expirationDate'],
 } as const;
@@ -289,7 +289,7 @@ const offerUpdateBodySchema = {
     status: { type: 'string' },
     deliveryDate: { type: ['string', 'null'], format: 'date' },
     expirationDate: { type: 'string', format: 'date' },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
   },
 } as const;
 

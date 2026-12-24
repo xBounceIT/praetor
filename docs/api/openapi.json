@@ -30235,7 +30235,10 @@
                     "type": "string"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -31286,7 +31289,10 @@
                     "type": "string"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "removedPackageGroupIds": {
                     "type": "array",
@@ -36792,7 +36798,10 @@
                     "format": "date"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -37455,7 +37464,10 @@
                     "format": "date"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "removedPackageGroupIds": {
                     "type": "array",
@@ -41479,7 +41491,10 @@
                     "description": "Client orders are always created in draft status."
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -44010,7 +44025,10 @@
                     "type": "number"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "items": {
                     "type": "array",
@@ -47993,7 +48011,10 @@
                     "type": "string"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -48439,7 +48460,10 @@
                     "type": "string"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 }
               }
@@ -50921,7 +50945,10 @@
                     ]
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -51330,7 +51357,10 @@
                     ]
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 }
               }
@@ -52881,7 +52911,10 @@
                     "type": "number"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "items": {
                     "type": "array",
@@ -53270,7 +53303,10 @@
                     "type": "number"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "items": {
                     "type": "array",

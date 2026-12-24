@@ -840,7 +840,7 @@ const quoteCreateBodySchema = {
     status: { type: 'string' },
     expirationDate: { type: 'string', format: 'date' },
     communicationChannelId: { type: 'string' },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
   },
   // Coordinated v2 contract: frontend and backend ship together, so the legacy flat create body is
   // intentionally not maintained in parallel. `items` remains response/update compatibility only.
@@ -863,7 +863,7 @@ const quoteUpdateBodySchema = {
     status: { type: 'string' },
     expirationDate: { type: 'string', format: 'date' },
     communicationChannelId: { type: 'string' },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
   },
 } as const;
 

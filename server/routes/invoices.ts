@@ -197,7 +197,7 @@ const invoiceCreateBodySchema = {
     dueDate: { type: 'string', format: 'date' },
     status: { type: 'string' },
     amountPaid: { type: 'number' },
-    notes: { type: 'string' },
+    notes: { type: ['string', 'null'] },
     items: { type: 'array', items: invoiceItemBodySchema },
   },
   required: ['clientId', 'clientName', 'issueDate', 'dueDate', 'items'],
