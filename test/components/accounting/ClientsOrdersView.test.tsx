@@ -476,7 +476,7 @@ describe('<ClientsOrdersView />', () => {
       '<PackageLines<ClientsOrderItem>',
       'persistenceKey="accounting.clientOrders.items"',
       '<OrderSectionTitle>',
-      'onClick={controller.addProductRow}',
+      'onAddItem={controller.addProductRow}',
       'allowColumnHiding={false}',
       'defaultRowsPerPage={5}',
       'minBodyRows={0}',
@@ -489,9 +489,7 @@ describe('<ClientsOrdersView />', () => {
       'getDurationInputValue(item)',
       'value={item.discount}',
     ]);
-    expect(
-      (source.match(/minWidth: LINE_ITEM_UNIT_COLUMN_MIN_WIDTH/g) ?? []).length,
-    ).toBeGreaterThanOrEqual(2);
+    expect((source.match(/CUSTOMER_UNIT_COLUMN,/g) ?? []).length).toBeGreaterThanOrEqual(2);
     expect(source).not.toContain('showColumnSettings={false}');
   });
 
@@ -563,9 +561,9 @@ describe('<ClientsOrdersView /> draft-from-offer editability', () => {
 
     expect(isDisabled(dialog.querySelector('#client-order-client'))).toBe(false);
     expect(isDisabled(dialog.querySelector('#client-order-notes'))).toBe(false);
-    expect(
-      isDisabled(within(dialog).getByRole('button', { name: /clientQuotes\.addProduct/ })),
-    ).toBe(false);
+    expect(isDisabled(within(dialog).getByRole('button', { name: 'common:buttons.add' }))).toBe(
+      false,
+    );
     expect(
       isDisabled(
         within(dialog).getByRole('button', { name: 'accounting:clientsOrders.updateOrder' }),
@@ -610,9 +608,9 @@ describe('<ClientsOrdersView /> draft-from-offer editability', () => {
       'text-muted-foreground',
     );
     expect(isDisabled(dialog.querySelector('#client-order-notes'))).toBe(false);
-    expect(
-      isDisabled(within(dialog).getByRole('button', { name: /clientQuotes\.addProduct/ })),
-    ).toBe(false);
+    expect(isDisabled(within(dialog).getByRole('button', { name: 'common:buttons.add' }))).toBe(
+      false,
+    );
     expect(
       isDisabled(
         within(dialog).getByRole('button', { name: 'accounting:clientsOrders.updateOrder' }),
@@ -637,9 +635,9 @@ describe('<ClientsOrdersView /> draft-from-offer editability', () => {
       'text-muted-foreground',
     );
     expect(isDisabled(dialog.querySelector('#client-order-notes'))).toBe(true);
-    expect(
-      isDisabled(within(dialog).getByRole('button', { name: /clientQuotes\.addProduct/ })),
-    ).toBe(true);
+    expect(isDisabled(within(dialog).getByRole('button', { name: 'common:buttons.add' }))).toBe(
+      true,
+    );
     expect(
       isDisabled(
         within(dialog).getByRole('button', { name: 'accounting:clientsOrders.updateOrder' }),
@@ -689,9 +687,9 @@ describe('<ClientsOrdersView /> draft-from-offer editability', () => {
     fireEvent.click(dialog.querySelector('label[for="history-row-ov-1"]') as HTMLElement);
 
     await waitFor(() => expect(isDisabled(dialog.querySelector('#client-order-notes'))).toBe(true));
-    expect(
-      isDisabled(within(dialog).getByRole('button', { name: /clientQuotes\.addProduct/ })),
-    ).toBe(true);
+    expect(isDisabled(within(dialog).getByRole('button', { name: 'common:buttons.add' }))).toBe(
+      true,
+    );
     expect(
       within(dialog).queryByRole('button', { name: 'accounting:clientsOrders.updateOrder' }),
     ).toBeNull();
@@ -808,7 +806,8 @@ describe('<ClientsOrdersView /> draft-from-offer editability', () => {
     };
     const { dialog } = await openModal(legacyOrder, onUpdate, [consultingProduct, addedProduct]);
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'sales:clientQuotes.addProduct' }));
+    fireEvent.keyDown(screen.getByText('common:buttons.add'), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'sales:clientOffers.addItem' }));
     fireEvent.click(
       within(dialog).getByRole('button', { name: 'sales:clientQuotes.selectProduct' }),
     );

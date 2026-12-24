@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, PackagePlus, Printer, FileText } from 'lucide-react';
+import { ChevronDown, ChevronUp, PackagePlus, Plus, Printer, FileText } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Modal from '@/components/shared/Modal';
@@ -15,6 +15,12 @@ import StandardTable, {
   type Column,
 } from '@/components/shared/StandardTable';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import {
@@ -25,6 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
 import { productPackagesApi } from '@/services/api/productPackages';
 import { productsApi } from '@/services/api/products';
@@ -47,17 +54,29 @@ import {
 import { toastError } from '@/utils/toast';
 
 type Expanded = NonNullable<ReturnType<typeof expandPackage>>;
-type PickerProps = {
-  onAdd: (lines: Expanded) => void;
+type AddLineMenuProps = {
+  onAddItem: () => void;
+  disabled: boolean;
+  canViewInternalListing: boolean;
+  onAddPackage: (lines: Expanded) => void;
   version?: PackageLine['pricingSemanticsVersion'];
 };
-export function PackagePicker({ onAdd, version }: PickerProps) {
+export function AddLineMenu({
+  onAddPackage,
+  version,
+  onAddItem,
+  disabled,
+  canViewInternalListing,
+}: AddLineMenuProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [data, setData] = useState<{ entries: ProductPackage[]; products: Map<string, Product> }>();
+  const canView = useAction('catalog.internal_listing.view_packages');
+  const canReadCatalog = useAction('catalog.internal_listing.view');
+  const canAddPackage = canViewInternalListing && canView && canReadCatalog && !disabled;
   useEffect(() => {
-    if (!open) return;
+    if (!open || !canAddPackage) return;
     let active = true;
     Promise.all([productPackagesApi.list(), productsApi.list()])
       .then(([entries, products]) => {
@@ -80,30 +99,41 @@ export function PackagePicker({ onAdd, version }: PickerProps) {
     return () => {
       active = false;
     };
-  }, [open, t]);
-  const canView = useAction('catalog.internal_listing.view_packages');
-  const canReadCatalog = useAction('catalog.internal_listing.view');
-  if (!canView || !canReadCatalog) return null;
+  }, [open, canAddPackage, t]);
   const close = () => setOpen(false);
   const visible = data?.entries.filter((entry) =>
     entry.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
   );
   return (
     <>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        onClick={() => {
-          setSearch('');
-          setData(undefined);
-          setOpen(true);
-        }}
-      >
-        <PackagePlus />
-        {t('crm:packages.add')}
-      </Button>
-      {open && (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button type="button" size="sm" disabled={disabled}>
+            <Plus />
+            {t('common:buttons.add')}
+            <ChevronDown />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {canAddPackage && (
+            <DropdownMenuItem
+              onSelect={() => {
+                setSearch('');
+                setData(undefined);
+                setOpen(true);
+              }}
+            >
+              <PackagePlus />
+              {t('crm:packages.add')}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem disabled={disabled} onSelect={onAddItem}>
+            <Plus />
+            {t('sales:clientOffers.addItem')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {open && canAddPackage && (
         <Modal isOpen onClose={close}>
           <ModalContent size="xl">
             <ModalHeader>
@@ -148,7 +178,7 @@ export function PackagePicker({ onAdd, version }: PickerProps) {
                         onClick={() => {
                           const lines = expandPackage(entry, data.products, version);
                           if (lines) {
-                            onAdd(lines);
+                            onAddPackage(lines);
                             close();
                           }
                         }}
@@ -179,16 +209,18 @@ function linePositionColumn<T extends PackageLine>(
     id: 'position',
     header: '#',
     align: 'center',
-    minWidth: 76,
+    minWidth: 56,
+    headerClassName: 'px-1!',
+    className: 'px-1!',
     disableFiltering: true,
-    disableSorting: true,
     accessorFn: (row) => indexOf(row) + 1,
-    cell: ({ row }) => {
+    cell: ({ row, sort }) => {
+      const locked = !!sort && (sort.id !== 'position' || sort.desc);
       const position = indexOf(row) + 1;
       const from = visibleIndex(row);
       const last = visible.length - 1;
       const move = (to: number) => {
-        if (readOnly || from < 0 || from === to || to < 0 || to > last) return;
+        if (readOnly || locked || from < 0 || from === to || to < 0 || to > last) return;
         const reordered = [...visible];
         reordered.splice(from, 1);
         reordered.splice(to, 0, row);
@@ -222,7 +254,7 @@ function linePositionColumn<T extends PackageLine>(
         event.preventDefault();
         move(target);
       };
-      return (
+      const controls = (
         <div className="flex flex-col items-center tabular-nums">
           {!readOnly && (
             <Button
@@ -232,7 +264,7 @@ function linePositionColumn<T extends PackageLine>(
               className="max-h-4"
               aria-keyshortcuts="ArrowUp ArrowDown Home End"
               onKeyDown={handleKeyDown}
-              disabled={from === 0}
+              disabled={locked || from === 0}
               aria-label={t('sales:clientQuotes.moveItemUp', {
                 position,
                 item: row.productName ?? '',
@@ -251,7 +283,7 @@ function linePositionColumn<T extends PackageLine>(
               className="max-h-4"
               aria-keyshortcuts="ArrowUp ArrowDown Home End"
               onKeyDown={handleKeyDown}
-              disabled={from === last}
+              disabled={locked || from === last}
               aria-label={t('sales:clientQuotes.moveItemDown', {
                 position,
                 item: row.productName ?? '',
@@ -262,6 +294,16 @@ function linePositionColumn<T extends PackageLine>(
             </Button>
           )}
         </div>
+      );
+      return locked && !readOnly ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <div>{controls}</div>
+          </TooltipTrigger>
+          <TooltipContent>{t('sales:clientQuotes.restoreLineOrder')}</TooltipContent>
+        </Tooltip>
+      ) : (
+        controls
       );
     },
   };

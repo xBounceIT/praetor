@@ -345,7 +345,8 @@ describe('<ClientQuotesView />', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'sales:clientQuotes.createNewQuote' }));
-    fireEvent.click(screen.getByText('sales:clientQuotes.addProduct'));
+    fireEvent.keyDown(screen.getByText('common:buttons.add'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'sales:clientOffers.addItem' }));
 
     // The Durata column header renders once a line item exists...
     expect(screen.getAllByText('sales:clientQuotes.durationColumn').length).toBeGreaterThan(0);
@@ -501,7 +502,8 @@ describe('<ClientQuotesView />', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'sales:clientQuotes.createNewQuote' }));
-    await user.click(screen.getByText('sales:clientQuotes.addProduct'));
+    fireEvent.keyDown(screen.getByText('common:buttons.add'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'sales:clientOffers.addItem' }));
     await user.click(
       screen.getAllByRole('button', { name: 'sales:clientQuotes.noSupplierQuote' })[0],
     );
@@ -2465,7 +2467,8 @@ describe('<ClientQuotesView /> appended item visibility', () => {
     expect(await within(dialog).findByRole('row', { name: /Product 1/ })).toBeInTheDocument();
     expect(within(dialog).queryByRole('row', { name: /Product 2/ })).not.toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'sales:clientQuotes.addProduct' }));
+    fireEvent.keyDown(screen.getByText('common:buttons.add'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'sales:clientOffers.addItem' }));
 
     await waitFor(() => {
       const quantityInputs = within(dialog).getAllByRole('textbox', {
@@ -2504,7 +2507,8 @@ describe('<ClientQuotesView /> appended item visibility', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('1 / 1')).toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'sales:clientQuotes.addProduct' }));
+    fireEvent.keyDown(screen.getByText('common:buttons.add'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'sales:clientOffers.addItem' }));
 
     await waitFor(() => expect(within(dialog).getByText('2 / 2')).toBeInTheDocument());
     await waitFor(() => {

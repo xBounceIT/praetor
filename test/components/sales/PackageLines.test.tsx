@@ -5,7 +5,7 @@ import { reactTest as test, settleComponentTasks } from '../../helpers/reactTest
 import { render, renderWithActions } from '../../helpers/render';
 
 installI18nMock();
-const { PackageLines, PackagePicker } = await import('../../../components/sales/PackageLines');
+const { PackageLines, AddLineMenu } = await import('../../../components/sales/PackageLines');
 
 const items = ['a', 'a', 'b'].map((instanceId, i) => ({
   id: String(i),
@@ -54,14 +54,30 @@ test('read-only customer summary is isolated from internal fields and export rig
   expect(dialog.queryByText(/Private component|76|CSV|crm:packages.print/)).toBeNull();
 });
 
-test('a package grant alone does not grant catalog pricing or insertion', () => {
-  renderWithActions('catalog.internal_listing.view_packages')(<PackagePicker onAdd={() => {}} />);
+test('add menu opens only the chosen workflow and checks both package permissions', async () => {
+  const add = mock(() => {});
+  const menu = (
+    <AddLineMenu disabled={false} canViewInternalListing onAddPackage={() => {}} onAddItem={add} />
+  );
+  const open = () => fireEvent.keyDown(screen.getByText('common:buttons.add'), { key: 'Enter' });
+  const limited = renderWithActions('catalog.internal_listing.view_packages')(menu);
+  open();
+  expect(await screen.findByRole('menuitem')).toBeTruthy();
   expect(screen.queryByText('crm:packages.add')).toBeNull();
+  limited.unmount();
   renderWithActions(
     'catalog.internal_listing.view_packages',
     'catalog.internal_listing.view',
-  )(<PackagePicker onAdd={() => {}} />);
-  expect(screen.getByText('crm:packages.add')).toBeTruthy();
+  )(menu);
+  open();
+  expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
+    'crm:packages.add',
+    'sales:clientOffers.addItem',
+  ]);
+  expect(add).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(screen.getByText('sales:clientOffers.addItem'));
+  expect(add).toHaveBeenCalledTimes(1);
 });
 
 test('moves duplicate products across pages without moving hidden package members', async () => {
@@ -104,4 +120,55 @@ test('moves duplicate products across pages without moving hidden package member
   await act(settleComponentTasks);
   expect(screen.queryByRole('button', { name: 'sales:clientQuotes.moveItemUp' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'sales:clientQuotes.moveItemDown' })).toBeNull();
+});
+
+test('position sorts numerically without reordering lines and protects manual moves', async () => {
+  const lines = Array.from({ length: 12 }, (_, id) => ({
+    id: String(id),
+    productName: 'Duplicate',
+    quantity: 1,
+    unitPrice: 1,
+  }));
+  const change = mock((_items: typeof lines) => {});
+  render(
+    <PackageLines
+      {...props}
+      items={lines}
+      reorderable
+      onChange={change}
+      defaultRowsPerPage={5}
+      columns={[{ header: 'Quantity', accessorKey: 'quantity' }]}
+    />,
+  );
+  const header = screen.getByRole('button', { name: '#' });
+  const positions = () =>
+    Array.from(
+      screen.getByRole('table').querySelectorAll('tbody tr td:first-child'),
+      (cell) => cell.textContent,
+    );
+  expect(header.hasAttribute('disabled')).toBe(false);
+  fireEvent.click(header);
+  await act(settleComponentTasks);
+  expect(positions()).toEqual(['12', '11', '10', '9', '8']);
+  fireEvent.keyDown(screen.getAllByRole('button', { name: 'sales:clientQuotes.moveItemDown' })[0], {
+    key: 'End',
+  });
+  expect(change).not.toHaveBeenCalled();
+  expect(
+    screen
+      .getAllByRole('button', { name: 'sales:clientQuotes.moveItemDown' })
+      .every((btn) => btn.hasAttribute('disabled')),
+  ).toBe(true);
+  fireEvent.click(header);
+  expect(positions()).toEqual(['1', '2', '3', '4', '5']);
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.click(screen.getAllByRole('button', { name: 'sales:clientQuotes.moveItemDown' })[0]);
+  expect(change).toHaveBeenCalledWith([lines[1], lines[0], ...lines.slice(2)]);
+  fireEvent.click(screen.getByRole('button', { name: 'Quantity' }));
+  expect(
+    screen
+      .getAllByRole('button', { name: 'sales:clientQuotes.moveItemUp' })
+      .every((btn) => btn.hasAttribute('disabled')),
+  ).toBe(true);
+  expect(change).toHaveBeenCalledTimes(1);
 });

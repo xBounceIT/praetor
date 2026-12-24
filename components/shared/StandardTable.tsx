@@ -720,9 +720,16 @@ export type Column<T> = {
   header: string;
   /** Minimum rendered column width, including the table cell's horizontal padding. */
   minWidth?: number;
+  /** Optional narrower floor when intrinsic content determines the column width. */
+  autoFitMinWidth?: number;
   accessorKey?: keyof T;
   accessorFn?: (row: T) => string | number | boolean | null | undefined;
-  cell?: (info: { getValue: () => ColumnValue<T>; row: T; value: ColumnValue<T> }) => ReactNode;
+  cell?: (info: {
+    getValue: () => ColumnValue<T>;
+    row: T;
+    value: ColumnValue<T>;
+    sort?: SortingState[number];
+  }) => ReactNode;
   id?: string; // Unique ID for the column, required if accessorKey is missing
   className?: string;
   headerClassName?: string;
@@ -755,8 +762,12 @@ export type Column<T> = {
   onCellDoubleClick?: (row: T) => void; // Cell-level double click handler
 };
 
-const renderColumnValue = <T,>(col: Column<T>, row: T, value: ColumnValue<T>) =>
-  col.cell ? col.cell({ getValue: () => value, row, value }) : (value as ReactNode);
+const renderColumnValue = <T,>(
+  col: Column<T>,
+  row: T,
+  value: ColumnValue<T>,
+  sort?: SortingState[number],
+) => (col.cell ? col.cell({ getValue: () => value, row, value, sort }) : (value as ReactNode));
 
 const getColumnId = <T,>(col: Column<T>) =>
   col.id || (col.accessorKey ? String(col.accessorKey) : undefined) || col.header;
@@ -2895,6 +2906,7 @@ const useStandardTableController = <T extends object>({
   );
 
   return {
+    sorting,
     t,
     title,
     totalLabel,
@@ -3805,7 +3817,7 @@ const StandardTableColGroup = <T extends object>({
         const col = colsById.get(column.id);
         const colWidth =
           controller.autoFit && col && !isRowActionColumn(col)
-            ? Math.max(widths?.get(column.id) ?? 0, col.minWidth ?? 1)
+            ? Math.max(widths?.get(column.id) ?? 0, col.autoFitMinWidth ?? col.minWidth ?? 1)
             : column.getSize();
         const needsActionSpacer = shouldAnchorTrailingActionColumn && col && isRowActionColumn(col);
         return (
@@ -4269,7 +4281,7 @@ const StandardTableDataCell = <T extends object>({
     isActionColumn && cell.id === rowActionCellId
       ? rowActionContent
       : col.cell
-        ? renderColumnValue(col, row, rawValue)
+        ? renderColumnValue(col, row, rawValue, controller.sorting[0])
         : flexRender(cell.column.columnDef.cell, cell.getContext());
 
   return (

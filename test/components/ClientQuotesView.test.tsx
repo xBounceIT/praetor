@@ -868,8 +868,10 @@ describe('<ClientQuotesView /> supplier-quote item availability', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'sales:clientQuotes.createNewQuote' }));
-    fireEvent.click(screen.getByText('sales:clientQuotes.addProduct'));
-    fireEvent.click(screen.getByText('sales:clientQuotes.addProduct'));
+    fireEvent.keyDown(screen.getByText('common:buttons.add'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'sales:clientOffers.addItem' }));
+    fireEvent.keyDown(screen.getByText('common:buttons.add'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'sales:clientOffers.addItem' }));
 
     const initialPickers = screen.getAllByRole('button', { name: emptySupplierLabel });
     expect(initialPickers).toHaveLength(2);
@@ -946,7 +948,8 @@ describe('<ClientQuotesView /> supplier-quote item availability', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'sales:clientQuotes.createNewQuote' }));
-    fireEvent.click(screen.getByText('sales:clientQuotes.addProduct'));
+    fireEvent.keyDown(screen.getByText('common:buttons.add'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'sales:clientOffers.addItem' }));
     fireEvent.click(screen.getByRole('button', { name: emptySupplierLabel }));
 
     const openOptions = Array.from(
@@ -991,7 +994,8 @@ describe('<ClientQuotesView /> supplier-quote item availability', () => {
     await user.click(
       await screen.findByRole('menuitem', { name: 'sales:clientQuotes.candidates.add' }),
     );
-    await user.click(screen.getByText('sales:clientQuotes.addProduct'));
+    fireEvent.keyDown(screen.getByText('common:buttons.add'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'sales:clientOffers.addItem' }));
     await user.click(screen.getByRole('button', { name: emptySupplierLabel }));
 
     expect(getOpenSupplierItem(firstSupplierItemLabel)).toHaveAttribute('data-disabled', 'false');
