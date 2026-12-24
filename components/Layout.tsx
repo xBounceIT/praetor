@@ -1,27 +1,20 @@
 import {
-  BarChart3,
   Box,
   Building,
-  Calculator,
   CalendarDays,
   ClipboardList,
-  Clock,
   FileSignature,
   FileText,
   Folder,
-  FolderTree,
   GitFork,
-  Handshake,
   ListChecks,
   type LucideIcon,
   Mail,
-  PackageOpen,
   MonitorSmartphone,
   Server,
   BadgeCheck,
   Receipt,
   Repeat,
-  Settings,
   Shield,
   ShieldCheck,
   ShoppingCart,
@@ -31,7 +24,6 @@ import {
   User,
   UserCheck,
   UserCog,
-  Users,
   Webhook,
 } from 'lucide-react';
 import type React from 'react';
@@ -54,12 +46,11 @@ import { cn } from '@/lib/utils';
 import type { Notification, User as PraetorUser, Role, View } from '../types';
 import { buildPermission, hasPermission, hasViewAccess } from '../utils/permissions';
 import { applyTheme, getTheme } from '../utils/theme';
+import { moduleIcons } from './moduleIcons';
 import NotificationBell from './shared/NotificationBell';
 
 interface Module {
-  id: string;
-  name: string;
-  icon: LucideIcon;
+  id: keyof typeof moduleIcons;
   routes: RouteConfig[];
 }
 
@@ -250,8 +241,6 @@ const useSidebarNavigation = (
     return [
       {
         id: 'hr',
-        name: t('modules.hr'),
-        icon: Users,
         routes: [
           {
             view: 'hr/internal',
@@ -270,8 +259,6 @@ const useSidebarNavigation = (
       },
       {
         id: 'crm',
-        name: t('modules.crm'),
-        icon: Handshake,
         routes: [
           { view: 'crm/clients', label: t('routes.clients'), icon: Building },
           { view: 'crm/suppliers', label: t('routes.suppliers'), icon: Truck },
@@ -279,8 +266,6 @@ const useSidebarNavigation = (
       },
       {
         id: 'inventory',
-        name: t('modules.inventory'),
-        icon: MonitorSmartphone,
         routes: [
           {
             view: 'inventory/personal',
@@ -295,16 +280,12 @@ const useSidebarNavigation = (
       },
       {
         id: 'catalog',
-        name: t('modules.catalog'),
-        icon: PackageOpen,
         routes: [
           { view: 'catalog/internal-listing', label: t('routes.internalListing'), icon: Box },
         ],
       },
       {
         id: 'sales',
-        name: t('modules.sales'),
-        icon: FileText,
         routes: [
           { view: 'sales/client-quotes', label: t('routes.clientQuotes'), icon: FileText },
           { view: 'sales/client-offers', label: t('routes.clientOffers'), icon: FileSignature },
@@ -313,8 +294,6 @@ const useSidebarNavigation = (
       },
       {
         id: 'accounting',
-        name: t('modules.accounting'),
-        icon: Calculator,
         routes: [
           {
             view: 'accounting/clients-orders',
@@ -340,8 +319,6 @@ const useSidebarNavigation = (
       },
       {
         id: 'projects',
-        name: t('modules.projects'),
-        icon: FolderTree,
         routes: [
           {
             view: commissionsView,
@@ -364,8 +341,6 @@ const useSidebarNavigation = (
       },
       {
         id: 'timesheets',
-        name: t('modules.timesheets'),
-        icon: Clock,
         routes: [
           { view: 'timesheets/tracker', label: t('routes.timeTracker'), icon: ListChecks },
           { view: 'timesheets/ril', label: t('routes.ril'), icon: CalendarDays },
@@ -374,8 +349,6 @@ const useSidebarNavigation = (
       },
       {
         id: 'reports',
-        name: t('modules.reports'),
-        icon: BarChart3,
         routes: [
           {
             view: 'reports/time-report',
@@ -388,8 +361,6 @@ const useSidebarNavigation = (
       },
       {
         id: 'administration',
-        name: t('modules.administration'),
-        icon: Settings,
         routes: [
           {
             view: 'administration/authentication',
@@ -441,6 +412,7 @@ const useSidebarNavigation = (
 
     for (const module of modules) {
       const routes: SidebarRouteItem[] = [];
+      const moduleName = t(`modules.${module.id}`);
 
       for (const route of module.routes) {
         const isRouteActive = route.view === activeView || route.activeViews?.[activeView] === true;
@@ -451,7 +423,7 @@ const useSidebarNavigation = (
 
         if (isRouteActive && !isDisabledAiReporting && hasViewAccess(permissions, activeView)) {
           activeRoute = route;
-          sectionLabel = module.name;
+          sectionLabel = moduleName;
         }
 
         routes.push({
@@ -467,8 +439,8 @@ const useSidebarNavigation = (
       if (routes.length > 0) {
         items.push({
           id: module.id,
-          title: module.name,
-          icon: module.icon,
+          title: moduleName,
+          icon: moduleIcons[module.id],
           isActive: module.id === activeModuleId,
           items: routes,
         });

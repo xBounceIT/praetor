@@ -17,7 +17,7 @@ In **Administration → User Management**, open the user’s row actions and cho
 
 Saving a project assignment also grants access to its client. Removing a project can remove that derived access. Direct client grants and task assignments are edited separately. If another editor saves changes to the same assignments first, choose **Reload assignments** and reapply your changes.
 
-In **Roles**, choose a role at the top or click **Create**. Pick an area or search across actions. Each Yes/No switch controls a single action. Save or cancel before switching role. A missing prerequisite stays off until you explicitly enable it. Personal notifications are always available. Admin is locked.
+In **Roles**, choose a role at the top or click **Create**. Pick an area or search across actions. Changes stay pending when you switch pages or areas. Each Yes/No switch controls a single action. Save or cancel before switching role. A missing prerequisite stays off until you explicitly enable it. Personal notifications are always available. Admin is locked.
 
 An action covering all records also works on unassigned records within the same resource. This is indicated beside the narrower action. Employee costs for yourself and for others are separate. A normal write grant alone cannot approve an offer, record a payment, restore a version, change assignments or import a batch.
 

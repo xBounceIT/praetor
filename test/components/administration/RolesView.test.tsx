@@ -69,3 +69,26 @@ describe('Role action editor', () => {
     expect(toggle('projects.manage.view').hasAttribute('disabled')).toBe(true);
   });
 });
+
+test('paginates within a section and retains edits across sections and searches', async () => {
+  const save = mount();
+  const next = screen.getByRole('button', { name: 'buttons.next' });
+  expect(screen.getAllByRole('switch')).toHaveLength(5);
+  fireEvent.click(next);
+  fireEvent.click(toggle('projects.manage.update'));
+  fireEvent.mouseDown(screen.getByRole('tab', { name: /layout:modules.sales/ }), { button: 0 });
+  expect(screen.getByText('1 / 7')).toBeDefined();
+  fireEvent.click(next);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'projects.manage.update' } });
+  expect(screen.getAllByRole('switch')).toHaveLength(1);
+  expect(toggle('projects.manage.update').getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByText('1 / 1')).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'common:buttons.save' }));
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith('user', [
+      'projects.manage.view',
+      'timesheets.ril.view',
+      'projects.manage.update',
+    ]),
+  );
+});

@@ -17,7 +17,7 @@ In **Amministrazione → Gestione Utenti**, apri le azioni della riga dell’ute
 
 Quando salvi l’assegnazione di un progetto, l’utente ottiene anche l’accesso al relativo cliente. Rimuovere il progetto può revocare l’accesso derivato. Le assegnazioni dirette a clienti e attività si modificano separatamente. Se un altro operatore salva prima una modifica alle stesse assegnazioni, scegli **Ricarica assegnazioni** e applica di nuovo le modifiche.
 
-In **Ruoli** scegli il ruolo in alto oppure premi **Crea**. Seleziona una sezione o cerca tra tutte le azioni. Ogni interruttore Sì/No controlla una sola azione. Salva o annulla prima di cambiare ruolo. Se manca un requisito, abilitalo separatamente. Le notifiche personali sono sempre disponibili. Il ruolo Admin è protetto.
+In **Ruoli** scegli il ruolo in alto oppure premi **Crea**. Seleziona una sezione o cerca tra tutte le azioni. Le modifiche restano in sospeso anche quando cambi pagina o sezione. Ogni interruttore Sì/No controlla una sola azione. Salva o annulla prima di cambiare ruolo. Se manca un requisito, abilitalo separatamente. Le notifiche personali sono sempre disponibili. Il ruolo Admin è protetto.
 
 Un'azione su tutti i record vale anche per quelli non assegnati della stessa area. L’azione con ambito più ristretto indica quando l’accesso deriva dall’ambito esteso. I costi orari propri e altrui sono separati. Per approvare un’offerta, registrare un pagamento, ripristinare una versione, modificare assegnazioni o importare in blocco servono autorizzazioni specifiche.
 

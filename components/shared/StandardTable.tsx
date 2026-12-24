@@ -2883,74 +2883,16 @@ const useStandardTableController = <T extends object>({
     setPasteError(null);
   };
 
-  const renderInternalFooter = () => {
-    const isSinglePage = Math.max(totalPages, 1) <= 1;
-    const canPreviousPage = !isSinglePage && table.getCanPreviousPage();
-    const canNextPage = !isSinglePage && table.getCanNextPage();
-
-    return (
-      <>
-        <div className="flex items-center gap-3 text-sm text-muted-foreground">
-          <span className="text-xs font-medium text-muted-foreground">
-            {t('pagination.rowsPerPage')}
-          </span>
-          <Select
-            value={rowsPerPage.toString()}
-            onValueChange={(value) =>
-              table.setPagination({ pageIndex: 0, pageSize: Number(value) })
-            }
-          >
-            <SelectTrigger
-              aria-label={t('pagination.rowsPerPage')}
-              size="sm"
-              className={`${TABLE_CONTROL_BUTTON_CLASSNAME} w-[68px] text-foreground`}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <StandardTableSelectContent>
-              {TABLE_PAGE_SIZES.map((value) => (
-                <SelectItem key={value} value={String(value)}>
-                  {value}
-                </SelectItem>
-              ))}
-            </StandardTableSelectContent>
-          </Select>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={TABLE_CONTROL_BUTTON_CLASSNAME}
-            onClick={(e) => {
-              e.stopPropagation();
-              table.previousPage();
-            }}
-            disabled={!canPreviousPage}
-          >
-            {t('buttons.previous')}
-          </Button>
-          <span className="text-sm text-muted-foreground">
-            {currentPage} / {Math.max(totalPages, 1)}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={TABLE_CONTROL_BUTTON_CLASSNAME}
-            onClick={(e) => {
-              e.stopPropagation();
-              table.nextPage();
-            }}
-            disabled={!canNextPage}
-          >
-            {t('buttons.next')}
-          </Button>
-        </div>
-      </>
-    );
-  };
+  const renderInternalFooter = () => (
+    <StandardTablePagination
+      currentPage={currentPage}
+      totalPages={totalPages}
+      rowsPerPage={rowsPerPage}
+      onPageSizeChange={(pageSize) => table.setPagination({ pageIndex: 0, pageSize })}
+      onPrevious={() => table.previousPage()}
+      onNext={() => table.nextPage()}
+    />
+  );
 
   return {
     t,
@@ -4726,3 +4668,81 @@ function ColumnResizeHandle<T extends object>({
     </button>
   );
 }
+
+export const StandardTablePagination = ({
+  currentPage,
+  totalPages,
+  rowsPerPage,
+  onPageSizeChange,
+  onPrevious,
+  onNext,
+}: {
+  currentPage: number;
+  totalPages: number;
+  rowsPerPage: number;
+  onPageSizeChange: (size: number) => void;
+  onPrevious: () => void;
+  onNext: () => void;
+}) => {
+  const { t } = useTranslation('common');
+  return (
+    <>
+      <div className="flex items-center gap-3 text-sm text-muted-foreground">
+        <span className="text-xs font-medium text-muted-foreground">
+          {t('pagination.rowsPerPage')}
+        </span>
+        <Select
+          value={rowsPerPage.toString()}
+          onValueChange={(value) => onPageSizeChange(Number(value))}
+        >
+          <SelectTrigger
+            aria-label={t('pagination.rowsPerPage')}
+            size="sm"
+            className={`${TABLE_CONTROL_BUTTON_CLASSNAME} w-[68px] text-foreground`}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <StandardTableSelectContent>
+            {TABLE_PAGE_SIZES.map((value) => (
+              <SelectItem key={value} value={String(value)}>
+                {value}
+              </SelectItem>
+            ))}
+          </StandardTableSelectContent>
+        </Select>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className={TABLE_CONTROL_BUTTON_CLASSNAME}
+          onClick={(e) => {
+            e.stopPropagation();
+            onPrevious();
+          }}
+          disabled={currentPage <= 1}
+        >
+          {t('buttons.previous')}
+        </Button>
+        <span className="text-sm text-muted-foreground">
+          {currentPage} / {Math.max(totalPages, 1)}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className={TABLE_CONTROL_BUTTON_CLASSNAME}
+          onClick={(e) => {
+            e.stopPropagation();
+            onNext();
+          }}
+          disabled={currentPage >= totalPages}
+        >
+          {t('buttons.next')}
+        </Button>
+      </div>
+    </>
+  );
+};

@@ -1,22 +1,13 @@
 import {
-  BarChart3,
   Bell,
   BookOpen,
-  Calculator,
-  Clock,
-  FileText,
-  FolderTree,
-  Handshake,
   KeyRound,
   LockKeyhole,
   type LucideIcon,
-  PackageOpen,
   Pen,
   Search,
   Settings,
-  Sliders,
   Trash2,
-  Users,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -57,7 +48,9 @@ import {
   isTopManagerOnlyPermission,
   TOP_MANAGER_ROLE_ID,
 } from '../../utils/permissions';
+import { TABLE_PAGE_SIZES } from '../../utils/tablePageSize';
 import { toastError } from '../../utils/toast';
+import { moduleIcons } from '../moduleIcons';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import HeaderAddButton from '../shared/HeaderAddButton';
 import Modal from '../shared/Modal';
@@ -70,6 +63,7 @@ import {
   ModalHeader,
   ModalTitle,
 } from '../shared/ModalLayout';
+import { StandardTablePagination } from '../shared/StandardTable';
 
 export interface RolesViewProps {
   roles: Role[];
@@ -81,18 +75,9 @@ export interface RolesViewProps {
 }
 
 const icons: Record<string, LucideIcon> = {
-  projects: FolderTree,
-  timesheets: Clock,
-  crm: Handshake,
-  sales: FileText,
-  inventory: PackageOpen,
-  catalog: PackageOpen,
-  accounting: Calculator,
-  hr: Users,
-  reports: BarChart3,
-  administration: Settings,
+  ...moduleIcons,
   access: KeyRound,
-  settings: Sliders,
+  settings: Settings,
   docs: BookOpen,
   notifications: Bell,
 };
@@ -128,6 +113,12 @@ function ActionTable({
   const { t, i18n } = useTranslation(['administration', 'layout', 'common']);
   const [query, setQuery] = useState('');
   const [area, setArea] = useState('projects');
+  const [page, setPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(TABLE_PAGE_SIZES[0]);
+  const changeArea = (key: string) => {
+    setArea(key);
+    setPage(1);
+  };
   const areaName = (key: string) =>
     key === 'access'
       ? t('administration:roles.access')
@@ -149,6 +140,9 @@ function ActionTable({
   const current = areas.includes(area) ? area : areas[0];
   const selected = (id: string) => id === 'settings.view' || grants.includes(id);
   const rows = visible.filter((id) => actionArea(id) === current);
+  const totalPages = Math.ceil(rows.length / rowsPerPage);
+  const currentPage = Math.min(page, Math.max(1, totalPages));
+  const start = (currentPage - 1) * rowsPerPage;
   const hint = (id: ActionId) => {
     const resource = actionResource(id);
     if (retained.has(id)) return 'retained';
@@ -162,7 +156,7 @@ function ActionTable({
     return hints[id];
   };
   return (
-    <div className="overflow-hidden rounded-xl border bg-card text-card-foreground">
+    <div className="flex flex-col overflow-hidden rounded-xl border bg-card text-card-foreground md:h-[clamp(28rem,calc(100dvh-17rem),42rem)]">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
         <div className="flex min-w-0 items-center gap-2">
           <h2 className="text-base font-semibold">{t('administration:roles.permissions')}</h2>
@@ -183,18 +177,21 @@ function ActionTable({
             aria-label={t('administration:roles.search')}
             placeholder={t('administration:roles.search')}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(1);
+            }}
           />
         </div>
       </div>
       {current ? (
         <Tabs
           orientation="vertical"
-          className="flex-col gap-0 md:flex-row"
+          className="min-h-0 flex-1 flex-col gap-0 md:flex-row"
           value={current}
-          onValueChange={setArea}
+          onValueChange={changeArea}
         >
-          <div className="border-b bg-muted/30 p-2 md:w-60 md:shrink-0 md:border-r md:border-b-0">
+          <div className="border-b bg-muted/30 p-2 md:w-60 md:shrink-0 md:overflow-y-auto md:border-r md:border-b-0">
             <TabsList
               aria-label={t('administration:roles.area')}
               className="hidden w-full bg-transparent md:flex"
@@ -218,7 +215,7 @@ function ActionTable({
               })}
             </TabsList>
             <div className="md:hidden">
-              <Select value={current} onValueChange={setArea}>
+              <Select value={current} onValueChange={changeArea}>
                 <SelectTrigger className="w-full" aria-label={t('administration:roles.area')}>
                   <SelectValue />
                 </SelectTrigger>
@@ -232,76 +229,91 @@ function ActionTable({
               </Select>
             </div>
           </div>
-          <TabsContent key={current} value={current} className="min-w-0">
-            <Table className="table-fixed">
-              <TableHeader>
-                <TableRow className="bg-muted/30">
-                  <TableHead className="px-4">{t('administration:roles.action')}</TableHead>
-                  <TableHead className="w-24 text-right sm:w-32 sm:px-5">
-                    {t('administration:roles.allowed')}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((id) => {
-                  const checked = selected(id);
-                  const locked = disabled || isFixed(id);
-                  const missing = missingRequirements(id, grants);
-                  const description = hint(id);
-                  return (
-                    <TableRow key={id}>
-                      <TableCell className="space-y-1 px-4 py-3 whitespace-normal">
-                        <div className="text-xs font-medium text-muted-foreground">
-                          {resourceName(id)}
-                        </div>
-                        <div className="font-medium">{label(id)}</div>
-                        {description && (
-                          <p className="text-xs text-muted-foreground">
-                            {t(`administration:roles.${description}`)}
-                          </p>
-                        )}
-                        {definitionFor(id).requires?.map((group) => (
-                          <p
-                            key={group.join()}
-                            className={
-                              checked && missing.includes(group)
-                                ? 'text-xs font-medium text-destructive'
-                                : 'text-xs text-muted-foreground'
-                            }
-                          >
-                            {t('administration:roles.needs', {
-                              name: group.map(label).join(t('administration:roles.or')),
-                            })}
-                          </p>
-                        ))}
-                        {selected(scopeOf(id)) && !id.startsWith('hr.costs.') && (
-                          <p className="text-xs text-muted-foreground">
-                            {t('administration:roles.inherited')}
-                          </p>
-                        )}
-                      </TableCell>
-                      <TableCell className="sm:px-5">
-                        <div className="flex items-center justify-end gap-2">
-                          {locked && (
-                            <LockKeyhole className="hidden size-3.5 text-muted-foreground sm:block" />
+          <TabsContent key={current} value={current} className="flex min-h-0 min-w-0 flex-col">
+            <div key={`${search}:${rowsPerPage}:${currentPage}`} className="flex-1 overflow-y-auto">
+              <Table className="table-fixed">
+                <TableHeader>
+                  <TableRow className="bg-muted/30">
+                    <TableHead className="px-4">{t('administration:roles.action')}</TableHead>
+                    <TableHead className="w-24 text-right sm:w-32 sm:px-5">
+                      {t('administration:roles.allowed')}
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.slice(start, start + rowsPerPage).map((id) => {
+                    const checked = selected(id);
+                    const locked = disabled || isFixed(id);
+                    const missing = missingRequirements(id, grants);
+                    const description = hint(id);
+                    return (
+                      <TableRow key={id}>
+                        <TableCell className="space-y-1 px-4 py-3 whitespace-normal">
+                          <div className="text-xs font-medium text-muted-foreground">
+                            {resourceName(id)}
+                          </div>
+                          <div className="font-medium">{label(id)}</div>
+                          {description && (
+                            <p className="text-xs text-muted-foreground">
+                              {t(`administration:roles.${description}`)}
+                            </p>
                           )}
-                          <span className="text-xs text-muted-foreground">
-                            {t(checked ? 'administration:roles.yes' : 'administration:roles.no')}
-                          </span>
-                          <Switch
-                            aria-label={label(id)}
-                            data-action={id}
-                            disabled={locked}
-                            checked={checked}
-                            onCheckedChange={() => onChange(id)}
-                          />
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
+                          {definitionFor(id).requires?.map((group) => (
+                            <p
+                              key={group.join()}
+                              className={
+                                checked && missing.includes(group)
+                                  ? 'text-xs font-medium text-destructive'
+                                  : 'text-xs text-muted-foreground'
+                              }
+                            >
+                              {t('administration:roles.needs', {
+                                name: group.map(label).join(t('administration:roles.or')),
+                              })}
+                            </p>
+                          ))}
+                          {selected(scopeOf(id)) && !id.startsWith('hr.costs.') && (
+                            <p className="text-xs text-muted-foreground">
+                              {t('administration:roles.inherited')}
+                            </p>
+                          )}
+                        </TableCell>
+                        <TableCell className="sm:px-5">
+                          <div className="flex items-center justify-end gap-2">
+                            {locked && (
+                              <LockKeyhole className="hidden size-3.5 text-muted-foreground sm:block" />
+                            )}
+                            <span className="text-xs text-muted-foreground">
+                              {t(checked ? 'administration:roles.yes' : 'administration:roles.no')}
+                            </span>
+                            <Switch
+                              aria-label={label(id)}
+                              data-action={id}
+                              disabled={locked}
+                              checked={checked}
+                              onCheckedChange={() => onChange(id)}
+                            />
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
+              <StandardTablePagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                rowsPerPage={rowsPerPage}
+                onPageSizeChange={(size) => {
+                  setRowsPerPage(size);
+                  setPage(1);
+                }}
+                onPrevious={() => setPage(currentPage - 1)}
+                onNext={() => setPage(currentPage + 1)}
+              />
+            </div>
           </TabsContent>
         </Tabs>
       ) : (
@@ -441,6 +453,7 @@ export default function RolesView({
             </div>
           )}
           <ActionTable
+            key={role.id}
             role={role}
             grants={grants}
             disabled={busy || !canEdit}
