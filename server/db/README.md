@@ -5,6 +5,34 @@ The same path supports installations that already applied asset type scoping and
 classifications. Keep a verified backup of the database, uploads and secrets together.
 Never clear the ledger. An unrelated migration history is rejected.
 
+## Imported inventory history (0016)
+
+1. Drain old replicas, imports, background writers and long transactions. Keep demo
+   seeding disabled. Record the previous image digest and take a consistent backup
+   of PostgreSQL, uploads, configuration and secrets. Verify that the backup restores
+   in isolation with that image and that readiness and sample records match.
+2. Start one new backend against the existing database. Startup applies pending
+   migrations in order under the migration lock, including supplier details (0014)
+   and document line positions (0015) where needed. Allow for locks on those tables
+   on older installations. Migration 0016 creates the empty `asset_archive` table
+   and indexes. It performs no backfill and leaves live inventory, users, grants
+   and movement history unchanged. No manual SQL or reseeding is required.
+3. Before reopening traffic, check `bun run db:ready` in `server/`, the ledger
+   through 0016 and `GET /api/health`. Verify supplier details, offer and order
+   line order, existing assignments and counts, and archive access with authorized
+   and restricted accounts. Start remaining replicas on the same image, deploy
+   the matching UI and refresh tabs. Existing clients can still use live inventory
+   endpoints. Enable archive imports only after these checks.
+
+There is no mixed-backend compatibility window after 0016. The previous image rejects
+the newer ledger on startup. If migration or readiness fails, keep traffic drained,
+correct the cause and retry the new image. Never edit the ledger. Before writes
+resume, rollback requires restoring the verified pre-upgrade database and matching
+uploads, configuration and secrets together with the previous image. Check readiness,
+health and records again before reopening traffic. Once writes resume, keep the
+upgraded database and roll forward with a compatible fixed image to preserve new
+imports and other changes.
+
 ## Customer sale basis (0013)
 
 Back up the database, uploads and secrets with the matching image. Drain writers
