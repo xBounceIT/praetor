@@ -995,7 +995,7 @@ const createInitialStandardTableUiState = ({
   openContextMenuRowId: null,
   rowsPerPageOverride: null,
   fontSize: readInitialFontSize(title),
-  autoFit: false,
+  autoFit: true,
   columnSizing: readInitialColumnSizing(title),
   customViews: readInitialCustomViews(title, isServerBacked),
   serverViewMeta: new Map(),

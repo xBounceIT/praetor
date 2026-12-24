@@ -35,9 +35,9 @@ La barra laterale raggruppa i moduli principali. Le voci disponibili dipendono d
 
 La maggior parte degli elenchi in Praetor (progetti, attività, clienti, fornitori, documenti contabili, utenti) usa una tabella comune con cui puoi mostrare o nascondere colonne, ordinare e applicare filtri. Puoi salvare una combinazione come **vista con nome** per richiamarla in seguito.
 
-Il pulsante **Adatta colonne al contenuto** (↔), accanto a **Riduci dimensione testo**, adatta le colonne visibili alle intestazioni e ai valori più larghi. La tabella scorre in orizzontale se lo spazio non basta. Puoi cambiare la dimensione del testo anche mentre il pulsante è attivo.
+Quando apri una tabella, **Adatta colonne al contenuto** (↔) è già attivo accanto a **Riduci dimensione testo**. La tabella adatta le colonne visibili alle intestazioni e ai valori più larghi. La tabella scorre in orizzontale se lo spazio non basta. Puoi cambiare la dimensione del testo anche mentre il pulsante è attivo.
 
-Il calcolo include tutte le righe disponibili nella tabella, anche quelle nelle altre pagine locali o escluse dai filtri della tabella. Se il server invia solo una parte dei risultati, Praetor usa le righe ricevute e aggiorna le larghezze quando cambiano i dati. Per tornare alle larghezze manuali e riprendere a trascinare i bordi, premi di nuovo il pulsante. Anche **Ripristina colonne** disattiva l’adattamento. La scelta è temporanea e non modifica le viste salvate.
+Il calcolo include tutte le righe disponibili nella tabella, anche quelle nelle altre pagine locali o escluse dai filtri della tabella. Se il server invia solo una parte dei risultati, Praetor usa le righe ricevute e aggiorna le larghezze quando cambiano i dati. Per tornare alle larghezze manuali e riprendere a trascinare i bordi, premi il pulsante. Anche **Ripristina colonne** disattiva l’adattamento. La scelta è temporanea e non modifica le viste salvate.
 
 Nelle righe della tabella, un bordo indica i campi in cui puoi inserire testo o numeri. Premi **Tab** per passare al controllo successivo.
 
