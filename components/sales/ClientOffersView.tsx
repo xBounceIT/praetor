@@ -2172,6 +2172,7 @@ const ClientOfferItemsSection: React.FC<{ controller: ClientOffersController }> 
       </div>
       {errors.items && <p className="ml-1 text-[10px] font-bold text-red-500">{errors.items}</p>}
       <PackageLines<ClientOfferItem>
+        reorderable
         items={items ?? []}
         document={{
           ...controller.formData,

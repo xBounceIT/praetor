@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getTableColumns, getTableName } from 'drizzle-orm';
 import { type AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
-import { DEMO_USERS } from '../../db/demoSeedManifest.ts';
+import { DEMO_SECOND_LINES, DEMO_USERS } from '../../db/demoSeedManifest.ts';
 import * as schema from '../../db/schema/index.ts';
 import { clientUnitPriceSchema } from '../../schemas/clientUnitPrice.ts';
 import { computeInvoiceTotals } from '../../utils/invoice-math.ts';
@@ -289,4 +289,24 @@ test('demo package components reference distinct existing products in selection 
     expect(Number(row.quantity)).toBe(1);
     expect(Number(row.position)).toBe(index);
   });
+});
+
+test('the demo position check covers every second offer and order line', () => {
+  const secondLines: string[] = [];
+  for (const [table, parent] of [
+    ['customer_offer_items', 'offer_id'],
+    ['sale_items', 'sale_id'],
+  ]) {
+    const groups = new Map<string, string[]>();
+    for (const row of parseSelectValuesBlocks(SEED_SQL, table).flatMap((block) => block.rows)) {
+      const ids = groups.get(row[parent]) ?? [];
+      ids.push(row.id);
+      groups.set(row[parent], ids);
+    }
+    for (const ids of groups.values()) {
+      expect(ids.length).toBeLessThanOrEqual(2);
+      if (ids.length === 2) secondLines.push(ids.sort()[1]);
+    }
+  }
+  expect(secondLines.sort()).toEqual([...DEMO_SECOND_LINES].sort());
 });

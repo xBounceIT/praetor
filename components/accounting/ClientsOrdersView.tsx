@@ -1482,6 +1482,7 @@ const OrderItemsSection: React.FC<{ controller: ClientsOrdersController }> = ({ 
       </div>
       <FieldError className="text-xs">{controller.errors.items}</FieldError>
       <PackageLines<ClientsOrderItem>
+        reorderable
         items={items ?? []}
         document={{
           ...controller.formData,

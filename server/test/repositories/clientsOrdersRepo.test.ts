@@ -484,11 +484,13 @@ describe('deleteDraftById', () => {
 });
 
 describe('listAllItems', () => {
-  test('orders items by created_at ASC and maps fields', async () => {
+  test('orders items by position then creation time and id and maps fields', async () => {
     exec.enqueue({ rows: [itemRow()] });
     const result = await repo.listAllItems(testDb);
     expect(exec.calls[0].sql.toLowerCase()).toContain('from "sale_items"');
-    expect(exec.calls[0].sql.toLowerCase()).toContain('order by "sale_items"."created_at"');
+    expect(exec.calls[0].sql.toLowerCase()).toContain(
+      'order by "sale_items"."position" asc, "sale_items"."created_at" asc, "sale_items"."id" asc',
+    );
     expect(result[0].id).toBe('si-1');
     expect(result[0].orderId).toBe('co-1');
     expect(result[0].quantity).toBe(2);
@@ -611,12 +613,12 @@ describe('findItemsForOrder', () => {
     expect(result[0].id).toBe('si-1');
   });
 
-  test('orders rows deterministically by created_at then id', async () => {
+  test('orders rows by position with deterministic legacy tie-breakers', async () => {
     exec.enqueue({ rows: [] });
     await repo.findItemsForOrder('co-1', testDb);
     const sql = exec.calls[0].sql.toLowerCase();
     expect(sql).toContain('order by');
-    expect(sql).toMatch(/"created_at".*,.*"id"/);
+    expect(sql).toMatch(/order by .*"position".*,.*"created_at".*,.*"id"/);
   });
 });
 

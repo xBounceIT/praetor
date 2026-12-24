@@ -202,6 +202,40 @@ describe.skipIf(skipPostgresTest('RUN_ACTION_UPGRADE_TEST'))('Automatic RBAC upg
     });
   }, 90000);
 
+  test('keeps legacy offer and order lines in creation order across upgrade and restart', async () => {
+    await inDisposableDatabase(async (db, database) => {
+      await installPrevious(db, 14);
+      await db.query(`
+        INSERT INTO clients(id,name) VALUES ('c','Client');
+        INSERT INTO quotes(id,client_id,client_name,expiration_date,communication_channel_id)
+          VALUES ('q','c','Client',CURRENT_DATE,'qcc_email');
+        INSERT INTO customer_offers(id,linked_quote_id,client_id,client_name,expiration_date)
+          VALUES ('o','q','c','Client',CURRENT_DATE);
+        INSERT INTO sales(id,linked_offer_id,client_id,client_name) VALUES ('s','o','c','Client');
+        INSERT INTO customer_offer_items(id,offer_id,product_name,created_at)
+          VALUES ('z','o','First','2025-01-01'),('a','o','Second','2025-01-02');
+        INSERT INTO sale_items(id,sale_id,product_name,created_at)
+          VALUES ('z','s','First','2025-01-01'),('a','s','Second','2025-01-02');
+      `);
+      start(database);
+      for (const table of ['customer_offer_items', 'sale_items']) {
+        const original = await db.query(
+          `SELECT product_name,position FROM ${table} ORDER BY position,created_at,id`,
+        );
+        expect(original.rows).toEqual([
+          { product_name: 'First', position: 0 },
+          { product_name: 'Second', position: 0 },
+        ]);
+        await db.query(`UPDATE ${table} SET position=1 WHERE id='z'`);
+      }
+      start(database);
+      for (const table of ['customer_offer_items', 'sale_items']) {
+        const reordered = await db.query(`SELECT id FROM ${table} ORDER BY position,created_at,id`);
+        expect(reordered.rows).toEqual([{ id: 'a' }, { id: 'z' }]);
+      }
+    });
+  }, 90000);
+
   for (const [version, count] of [
     ['v0.14.0', 1],
     ['#1203', 7],

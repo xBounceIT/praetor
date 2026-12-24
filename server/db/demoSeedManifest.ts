@@ -32,6 +32,14 @@ type DemoEmployeeType = 'app_user' | 'internal' | 'external';
 // Fresh demo users have not signed in yet. The refresh upsert deliberately preserves a non-null
 // database value so rerunning the seed never re-enables first-login onboarding.
 export const DEMO_FIRST_LOGIN_AT = null;
+export const DEMO_SECOND_LINES = [
+  'dm_coi_02',
+  'dm_coi_06',
+  'dm_coi_08',
+  'dm_soi_03',
+  'dm_soi_05',
+  'dm_soi_07',
+];
 // The refreshable demo dataset exercises the current pricing contract; historical compatibility
 // is covered by dedicated fixtures and migrations rather than by its ordinary document rows.
 // These fixtures have no catalog time snapshot or corresponding sale basis.

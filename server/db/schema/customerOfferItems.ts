@@ -51,6 +51,7 @@ export const customerOfferItems = pgTable(
       .notNull()
       .default(1),
     packageGroup: jsonb('package_group').$type<PackageGroup>(),
+    position: integer('position').notNull().default(0),
     productCostUnit: varchar('product_cost_unit', { length: 20 }).$type<CostUnit>(),
     unitCostOverride: numeric('unit_cost_override', { precision: 15, scale: 2 }),
     saleBasis: jsonb('sale_basis').$type<SaleBasis>(),

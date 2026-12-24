@@ -75,10 +75,12 @@ describe('listAll', () => {
 });
 
 describe('listAllItems', () => {
-  test('orders items by created_at ASC', async () => {
+  test('orders items by position then creation time and id', async () => {
     exec.enqueue({ rows: [itemRow()] });
     const result = await clientOffersRepo.listAllItems(testDb);
-    expect(exec.calls[0].sql).toContain('order by "customer_offer_items"."created_at" asc');
+    expect(exec.calls[0].sql).toContain(
+      'order by "customer_offer_items"."position" asc, "customer_offer_items"."created_at" asc, "customer_offer_items"."id" asc',
+    );
     expect(result[0].quantity).toBe(2);
     expect(result[0].unitPrice).toBe(10);
     expect(result[0].unitType).toBe('unit');
@@ -195,12 +197,12 @@ describe('findItemsForOffer', () => {
     expect(result[1].quantity).toBe(3);
   });
 
-  test('orders rows deterministically by created_at then id', async () => {
+  test('orders rows by position with deterministic legacy tie-breakers', async () => {
     exec.enqueue({ rows: [] });
     await clientOffersRepo.findItemsForOffer('co-1', testDb);
     const sql = exec.calls[0].sql.toLowerCase();
     expect(sql).toContain('order by');
-    expect(sql).toMatch(/"created_at".*,.*"id"/);
+    expect(sql).toMatch(/order by .*"position".*,.*"created_at".*,.*"id"/);
   });
 
   test('returns [] when no items for offer', async () => {
@@ -315,7 +317,7 @@ describe('rename', () => {
 });
 
 describe('insertItems', () => {
-  test('binds 18 fields per row in column order, with current pricing semantics', async () => {
+  test('binds 19 fields per row in column order, with current pricing semantics', async () => {
     exec.enqueue({ rows: [itemRow()] });
     await clientOffersRepo.insertItems(
       'co-1',
@@ -348,7 +350,7 @@ describe('insertItems', () => {
     // Drizzle emits columns in schema declaration order (createdAt is skipped - has
     // CURRENT_TIMESTAMP default and isn't passed), so unitType lands between note and the
     // supplier_quote_* group, and duration_months / duration_unit trail as the last bound
-    // values, followed by the explicit pricing-semantics marker.
+    // values, followed by the pricing-semantics marker and line position.
     expect(exec.calls[0].params).toEqual([
       'coi-1',
       'co-1',
@@ -368,6 +370,7 @@ describe('insertItems', () => {
       12,
       'months',
       2,
+      0,
     ]);
   });
 
@@ -460,7 +463,9 @@ describe('replaceItems', () => {
     expect(exec.calls[0].sql).toContain('delete from "customer_offer_items"');
     expect(exec.calls[1].sql).toContain('insert into "customer_offer_items"');
     expect(exec.calls[1].params[0]).toBe('a');
-    expect(exec.calls[1].params[18]).toBe('b'); // 18 fields per row, second row starts at index 18
+    expect(exec.calls[1].params[18]).toBe(0);
+    expect(exec.calls[1].params[19]).toBe('b');
+    expect(exec.calls[1].params[37]).toBe(1);
     expect(result.map((i) => i.id)).toEqual(['a', 'b']);
   });
 

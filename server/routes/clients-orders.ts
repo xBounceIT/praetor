@@ -689,9 +689,9 @@ const itemsChangedForSnapshot = (
   incoming: Array<Parameters<typeof snapshotItemFingerprint>[0]>,
 ): boolean => {
   if (existing.length !== incoming.length) return true;
-  const a = existing.map(snapshotItemFingerprint).sort();
-  const b = incoming.map(snapshotItemFingerprint).sort();
-  return a.some((fp, i) => fp !== b[i]);
+  return existing.some(
+    (item, index) => snapshotItemFingerprint(item) !== snapshotItemFingerprint(incoming[index]),
+  );
 };
 
 export default async function (fastify: FastifyInstance, _opts: unknown) {

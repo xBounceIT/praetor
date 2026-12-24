@@ -1521,6 +1521,28 @@ describe('PUT /api/clients-orders/:id snapshots pre-update state', () => {
     expect(coFindFullForSnapshotMock).not.toHaveBeenCalled();
   });
 
+  test('PUT snapshots the previous order when only the line sequence changes', async () => {
+    const original = [SAMPLE_ITEM, { ...SAMPLE_ITEM, id: 'si-2', unitPrice: 125 }];
+    const reordered = [...original].reverse();
+    coFindExistingMock.mockResolvedValue(SAMPLE_ORDER);
+    coFindItemsForOrderMock.mockResolvedValue(original);
+    coFindFullForSnapshotMock.mockResolvedValue({ order: SAMPLE_ORDER, items: original });
+    coUpdateMock.mockResolvedValue(SAMPLE_ORDER);
+    coReplaceItemsMock.mockResolvedValue(reordered);
+
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/clients-orders/o-1',
+      headers: authHeader(),
+      payload: { items: reordered.map(({ orderId: _orderId, ...line }) => line) },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(ovInsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({ orderId: 'o-1', reason: 'update' }),
+      TX_SENTINEL,
+    );
+  });
+
   test('PUT changing only an item productCost snapshots (regression)', async () => {
     coFindExistingMock.mockResolvedValue({
       id: 'o-1',
