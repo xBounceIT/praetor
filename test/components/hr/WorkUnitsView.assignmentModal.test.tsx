@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'bun:test';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CurrentUserIdProvider } from '../../../contexts/CurrentUserContext';
 import type { User, WorkUnit } from '../../../types';
@@ -82,6 +82,8 @@ function renderUnit(onUpdate = async () => {}, refresh = async () => {}) {
 
 describe('<WorkUnitsView /> member assignments', () => {
   test('uses a dedicated dialog and partial update for manager assignments', async () => {
+    getUsersMock.mockClear();
+    updateUsersMock.mockClear();
     const onUpdate = mock(() => Promise.resolve());
     const user = userEvent.setup();
 
@@ -96,16 +98,22 @@ describe('<WorkUnitsView /> member assignments', () => {
       screen.getByRole('heading', { name: 'hr:competenceCenters.manageManagers' }),
     ).toBeInTheDocument();
 
-    const managerSelect = document.getElementById('work-unit-manager-assignments');
-    if (!managerSelect) throw new Error('manager assignment trigger not found');
-    await user.click(managerSelect);
-    await user.click(await screen.findByRole('option', { name: 'Bob' }));
-    await user.keyboard('{Escape}');
+    const dialog = within(screen.getByRole('dialog'));
+    expect(await dialog.findByText('assignment.availableUsers')).toHaveTextContent('(1)');
+    expect(dialog.getByText('assignment.assignedUsers')).toHaveTextContent('(1)');
+    await user.type(dialog.getByRole('textbox'), 'bob');
+    expect(dialog.queryByText('Alice')).toBeNull();
+    await user.click(dialog.getByText('Bob'));
+    await user.click(dialog.getByRole('button', { name: /assignment.assignSelected/ }));
+    await user.clear(dialog.getByRole('textbox'));
+    expect(dialog.getByText('assignment.assignedUsers')).toHaveTextContent('(2)');
     await user.click(screen.getByRole('button', { name: 'hr:competenceCenters.saveManagers' }));
 
     await waitFor(() =>
       expect(onUpdate).toHaveBeenCalledWith('wu-1', { managerIds: ['u1', 'u2'] }),
     );
+    expect(getUsersMock).not.toHaveBeenCalled();
+    expect(updateUsersMock).not.toHaveBeenCalled();
   });
 
   test('keeps the manager dialog open and reports save failures', async () => {

@@ -140,10 +140,13 @@ const userAssignmentReducer = (
   }
 };
 
+type AssignmentUser = Pick<User, 'id' | 'name'> &
+  Partial<Pick<User, 'username' | 'avatarInitials' | 'role'>>;
+
 export interface UserAssignmentModalProps {
   isOpen: boolean;
   onClose: () => void;
-  users: User[];
+  users: AssignmentUser[];
   roles?: Role[];
   loadAssignedUserIds: (signal?: AbortSignal) => Promise<string[]>;
   saveAssignedUserIds: (userIds: string[]) => Promise<void>;
@@ -159,7 +162,8 @@ export interface UserAssignmentModalProps {
 
 const isAbortError = (error: unknown) => error instanceof Error && error.name === 'AbortError';
 
-const getRolePresentation = (user: User, roleLookup: Map<string, Role>) => {
+const getRolePresentation = (user: AssignmentUser, roleLookup: Map<string, Role>) => {
+  if (!user.role) return null;
   const role = roleLookup.get(user.role);
   const isAdminRole = role?.isAdmin || user.role === 'admin';
   const isTopManagerRole = role?.id === TOP_MANAGER_ROLE_ID || user.role === TOP_MANAGER_ROLE_ID;
@@ -181,13 +185,13 @@ const getRolePresentation = (user: User, roleLookup: Map<string, Role>) => {
 };
 
 const UserRow: React.FC<{
-  user: User;
+  user: AssignmentUser;
   isSelected: boolean;
   onSelect: () => void;
   onDoubleClick: () => void;
   roleLookup: Map<string, Role>;
 }> = ({ user, isSelected, onSelect, onDoubleClick, roleLookup }) => {
-  const { roleBadgeType, roleName } = getRolePresentation(user, roleLookup);
+  const role = getRolePresentation(user, roleLookup);
   return (
     <button
       type="button"
@@ -213,13 +217,13 @@ const UserRow: React.FC<{
           {user.name}
         </span>
       </div>
-      <StatusBadge type={roleBadgeType} label={roleName} className="shrink-0" />
+      {role && <StatusBadge type={role.roleBadgeType} label={role.roleName} className="shrink-0" />}
     </button>
   );
 };
 
 const UserAssignmentList: React.FC<{
-  list: User[];
+  list: AssignmentUser[];
   selectedIds: Set<string>;
   onToggleSelect: (id: string) => void;
   onDoubleClickUser: (id: string) => void;
@@ -522,7 +526,7 @@ const UserAssignmentModal: React.FC<UserAssignmentModalProps> = ({
         (u) =>
           !assignedIdSet.has(u.id) &&
           (u.name.toLowerCase().includes(searchLower) ||
-            u.username.toLowerCase().includes(searchLower)),
+            u.username?.toLowerCase().includes(searchLower)),
       ),
     [users, assignedIdSet, searchLower],
   );
@@ -533,7 +537,7 @@ const UserAssignmentModal: React.FC<UserAssignmentModalProps> = ({
         (u) =>
           assignedIdSet.has(u.id) &&
           (u.name.toLowerCase().includes(searchLower) ||
-            u.username.toLowerCase().includes(searchLower)),
+            u.username?.toLowerCase().includes(searchLower)),
       )
       .sort((a, b) => (assignedOrderById.get(a.id) ?? 0) - (assignedOrderById.get(b.id) ?? 0));
   }, [users, assignedIdSet, assignedOrderById, searchLower]);

@@ -34,7 +34,7 @@ const WORK_UNIT: WorkUnit = {
 const noop = mock(async () => {});
 
 describe('<WorkUnitsView /> manager order', () => {
-  test('keeps the displayed order and assigned managers missing from the management options', () => {
+  test('keeps the displayed order and assigned managers missing from the management options', async () => {
     render(
       <CurrentUserIdProvider userId={USERS[0].id}>
         <WorkUnitsView
@@ -89,13 +89,13 @@ describe('<WorkUnitsView /> manager order', () => {
     expect(
       screen.getByRole('heading', { name: 'hr:competenceCenters.manageManagers' }),
     ).toBeInTheDocument();
-    const managerTrigger = document.getElementById('work-unit-manager-assignments');
-    if (!managerTrigger) throw new Error('manager assignment trigger not found');
-    const managerText = managerTrigger.textContent ?? '';
-    expect(managerText).toContain('Emanuele Ciccioli');
-    expect(managerText).toContain("Daniel D'Angeli");
-    expect(managerText.indexOf('Emanuele Ciccioli')).toBeLessThan(
-      managerText.indexOf("Daniel D'Angeli"),
-    );
+    const dialog = within(screen.getByRole('dialog'));
+    await dialog.findByText('assignment.assignedUsers');
+    const managers = dialog.getAllByRole('button', { name: /Emanuele|Daniel/ });
+    expect(managers[0]).toHaveTextContent('Emanuele Ciccioli');
+    expect(managers[1]).toHaveTextContent("Daniel D'Angeli");
+    fireEvent.doubleClick(managers[0]);
+    fireEvent.click(dialog.getByRole('button', { name: 'hr:competenceCenters.saveManagers' }));
+    expect(noop).toHaveBeenCalledWith('wu-1', { managerIds: ['daniel'] });
   });
 });
