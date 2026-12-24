@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn } from 'bun:test';
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AssetDirectory, Asset, Subscription } from '../../services/api/inventory';
 import { installI18nMock } from '../helpers/i18n';
@@ -482,6 +482,43 @@ test('an older type page cannot replace newer search results or discard a draft'
   } finally {
     assets.mockRestore();
     types.mockRestore();
+  }
+});
+
+test('opening and closing the archive keeps AutoFit widths from later pages', async () => {
+  const directory: AssetDirectory = { assets: [], catalog: [], people: [], fullVisibility: true };
+  const asset = newItem('inventory/personal', directory) as Asset;
+  directory.assets = Array.from({ length: 12 }, (_, index) => ({
+    ...asset,
+    id: String(index),
+    code: index === 11 ? 'wide-device' : 'device-' + index,
+  }));
+  const assets = spyOn(inventoryApi, 'assets').mockResolvedValue(directory);
+  const read = spyOn(inventoryApi, 'archive').mockResolvedValue({ items: [], nextOffset: null });
+  const width = spyOn(HTMLTableCellElement.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: HTMLTableCellElement) {
+      return new DOMRect(0, 0, this.textContent?.includes('wide-device') ? 420 : 100, 25);
+    },
+  );
+  try {
+    const { container } = render(
+      <InventoryView
+        view="inventory/personal"
+        permissions={['inventory.assets.view', 'inventory.assets.history']}
+        currency="EUR"
+      />,
+    );
+    await screen.findByText('device-0');
+    const code = container.querySelector('col');
+    await waitFor(() => expect(code?.style.width).toBe('420px'));
+    fireEvent.click(screen.getByRole('button', { name: 'archive' }));
+    expect(code?.style.width).toBe('420px');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(code?.style.width).toBe('420px');
+  } finally {
+    width.mockRestore();
+    assets.mockRestore();
+    read.mockRestore();
   }
 });
 
