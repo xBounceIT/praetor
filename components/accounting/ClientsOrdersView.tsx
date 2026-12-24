@@ -1569,6 +1569,7 @@ const OrderItemProductField: React.FC<{
       </FieldLabel>
       <div className="relative flex items-center gap-1">
         <ProductSelectOrFallback
+          currency={controller.currency}
           catalog={controller.canViewInternalListing ? controller.productsById : undefined}
           item={item}
           index={index}

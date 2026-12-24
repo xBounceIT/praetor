@@ -2349,6 +2349,7 @@ const ClientOfferProductPicker: React.FC<{
 
   return (
     <ProductSelectOrFallback
+      currency={controller.currency}
       catalog={controller.canViewInternalListing ? controller.productsById : undefined}
       item={item}
       index={index}

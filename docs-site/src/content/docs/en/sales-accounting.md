@@ -7,7 +7,7 @@ sidebar:
 
 ## Check a product on a line item
 
-In a customer quote, offer or order, hover over the product field or use **Tab** to focus it. If the line item name differs from the current product name, both appear. With access to the **Internal Listing**, you can read the current product code, type, category, subcategory, unit and description. Scroll through long descriptions with the mouse wheel or **Page Down** and **Page Up**.
+In a customer quote, offer or order, hover over the product field or use **Tab** to focus it. If the line item name differs from the current product name, both appear. With access to the **Internal Listing**, you can read the current product code, type, category, subcategory, unit, status, creation date and description. Cost, MOL, sale price and margin come from the current listing. The linked supplier’s name appears if you can also view CRM suppliers. Scroll through long descriptions with the mouse wheel or **Page Down** and **Page Up**.
 
 The tooltip flags disabled products. If there is no catalog link, the line item name remains available. Expand grouped packages to inspect individual products. Viewing the details leaves document prices unchanged.
 

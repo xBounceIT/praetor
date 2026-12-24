@@ -2,7 +2,10 @@ import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAction } from '@/contexts/actionContext';
 import type { Product } from '@/types';
+import { formatInsertDate } from '@/utils/date';
+import { calcProductSalePrice, formatDecimal, formatMolPercentage } from '@/utils/numbers';
 import SelectControl, { type Option } from '../shared/SelectControl';
 
 type CatalogDetails = Pick<
@@ -15,6 +18,10 @@ type CatalogDetails = Pick<
   | 'subcategory'
   | 'costUnit'
   | 'isDisabled'
+  | 'costo'
+  | 'molPercentage'
+  | 'createdAt'
+  | 'supplierName'
 >;
 
 interface ProductSelectOrFallbackProps {
@@ -24,6 +31,7 @@ interface ProductSelectOrFallbackProps {
     productName?: string | null;
     supplierQuoteItemId?: string | null;
   };
+  currency: string;
   catalog?: ReadonlyMap<string, CatalogDetails>;
   index: number;
   options: Option[];
@@ -36,8 +44,11 @@ interface ProductSelectOrFallbackProps {
   onProductChange: (index: number, productId: string) => void;
 }
 
-const ProductDetails = ({ product }: { product: CatalogDetails }) => {
-  const { t } = useTranslation();
+const ProductDetails = ({ product, currency }: { product: CatalogDetails; currency: string }) => {
+  const { t, i18n } = useTranslation();
+  const canViewSuppliers = useAction('crm.suppliers_all.view');
+  const price = calcProductSalePrice(product.costo, product.molPercentage);
+  const money = (value: number) => `${formatDecimal(value)} ${currency}`;
   const unit =
     product.costUnit === 'hours'
       ? t('crm:internalListing.hour')
@@ -50,21 +61,25 @@ const ProductDetails = ({ product }: { product: CatalogDetails }) => {
     [t('crm:internalListing.category'), product.category],
     [t('crm:internalListing.subcategory'), product.subcategory],
     [t('crm:internalListing.measurement'), unit],
+    [t('crm:internalListing.supplier'), canViewSuppliers ? product.supplierName : undefined],
+    [t('crm:internalListing.insertDate'), formatInsertDate(product.createdAt, i18n.language)],
+    [t('crm:internalListing.cost'), money(product.costo)],
+    [t('crm:internalListing.mol'), formatMolPercentage(product.molPercentage)],
+    [t('crm:internalListing.salePrice'), money(price)],
+    [t('crm:internalListing.margin'), money(price - product.costo)],
   ];
   return (
     <>
       <p className="text-xs font-medium text-muted-foreground">
-        {t('sales:productTooltip.catalog')}
+        {t('sales:productTooltip.catalog')} ·{' '}
+        {product.isDisabled ? t('crm:internalListing.disabled') : t('crm:internalListing.active')}
       </p>
       <p className="font-semibold">{product.name}</p>
-      {product.isDisabled && (
-        <p className="text-muted-foreground">{t('crm:internalListing.isDisabled')}</p>
-      )}
-      <dl className="my-2 space-y-1 text-xs">
+      <dl className="my-3 grid grid-cols-2 gap-x-5 gap-y-1.5 border-y py-2 text-xs">
         {fields.map(
           ([label, value]) =>
             value && (
-              <div key={label} className="grid grid-cols-[7rem_1fr] gap-2">
+              <div key={label} className="min-w-0">
                 <dt className="text-muted-foreground">{label}</dt>
                 <dd className="font-medium">{value}</dd>
               </div>
@@ -78,7 +93,8 @@ const ProductDetails = ({ product }: { product: CatalogDetails }) => {
 
 const ProductSelectOrFallback = ({
   item,
-  catalog,
+  catalog: products,
+  currency,
   index,
   options,
   isProductMissing,
@@ -91,6 +107,7 @@ const ProductSelectOrFallback = ({
 }: ProductSelectOrFallbackProps) => {
   const { t } = useTranslation();
   const content = useRef<HTMLDivElement>(null);
+  const catalog = useAction('catalog.internal_listing.view') ? products : undefined;
   const product = item.productId ? catalog?.get(item.productId) : undefined;
   const disabled = isReadOnly || Boolean(item.supplierQuoteItemId);
   const focusWrapper = disabled && !isProductMissing;
@@ -150,11 +167,11 @@ const ProductSelectOrFallback = ({
         <TooltipContent
           sideOffset={5}
           collisionPadding={12}
-          className="w-96 max-w-[calc(100vw-2rem)] border bg-popover p-0 [&_svg]:bg-popover [&_svg]:fill-popover text-left text-sm text-wrap text-popover-foreground shadow-lg [overflow-wrap:anywhere]"
+          className="w-[28rem] max-w-[calc(100vw-2rem)] border bg-popover p-0 [&_svg]:bg-popover [&_svg]:fill-popover text-left text-sm text-wrap text-popover-foreground shadow-lg [overflow-wrap:anywhere]"
         >
           <div
             ref={content}
-            className="max-h-[min(26rem,var(--radix-tooltip-content-available-height))] overflow-y-auto overscroll-contain p-4"
+            className="max-h-[min(32rem,var(--radix-tooltip-content-available-height))] overflow-y-auto overscroll-contain p-4"
           >
             {item.productName && item.productName !== product?.name && (
               <>
@@ -170,7 +187,7 @@ const ProductSelectOrFallback = ({
               </p>
             )}
             {product ? (
-              <ProductDetails product={product} />
+              <ProductDetails product={product} currency={currency} />
             ) : (
               catalog && item.productId && <p>{t('sales:productTooltip.unavailable')}</p>
             )}
