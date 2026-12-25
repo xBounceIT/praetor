@@ -856,7 +856,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect((await send(path, { status: 'sent' }, 'PUT')).status).toBe(200);
         const promoted = await send(path + '/promote', { candidateId: quote.candidates[0].id });
         expect(promoted.status, JSON.stringify(promoted.body)).toBe(200);
-        const offer = (promoted.body as { offer: Lines }).offer;
+        const offer = (promoted.body as { offer: Lines & { updatedAt: number } }).offer;
         assertLines(offer, true);
         const offerUrl = offerPath + '/' + offer.id;
         await rejectLostGroups(offerUrl, { items: withoutGroups(offer) });
@@ -865,9 +865,20 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           ...line,
           packageGroup: { ...line.packageGroup, collapsed: false },
         }));
-        const edited = await send(offerUrl, { items: detailed.toReversed() }, 'PUT');
+        const edited = await send(
+          offerUrl,
+          { updatedAt: offer.updatedAt, items: detailed.toReversed() },
+          'PUT',
+        );
         expect(edited.status, JSON.stringify(edited.body)).toBe(200);
         assertLines(edited.body as Lines, false);
+        const stale = await send(
+          offerUrl,
+          { updatedAt: offer.updatedAt, notes: 'stale', items: offer.items },
+          'PUT',
+        );
+        expect(stale.status).toBe(409);
+        expect(stale.body).toMatchObject({ errorCode: 'stale_offer' });
         const offered = await callTool<{ offers: Lines[] }>(reader, 'praetor_list_offers');
         const expectedOrder = detailed.map((item) => item.productId).reverse();
         expect(

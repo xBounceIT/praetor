@@ -651,6 +651,33 @@ describe('<ClientsOrdersView /> draft-from-offer editability', () => {
     expect(lineDiscountInputs.every((input) => input.disabled)).toBe(true);
   });
 
+  test('returning from history preserves the local order draft', async () => {
+    const row = {
+      id: 'ov-1',
+      orderId: draftLinkedOrder.id,
+      reason: 'update' as const,
+      createdByUserId: 'u1',
+      createdAt: 1,
+    };
+    versionRows = [{ ...row, id: 'ov-2', createdAt: 2 }, row];
+    versionPreview = {
+      ...row,
+      snapshot: {
+        schemaVersion: 1,
+        order: { ...draftLinkedOrder, notes: 'past' },
+        items: draftLinkedOrder.items,
+      },
+    };
+    const { dialog } = await openModal(draftLinkedOrder);
+    const notes = dialog.querySelector('#client-order-notes') as HTMLTextAreaElement;
+    fireEvent.change(notes, { target: { value: 'local draft' } });
+    await waitFor(() => expect(dialog.querySelector('#history-row-ov-1')).not.toBeNull());
+    fireEvent.click(dialog.querySelector('#history-row-ov-1') as HTMLElement);
+    await waitFor(() => expect(notes).toHaveValue('past'));
+    fireEvent.click(within(dialog).getByText('clientsOrders.versionHistory.backToCurrent'));
+    expect(notes).toHaveValue('local draft');
+  });
+
   test('a historical version preview stays fully read-only for a confirmed order', async () => {
     versionRows = [
       {

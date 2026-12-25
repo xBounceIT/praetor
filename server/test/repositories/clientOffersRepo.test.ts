@@ -115,14 +115,27 @@ describe('existsById / findIdConflict', () => {
   });
 });
 
+const gateRow = [
+  'co-1',
+  new Date('2026-01-01T00:00:00Z'),
+  'cq-1',
+  null,
+  'c-1',
+  'Acme',
+  '125.50',
+  'currency',
+  'draft',
+  null,
+  '2999-12-31',
+];
+
 describe('findExisting', () => {
   test('returns existing offer fields needed for permission checks', async () => {
     exec.enqueue({
-      rows: [
-        ['co-1', 'cq-1', null, 'c-1', 'Acme', '125.50', 'currency', 'draft', null, '2999-12-31'],
-      ],
+      rows: [gateRow],
     });
     const result = await clientOffersRepo.findExisting('co-1', testDb);
+    expect(result?.updatedAt).toBe(Date.UTC(2026, 0, 1));
     expect(result?.linkedQuoteId).toBe('cq-1');
     expect(result?.discount).toBe(125.5);
     expect(result?.discountType).toBe('currency');
@@ -138,7 +151,7 @@ describe('findExisting', () => {
 describe('lockExistingById', () => {
   test('uses FOR UPDATE in the emitted SQL', async () => {
     exec.enqueue({
-      rows: [['co-1', 'cq-1', null, 'c-1', 'Acme', '0', 'percentage', 'draft', null, '2999-12-31']],
+      rows: [gateRow],
     });
     await clientOffersRepo.lockExistingById('co-1', testDb);
     expect(exec.calls[0].sql.toLowerCase()).toContain('for update');
@@ -147,7 +160,7 @@ describe('lockExistingById', () => {
 
   test('returns mapped row when present', async () => {
     exec.enqueue({
-      rows: [['co-1', 'cq-1', null, 'c-1', 'Acme', '0', 'percentage', 'draft', null, '2999-12-31']],
+      rows: [gateRow],
     });
     const result = await clientOffersRepo.lockExistingById('co-1', testDb);
     expect(result?.id).toBe('co-1');

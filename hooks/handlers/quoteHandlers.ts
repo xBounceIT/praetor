@@ -286,6 +286,7 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
         }
       }
       surfaceWarnings(updated.warnings);
+      return updated;
     } catch (err) {
       console.error('Failed to update client offer:', err);
       throw err;
@@ -308,6 +309,7 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
         refreshClientQuoteFlow(),
         supplierRefreshNeeded ? refreshLinkedSupplierQuotes() : Promise.resolve(),
       ]);
+      return updated;
     } catch (err) {
       console.error('Failed to revert client offer to draft:', err);
       throw err;

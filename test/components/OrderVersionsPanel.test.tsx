@@ -175,6 +175,20 @@ describe('<OrderVersionsPanel />', () => {
     );
   });
 
+  test('the only saved snapshot is selectable separately from the live order', async () => {
+    listVersionsMock.mockImplementation(() => Promise.resolve([VERSION_ROW_UPDATE]));
+    getVersionMock.mockImplementation(() => Promise.resolve(FULL_VERSION));
+    const onPreview = mock(() => {});
+    render(<OrderVersionsPanel {...baseProps} onPreview={onPreview} />);
+    const snapshot = await screen.findByRole('radio', { name: 'formatted-1700000000000' });
+    expect(snapshot).not.toBeChecked();
+    expect(
+      screen.getByRole('radio', { name: 'clientsOrders.versionHistory.currentBadge' }),
+    ).toBeChecked();
+    fireEvent.click(snapshot);
+    await waitFor(() => expect(onPreview).toHaveBeenCalledWith(FULL_VERSION));
+  });
+
   test('clicking a historical row fetches the full version and calls onPreview', async () => {
     listVersionsMock.mockImplementation(() =>
       Promise.resolve([VERSION_ROW_RESTORE, VERSION_ROW_UPDATE]),
@@ -187,6 +201,32 @@ describe('<OrderVersionsPanel />', () => {
     fireEvent.click(screen.getByText('formatted-1700000000000'));
     await waitFor(() => expect(getVersionMock).toHaveBeenCalledWith('co-1', 'orv-1'));
     expect(onPreview).toHaveBeenCalledWith(FULL_VERSION);
+  });
+
+  test('a late response cannot reopen history after returning to the draft', async () => {
+    listVersionsMock.mockResolvedValue([VERSION_ROW_RESTORE, VERSION_ROW_UPDATE]);
+    let resolve!: (value: OrderVersion) => void;
+    const pending = new Promise<OrderVersion>((done) => {
+      resolve = done;
+    });
+    getVersionMock.mockReturnValue(pending);
+    const onPreview = mock(() => {});
+    const onClearPreview = mock(() => {});
+    render(
+      <OrderVersionsPanel
+        {...baseProps}
+        selectedVersionId="orv-2"
+        onPreview={onPreview}
+        onClearPreview={onClearPreview}
+      />,
+    );
+    fireEvent.click(await screen.findByText('formatted-1700000000000'));
+    expect(getVersionMock).toHaveBeenCalled();
+    fireEvent.click(screen.getByText('clientsOrders.versionHistory.backToCurrent'));
+    expect(onClearPreview).toHaveBeenCalled();
+    resolve(FULL_VERSION);
+    await pending;
+    expect(onPreview).not.toHaveBeenCalled();
   });
 
   test('re-clicking the already-selected version is a no-op (no extra fetch)', async () => {

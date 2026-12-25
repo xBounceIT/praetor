@@ -176,6 +176,7 @@ const hasSameUpdateGuardState = (
   initial: clientOffersRepo.ExistingOffer,
   locked: clientOffersRepo.ExistingOffer,
 ) =>
+  initial.updatedAt === locked.updatedAt &&
   initial.linkedQuoteId === locked.linkedQuoteId &&
   initial.linkedQuoteCandidateId === locked.linkedQuoteCandidateId &&
   initial.clientId === locked.clientId &&
@@ -279,6 +280,13 @@ const offerUpdateBodySchema = {
   properties: {
     removedPackageGroupIds: removedPackageGroupIdsSchema,
     id: manualOfferCodeUpdateSchema,
+    updatedAt: {
+      type: 'integer',
+      minimum: 0,
+      maximum: Number.MAX_SAFE_INTEGER,
+      description:
+        'Pass the updatedAt (epoch milliseconds) read before editing to reject stale writes with HTTP 409.',
+    },
     description: { type: ['string', 'null'] },
     clientId: { type: 'string' },
     clientName: { type: 'string' },
@@ -1137,6 +1145,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const { id } = request.params as { id: string };
       const {
         id: nextId,
+        updatedAt,
         description,
         clientId,
         clientName,
@@ -1150,6 +1159,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         notes,
       } = request.body as {
         id?: unknown;
+        updatedAt?: number;
         description?: unknown;
         clientId?: unknown;
         clientName?: unknown;
@@ -1463,7 +1473,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           // Lock every update, then verify the non-locking validation read is still current.
           const lockedOffer = await clientOffersRepo.lockExistingById(idResult.value, tx);
           if (!lockedOffer) return { offer: null, items: [], syncAudits: [] };
-          if (!hasSameUpdateGuardState(existingOffer, lockedOffer)) {
+          if (
+            (updatedAt !== undefined && updatedAt !== lockedOffer.updatedAt) ||
+            !hasSameUpdateGuardState(existingOffer, lockedOffer)
+          ) {
             return {
               offer: null,
               items: [],
@@ -1716,6 +1729,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         return replyError(request, reply, {
           statusCode: 409,
           message: result.updateConflict.message,
+          errorCode:
+            result.updateConflict.secondaryLabel === 'concurrent_update'
+              ? 'stale_offer'
+              : undefined,
           action: 'client_offer.update.conflict',
           entityType: 'client_offer',
           entityId: idResult.value,

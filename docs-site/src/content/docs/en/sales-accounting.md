@@ -117,6 +117,10 @@ In the **Customer Offers** list, the visible date is the **Delivery Date**: it i
 
 When a customer offer is accepted, Praetor automatically creates the linked customer order in **Draft**. Lines linked to derived and accepted supplier quotes also generate the related supplier orders, matching the manual conversion path.
 
+If another tab saves the offer while you edit it, the update is blocked and your draft stays open. Copy your changes before reloading the page and reapply them to the updated offer.
+
+In customer order history, **Current** returns to the draft with your local edits. You can preview even the most recent prior version. Confirming a restore replaces the draft. To undo it, restore the newly created version containing the data saved before the restore.
+
 Every customer order, including one created through the API, must start in **Draft**. From Draft it can move to **Confirmed** or **Denied** through the dedicated actions; both are terminal states and cannot be moved back to Draft or changed into each other. A save that resends the current status remains valid, so a confirmed order can still receive its permitted commercial edits without attempting another transition.
 
 Supplier-order automation never trusts a supplier quote code supplied on its own. For API-created customer orders, each supplier-backed line must carry a valid supplier quote item reference. Without **Create supplier orders** permission, that reference must already belong to the accepted source offer for the same customer, and each item may be used no more times than it appears in that offer; otherwise the request is rejected. When updating an order, those users can retain validated supplier references already stored on its lines but cannot add new ones; the stored historical supplier cost remains unchanged and MOL is recalculated from that cost. Restoring a historical version also revalidates every supplier item and refreshes its quote code, product, supplier, net cost, and MOL from current data; if the item no longer exists, restore is blocked. A quote code without an item reference is discarded and cannot trigger procurement.

@@ -290,6 +290,7 @@ const FULL_PERMS = [
 // findExisting returns the ExistingOffer gate shape.
 const gate = (over: Partial<ReturnType<typeof baseGate>> = {}) => ({ ...baseGate(), ...over });
 const baseGate = () => ({
+  updatedAt: 100,
   id: 'off-1',
   linkedQuoteId: 'q-1',
   linkedQuoteCandidateId: null as string | null,
@@ -786,6 +787,15 @@ describe('PATCH /api/sales/client-offers/:id/revisions/:revisionId', () => {
 });
 
 describe('client-offer transactional update guards', () => {
+  test('rejects a notes-only race between validation and the row lock', async () => {
+    coFindExistingMock.mockResolvedValue(gate());
+    coLockExistingByIdMock.mockResolvedValue(gate({ updatedAt: 101 }));
+    const res = await putOffer({ updatedAt: 100, notes: 'stale edit' });
+    expect(res.statusCode).toBe(409);
+    expect(JSON.parse(res.body).errorCode).toBe('stale_offer');
+    expect(coUpdateMock).not.toHaveBeenCalled();
+  });
+
   test('409 rejects a content update when the offer became terminal before the write', async () => {
     coFindExistingMock.mockResolvedValue(gate({ status: 'draft' }));
     coLockExistingByIdMock.mockResolvedValue(gate({ status: 'accepted' }));

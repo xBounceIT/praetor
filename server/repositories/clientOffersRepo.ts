@@ -157,6 +157,7 @@ export const findIdConflict = async (
 };
 
 export type ExistingOffer = {
+  updatedAt: number;
   id: string;
   linkedQuoteId: string | null;
   linkedQuoteCandidateId: string | null;
@@ -170,16 +171,32 @@ export type ExistingOffer = {
   expirationDate: string;
 };
 
-type ExistingOfferRow = Omit<ExistingOffer, 'discount' | 'discountType'> & {
+type ExistingOfferRow = Omit<ExistingOffer, 'discount' | 'discountType' | 'updatedAt'> & {
+  updatedAt: Date | null;
   discount: string;
   discountType: string;
 };
 
 const mapExistingOffer = (row: ExistingOfferRow): ExistingOffer => ({
   ...row,
+  updatedAt: row.updatedAt?.getTime() ?? 0,
   discount: Number(row.discount),
   discountType: row.discountType === 'currency' ? 'currency' : 'percentage',
 });
+
+const existingOfferFields = {
+  id: customerOffers.id,
+  updatedAt: customerOffers.updatedAt,
+  linkedQuoteId: customerOffers.linkedQuoteId,
+  linkedQuoteCandidateId: customerOffers.linkedQuoteCandidateId,
+  clientId: customerOffers.clientId,
+  clientName: customerOffers.clientName,
+  discount: customerOffers.discount,
+  discountType: customerOffers.discountType,
+  status: customerOffers.status,
+  deliveryDate: customerOffers.deliveryDate,
+  expirationDate: customerOffers.expirationDate,
+};
 
 // Reads the minimal set of fields needed to gate updates / restores. Does not acquire a row
 // lock - safe for non-mutating reads, but TOCTOU-prone when a write decision depends on it.
@@ -189,18 +206,7 @@ export const findExisting = async (
   exec: DbExecutor = db,
 ): Promise<ExistingOffer | null> => {
   const rows = await exec
-    .select({
-      id: customerOffers.id,
-      linkedQuoteId: customerOffers.linkedQuoteId,
-      linkedQuoteCandidateId: customerOffers.linkedQuoteCandidateId,
-      clientId: customerOffers.clientId,
-      clientName: customerOffers.clientName,
-      discount: customerOffers.discount,
-      discountType: customerOffers.discountType,
-      status: customerOffers.status,
-      deliveryDate: customerOffers.deliveryDate,
-      expirationDate: customerOffers.expirationDate,
-    })
+    .select(existingOfferFields)
     .from(customerOffers)
     .where(eq(customerOffers.id, id));
   return rows[0] ? mapExistingOffer(rows[0]) : null;
@@ -212,18 +218,7 @@ export const lockExistingById = async (
   exec: DbExecutor = db,
 ): Promise<ExistingOffer | null> => {
   const rows = await exec
-    .select({
-      id: customerOffers.id,
-      linkedQuoteId: customerOffers.linkedQuoteId,
-      linkedQuoteCandidateId: customerOffers.linkedQuoteCandidateId,
-      clientId: customerOffers.clientId,
-      clientName: customerOffers.clientName,
-      discount: customerOffers.discount,
-      discountType: customerOffers.discountType,
-      status: customerOffers.status,
-      deliveryDate: customerOffers.deliveryDate,
-      expirationDate: customerOffers.expirationDate,
-    })
+    .select(existingOfferFields)
     .from(customerOffers)
     .where(eq(customerOffers.id, id))
     .for('update');
@@ -381,6 +376,9 @@ export type ClientOfferRestoreFields = Pick<
   expirationDate: string;
 };
 
+// The API exposes epoch milliseconds. Advance even on same-ms writes or after waiting on a lock.
+const nextUpdatedAt = sql`GREATEST(CURRENT_TIMESTAMP, ${customerOffers.updatedAt} + interval '1 millisecond')`;
+
 export const restoreSnapshotOffer = async (
   id: string,
   snapshot: ClientOfferRestoreFields,
@@ -402,7 +400,7 @@ export const restoreSnapshotOffer = async (
       deliveryDate: snapshot.deliveryDate,
       expirationDate: snapshot.expirationDate,
       notes: snapshot.notes,
-      updatedAt: sql`CURRENT_TIMESTAMP`,
+      updatedAt: nextUpdatedAt,
     })
     .where(eq(customerOffers.id, id))
     .returning();
@@ -430,7 +428,7 @@ export const update = async (
         patch.deliveryDate === undefined ? sql`${customerOffers.deliveryDate}` : patch.deliveryDate,
       expirationDate: sql`COALESCE(${patch.expirationDate ?? null}::date, ${customerOffers.expirationDate})`,
       notes: sql`COALESCE(${patch.notes ?? null}, ${customerOffers.notes})`,
-      updatedAt: sql`CURRENT_TIMESTAMP`,
+      updatedAt: nextUpdatedAt,
     })
     .where(eq(customerOffers.id, id))
     .returning();
@@ -446,7 +444,7 @@ export const rename = async (
 ): Promise<ClientOffer | null> => {
   const [row] = await exec
     .update(customerOffers)
-    .set({ id: newId, updatedAt: sql`CURRENT_TIMESTAMP` })
+    .set({ id: newId, updatedAt: nextUpdatedAt })
     .where(eq(customerOffers.id, currentId))
     .returning();
   return row ? mapOffer(row) : null;

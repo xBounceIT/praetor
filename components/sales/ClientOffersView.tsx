@@ -132,8 +132,8 @@ export interface ClientOffersViewProps {
   supplierQuotes: SupplierQuote[];
   offerIdsWithOrders: ReadonlySet<string>;
   onAddOffer?: (offerData: Partial<ClientOffer>) => void | Promise<void>;
-  onUpdateOffer: (id: string, updates: Partial<ClientOffer>) => void | Promise<void>;
-  onRevertOfferToDraft?: (id: string, reason?: string) => void | Promise<void>;
+  onUpdateOffer: (id: string, updates: Partial<ClientOffer>) => void | Promise<ClientOffer | void>;
+  onRevertOfferToDraft?: (id: string, reason?: string) => void | Promise<ClientOffer | void>;
   onDeleteOffer: (id: string) => void | Promise<void>;
   onOfferRestored?: (offer: ClientOffer) => void;
   onCreateClientsOrder?: (offer: ClientOffer) => void | Promise<void>;
@@ -608,9 +608,9 @@ const useClientOffersController = ({
 
   const handleStatusUpdate = async (id: string, updates: Partial<ClientOffer>) => {
     try {
-      await onUpdateOffer(id, updates);
+      const updated = await onUpdateOffer(id, updates);
       if (editingOffer?.id === id && updates.status === 'draft') {
-        applyOfferDraftLocally(editingOffer);
+        applyOfferDraftLocally(updated || editingOffer);
       }
     } catch (err) {
       toastError((err as Error).message || t('sales:clientOffers.failedToUpdateStatus'));
@@ -631,9 +631,9 @@ const useClientOffersController = ({
     dispatch({ type: 'setIsReverting', value: true });
     try {
       const reason = revertReason.trim();
-      await onRevertOfferToDraft(offerToRevert.id, reason || undefined);
+      const updated = await onRevertOfferToDraft(offerToRevert.id, reason || undefined);
       if (editingOffer?.id === offerToRevert.id) {
-        applyOfferDraftLocally(offerToRevert);
+        applyOfferDraftLocally(updated || offerToRevert);
       }
       dispatch({ type: 'revertSuccess' });
     } catch (err) {
@@ -1388,7 +1388,11 @@ const useClientOffersController = ({
         await onAddOffer(payload);
       }
     } catch (err) {
-      toastError((err as Error).message || t('sales:clientOffers.failedToSave'));
+      toastError(
+        err instanceof Error && 'errorCode' in err && err.errorCode === 'stale_offer'
+          ? t('sales:clientOffers.staleOffer')
+          : (err as Error).message || t('sales:clientOffers.failedToSave'),
+      );
       return;
     } finally {
       dispatch({ type: 'setIsSubmitting', value: false });

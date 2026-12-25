@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useCallback, useEffect, useReducer, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { clientsOrdersApi } from '../../services/api/clientsOrders';
 import type { ClientsOrder, OrderVersion, OrderVersionRow } from '../../types';
@@ -36,6 +36,11 @@ const OrderVersionsPanel: React.FC<OrderVersionsPanelProps> = ({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [restoreInFlight, setRestoreInFlight] = useState(false);
 
+  const previewRequest = useRef(0);
+  const invalidatePreview = useCallback(() => {
+    previewRequest.current++;
+  }, []);
+
   const reload = useCallback(async () => {
     dispatchHistory({ type: 'loading' });
     try {
@@ -48,20 +53,25 @@ const OrderVersionsPanel: React.FC<OrderVersionsPanelProps> = ({
 
   useEffect(() => {
     reload();
-  }, [reload]);
+    return invalidatePreview;
+  }, [reload, invalidatePreview]);
 
   const handleSelect = useCallback(
     async (row: OrderVersionRow) => {
+      if (restoreInFlight) return;
+      const request = ++previewRequest.current;
       if (row.id === selectedVersionId) return;
       try {
         const version = await clientsOrdersApi.getVersion(orderId, row.id);
+        if (previewRequest.current !== request) return;
         dispatchHistory({ type: 'setError', error: null });
         onPreview(version);
       } catch {
+        if (previewRequest.current !== request) return;
         dispatchHistory({ type: 'setError', error: t('clientsOrders.versionHistory.loadFailed') });
       }
     },
-    [orderId, onPreview, selectedVersionId, t],
+    [orderId, onPreview, selectedVersionId, restoreInFlight, t],
   );
 
   const handleRestoreConfirmed = useCallback(async () => {
@@ -91,6 +101,7 @@ const OrderVersionsPanel: React.FC<OrderVersionsPanelProps> = ({
       <VersionHistoryPanel
         layout={layout}
         className={className}
+        separateCurrent
         rows={historyState.rows}
         selectedVersionId={selectedVersionId}
         isLoading={historyState.isLoading}
@@ -113,8 +124,15 @@ const OrderVersionsPanel: React.FC<OrderVersionsPanelProps> = ({
           infoTooltip: t('clientsOrders.versionHistory.infoTooltip'),
         }}
         onSelect={handleSelect}
-        onClearPreview={onClearPreview}
-        onRestore={() => setConfirmOpen(true)}
+        onClearPreview={() => {
+          if (restoreInFlight) return;
+          invalidatePreview();
+          onClearPreview();
+        }}
+        onRestore={() => {
+          invalidatePreview();
+          setConfirmOpen(true);
+        }}
       />
       <DeleteConfirmModal
         isOpen={confirmOpen}
