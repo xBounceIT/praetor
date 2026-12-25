@@ -13,6 +13,8 @@ Avoid duplicates: before creating a new record, search for the customer or suppl
 
 In master-data tables, contact references are available in dedicated columns. Supplier rows show contact person, email, and phone separately, like the customer list, so each value can be sorted, filtered, and read without opening the record.
 
+Each supplier’s order total includes only sent orders, after discounts. Viewing the total requires permission to view supplier orders. A dash indicates an unavailable amount.
+
 Customer and supplier records can contain multiple contacts, each with a required name and optional role, email, and phone. The first contact is the primary contact and supplies the contact-person, email, and phone columns in the directory; when it is removed, the next contact becomes primary. The contact list may also be left empty.
 
 If a customer has an email address or phone number without a named contact, editing other fields preserves those details.

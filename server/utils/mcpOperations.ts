@@ -4,6 +4,7 @@ export const businessOperations: Readonly<Record<string, readonly string[]>> = {
   '/api/accounting/supplier-invoices': ['GET', 'POST'],
   '/api/accounting/supplier-invoices/{id}': ['PUT', 'DELETE'],
   '/api/accounting/supplier-orders': ['GET', 'POST'],
+  '/api/accounting/supplier-orders/sent-totals': ['GET'],
   '/api/accounting/supplier-orders/{id}': ['PUT', 'DELETE'],
   '/api/accounting/supplier-orders/{id}/versions': ['GET'],
   '/api/accounting/supplier-orders/{id}/versions/{versionId}': ['GET'],

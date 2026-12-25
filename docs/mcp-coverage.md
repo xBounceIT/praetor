@@ -40,6 +40,7 @@ Outside OpenAPI, GET /api/health is operational only. POST /api/mcp is the trans
 | accounting | DELETE | `/api/accounting/supplier-invoices/{id}` | Delete supplier invoice | write |  |
 | accounting | GET | `/api/accounting/supplier-orders/` | List supplier sale orders | GET | list_orders, search_records, export_records |
 | accounting | POST | `/api/accounting/supplier-orders/` | Create supplier sale order | write |  |
+| accounting | GET | `/api/accounting/supplier-orders/sent-totals` | Net total of sent orders per supplier | GET |  |
 | accounting | PUT | `/api/accounting/supplier-orders/{id}` | Update supplier sale order | write |  |
 | accounting | DELETE | `/api/accounting/supplier-orders/{id}` | Delete supplier sale order | write |  |
 | accounting | GET | `/api/accounting/supplier-orders/{id}/versions` | List versions for a supplier sale order | GET |  |

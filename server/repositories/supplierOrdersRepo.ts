@@ -4,6 +4,11 @@ import { supplierInvoices } from '../db/schema/supplierInvoices.ts';
 import { supplierQuotes } from '../db/schema/supplierQuotes.ts';
 import { supplierSaleItems, supplierSales } from '../db/schema/supplierSales.ts';
 import { type DurationUnit, normalizeDurationUnit } from '../utils/duration-unit.ts';
+import {
+  roundCurrency,
+  getDiscountedLineTotal,
+  getDocumentDiscountAmount,
+} from '../utils/invoice-math.ts';
 import { numericForDb, parseDbNumber } from '../utils/parse.ts';
 import {
   normalizeHistoricalPricingSemanticsVersion,
@@ -63,21 +68,75 @@ const mapOrder = (row: SupplierOrderReadRow): SupplierOrder => ({
   updatedAt: row.updatedAt?.getTime() ?? 0,
 });
 
+const pricingColumns = {
+  quantity: supplierSaleItems.quantity,
+  unitPrice: supplierSaleItems.unitPrice,
+  discount: supplierSaleItems.discount,
+  legacyDiscountRounding: supplierSaleItems.legacyDiscountRounding,
+  durationMonths: supplierSaleItems.durationMonths,
+  durationUnit: supplierSaleItems.durationUnit,
+  pricingSemanticsVersion: supplierSaleItems.pricingSemanticsVersion,
+};
+
+const mapPricing = (
+  row: Pick<typeof supplierSaleItems.$inferSelect, keyof typeof pricingColumns>,
+) => ({
+  quantity: parseDbNumber(row.quantity, 0),
+  unitPrice: parseDbNumber(row.unitPrice, 0),
+  discount: parseDbNumber(row.discount, 0),
+  legacyDiscountRounding: row.legacyDiscountRounding,
+  durationMonths: row.durationMonths ?? 1,
+  durationUnit: normalizeDurationUnit(row.durationUnit),
+  pricingSemanticsVersion: normalizeHistoricalPricingSemanticsVersion(row.pricingSemanticsVersion),
+});
+
 const mapItem = (row: typeof supplierSaleItems.$inferSelect): SupplierOrderItem => ({
   id: row.id,
   orderId: row.saleId,
   productId: row.productId,
   productName: row.productName,
-  quantity: parseDbNumber(row.quantity, 0),
   unitType: normalizeUnitType(row.unitType),
-  unitPrice: parseDbNumber(row.unitPrice, 0),
-  discount: parseDbNumber(row.discount, 0),
-  legacyDiscountRounding: row.legacyDiscountRounding,
   note: row.note,
-  durationMonths: row.durationMonths ?? 1,
-  durationUnit: normalizeDurationUnit(row.durationUnit),
-  pricingSemanticsVersion: normalizeHistoricalPricingSemanticsVersion(row.pricingSemanticsVersion),
+  ...mapPricing(row),
 });
+
+export const listSentTotals = async (exec: DbExecutor = db) => {
+  const rows = await exec
+    .select({
+      orderId: supplierSales.id,
+      supplierId: supplierSales.supplierId,
+      orderDiscount: supplierSales.discount,
+      discountType: supplierSales.discountType,
+      ...pricingColumns,
+    })
+    .from(supplierSales)
+    .innerJoin(supplierSaleItems, eq(supplierSaleItems.saleId, supplierSales.id))
+    .where(eq(supplierSales.status, 'sent'))
+    .orderBy(
+      desc(supplierSales.createdAt),
+      supplierSales.id,
+      supplierSaleItems.createdAt,
+      supplierSaleItems.id,
+    );
+
+  // Keep fractional cents through both discounts, just as in the directory.
+  const totals = new Map<string, number>();
+  let subtotal = 0;
+  for (const [index, order] of rows.entries()) {
+    subtotal += getDiscountedLineTotal(mapPricing(order));
+    if (rows[index + 1]?.orderId === order.orderId) continue;
+    const net =
+      subtotal -
+      getDocumentDiscountAmount(
+        subtotal,
+        parseDbNumber(order.orderDiscount, 0),
+        order.discountType,
+      );
+    totals.set(order.supplierId, (totals.get(order.supplierId) ?? 0) + net);
+    subtotal = 0;
+  }
+  return Array.from(totals, ([supplierId, total]) => ({ supplierId, total: roundCurrency(total) }));
+};
 
 export const listAll = async (exec: DbExecutor = db): Promise<SupplierOrder[]> => {
   const rows = await exec

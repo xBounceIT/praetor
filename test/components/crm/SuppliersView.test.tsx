@@ -54,10 +54,10 @@ const supplier: Supplier = {
   createdAt: Date.UTC(2025, 11, 19),
 };
 
-const renderSuppliersView = (overrides: Partial<ComponentProps<typeof SuppliersView>> = {}) => {
+const supplierProps = (overrides: Partial<ComponentProps<typeof SuppliersView>> = {}) => {
   const props: ComponentProps<typeof SuppliersView> = {
     suppliers: [supplier],
-    supplierOrders: [],
+    loadSentTotals: async () => [],
     currency: 'EUR',
     onAddSupplier: mock(async () => {}),
     onAddSuppliersBulk: mock(async (suppliers: BulkSupplierCreateInput[]) => ({
@@ -70,6 +70,10 @@ const renderSuppliersView = (overrides: Partial<ComponentProps<typeof SuppliersV
     ...overrides,
   };
 
+  return props;
+};
+const renderSuppliersView = (overrides: Partial<ComponentProps<typeof SuppliersView>> = {}) => {
+  const props = supplierProps(overrides);
   render(<SuppliersView {...props} />);
   return props;
 };
@@ -388,38 +392,55 @@ describe('<SuppliersView /> table contact columns', () => {
 });
 
 describe('<SuppliersView /> supplier-order totals', () => {
-  test('rounds only after applying quantity, duration, and the document discount', async () => {
+  test('loads sent totals directly and keeps unavailable amounts distinct from zero', async () => {
+    const pending = Promise.withResolvers<{ supplierId: string; total: number }[]>();
+    const loadSentTotals = mock(() => pending.promise);
     renderSuppliersView({
-      supplierOrders: [
-        {
-          id: 'order-1',
-          supplierId: supplier.id,
-          supplierName: supplier.name,
-          paymentTerms: 'immediate',
-          discount: 12,
-          discountType: 'currency',
-          status: 'sent',
-          createdAt: 1,
-          updatedAt: 1,
-          items: [
-            {
-              id: 'item-1',
-              orderId: 'order-1',
-              productId: 'product-1',
-              productName: 'Service',
-              quantity: 100,
-              unitPrice: 10.01,
-              discount: 10,
-              durationMonths: 12,
-              durationUnit: 'months',
-            },
-          ],
-        },
-      ],
+      suppliers: [supplier, { ...supplier, id: 'other', name: 'Other' }],
+      permissions: ['crm.suppliers.view', 'accounting.supplier_orders.view'],
+      loadSentTotals,
     });
+    expect(loadSentTotals).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('0,00 EUR')).not.toBeInTheDocument();
+    pending.resolve([{ supplierId: supplier.id, total: 10798.8 }]);
+    expect(await screen.findByText('10.798,80 EUR')).toBeInTheDocument();
+    expect(screen.getByText('0,00 EUR')).toBeInTheDocument();
+  });
 
-    await waitFor(() => expect(screen.getByText('10.798,80 EUR')).toBeInTheDocument());
-    expect(screen.queryByText('10.800,00 EUR')).not.toBeInTheDocument();
+  test('clears loaded totals when access changes and cancels pending requests', async () => {
+    const pending = Promise.withResolvers<{ supplierId: string; total: number }[]>();
+    const loadSentTotals = mock((_signal: AbortSignal) => pending.promise).mockResolvedValueOnce([
+      { supplierId: supplier.id, total: 123 },
+    ]);
+    const props = supplierProps();
+    const view = render(
+      <SuppliersView
+        {...props}
+        permissions={['accounting.supplier_orders.view']}
+        loadSentTotals={loadSentTotals}
+      />,
+    );
+    await screen.findByText('123,00 EUR');
+    view.rerender(<SuppliersView {...props} />);
+    expect(screen.queryByText('123,00 EUR')).not.toBeInTheDocument();
+    view.rerender(
+      <SuppliersView
+        {...props}
+        permissions={['accounting.supplier_orders.view']}
+        loadSentTotals={loadSentTotals}
+      />,
+    );
+    expect(screen.queryByText('123,00 EUR')).not.toBeInTheDocument();
+    view.unmount();
+    expect(loadSentTotals.mock.calls[1][0].aborted).toBe(true);
+  });
+
+  test('does not request financial data with only CRM access', async () => {
+    const loadSentTotals = mock(async () => []);
+    renderSuppliersView({ loadSentTotals });
+    await screen.findByText(supplier.name);
+    expect(loadSentTotals).not.toHaveBeenCalled();
+    expect(screen.queryByText('0,00 EUR')).not.toBeInTheDocument();
   });
 });
 

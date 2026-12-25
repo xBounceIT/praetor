@@ -341,6 +341,32 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   };
 
   fastify.get(
+    '/sent-totals',
+    {
+      onRequest: [
+        fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
+        requirePermission('accounting.supplier_orders.view'),
+      ],
+      schema: {
+        tags: ['supplier-orders'],
+        summary: 'Net total of sent orders per supplier (missing suppliers have zero total)',
+        response: {
+          200: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['supplierId', 'total'],
+              properties: { supplierId: { type: 'string' }, total: { type: 'number' } },
+            },
+          },
+          ...standardRateLimitedErrorResponses,
+        },
+      },
+    },
+    async () => supplierOrdersRepo.listSentTotals(),
+  );
+
+  fastify.get(
     '/',
     {
       onRequest: [

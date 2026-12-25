@@ -13,6 +13,8 @@ Evita duplicati: prima di creare una nuova anagrafica, cerca se il cliente o for
 
 Nelle tabelle anagrafiche, i riferimenti di contatto sono consultabili in colonne dedicate. Per i fornitori trovi referente, email e telefono separati, come nell'elenco clienti, così puoi ordinare, filtrare e leggere ogni dato senza aprire la scheda.
 
+Il totale ordini di ogni fornitore include solo gli ordini inviati, al netto degli sconti. Per visualizzarlo serve il permesso di consultare gli ordini fornitori. Il trattino indica un importo non disponibile.
+
 Nelle schede di clienti e fornitori puoi aggiungere più contatti, ciascuno con nome obbligatorio e ruolo, email e telefono facoltativi. Il primo contatto dell'elenco è quello principale e alimenta le colonne referente, email e telefono dell'anagrafica; eliminandolo, il contatto successivo diventa principale. Puoi anche lasciare l'elenco vuoto.
 
 Se un cliente ha un indirizzo email o un numero di telefono senza un referente, modificare altri dati della scheda conserva questi recapiti.

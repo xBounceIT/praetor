@@ -38,6 +38,8 @@ import {
   roles,
   sales,
   supplierQuotes,
+  supplierSales,
+  supplierSaleItems,
   suppliers,
   tasks,
   timeEntries,
@@ -1329,6 +1331,70 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             ),
           );
       }
+    });
+
+    test('sent totals follow order access, discounts and live status without exposing lines', async () => {
+      const path = '/api/accounting/supplier-orders/sent-totals';
+      const permission = 'accounting.supplier_orders.view';
+      const supplierId = prefix;
+      const order = { supplierId, supplierName: prefix, status: 'sent' };
+      const line = {
+        productName: prefix,
+        unitPrice: '10.01',
+        discount: '10',
+        legacyDiscountRounding: false,
+      };
+      const totals = () =>
+        request<{ supplierId: string; total: number }[]>(path, { headers: member });
+      const mcpTotals = async () =>
+        (await callTool(reader, 'praetor_retrieve', { path })).body.result.structuredContent;
+      expect((await request(path)).status).toBe(401);
+      expect((await totals()).status).toBe(403);
+      expect((await mcpTotals()).status).toBe(403);
+      try {
+        await db.insert(rolePermissions).values({ roleId: memberRole, permission });
+        await db.insert(suppliers).values({ id: supplierId, name: prefix });
+        await db.insert(supplierSales).values([
+          { ...order, id: prefix, discount: '12', discountType: 'currency' },
+          { ...order, id: prefix + '-2', discount: '50', status: 'draft' },
+        ]);
+        await db.insert(supplierSaleItems).values([
+          { ...line, id: prefix, saleId: prefix, quantity: '100', durationMonths: 12 },
+          { ...line, id: prefix + '-2', saleId: prefix + '-2', unitPrice: '100' },
+          { ...line, id: prefix + '-3', saleId: prefix + '-2', unitPrice: '200' },
+        ]);
+        const read = async () => {
+          const result = await totals();
+          expect(result.status).toBe(200);
+          expect(await mcpTotals()).toMatchObject({ status: 200, body: result.body });
+          return result.body.filter((row) => row.supplierId === supplierId);
+        };
+        expect(await read()).toEqual([{ supplierId, total: 10798.8 }]);
+        await db
+          .update(supplierSales)
+          .set({ status: 'sent' })
+          .where(eq(supplierSales.id, prefix + '-2'));
+        expect(await read()).toEqual([{ supplierId, total: 10933.8 }]);
+        const orders = await callTool<{ supplierOrders: { supplierId: string }[] }>(
+          reader,
+          'praetor_list_orders',
+        );
+        expect(
+          orders.body.result.structuredContent.supplierOrders.filter(
+            (row) => row.supplierId === supplierId,
+          ),
+        ).toHaveLength(2);
+      } finally {
+        await db.delete(supplierSales).where(eq(supplierSales.supplierId, supplierId));
+        await db.delete(suppliers).where(eq(suppliers.id, supplierId));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, permission)),
+          );
+      }
+      expect((await totals()).status).toBe(403);
+      expect((await mcpTotals()).status).toBe(403);
     });
 
     test('supplier import, update and deletion respect masked searches and live role changes', async () => {
