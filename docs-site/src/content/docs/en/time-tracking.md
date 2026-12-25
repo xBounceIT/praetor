@@ -118,4 +118,4 @@ Bulk cleanup of recurring entries uses `DELETE /api/entries` with `projectId`, `
 
 To limit cleanup to one of several tasks with the same name, include `taskId` in the request.
 
-After a schedule edit, the tracker uses `POST /api/entries/recurring/refresh` with `taskId`, `fromDate` and `toDate`. Cleanup and regeneration share a transaction. If refresh is denied or fails, the saved schedule remains in place and existing placeholders are preserved.
+After a schedule edit, the tracker uses `POST /api/entries/recurring/refresh` with `taskId`, `fromDate` and `toDate`. Cleanup and regeneration share a transaction. If refresh is denied or fails, the saved schedule remains in place and existing placeholders are preserved. Editors with `projects.tasks_all.update` can refresh unassigned tasks within their deletion scope. Only assignees receive generated placeholders.

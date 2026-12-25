@@ -697,7 +697,14 @@ export const generateRecurringEntries = async (
     refreshTaskId === undefined
       ? assignedTemplates
       : assignedTemplates.filter((t) => t.id === refreshTaskId);
-  if (recurringTasks.length === 0) {
+  // Editing all tasks permits scoped cleanup, never personal generation without assignment.
+  const unassignedTemplate =
+    refreshTaskId !== undefined &&
+    recurringTasks.length === 0 &&
+    hasPermission(actor, 'projects.tasks_all.update')
+      ? await tasksRepo.findRecurringById(refreshTaskId)
+      : null;
+  if (recurringTasks.length === 0 && !unassignedTemplate) {
     if (refreshTaskId !== undefined) fail(403, 'Recurring task is unavailable');
     return {
       generated: [],
@@ -746,7 +753,7 @@ export const generateRecurringEntries = async (
       );
     });
   }
-  if (allowedTasks.length === 0) {
+  if (allowedTasks.length === 0 && !unassignedTemplate) {
     if (refreshTaskId !== undefined) fail(403, 'Recurring task is unavailable');
     return {
       generated: [],
@@ -837,7 +844,7 @@ export const generateRecurringEntries = async (
   const { inserted, skippedExistingCount } = await withSerializableWriteTransaction(async (tx) => {
     await usersRepo.lockById(targetUserId, tx);
     if (refreshTaskId !== undefined) {
-      const task = allowedTasks[0];
+      const task = unassignedTemplate ?? allowedTasks[0];
       await entriesRepo.bulkDelete(
         {
           projectId: task.projectId,

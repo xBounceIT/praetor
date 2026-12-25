@@ -99,6 +99,17 @@ const taskSelectFields = {
   billingFrequency: tasks.billingFrequency,
 } as const;
 
+export const findRecurringById = async (
+  id: string,
+  exec: DbExecutor = db,
+): Promise<Task | null> => {
+  const [row] = await exec
+    .select(taskSelectFields)
+    .from(tasks)
+    .where(and(eq(tasks.id, id), eq(tasks.isRecurring, true), eq(tasks.isDisabled, false)));
+  return row ? mapRow(row) : null;
+};
+
 export const listRecurringForUser = async (
   userId: string,
   exec: DbExecutor = db,

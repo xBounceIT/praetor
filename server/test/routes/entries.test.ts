@@ -48,6 +48,7 @@ const findHourlyCostForDateMock = mock();
 const listHourlyCostPeriodsForUserMock = mock();
 const lockUserByIdMock = mock();
 const findIdByProjectAndNameMock = mock();
+const findRecurringByIdMock = mock();
 const listRecurringForUserMock = mock();
 const isUserManagedByMock = mock();
 const generalSettingsGetMock = mock();
@@ -134,6 +135,7 @@ beforeAll(async () => {
     findNameAndProjectId: async (id: string) =>
       id === 't2' ? { projectId: 'p1', name: 'Dev' } : null,
     findIdByProjectAndName: findIdByProjectAndNameMock,
+    findRecurringById: findRecurringByIdMock,
     listRecurringForUser: listRecurringForUserMock,
   }));
   mock.module('../../repositories/projectsRepo.ts', () => ({
@@ -271,6 +273,7 @@ const allMocks = [
   findHourlyCostForDateMock,
   listHourlyCostPeriodsForUserMock,
   findIdByProjectAndNameMock,
+  findRecurringByIdMock,
   listRecurringForUserMock,
   isUserManagedByMock,
   generalSettingsGetMock,
@@ -2305,6 +2308,34 @@ describe('POST /api/entries/recurring/generate', () => {
     setupHappyPath();
     getRolePermissionsMock.mockResolvedValue(refreshPerms);
     listRecurringForUserMock.mockResolvedValue([weeklyTask]);
+    expect((await refresh()).statusCode).toBe(403);
+    expect(entriesBulkDeleteMock).not.toHaveBeenCalled();
+  });
+
+  test('all-task editors can refresh without generating unassigned entries', async () => {
+    setupHappyPath();
+    getRolePermissionsMock.mockResolvedValue([...refreshPerms, 'projects.tasks_all.update']);
+    listRecurringForUserMock.mockResolvedValue([]);
+    findRecurringByIdMock.mockResolvedValue(dailyTask);
+    const response = await refresh();
+    expect(response.statusCode).toBe(200);
+    expect(response.json().generatedCount).toBe(0);
+    expect(entriesBulkDeleteMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: 't1',
+        restrictToManagerScopeOf: 'u1',
+        placeholderOnly: true,
+      }),
+      TX_SENTINEL,
+    );
+    expect(entriesCreateManyMock).not.toHaveBeenCalled();
+  });
+
+  test('all-task scope cannot refresh a missing, disabled or non-recurring task', async () => {
+    setupHappyPath();
+    getRolePermissionsMock.mockResolvedValue([...refreshPerms, 'projects.tasks_all.update']);
+    listRecurringForUserMock.mockResolvedValue([]);
+    findRecurringByIdMock.mockResolvedValue(null);
     expect((await refresh()).statusCode).toBe(403);
     expect(entriesBulkDeleteMock).not.toHaveBeenCalled();
   });

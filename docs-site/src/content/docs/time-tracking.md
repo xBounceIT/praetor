@@ -118,4 +118,4 @@ La pulizia massiva delle registrazioni ricorrenti usa `DELETE /api/entries` con 
 
 Per limitare la pulizia a una singola attività omonima, aggiungi `taskId` alla richiesta.
 
-Dopo una modifica il tracker usa `POST /api/entries/recurring/refresh` con `taskId`, `fromDate` e `toDate`. Pulizia e rigenerazione avvengono nella stessa transazione. Se l’aggiornamento dei segnaposto viene negato o fallisce, la pianificazione salvata resta valida e i segnaposto esistenti vengono conservati.
+Dopo una modifica il tracker usa `POST /api/entries/recurring/refresh` con `taskId`, `fromDate` e `toDate`. Pulizia e rigenerazione avvengono nella stessa transazione. Se l’aggiornamento dei segnaposto viene negato o fallisce, la pianificazione salvata resta valida e i segnaposto esistenti vengono conservati. Chi ha `projects.tasks_all.update` può aggiornare anche attività non assegnate entro il proprio ambito di cancellazione. Solo gli assegnatari ricevono segnaposto.

@@ -446,7 +446,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       ],
       schema: {
         tags: ['entries'],
-        summary: 'Refresh placeholders after editing an assigned recurring task',
+        summary: 'Refresh placeholders after editing a recurring task',
         description:
           'Atomically removes matching placeholders within the caller’s deletion scope and generates the caller’s replacements for the requested window. Requires task update, recurring generation and bulk placeholder deletion permissions.',
         body: {
