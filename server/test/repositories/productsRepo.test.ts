@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { DbExecutor } from '../../db/drizzle.ts';
 import * as productsRepo from '../../repositories/productsRepo.ts';
-import { ForeignKeyError } from '../../utils/http-errors.ts';
+import { ConflictError, ForeignKeyError } from '../../utils/http-errors.ts';
 import { type FakeExecutor, makeRow, setupTestDb } from '../helpers/fakeExecutor.ts';
 
 let exec: FakeExecutor;
@@ -296,6 +296,23 @@ describe('updateProductDynamic', () => {
     exec.enqueue({ rows: [], rowCount: 0 });
     const result = await productsRepo.updateProductDynamic('p-1', { name: 'X' }, testDb);
     expect(result).toBeNull();
+  });
+
+  test('aborts a stale category assignment using the actual updated type', async () => {
+    exec.enqueue({ rows: [productRow({ 6: 'Old', 7: 'other' })] });
+    exec.enqueue({ rows: [] });
+    await expect(
+      productsRepo.updateProductDynamic('p-1', { category: 'Old', description: 'New' }, testDb),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(exec.calls[1].sql.toLowerCase()).toContain('for share');
+    expect(exec.calls[1].params).toEqual(['Old', 'other']);
+  });
+
+  test('external categories do not require internal references', async () => {
+    exec.enqueue({ rows: [productRow({ 12: 's-1' })] });
+    const result = await productsRepo.updateProductDynamic('p-1', { category: 'cat-a' }, testDb);
+    expect(result?.category).toBe('cat-a');
+    expect(exec.calls).toHaveLength(1);
   });
 
   test('locks a new type reference through the product update', async () => {

@@ -516,6 +516,50 @@ describe('catalog row cloning', () => {
     await screen.findByText('Solar kit');
   };
 
+  test('uses stored cents for the preview and rejects MOL rounding to either endpoint', async () => {
+    const onAddProduct = mock(noop);
+    render(<InternalListingView {...baseProps} products={products} onAddProduct={onAddProduct} />);
+    await settleCatalogLoad();
+    const dialog = await openClone('Solar Panel');
+    const change = (input: HTMLElement, value: string) => {
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+    };
+    const mol = dialog.getByDisplayValue('20,00');
+    change(dialog.getByDisplayValue('50,00'), '25,135');
+    change(mol, '98');
+    expect(dialog.getByText('1.257,00 EUR')).toBeVisible();
+    expect(dialog.getByText('1.231,86 EUR')).toBeVisible();
+    for (const value of ['99,999', '0,001']) {
+      change(mol, value);
+      fireEvent.click(dialog.getByText('crm:internalListing.saveProduct'));
+      expect(dialog.getByText('common:validation.molPercentageRange')).toBeVisible();
+      expect(onAddProduct).not.toHaveBeenCalled();
+    }
+    change(mol, '99');
+    fireEvent.click(dialog.getByText('crm:internalListing.saveProduct'));
+    await settleCatalogLoad();
+    expect(onAddProduct).toHaveBeenCalledWith(
+      expect.objectContaining({ costo: 25.14, molPercentage: 99 }),
+    );
+  });
+
+  test('description edits omit the classification that may have been renamed elsewhere', async () => {
+    const onUpdateProduct = mock(noop);
+    const source = buildProduct({ category: 'Energy', subcategory: 'Solar', description: 'Old' });
+    render(
+      <InternalListingView {...baseProps} products={[source]} onUpdateProduct={onUpdateProduct} />,
+    );
+    await settleCatalogLoad();
+    fireEvent.click(screen.getByText(source.name));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByDisplayValue('Old'), { target: { value: 'New' } });
+    fireEvent.click(dialog.getByText('crm:internalListing.updateProduct'));
+    await settleCatalogLoad();
+    expect(onUpdateProduct).toHaveBeenCalledWith(source.id, { description: 'New' });
+  });
+
   test('a creator can cancel, change and save a product copy without copying metadata or updating the source', async () => {
     const source = buildProduct({
       description: 'Panel details',

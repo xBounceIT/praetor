@@ -8,6 +8,7 @@ import { standardErrorResponses, standardRateLimitedErrorResponses } from '../sc
 import { logAudit } from '../utils/audit.ts';
 import { COST_UNITS, type CostUnit } from '../utils/cost-unit.ts';
 import { getUniqueViolation, getForeignKeyViolation } from '../utils/db-errors.ts';
+import { roundCurrency } from '../utils/invoice-math.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import { PRODUCT_LIST_PERMISSIONS } from '../utils/permissions.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
@@ -61,6 +62,32 @@ const productSchema = {
   required: ['id', 'name', 'productCode', 'costo', 'molPercentage', 'costUnit', 'type'],
 } as const;
 
+const catalogCategorySchema = {
+  type: 'string',
+  description:
+    'For internal products, a nonempty category must be registered for the product type.',
+} as const;
+
+const catalogMolSchema = {
+  type: 'number',
+  description:
+    'Rounded half up to two decimals before validation. Must then be greater than 0 and less than 100.',
+} as const;
+
+const parseCatalogMol = (input: unknown) => {
+  const result = parseLocalizedNonNegativeNumber(input, 'molPercentage');
+  if (!result.ok) return result;
+  const value = roundCurrency(result.value);
+  if (!(value > 0 && value < 100)) {
+    return {
+      ok: false,
+      message:
+        'molPercentage must be greater than 0 and less than 100 after rounding to two decimals',
+    } as const;
+  }
+  return { ok: true, value } as const;
+};
+
 const productCreateBodySchema = {
   type: 'object',
   properties: {
@@ -68,8 +95,8 @@ const productCreateBodySchema = {
     productCode: { type: 'string' },
     description: { type: 'string' },
     costo: { type: 'number' },
-    molPercentage: { type: 'number' },
-    category: { type: 'string' },
+    molPercentage: catalogMolSchema,
+    category: catalogCategorySchema,
     subcategory: { type: 'string' },
     type: { type: 'string' },
     supplierId: { type: 'string' },
@@ -85,8 +112,8 @@ const productUpdateBodySchema = {
     productCode: { type: 'string' },
     description: { type: 'string' },
     costo: { type: 'number' },
-    molPercentage: { type: 'number' },
-    category: { type: 'string' },
+    molPercentage: catalogMolSchema,
+    category: catalogCategorySchema,
     subcategory: { type: 'string' },
     type: { type: 'string' },
     supplierId: { type: 'string' },
@@ -206,11 +233,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (molPercentage === undefined || molPercentage === null || molPercentage === '') {
         return badRequest(reply, 'molPercentage is required');
       }
-      const molPercentageResult = parseLocalizedNonNegativeNumber(molPercentage, 'molPercentage');
+      const molPercentageResult = parseCatalogMol(molPercentage);
       if (!molPercentageResult.ok) return badRequest(reply, molPercentageResult.message);
-      if (molPercentageResult.value <= 0 || molPercentageResult.value >= 100) {
-        return badRequest(reply, 'molPercentage must be greater than 0 and less than 100');
-      }
 
       if (type === undefined || type === null || type === '') {
         return badRequest(reply, 'type is required');
@@ -232,7 +256,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         name: nameResult.value,
         productCode: productCodeResult.value,
         description: (description as string | null) || null,
-        costo: costoResult.value,
+        costo: roundCurrency(costoResult.value),
         molPercentage: molPercentageResult.value,
         costUnit: expectedCostUnit,
         category: (category as string | null) || null,
@@ -337,18 +361,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (body.costo !== undefined) {
         const costoResult = parseLocalizedNonNegativeNumber(body.costo, 'costo');
         if (!costoResult.ok) return badRequest(reply, costoResult.message);
-        fields.costo = costoResult.value;
+        fields.costo = roundCurrency(costoResult.value);
       }
 
       if (body.molPercentage !== undefined) {
-        const molPercentageResult = parseLocalizedNonNegativeNumber(
-          body.molPercentage,
-          'molPercentage',
-        );
+        const molPercentageResult = parseCatalogMol(body.molPercentage);
         if (!molPercentageResult.ok) return badRequest(reply, molPercentageResult.message);
-        if (molPercentageResult.value <= 0 || molPercentageResult.value >= 100) {
-          return badRequest(reply, 'molPercentage must be greater than 0 and less than 100');
-        }
         fields.molPercentage = molPercentageResult.value;
       }
 
