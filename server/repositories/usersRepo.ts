@@ -1,6 +1,9 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { type DbExecutor, db, executeRows, runAtomically } from '../db/drizzle.ts';
-import type { AssignmentSource } from '../db/schema/_userAssignmentTable.ts';
+import {
+  type AssignmentSource,
+  PROJECT_CASCADE_ASSIGNMENT_SOURCE,
+} from '../db/schema/_userAssignmentTable.ts';
 import type {
   UserAuthMethod,
   UserContractType,
@@ -243,6 +246,7 @@ export type UserUpdateFields = {
 } & UserHrFields;
 
 export type UserAssignments = {
+  cascadeClientIds?: string[];
   clientIds: string[];
   projectIds: string[];
   taskIds: string[];
@@ -906,12 +910,12 @@ export const canManageUser = async (
 export const getAssignments = async (
   userId: string,
   exec: DbExecutor = db,
-  taskDetails?: { includeTime: boolean },
+  options?: { includeTime?: boolean; includeClientSources?: boolean },
 ): Promise<UserAssignments> => {
   const loadClients = () =>
-    executeRows<{ clientId: string }>(
+    executeRows<{ clientId: string; assignmentSource: AssignmentSource }>(
       exec,
-      sql`SELECT client_id AS "clientId" FROM user_clients WHERE user_id = ${userId}`,
+      sql`SELECT client_id AS "clientId", assignment_source AS "assignmentSource" FROM user_clients WHERE user_id = ${userId}`,
     );
   const loadProjects = () =>
     executeRows<{ projectId: string }>(
@@ -922,7 +926,7 @@ export const getAssignments = async (
   const loadTasks = () =>
     executeRows<TaskAssignmentRow>(
       exec,
-      taskDetails?.includeTime
+      options?.includeTime
         ? sql`SELECT ut.task_id AS "taskId", ut.assignment_source AS "assignmentSource",
                      SUM(te.duration) AS "loggedHours", COUNT(te.id)::int AS "entryCount",
                      TO_CHAR(MAX(te.date), 'YYYY-MM-DD') AS "lastEntryDate"
@@ -944,7 +948,12 @@ export const getAssignments = async (
     clientIds: clientsRows.map((r) => r.clientId),
     projectIds: projectsRows.map((r) => r.projectId),
     taskIds: tasksRows.map((r) => r.taskId),
-    ...(taskDetails && {
+    ...(options?.includeClientSources && {
+      cascadeClientIds: clientsRows
+        .filter((row) => row.assignmentSource === PROJECT_CASCADE_ASSIGNMENT_SOURCE)
+        .map((row) => row.clientId),
+    }),
+    ...(options?.includeTime !== undefined && {
       taskDetails: tasksRows.map(
         ({ taskId, assignmentSource, loggedHours, entryCount, lastEntryDate }) => {
           const hours = parseNullableDbNumber(loggedHours);

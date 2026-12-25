@@ -719,6 +719,25 @@ describe('canManageUser', () => {
 });
 
 describe('getAssignments', () => {
+  test('returns only inherited client IDs on request without enabling task details', async () => {
+    exec.enqueue({
+      rows: [
+        { clientId: 'c1', assignmentSource: 'manual' },
+        { clientId: 'c2', assignmentSource: 'project_cascade' },
+      ],
+    });
+    exec.enqueue({ rows: [{ projectId: 'p2' }] });
+    exec.enqueue({ rows: [] });
+    expect(
+      await usersRepo.getAssignments('user-1', testDb, { includeClientSources: true }),
+    ).toEqual({
+      clientIds: ['c1', 'c2'],
+      cascadeClientIds: ['c2'],
+      projectIds: ['p2'],
+      taskIds: [],
+    });
+  });
+
   test('reads all assignment groups using one query at a time on a transaction connection', async () => {
     const query = exec.query.bind(exec);
     let active = false;

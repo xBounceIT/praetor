@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, LoaderCircle, Search, TriangleAlert, X } from 'lucide-react';
 import type React from 'react';
-import { useEffect, useMemo, useReducer, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,8 +9,9 @@ import { Input } from '@/components/ui/input';
 import { Pagination, PaginationContent, PaginationItem } from '@/components/ui/pagination';
 import { useAction } from '@/contexts/actionContext';
 import { cn } from '@/lib/utils';
+import { ApiError } from '@/services/api/client';
 import { useLatestRef } from '../../hooks/useLatestRef';
-import { usersApi } from '../../services/api/users';
+import { type UserAssignments, usersApi } from '../../services/api/users';
 import type { Client, Project, ProjectTask, User } from '../../types';
 import { toastError } from '../../utils/toast';
 import Modal from '../shared/Modal';
@@ -25,11 +26,8 @@ interface EmployeeAssignmentsModalProps {
   onClose: () => void;
 }
 
-type AssignmentsState = {
-  clientIds: string[];
-  projectIds: string[];
-  taskIds: string[];
-};
+type AssignmentsState = Pick<UserAssignments, 'clientIds' | 'projectIds' | 'taskIds'>;
+type SaveStatus = 'idle' | 'saving' | 'stale';
 
 const EMPTY_ASSIGNMENTS: AssignmentsState = {
   clientIds: [],
@@ -49,6 +47,7 @@ const EMPTY_ASSIGNMENT_PAGES: Record<AssignmentKind, number> = {
 type EmployeeAssignmentsState = {
   assignments: AssignmentsState;
   initialAssignments: AssignmentsState;
+  cascadeClientIds: string[];
   clientSearch: string;
   projectSearch: string;
   taskSearch: string;
@@ -60,8 +59,8 @@ type EmployeeAssignmentsState = {
 };
 
 type EmployeeAssignmentsAction =
-  | { type: 'resetSession'; isLoadingAssignments: boolean }
-  | { type: 'loadSuccess'; assignments: AssignmentsState }
+  | { type: 'resetSession' }
+  | { type: 'loadSuccess'; assignments: UserAssignments }
   | { type: 'loadFailed' }
   | { type: 'setClientSearch'; value: string }
   | { type: 'setProjectSearch'; value: string }
@@ -73,126 +72,26 @@ type EmployeeAssignmentsAction =
       type: 'toggleAssignment';
       assignmentType: AssignmentKind;
       id: string;
-      clients: Client[];
-      projects: Project[];
-      tasks: ProjectTask[];
     };
 
-const createEmployeeAssignmentsState = (
-  isLoadingAssignments = false,
-): EmployeeAssignmentsState => ({
+const initialState: EmployeeAssignmentsState = {
   assignments: EMPTY_ASSIGNMENTS,
   initialAssignments: EMPTY_ASSIGNMENTS,
+  cascadeClientIds: [],
   clientSearch: '',
   projectSearch: '',
   taskSearch: '',
   filterClientId: 'all',
   filterProjectId: 'all',
   pages: { ...EMPTY_ASSIGNMENT_PAGES },
-  isLoadingAssignments,
+  isLoadingAssignments: true,
   loadFailed: false,
-});
+};
 
-const toggleAssignments = (
-  prev: AssignmentsState,
-  type: AssignmentKind,
-  id: string,
-  clients: Client[],
-  projects: Project[],
-  tasks: ProjectTask[],
-): AssignmentsState => {
-  const list =
-    type === 'client' ? prev.clientIds : type === 'project' ? prev.projectIds : prev.taskIds;
-  const isAdding = !list.includes(id);
-  const newList = isAdding ? [...list, id] : list.filter((item) => item !== id);
-
-  let newClientIds = prev.clientIds;
-  let newProjectIds = prev.projectIds;
-  let newTaskIds = prev.taskIds;
-
-  if (type === 'task') {
-    newTaskIds = newList;
-    if (isAdding) {
-      const task = tasks.find((item) => item.id === id);
-      if (task) {
-        const project = projects.find((item) => item.id === task.projectId);
-        if (project && !newProjectIds.includes(project.id)) {
-          newProjectIds = [...newProjectIds, project.id];
-        }
-        if (project) {
-          const client = clients.find((item) => item.id === project.clientId);
-          if (client && !newClientIds.includes(client.id)) {
-            newClientIds = [...newClientIds, client.id];
-          }
-        }
-      }
-    } else {
-      const task = tasks.find((item) => item.id === id);
-      if (newTaskIds.length === 0) {
-        newProjectIds = [];
-        newClientIds = [];
-      } else if (task) {
-        const project = projects.find((item) => item.id === task.projectId);
-        if (project) {
-          const hasTaskForProject = newTaskIds.some((taskId) => {
-            const remainingTask = tasks.find((item) => item.id === taskId);
-            return remainingTask?.projectId === project.id;
-          });
-
-          if (!hasTaskForProject) {
-            newProjectIds = newProjectIds.filter((projectId) => projectId !== project.id);
-          }
-
-          const client = clients.find((item) => item.id === project.clientId);
-          if (client) {
-            const hasProjectForClient = newProjectIds.some((projectId) => {
-              const remainingProject = projects.find((item) => item.id === projectId);
-              return remainingProject?.clientId === client.id;
-            });
-
-            if (!hasProjectForClient) {
-              newClientIds = newClientIds.filter((clientId) => clientId !== client.id);
-            }
-          }
-        }
-      }
-    }
-  } else if (type === 'project') {
-    newProjectIds = newList;
-    const project = projects.find((item) => item.id === id);
-    if (project) {
-      if (isAdding) {
-        if (!newClientIds.includes(project.clientId)) {
-          newClientIds = [...newClientIds, project.clientId];
-        }
-      } else {
-        const hasProjectForClient = newProjectIds.some((projectId) => {
-          const remainingProject = projects.find((item) => item.id === projectId);
-          return remainingProject?.clientId === project.clientId;
-        });
-
-        const hasTaskForClient = newTaskIds.some((taskId) => {
-          const remainingTask = tasks.find((item) => item.id === taskId);
-          const remainingProject = remainingTask
-            ? projects.find((item) => item.id === remainingTask.projectId)
-            : null;
-          return remainingProject?.clientId === project.clientId;
-        });
-
-        if (!hasProjectForClient && !hasTaskForClient) {
-          newClientIds = newClientIds.filter((clientId) => clientId !== project.clientId);
-        }
-      }
-    }
-  } else {
-    newClientIds = newList;
-  }
-
-  return {
-    clientIds: newClientIds,
-    projectIds: newProjectIds,
-    taskIds: newTaskIds,
-  };
+const changedIds = (ids: string[], initial: string[]) => {
+  if (ids === initial) return undefined;
+  const saved = new Set(initial);
+  return ids.length === saved.size && ids.every((id) => saved.has(id)) ? undefined : ids;
 };
 
 const employeeAssignmentsReducer = (
@@ -201,15 +100,19 @@ const employeeAssignmentsReducer = (
 ): EmployeeAssignmentsState => {
   switch (action.type) {
     case 'resetSession':
-      return createEmployeeAssignmentsState(action.isLoadingAssignments);
-    case 'loadSuccess':
+      return initialState;
+    case 'loadSuccess': {
+      const { clientIds, projectIds, taskIds, cascadeClientIds = [] } = action.assignments;
+      const assignments = { clientIds, projectIds, taskIds };
       return {
         ...state,
-        assignments: action.assignments,
-        initialAssignments: action.assignments,
+        assignments,
+        initialAssignments: assignments,
+        cascadeClientIds,
         isLoadingAssignments: false,
         loadFailed: false,
       };
+    }
     case 'loadFailed':
       return { ...state, isLoadingAssignments: false, loadFailed: true };
     case 'setClientSearch':
@@ -227,18 +130,14 @@ const employeeAssignmentsReducer = (
         ...state,
         pages: { ...state.pages, [action.assignmentType]: action.value },
       };
-    case 'toggleAssignment':
-      return {
-        ...state,
-        assignments: toggleAssignments(
-          state.assignments,
-          action.assignmentType,
-          action.id,
-          action.clients,
-          action.projects,
-          action.tasks,
-        ),
-      };
+    case 'toggleAssignment': {
+      const key = `${action.assignmentType}Ids` as const;
+      const ids = state.assignments[key];
+      const next = ids.includes(action.id)
+        ? ids.filter((id) => id !== action.id)
+        : [...ids, action.id];
+      return { ...state, assignments: { ...state.assignments, [key]: next } };
+    }
     default:
       return state;
   }
@@ -256,6 +155,7 @@ const AssignmentColumn: React.FC<{
   searchValue: string;
   items: AssignmentColumnItem[];
   selectedIds: string[];
+  requiredIds?: Set<string>;
   emptyMessage: string;
   previousLabel: string;
   nextLabel: string;
@@ -272,6 +172,7 @@ const AssignmentColumn: React.FC<{
   searchValue,
   items,
   selectedIds,
+  requiredIds,
   emptyMessage,
   previousLabel,
   nextLabel,
@@ -328,6 +229,7 @@ const AssignmentColumn: React.FC<{
             >
               <Checkbox
                 checked={selected}
+                disabled={requiredIds?.has(item.id)}
                 onCheckedChange={() => onToggle(item.id)}
                 aria-label={item.name}
               />
@@ -407,22 +309,35 @@ const EmployeeAssignmentsHeader: React.FC<{
 );
 
 const EmployeeAssignmentsFooter: React.FC<{
-  cancelLabel: string;
-  saveLabel: string;
   isDirty: boolean;
-  loadFailed: boolean;
+  status: SaveStatus;
   onClose: () => void;
   onSave: () => void;
-}> = ({ cancelLabel, saveLabel, isDirty, loadFailed, onClose, onSave }) => (
-  <div className="flex flex-col-reverse gap-2 border-t border-border bg-muted/30 px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
-    <Button type="button" variant="ghost" onClick={onClose}>
-      {cancelLabel}
-    </Button>
-    <Button type="button" onClick={onSave} disabled={!isDirty || loadFailed}>
-      {saveLabel}
-    </Button>
-  </div>
-);
+  onReload: () => void;
+}> = ({ isDirty, status, onClose, onSave, onReload }) => {
+  const { t } = useTranslation(['hr', 'common']);
+  return (
+    <div className="flex flex-col-reverse gap-2 border-t border-border bg-muted/30 px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
+      {status === 'stale' && (
+        <p role="alert" className="mr-auto text-sm text-destructive">
+          {t('hr:workforce.staleAssignments')}
+        </p>
+      )}
+      <Button type="button" variant="ghost" disabled={status === 'saving'} onClick={onClose}>
+        {t('common:buttons.cancel')}
+      </Button>
+      {status === 'stale' ? (
+        <Button type="button" onClick={onReload}>
+          {t('hr:workforce.reloadAssignments')}
+        </Button>
+      ) : (
+        <Button type="button" onClick={onSave} disabled={!isDirty || status === 'saving'}>
+          {status === 'saving' ? t('common:states.saving') : t('hr:workforce.saveAssignments')}
+        </Button>
+      )}
+    </div>
+  );
+};
 
 const AssignmentsLoadingState: React.FC = () => (
   <div className="flex items-center justify-center py-12">
@@ -654,25 +569,26 @@ const useEmployeeAssignmentOptions = ({
   };
 };
 
-const EmployeeAssignmentsModal: React.FC<EmployeeAssignmentsModalProps> = ({
+const EmployeeAssignmentsModal: React.FC<EmployeeAssignmentsModalProps> = (props) =>
+  props.isOpen && props.user ? (
+    <AssignmentSession key={props.user.id} {...props} user={props.user} />
+  ) : null;
+
+const AssignmentSession: React.FC<EmployeeAssignmentsModalProps & { user: User }> = ({
   user,
   clients,
   projects,
   tasks,
-  isOpen,
   onClose,
 }) => {
   const canAssignProjects = useAction('projects.assignments.projects');
   const canAssignTasks = useAction('projects.assignments.tasks');
   const { t } = useTranslation(['hr', 'common']);
-  const [state, dispatch] = useReducer(
-    employeeAssignmentsReducer,
-    undefined,
-    createEmployeeAssignmentsState,
-  );
+  const [state, dispatch] = useReducer(employeeAssignmentsReducer, initialState);
   const {
     assignments,
     initialAssignments,
+    cascadeClientIds,
     clientSearch,
     projectSearch,
     taskSearch,
@@ -682,25 +598,21 @@ const EmployeeAssignmentsModal: React.FC<EmployeeAssignmentsModalProps> = ({
     isLoadingAssignments,
     loadFailed,
   } = state;
-  const modalSessionKey = isOpen && user ? user.id : 'closed';
-  const [activeModalSessionKey, setActiveModalSessionKey] = useState(modalSessionKey);
+  const [status, setStatus] = useState<SaveStatus>('idle');
+  const [reload, setReload] = useState(0);
   const translationRef = useLatestRef(t);
-
-  if (activeModalSessionKey !== modalSessionKey) {
-    setActiveModalSessionKey(modalSessionKey);
-    dispatch({ type: 'resetSession', isLoadingAssignments: modalSessionKey !== 'closed' });
-  }
-
-  const assignmentUserId = isOpen ? user?.id : undefined;
+  const assignmentUserId = user.id;
+  const mounted = useRef(false);
 
   useEffect(() => {
     if (!assignmentUserId) return;
 
     let isCancelled = false;
+    mounted.current = true;
 
     const loadAssignments = async () => {
       try {
-        const data = await usersApi.getAssignments(assignmentUserId);
+        const data = await usersApi.getAssignments(assignmentUserId, 'clientSources');
         if (isCancelled) return;
         dispatch({ type: 'loadSuccess', assignments: data });
       } catch (err) {
@@ -715,8 +627,9 @@ const EmployeeAssignmentsModal: React.FC<EmployeeAssignmentsModalProps> = ({
 
     return () => {
       isCancelled = true;
+      mounted.current = false;
     };
-  }, [assignmentUserId, translationRef]);
+  }, [assignmentUserId, translationRef, reload]);
 
   const {
     clientFilterOptions,
@@ -736,7 +649,7 @@ const EmployeeAssignmentsModal: React.FC<EmployeeAssignmentsModalProps> = ({
   });
 
   const toggleAssignment = (assignmentType: AssignmentKind, id: string) => {
-    dispatch({ type: 'toggleAssignment', assignmentType, id, clients, projects, tasks });
+    dispatch({ type: 'toggleAssignment', assignmentType, id });
   };
 
   const handleClientFilterChange = (value: string) => {
@@ -749,28 +662,80 @@ const EmployeeAssignmentsModal: React.FC<EmployeeAssignmentsModalProps> = ({
     }
   };
 
-  const saveAssignments = async () => {
-    if (!user) return;
+  // Keep implied parents separate so undoing a new selection cannot revoke saved
+  // assignments or leave a new grant behind. The server cascades projects to clients.
+  const { requiredProjects, requiredClients, projectIds, clientIds } = useMemo(() => {
+    const savedTasks = new Set(initialAssignments.taskIds);
+    const addedTasks = new Set(assignments.taskIds.filter((id) => !savedTasks.has(id)));
+    const requiredProjects = new Set(
+      tasks
+        .filter((task) => canAssignTasks && canAssignProjects && addedTasks.has(task.id))
+        .map((task) => task.projectId),
+    );
+    const selectedProjects = new Set([...assignments.projectIds, ...requiredProjects]);
+    const savedProjects = new Set(initialAssignments.projectIds);
+    const remainingClients = new Set<string>();
+    const removedClients = new Set<string>();
+    for (const project of projects) {
+      if (selectedProjects.has(project.id)) remainingClients.add(project.clientId);
+      else if (savedProjects.has(project.id)) removedClients.add(project.clientId);
+    }
+    // The server rebuilds cascade rows after a project edit. A direct client survives.
+    const cascaded = new Set(cascadeClientIds);
+    const clientIds = new Set(assignments.clientIds);
+    for (const id of removedClients) if (cascaded.has(id)) clientIds.delete(id);
+    for (const id of remainingClients) clientIds.add(id);
+    const requiredClients = new Set([...remainingClients, ...cascaded]);
+    return {
+      requiredProjects,
+      requiredClients,
+      projectIds: [...selectedProjects],
+      clientIds: [...clientIds],
+    };
+  }, [
+    assignments,
+    initialAssignments,
+    cascadeClientIds,
+    tasks,
+    projects,
+    canAssignTasks,
+    canAssignProjects,
+  ]);
 
+  const clientsUpdate = changedIds(assignments.clientIds, initialAssignments.clientIds);
+  const projectsUpdate = canAssignProjects
+    ? changedIds(projectIds, initialAssignments.projectIds)
+    : undefined;
+  const tasksUpdate = canAssignTasks
+    ? changedIds(assignments.taskIds, initialAssignments.taskIds)
+    : undefined;
+  const isDirty = Boolean(clientsUpdate || projectsUpdate || tasksUpdate);
+  const close = () => {
+    if (status !== 'saving') onClose();
+  };
+  const saveAssignments = async () => {
+    if (!isDirty || status !== 'idle' || isLoadingAssignments || loadFailed) return;
+    setStatus('saving');
     try {
       await usersApi.updateAssignments(
         user.id,
-        assignments.clientIds,
-        canAssignProjects ? assignments.projectIds : undefined,
-        canAssignTasks ? assignments.taskIds : undefined,
+        clientsUpdate,
+        projectsUpdate,
+        tasksUpdate,
+        initialAssignments,
       );
-      onClose();
+      if (mounted.current) onClose();
     } catch (err) {
-      console.error('Failed to save assignments', err);
+      if (!mounted.current) return;
+      if (err instanceof ApiError && err.errorCode === 'stale_assignments') {
+        setStatus('stale');
+        return;
+      }
+      setStatus('idle');
       toastError((err as Error).message || t('hr:competenceCenters.failedToSaveAssignments'));
     }
   };
 
-  if (!isOpen || !user) {
-    return null;
-  }
-
-  const isDirty = JSON.stringify(assignments) !== JSON.stringify(initialAssignments);
   const formatShowingLabel = (start: number, end: number, total: number) =>
     t('common:pagination.showing', { start, end, total });
   const formatSelectedCountLabel = (count: number) => t('hr:workforce.selectedCount', { count });
@@ -780,8 +745,8 @@ const EmployeeAssignmentsModal: React.FC<EmployeeAssignmentsModalProps> = ({
 
   return (
     <Modal
-      isOpen={isOpen}
-      onClose={onClose}
+      isOpen
+      onClose={close}
       ariaLabel={t('hr:workforce.manageAccess', { name: user.name })}
       zIndex={50}
       backdropClass="bg-black/50 backdrop-blur-sm"
@@ -790,10 +755,10 @@ const EmployeeAssignmentsModal: React.FC<EmployeeAssignmentsModalProps> = ({
         <EmployeeAssignmentsHeader
           title={t('hr:workforce.manageAccess', { name: user.name })}
           closeLabel={t('common:buttons.close')}
-          onClose={onClose}
+          onClose={close}
         />
 
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+        <div inert={status !== 'idle'} className="flex-1 overflow-y-auto p-4 sm:p-6">
           {isLoadingAssignments ? (
             <AssignmentsLoadingState />
           ) : loadFailed ? (
@@ -817,7 +782,8 @@ const EmployeeAssignmentsModal: React.FC<EmployeeAssignmentsModalProps> = ({
                   searchLabel={t('hr:workforce.searchClients')}
                   searchValue={clientSearch}
                   items={visibleClientItems}
-                  selectedIds={assignments.clientIds}
+                  selectedIds={clientIds}
+                  requiredIds={requiredClients}
                   emptyMessage={t('hr:workforce.noClientsFound')}
                   previousLabel={previousLabel}
                   nextLabel={nextLabel}
@@ -837,7 +803,8 @@ const EmployeeAssignmentsModal: React.FC<EmployeeAssignmentsModalProps> = ({
                     searchLabel={t('hr:workforce.searchProjects')}
                     searchValue={projectSearch}
                     items={visibleProjectItems}
-                    selectedIds={assignments.projectIds}
+                    selectedIds={projectIds}
+                    requiredIds={requiredProjects}
                     emptyMessage={t('hr:workforce.noProjectsFound')}
                     previousLabel={previousLabel}
                     nextLabel={nextLabel}
@@ -879,11 +846,14 @@ const EmployeeAssignmentsModal: React.FC<EmployeeAssignmentsModalProps> = ({
         </div>
 
         <EmployeeAssignmentsFooter
-          cancelLabel={t('common:buttons.cancel')}
-          saveLabel={t('hr:workforce.saveAssignments')}
           isDirty={isDirty}
-          loadFailed={loadFailed}
-          onClose={onClose}
+          status={status}
+          onReload={() => {
+            dispatch({ type: 'resetSession' });
+            setStatus('idle');
+            setReload((value) => value + 1);
+          }}
+          onClose={close}
           onSave={saveAssignments}
         />
       </div>
