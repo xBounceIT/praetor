@@ -60,11 +60,12 @@ describe('timeEntryDuplicate helpers', () => {
     expect(
       collectDuplicateConflictDates(
         [
-          { id: 'te-1', date: '2024-03-11', projectId: 'p1', task: 'Task' },
+          { id: 'te-1', date: '2024-03-11', projectId: 'p1', task: 'Task', taskId: 't1' },
           { id: 'te-2', date: '2024-03-12', projectId: 'p1', task: 'Task' },
+          { id: 'te-4', date: '2024-03-14', projectId: 'p1', task: 'Task', taskId: 't2' },
           { id: 'te-3', date: '2024-03-13', projectId: 'p1', task: 'Other' },
         ],
-        { id: 'te-1', date: '2024-03-11', projectId: 'p1', task: 'Task' },
+        { id: 'te-1', date: '2024-03-11', projectId: 'p1', task: 'Task', taskId: 't1' },
       ),
     ).toEqual(['2024-03-12']);
   });

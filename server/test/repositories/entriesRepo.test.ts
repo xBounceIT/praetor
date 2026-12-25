@@ -539,12 +539,12 @@ describe('createMany', () => {
 });
 
 describe('findExistingRecurringKeys', () => {
-  test('returns a Set keyed by date|projectId|task for matching rows', async () => {
+  test('returns ID keys with a name fallback for missing task IDs', async () => {
     // Drizzle returns SELECT rows as positional arrays in projection order:
-    // [date, projectId, task] for our select.
+    // [date, projectId, task, taskId] for our select.
     exec.enqueue({
       rows: [
-        ['2026-04-30', 'p-1', 'Dev'],
+        ['2026-04-30', 'p-1', 'Dev', 't1'],
         ['2026-05-01', 'p-1', 'Dev'],
         ['2026-05-02', 'p-2', 'Review'],
       ],
@@ -556,7 +556,11 @@ describe('findExistingRecurringKeys', () => {
       testDb,
     );
     expect(result).toEqual(
-      new Set(['2026-04-30|p-1|Dev', '2026-05-01|p-1|Dev', '2026-05-02|p-2|Review']),
+      new Set([
+        JSON.stringify(['2026-04-30', 'p-1', 't1']),
+        '2026-05-01|p-1|Dev',
+        '2026-05-02|p-2|Review',
+      ]),
     );
     expect(exec.calls[0].params).toEqual(['u-1', '2026-04-30', '2026-05-02']);
     const sql = exec.calls[0].sql;

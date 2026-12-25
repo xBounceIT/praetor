@@ -5,6 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { Client, Project, ProjectTask } from '../../types';
 import { formatDateOnlyForLocale } from '../../utils/date';
 import { formatRecurrencePattern } from '../../utils/recurrence';
+import { toastError } from '../../utils/toast';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
@@ -21,7 +22,7 @@ export interface RecurringManagerProps {
     startDate?: string,
     endDate?: string,
     duration?: number,
-  ) => void | Promise<void>;
+  ) => Promise<boolean>;
 }
 
 const RecurringManager: React.FC<RecurringManagerProps> = ({
@@ -197,9 +198,12 @@ const RecurringManager: React.FC<RecurringManagerProps> = ({
         isOpen={editingTask !== null}
         task={editingTask}
         onClose={() => setEditingTask(null)}
-        onSave={(pattern, startDate, endDate, duration) => {
+        onSave={async (pattern, startDate, endDate, duration) => {
           if (!editingTask) return;
-          void onUpdate(editingTask.id, pattern, startDate, endDate, duration);
+          if (!(await onUpdate(editingTask.id, pattern, startDate, endDate, duration))) {
+            toastError(t('entry.recurrenceIncomplete'));
+            return;
+          }
           setEditingTask(null);
         }}
       />

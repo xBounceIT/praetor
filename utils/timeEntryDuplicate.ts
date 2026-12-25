@@ -37,14 +37,16 @@ export const buildDuplicateTimeEntryDrafts = (
 
 /** Dates that already have the same project+task key as the source entry (excluding source). */
 export const collectDuplicateConflictDates = (
-  entries: Array<Pick<TimeEntry, 'id' | 'date' | 'projectId' | 'task'>>,
-  source: Pick<TimeEntry, 'id' | 'date' | 'projectId' | 'task'>,
+  entries: Array<Pick<TimeEntry, 'id' | 'date' | 'projectId' | 'task' | 'taskId'>>,
+  source: Pick<TimeEntry, 'id' | 'date' | 'projectId' | 'task' | 'taskId'>,
 ): string[] => {
   const dates = new Set<string>();
   for (const entry of entries) {
     if (entry.id === source.id) continue;
     if (entry.date === source.date) continue;
-    if (entry.projectId === source.projectId && entry.task === source.task) {
+    const sameTask =
+      entry.taskId && source.taskId ? entry.taskId === source.taskId : entry.task === source.task;
+    if (entry.projectId === source.projectId && sameTask) {
       dates.add(entry.date);
     }
   }

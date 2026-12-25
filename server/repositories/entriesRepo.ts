@@ -317,7 +317,7 @@ export const decodeCursor = (raw: string): EntriesCursor | null => {
 };
 
 /**
- * Returns the set of `${date}|${projectId}|${task}` keys for entries owned by `userId`
+ * Returns task ID keys (legacy date|projectId|task keys for null FKs) for entries owned by `userId`
  * whose date falls in [fromDate, toDate] inclusive. Used by the recurring-entry generator
  * to skip days that already have a matching entry (idempotent runs).
  */
@@ -332,6 +332,7 @@ export const findExistingRecurringKeys = async (
       date: timeEntries.date,
       projectId: timeEntries.projectId,
       task: timeEntries.task,
+      taskId: timeEntries.taskId,
     })
     .from(timeEntries)
     .where(
@@ -341,7 +342,13 @@ export const findExistingRecurringKeys = async (
         lte(timeEntries.date, toDate),
       ),
     );
-  return new Set(rows.map((row) => `${row.date}|${row.projectId}|${row.task}`));
+  return new Set(
+    rows.map((row) =>
+      row.taskId
+        ? JSON.stringify([row.date, row.projectId, row.taskId])
+        : `${row.date}|${row.projectId}|${row.task}`,
+    ),
+  );
 };
 
 export const sumDurationForUserDate = async (
@@ -586,6 +593,7 @@ export const deleteById = async (id: string, exec: DbExecutor = db): Promise<voi
 export type BulkDeleteFilters = {
   projectId: string;
   task: string;
+  taskId?: string;
   /** When set, restrict to the user's own entries plus their managed users'. */
   restrictToManagerScopeOf?: string;
   /** When set, only delete entries on or after this date (YYYY-MM-DD). */
@@ -601,6 +609,7 @@ export const bulkDelete = async (
     eq(timeEntries.projectId, filters.projectId),
     eq(timeEntries.task, filters.task),
   ];
+  if (filters.taskId) conditions.push(eq(timeEntries.taskId, filters.taskId));
   if (filters.restrictToManagerScopeOf) {
     const managerId = filters.restrictToManagerScopeOf;
     conditions.push(

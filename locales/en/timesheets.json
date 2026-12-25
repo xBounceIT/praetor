@@ -101,6 +101,8 @@
     "loggingFor": "Logging for",
     "notesDescription": "Notes / Description",
     "notesPlaceholder": "Additional details about the task...",
+    "repeatIncomplete": "Time saved. Recurrence setup incomplete. Check recurring tasks before trying again.",
+    "recurrenceIncomplete": "Recurrence update incomplete. Check your permissions and the schedule.",
     "repeatTask": "Repeat Task?",
     "until": "Until",
     "logTime": "Log Time",

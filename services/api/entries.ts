@@ -99,9 +99,10 @@ export const entriesApi = {
   bulkDelete: (
     projectId: string,
     task: string,
-    options?: { futureOnly?: boolean; placeholderOnly?: boolean },
+    options?: { taskId?: string; futureOnly?: boolean; placeholderOnly?: boolean },
   ): Promise<void> => {
     const params = new URLSearchParams({ projectId, task });
+    if (options?.taskId) params.set('taskId', options.taskId);
     if (options?.futureOnly) params.append('futureOnly', 'true');
     if (options?.placeholderOnly) params.append('placeholderOnly', 'true');
     return fetchApi(`/entries?${params.toString()}`, { method: 'DELETE' });
@@ -115,11 +116,15 @@ export const entriesApi = {
     fromDate: string;
     toDate: string;
     userId?: string;
+    taskId?: string;
   }): Promise<GenerateRecurringResponse> => {
-    const result = await fetchApi<GenerateRecurringResponse>('/entries/recurring/generate', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    });
+    const result = await fetchApi<GenerateRecurringResponse>(
+      input.taskId ? '/entries/recurring/refresh' : '/entries/recurring/generate',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+    );
     return { ...result, generated: result.generated.map(normalizeTimeEntry) };
   },
 };

@@ -187,7 +187,8 @@ const EntryEditDialogContent: React.FC<ContentProps> = ({
   const catalogChanged =
     selection.clientId !== entry.clientId ||
     selection.projectId !== entry.projectId ||
-    selection.taskName !== entry.task;
+    selection.taskName !== entry.task ||
+    selection.taskId !== seededTaskId;
   const isDirty =
     catalogChanged ||
     selection.location !== entry.location ||
@@ -217,6 +218,7 @@ const EntryEditDialogContent: React.FC<ContentProps> = ({
       patch.clientId = selection.clientId;
       patch.projectId = selection.projectId;
       patch.task = selection.taskName;
+      patch.taskId = selection.taskId || undefined;
     }
     if (durationChanged) patch.duration = parsedDuration;
     if ((notes || '') !== (entry.notes ?? '')) patch.notes = notes;

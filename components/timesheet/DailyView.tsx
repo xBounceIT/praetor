@@ -6,6 +6,7 @@ import type { Client, Project, ProjectTask, TimeEntryDraft, TimeEntryLocation } 
 import { getLocalDateString } from '../../utils/date';
 import { hasScopedActionPermission } from '../../utils/permissions';
 import { formatRecurrencePattern } from '../../utils/recurrence';
+import { toastWarning } from '../../utils/toast';
 import { filterTrackerEntrySelectableCatalogs } from '../../utils/trackerCatalogs';
 import TaskFormModal, {
   type RecurringConfig,
@@ -118,7 +119,7 @@ export interface DailyViewProps {
   clients: Client[];
   projects: Project[];
   projectTasks: ProjectTask[];
-  onAdd: (entry: TimeEntryDraft) => void;
+  onAdd: (entry: TimeEntryDraft) => Promise<boolean> | void;
   selectedDate: string;
   onMakeRecurring?: (
     taskId: string,
@@ -126,7 +127,7 @@ export interface DailyViewProps {
     startDate?: string,
     endDate?: string,
     duration?: number,
-  ) => void;
+  ) => Promise<boolean>;
   permissions: string[];
   dailyGoal: number;
   currentDayTotal: number;
@@ -299,7 +300,10 @@ const DailyView: React.FC<DailyViewProps> = ({
 
   const hasValidDuration = parseFloat(duration) > 0;
   const trimmedNotes = notes.trim();
-  const canSubmit = hasValidDuration && trimmedNotes.length > 0;
+  const [submitting, setSubmitting] = useState(false);
+  const canRepeat =
+    hasScopedActionPermission(permissions, 'projects.tasks', 'update') && !!onMakeRecurring;
+  const canSubmit = !submitting && hasValidDuration && trimmedNotes.length > 0;
 
   if (loadedSelectedDate !== selectedDate) {
     // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- React-supported prop snapshot adjustment; no updater callback is involved.
@@ -311,7 +315,7 @@ const DailyView: React.FC<DailyViewProps> = ({
     dispatchForm({ type: 'clearError', field: 'task' });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
 
@@ -327,7 +331,7 @@ const DailyView: React.FC<DailyViewProps> = ({
     }
     if (!trimmedNotes) newErrors.notes = t('entry.notesRequired');
 
-    if (makeRecurring && recurrenceEndDate && date && recurrenceEndDate < date) {
+    if (canRepeat && makeRecurring && recurrenceEndDate && date && recurrenceEndDate < date) {
       newErrors.recurrenceEndDate = t('entry.endDateAfterStart');
     }
 
@@ -339,30 +343,37 @@ const DailyView: React.FC<DailyViewProps> = ({
     const project = selectableCatalogs.projects.find((p) => p.id === selection.projectId);
     const client = selectableCatalogs.clients.find((c) => c.id === selection.clientId);
 
-    onAdd({
-      date,
-      clientId: selection.clientId,
-      clientName: client?.name || 'Unknown Client',
-      projectId: selection.projectId,
-      projectName: project?.name || 'General',
-      task: selection.taskName,
-      notes: trimmedNotes,
-      duration: durationVal,
-      location: selection.location,
-    });
-
-    if (makeRecurring && onMakeRecurring && selection.taskId) {
-      onMakeRecurring(
-        selection.taskId,
-        recurrencePattern,
+    setSubmitting(true);
+    try {
+      const saved = await onAdd({
         date,
-        recurrenceEndDate || undefined,
-        durationVal,
-      );
-    }
+        clientId: selection.clientId,
+        clientName: client?.name || 'Unknown Client',
+        projectId: selection.projectId,
+        projectName: project?.name || 'General',
+        task: selection.taskName,
+        taskId: selection.taskId,
+        notes: trimmedNotes,
+        duration: durationVal,
+        location: selection.location,
+      });
 
-    selection.resetLocation();
-    dispatchForm({ type: 'resetAfterSubmit' });
+      if (saved === false) return;
+      selection.resetLocation();
+      dispatchForm({ type: 'resetAfterSubmit' });
+      if (canRepeat && makeRecurring && onMakeRecurring && selection.taskId) {
+        const completed = await onMakeRecurring(
+          selection.taskId,
+          recurrencePattern,
+          date,
+          recurrenceEndDate || undefined,
+          durationVal,
+        );
+        if (!completed) toastWarning(t('entry.repeatIncomplete'));
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleRecurrenceChange = (val: string) => {
@@ -422,85 +433,87 @@ const DailyView: React.FC<DailyViewProps> = ({
     <div className="rounded-lg border border-border bg-background shadow-sm p-5">
       <DailyEntryHeader date={date} isExceedingGoal={isExceedingGoal} dailyGoal={dailyGoal} />
 
-      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-        <EntryCatalogSelector
-          clients={selectableCatalogs.clients}
-          filteredProjects={selection.filteredProjects}
-          filteredTasks={selection.filteredTasks}
-          selectedClientId={selection.clientId}
-          selectedProjectId={selection.projectId}
-          selectedTaskId={selection.taskId}
-          location={selection.location}
-          onClientChange={(id) => {
-            selection.setClient(id);
-            dispatchForm({ type: 'clearError', field: 'clientId' });
-          }}
-          onProjectChange={(id) => {
-            selection.setProject(id);
-            dispatchForm({ type: 'clearError', field: 'projectId' });
-          }}
-          onTaskChange={(taskId) => {
-            if (taskId === CUSTOM_TASK_SENTINEL) {
-              dispatchForm({ type: 'setAddTaskModalOpen', isOpen: true });
-              return;
-            }
-            selection.setTask(taskId);
-            clearTaskError();
-          }}
-          onLocationChange={selection.setLocation}
-          allowCustomTask={allowCustomTask}
-          errors={errors}
-          className="xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1fr)_50px]"
-          extraTrailing={durationField}
-        />
-
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_180px] gap-4 items-end">
-          <Field className="min-w-0" data-invalid={Boolean(errors.notes)}>
-            <FieldLabel htmlFor="daily-entry-notes">
-              {t('entry.notesDescription')} <RequiredMark />
-            </FieldLabel>
-            <Input
-              id="daily-entry-notes"
-              type="text"
-              value={notes}
-              onChange={(e) => {
-                dispatchForm({ type: 'setNotes', notes: e.target.value });
-                dispatchForm({ type: 'clearError', field: 'notes' });
-              }}
-              placeholder={t('entry.notesPlaceholder')}
-              className="h-10 rounded-lg"
-              required
-              aria-invalid={Boolean(errors.notes)}
-              // Kept in sync with server MAX_NOTES_LENGTH (server/services/timeEntries.ts).
-              maxLength={2000}
-            />
-            <FieldError className="text-xs">{errors.notes}</FieldError>
-          </Field>
-
-          <div className="min-w-0 flex items-end">
-            <Button type="submit" disabled={!canSubmit} className="h-10 w-full rounded-lg">
-              <Save className="size-4" aria-hidden="true" />
-              {t('entry.logTime')}
-            </Button>
-          </div>
-        </div>
-
-        {selection.taskId && (
-          <DailyRepeatControls
-            makeRecurring={makeRecurring}
-            recurrencePattern={recurrencePattern}
-            recurrenceEndDate={recurrenceEndDate}
-            recurrenceEndDateError={errors.recurrenceEndDate}
-            onToggleRecurring={() =>
-              dispatchForm({ type: 'setMakeRecurring', makeRecurring: !makeRecurring })
-            }
-            onRecurrenceChange={handleRecurrenceChange}
-            onRecurrenceEndDateChange={(value) => {
-              dispatchForm({ type: 'setRecurrenceEndDate', recurrenceEndDate: value });
-              dispatchForm({ type: 'clearError', field: 'recurrenceEndDate' });
+      <form onSubmit={handleSubmit} noValidate>
+        <fieldset className="space-y-4 min-w-0" disabled={submitting}>
+          <EntryCatalogSelector
+            clients={selectableCatalogs.clients}
+            filteredProjects={selection.filteredProjects}
+            filteredTasks={selection.filteredTasks}
+            selectedClientId={selection.clientId}
+            selectedProjectId={selection.projectId}
+            selectedTaskId={selection.taskId}
+            location={selection.location}
+            onClientChange={(id) => {
+              selection.setClient(id);
+              dispatchForm({ type: 'clearError', field: 'clientId' });
             }}
+            onProjectChange={(id) => {
+              selection.setProject(id);
+              dispatchForm({ type: 'clearError', field: 'projectId' });
+            }}
+            onTaskChange={(taskId) => {
+              if (taskId === CUSTOM_TASK_SENTINEL) {
+                dispatchForm({ type: 'setAddTaskModalOpen', isOpen: true });
+                return;
+              }
+              selection.setTask(taskId);
+              clearTaskError();
+            }}
+            onLocationChange={selection.setLocation}
+            allowCustomTask={allowCustomTask}
+            errors={errors}
+            className="xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1fr)_50px]"
+            extraTrailing={durationField}
           />
-        )}
+
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_180px] gap-4 items-end">
+            <Field className="min-w-0" data-invalid={Boolean(errors.notes)}>
+              <FieldLabel htmlFor="daily-entry-notes">
+                {t('entry.notesDescription')} <RequiredMark />
+              </FieldLabel>
+              <Input
+                id="daily-entry-notes"
+                type="text"
+                value={notes}
+                onChange={(e) => {
+                  dispatchForm({ type: 'setNotes', notes: e.target.value });
+                  dispatchForm({ type: 'clearError', field: 'notes' });
+                }}
+                placeholder={t('entry.notesPlaceholder')}
+                className="h-10 rounded-lg"
+                required
+                aria-invalid={Boolean(errors.notes)}
+                // Kept in sync with server MAX_NOTES_LENGTH (server/services/timeEntries.ts).
+                maxLength={2000}
+              />
+              <FieldError className="text-xs">{errors.notes}</FieldError>
+            </Field>
+
+            <div className="min-w-0 flex items-end">
+              <Button type="submit" disabled={!canSubmit} className="h-10 w-full rounded-lg">
+                <Save className="size-4" aria-hidden="true" />
+                {t('entry.logTime')}
+              </Button>
+            </div>
+          </div>
+
+          {canRepeat && selection.taskId && (
+            <DailyRepeatControls
+              makeRecurring={makeRecurring}
+              recurrencePattern={recurrencePattern}
+              recurrenceEndDate={recurrenceEndDate}
+              recurrenceEndDateError={errors.recurrenceEndDate}
+              onToggleRecurring={() =>
+                dispatchForm({ type: 'setMakeRecurring', makeRecurring: !makeRecurring })
+              }
+              onRecurrenceChange={handleRecurrenceChange}
+              onRecurrenceEndDateChange={(value) => {
+                dispatchForm({ type: 'setRecurrenceEndDate', recurrenceEndDate: value });
+                dispatchForm({ type: 'clearError', field: 'recurrenceEndDate' });
+              }}
+            />
+          )}
+        </fieldset>
       </form>
       <CustomRepeatModal
         isOpen={isCustomRepeatModalOpen}

@@ -300,6 +300,39 @@ describe('<DailyView /> RBAC catalog sync', () => {
     expect(submitButton).toBeDisabled();
   });
 
+  test('keeps rejected hours and skips repeat until the entry is saved', async () => {
+    const onMakeRecurring = mock(async () => false);
+    const onAdd = mock(async () => false);
+    const props = {
+      ...alphaCatalog,
+      ...defaultModalProps,
+      selectedDate: '2026-05-11',
+      dailyGoal: 8,
+      currentDayTotal: 0,
+      onAdd,
+      onMakeRecurring,
+    };
+    const { rerender } = render(<DailyView {...props} permissions={[]} />);
+    expect(screen.queryByText('entry.repeatTask')).toBeNull();
+    rerender(<DailyView {...props} permissions={['projects.tasks.update']} />);
+    fireEvent.click(await screen.findByText('entry.repeatTask'));
+    const hours = screen.getByPlaceholderText('0,0');
+    const notes = screen.getByPlaceholderText('entry.notesPlaceholder');
+    fireEvent.change(hours, { target: { value: '2' } });
+    fireEvent.change(notes, { target: { value: 'draft' } });
+    const submit = screen.getByText('entry.logTime');
+    fireEvent.click(submit);
+    await waitFor(() => expect(submit.closest('button')).toBeEnabled());
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect(onMakeRecurring).not.toHaveBeenCalled();
+    expect(notes).toHaveValue('draft');
+    expect(hours).toHaveValue('2');
+    onAdd.mockResolvedValueOnce(true);
+    fireEvent.click(submit);
+    await waitFor(() => expect(onMakeRecurring).toHaveBeenCalledTimes(1));
+    expect(notes).toHaveValue('');
+  });
+
   test('submits trimmed notes when hours and notes are valid', async () => {
     const onAdd = mock(() => {});
 
@@ -336,6 +369,7 @@ describe('<DailyView /> RBAC catalog sync', () => {
     expect(payload.notes).toBe('API work');
     expect(payload.duration).toBe(2);
     expect(payload.task).toBe('Alpha Task');
+    expect(payload).toMatchObject({ taskId: 'task-alpha' });
   });
 
   test('hides expired projects without the expired-project override permission', async () => {

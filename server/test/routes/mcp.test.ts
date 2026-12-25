@@ -1602,7 +1602,7 @@ describe('/api/mcp', () => {
       method: 'tools/call',
       params: {
         name: 'praetor_create_time_entry',
-        arguments: makeCreateTimeEntryArgs('Single Cost'),
+        arguments: { ...makeCreateTimeEntryArgs('Single Cost'), taskId: 't2' },
       },
     });
     const bulkRes = await rpc({
@@ -1611,13 +1611,14 @@ describe('/api/mcp', () => {
       method: 'tools/call',
       params: {
         name: 'praetor_bulk_create_time_entries',
-        arguments: { entries: [makeCreateTimeEntryArgs('Bulk Cost')] },
+        arguments: { entries: [{ ...makeCreateTimeEntryArgs('Bulk Cost'), taskId: 't2' }] },
       },
     });
 
     const singleEntry = parseMcpBody(singleRes.body).result.structuredContent.entry;
     const bulkEntry = parseMcpBody(bulkRes.body).result.structuredContent.results[0].entry;
     for (const returnedEntry of [singleEntry, bulkEntry]) {
+      expect(returnedEntry.taskId).toBe('t2');
       expect(returnedEntry).not.toHaveProperty('hourlyCost');
       expect(returnedEntry).not.toHaveProperty('cost');
     }

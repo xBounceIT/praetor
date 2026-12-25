@@ -7,6 +7,8 @@ sidebar:
 
 ## Tracker
 
+Se due attività della stessa commessa hanno lo stesso nome, il tracker registra le ore sull'ID selezionato. Nelle integrazioni REST e MCP, invia anche `taskId` insieme a `projectId` e `task` in creazione. Senza ID resta la ricerca per nome.
+
 Nell'interfaccia aggiornata, ogni registrazione timesheet richiede una nota non vuota. La
 regola vale per inserimenti giornalieri e settimanali, duplicazioni e modifiche della nota.
 Nella vista settimanale è possibile indicare una nota per il singolo giorno oppure usare la
@@ -70,6 +72,8 @@ Il pulsante **Esporta Excel** crea un file `.xlsx` con un solo foglio, **Prospet
 
 ## Attività ricorrenti
 
+**Ripeti attività** richiede il permesso di modificare l'attività. Se la configurazione fallisce dopo il salvataggio delle ore, il tracker ti avvisa. Verifica la pianificazione senza registrare di nuovo le ore. Una modifica negata lascia intatti i segnaposto.
+
 Nell’archivio delle ricorrenze, il filtro Cliente restringe le commesse disponibili. Cliente e Commessa restringono le attività.
 
 Le attività ricorrenti permettono di generare registrazioni ripetitive, per esempio riunioni settimanali o attività amministrative periodiche.
@@ -111,3 +115,7 @@ Il permesso richiesto è `timesheets.recurring.create`.
 ### Pulizia delle registrazioni generate
 
 La pulizia massiva delle registrazioni ricorrenti usa `DELETE /api/entries` con `projectId`, `task` e, quando necessario, `futureOnly` o `placeholderOnly`. Un ruolo con solo `timesheets.recurring.delete` può eliminare esclusivamente registrazioni segnaposto generate da ricorrenze: il server applica sempre `placeholderOnly=true` per quel caso. Per eliminare registrazioni effettive non segnaposto serve `timesheets.tracker.delete` nell'ambito assegnato, oppure `timesheets.tracker_all.delete` per l'ambito completo.
+
+Per limitare la pulizia a una singola attività omonima, aggiungi `taskId` alla richiesta.
+
+Dopo una modifica il tracker usa `POST /api/entries/recurring/refresh` con `taskId`, `fromDate` e `toDate`. Pulizia e rigenerazione avvengono nella stessa transazione. Se l’aggiornamento dei segnaposto viene negato o fallisce, la pianificazione salvata resta valida e i segnaposto esistenti vengono conservati.

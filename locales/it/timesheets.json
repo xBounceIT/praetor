@@ -101,6 +101,8 @@
     "loggingFor": "Registrazione per",
     "notesDescription": "Note / Descrizione",
     "notesPlaceholder": "Dettagli aggiuntivi sull'attività...",
+    "repeatIncomplete": "Ore registrate. Configurazione della ricorrenza incompleta. Verifica le attività ricorrenti prima di riprovare.",
+    "recurrenceIncomplete": "Aggiornamento della ricorrenza non completato. Verifica i permessi e la pianificazione.",
     "repeatTask": "Ripeti Attività?",
     "until": "Fino a",
     "logTime": "Registra Tempo",

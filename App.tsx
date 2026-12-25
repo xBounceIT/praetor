@@ -979,7 +979,7 @@ const TrackerView: React.FC<{
   clients: Client[];
   projects: Project[];
   projectTasks: ProjectTask[];
-  onAddEntry: (entry: TimeEntryDraft) => void;
+  onAddEntry: (entry: TimeEntryDraft) => Promise<boolean>;
   onDeleteEntry: (id: string) => void;
   onUpdateEntry: (
     id: string,
@@ -994,7 +994,7 @@ const TrackerView: React.FC<{
     startDate?: string,
     endDate?: string,
     duration?: number,
-  ) => void | Promise<void>;
+  ) => Promise<boolean>;
   permissions: string[];
   viewingUserId: string;
   onViewUserChange: (id: string) => void;
@@ -1130,8 +1130,10 @@ const TrackerView: React.FC<{
 
   const handleDeleteClick = useCallback(
     (entry: TimeEntry) => {
-      const task = projectTasks.find(
-        (t) => t.name === entry.task && t.projectId === entry.projectId,
+      const task = projectTasks.find((t) =>
+        entry.taskId
+          ? t.id === entry.taskId
+          : t.name === entry.task && t.projectId === entry.projectId,
       );
       if (entry.isPlaceholder || task?.isRecurring) {
         // Show modal for recurring entries
@@ -1147,8 +1149,10 @@ const TrackerView: React.FC<{
 
   const handleRecurringDelete = (action: 'stop' | 'delete_future' | 'delete_all') => {
     if (!pendingDeleteEntry) return;
-    const task = projectTasks.find(
-      (t) => t.name === pendingDeleteEntry.task && t.projectId === pendingDeleteEntry.projectId,
+    const task = projectTasks.find((t) =>
+      pendingDeleteEntry.taskId
+        ? t.id === pendingDeleteEntry.taskId
+        : t.name === pendingDeleteEntry.task && t.projectId === pendingDeleteEntry.projectId,
     );
     if (task) {
       onRecurringAction(task.id, action);
@@ -2166,26 +2170,33 @@ const useAppContentController = () => {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  const generateRecurringEntries = useCallback(async () => {
-    if (!currentUser) return;
+  const generateRecurringEntries = useCallback(
+    async (taskId?: string) => {
+      if (!currentUser) return;
 
-    const today = new Date();
-    const fromDate = getLocalDateString(today);
-    const future = new Date(today);
-    future.setDate(today.getDate() + 14);
-    const toDate = getLocalDateString(future);
+      const today = new Date();
+      const fromDate = getLocalDateString(today);
+      const future = new Date(today);
+      future.setDate(today.getDate() + 14);
+      const toDate = getLocalDateString(future);
 
-    try {
-      const result = await api.entries.generateRecurring({ fromDate, toDate });
-      if (result.generated.length > 0) {
-        setEntries((prev) =>
-          [...result.generated, ...prev].sort((a, b) => b.createdAt - a.createdAt),
-        );
+      try {
+        const result = await api.entries.generateRecurring({ fromDate, toDate, taskId });
+        if (taskId || result.generated.length > 0) {
+          setEntries((prev) => {
+            const retained = taskId
+              ? prev.filter((e) => !e.isPlaceholder || e.taskId !== taskId)
+              : prev;
+            return [...result.generated, ...retained].sort((a, b) => b.createdAt - a.createdAt);
+          });
+        }
+      } catch (err) {
+        console.error('Failed to generate recurring entries:', err);
+        return false;
       }
-    } catch (err) {
-      console.error('Failed to generate recurring entries:', err);
-    }
-  }, [currentUser, setEntries]);
+    },
+    [currentUser, setEntries],
+  );
 
   useEffect(() => {
     if (!currentUser) return;
