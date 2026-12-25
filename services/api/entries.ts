@@ -64,7 +64,7 @@ export const entriesApi = {
       limit?: number;
       fromDate?: string;
       toDate?: string;
-      purpose?: 'ril';
+      purpose?: 'ril' | 'project';
       signal?: AbortSignal;
     } = {},
   ): Promise<EntriesPage> => {

@@ -1688,6 +1688,7 @@ describe('PUT /api/projects/:id', () => {
       'p-1',
       expect.objectContaining({ description: null }),
       TX_SENTINEL,
+      'u1',
     );
   });
 
@@ -1725,6 +1726,7 @@ describe('PUT /api/projects/:id', () => {
       'p-1',
       expect.not.objectContaining({ color: expect.anything() }),
       TX_SENTINEL,
+      'u1',
     );
     expect(JSON.parse(res.body)).not.toHaveProperty('color');
   });
@@ -1777,6 +1779,7 @@ describe('PUT /api/projects/:id', () => {
       'p-1',
       expect.objectContaining({ orderId: 'co-9' }),
       TX_SENTINEL,
+      'u1',
     );
   });
 
@@ -1870,6 +1873,7 @@ describe('PUT /api/projects/:id', () => {
       'p-1',
       expect.objectContaining({ offerId: null }),
       TX_SENTINEL,
+      'u1',
     );
   });
 
@@ -1891,6 +1895,7 @@ describe('PUT /api/projects/:id', () => {
       'p-1',
       expect.objectContaining({ clientId: 'c-new', orderId: 'co-9' }),
       TX_SENTINEL,
+      'u1',
     );
   });
 
@@ -2001,6 +2006,7 @@ describe('PUT /api/projects/:id', () => {
       'p-1',
       expect.objectContaining({ orderId: 'co-trimmed' }),
       TX_SENTINEL,
+      'u1',
     );
   });
 
@@ -2123,6 +2129,7 @@ describe('PUT /api/projects/:id', () => {
         revenue: 9999,
       }),
       TX_SENTINEL,
+      'u1',
     );
   });
 
@@ -2142,6 +2149,7 @@ describe('PUT /api/projects/:id', () => {
       'p-1',
       expect.objectContaining({ tipo: 'passivo' }),
       TX_SENTINEL,
+      'u1',
     );
     expect(JSON.parse(res.body)).toMatchObject({ tipo: 'passivo' });
   });
@@ -2195,6 +2203,7 @@ describe('PUT /api/projects/:id', () => {
         offerId: null,
       }),
       TX_SENTINEL,
+      'u1',
     );
     expect(findOrderProjectLinkByIdMock).not.toHaveBeenCalled();
     expect(findOfferClientIdByIdMock).not.toHaveBeenCalled();
@@ -2332,6 +2341,7 @@ describe('PUT /api/projects/:id', () => {
         endDate: '2026-12-31',
       }),
       TX_SENTINEL,
+      'u1',
     );
     expect(findClientNameMock).toHaveBeenCalledWith('c-1', TX_SENTINEL);
     expect(reassignProjectClientMock).toHaveBeenCalledWith(
@@ -2362,6 +2372,7 @@ describe('PUT /api/projects/:id', () => {
       'p-1',
       expect.objectContaining({ status: 'terminato' }),
       TX_SENTINEL,
+      'u1',
     );
     expect(JSON.parse(res.body)).toMatchObject({ status: 'terminato' });
   });
@@ -2420,6 +2431,7 @@ describe('PUT /api/projects/:id', () => {
       'p-1',
       expect.objectContaining({ status: 'in_corso' }),
       TX_SENTINEL,
+      'u1',
     );
   });
 
@@ -2466,6 +2478,7 @@ describe('PUT /api/projects/:id', () => {
       'p-1',
       expect.objectContaining({ revenue: null }),
       TX_SENTINEL,
+      'u1',
     );
   });
 

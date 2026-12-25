@@ -87,6 +87,7 @@
     "noOfferLinked": "No offer linked",
     "projectRevenue": "Job revenue",
     "plannedRevenue": "Planned revenue",
+    "partialRevenue": "Revenue unavailable. Only some project tasks are visible.",
     "revenueFromActivities": "Computed from the sum of activity total revenues.",
     "revenueManualHint": "Enter the expected job revenue.",
     "projectTasks": "Job Tasks",
@@ -232,7 +233,7 @@
     },
     "notices": {
       "truncated": "Showing the most recent {{count}} time entries — older data is not loaded.",
-      "partialScope": "You only see entries from users you can view; job-wide totals may be higher.",
+      "partialScope": "Totals include only entries from users and tasks you can view.",
       "forbiddenTitle": "Time entries unavailable",
       "forbiddenDescription": "You don't have permission to view time entries, so analytics can't be displayed.",
       "loadFailedTitle": "Couldn't load time entries",

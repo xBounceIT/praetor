@@ -2624,6 +2624,60 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       }
     });
 
+    test('project detail identifies partial task scope without exposing hidden revenue', async () => {
+      const path = '/api/projects/' + projectId;
+      const hiddenId = prefix + '-hidden-task';
+      const legacyId = prefix + '-legacy-entry';
+      const grant = 'projects.economics.view';
+      const detail = async () =>
+        (await request<Record<string, unknown>>(path, { headers: member })).body;
+      expect(await detail()).not.toHaveProperty('hasHiddenTasks');
+      await db.insert(rolePermissions).values({ roleId: memberRole, permission: grant });
+      try {
+        await db.insert(tasks).values({ id: hiddenId, projectId, name: 'Hidden', revenue: '480' });
+        expect(await detail()).toHaveProperty('hasHiddenTasks', true);
+        const row = { ...entry, userId: ownerId, task: 'Hidden', duration: '2', hourlyCost: '40' };
+        await db.insert(timeEntries).values([
+          { ...row, id: hiddenId, taskId: hiddenId },
+          { ...row, id: legacyId, taskId: null },
+        ]);
+        const dashboard = async () =>
+          (
+            await request<EntryListResponse>(
+              '/api/entries?purpose=project&projectId=' + projectId,
+              { headers: member },
+            )
+          ).body.entries.map((row) => row.id);
+        expect(await dashboard()).not.toContain(hiddenId);
+        const proxy = await callTool(reader, 'praetor_retrieve', { path });
+        expect(proxy.body.result.structuredContent.body).toHaveProperty('hasHiddenTasks', true);
+        const listed = await callTool<{ tasks: { id: string }[] }>(reader, 'praetor_list_tasks');
+        expect(listed.body.result.structuredContent.tasks.map((row) => row.id)).not.toContain(
+          hiddenId,
+        );
+        await db.insert(userTasks).values({ userId: ownerId, taskId: hiddenId });
+        expect(await detail()).toHaveProperty('hasHiddenTasks', false);
+        const visible = await dashboard();
+        expect(visible).toContain(hiddenId);
+        expect(visible).not.toContain(legacyId);
+        const tracker = await request<EntryListResponse>('/api/entries?projectId=' + projectId, {
+          headers: member,
+        });
+        expect(tracker.body.entries.map((item) => item.id)).toEqual(
+          expect.arrayContaining([legacyId, hiddenId]),
+        );
+        expect(await detail()).toHaveProperty('revenue', 15001.23);
+      } finally {
+        await db.delete(timeEntries).where(inArray(timeEntries.id, [hiddenId, legacyId]));
+        await db.delete(tasks).where(eq(tasks.id, hiddenId));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, grant)),
+          );
+      }
+    });
+
     test('project economics follow live role changes on HTTP, direct tools and the MCP gateway without expanding project scope', async () => {
       const grant = 'projects.economics.view';
       const projectPath = '/api/projects/' + projectId;

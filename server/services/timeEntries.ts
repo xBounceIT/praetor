@@ -261,6 +261,10 @@ export const listTimeEntries = async (
   const options = {
     limit,
     cursor: decodedCursor ?? undefined,
+    taskAssigneeId:
+      input.purpose === 'project' && !hasPermission(actor, 'projects.tasks_all.view')
+        ? actor.id
+        : undefined,
     projectId,
     fromDate: fromDate ?? undefined,
     toDate: toDate ?? undefined,

@@ -137,6 +137,7 @@ export type ListEntriesOptions = {
   fromDate?: string;
   /** Inclusive upper date bound (YYYY-MM-DD). */
   toDate?: string;
+  taskAssigneeId?: string;
   /** Restrict to entries logged against this project. */
   projectId?: string;
 };
@@ -161,6 +162,11 @@ const dateRangeClauses = (options: Pick<ListEntriesOptions, 'fromDate' | 'toDate
 
 const projectClause = (projectId: string | undefined): SQL | null =>
   projectId ? sql`project_id = ${projectId}` : null;
+
+const taskAssignmentClause = (userId?: string): SQL | null =>
+  userId
+    ? sql`EXISTS (SELECT 1 FROM user_tasks ut WHERE ut.task_id = time_entries.task_id AND ut.user_id = ${userId})`
+    : null;
 
 export type ListEntriesResult = {
   entries: TimeEntry[];
@@ -217,6 +223,7 @@ export const listAll = async (
   const limit = resolveLimit(options.limit);
   const where = joinAnd([
     ...dateRangeClauses(options),
+    taskAssignmentClause(options.taskAssigneeId),
     cursorClause(options.cursor),
     projectClause(options.projectId),
   ]);
@@ -236,6 +243,7 @@ export const listForUser = async (
   const where = joinAnd([
     sql`user_id = ${userId}`,
     ...dateRangeClauses(options),
+    taskAssignmentClause(options.taskAssigneeId),
     cursorClause(options.cursor),
     projectClause(options.projectId),
   ]);
@@ -256,6 +264,7 @@ export const listForManagerView = async (
   const where = joinAnd([
     managerScope,
     ...dateRangeClauses(options),
+    taskAssignmentClause(options.taskAssigneeId),
     cursorClause(options.cursor),
     projectClause(options.projectId),
   ]);

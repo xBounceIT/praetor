@@ -573,6 +573,7 @@ const useProjectDetailController = ({
           if (ac.signal.aborted) return;
           const page = await entriesApi.listPage({
             projectId: project.id,
+            purpose: 'project',
             cursor,
             limit: ENTRIES_PAGE_LIMIT,
             signal: ac.signal,
@@ -907,10 +908,11 @@ const useProjectDetailController = ({
   // Persisting the manual `revenue` field only matters in the 'manual' branch — otherwise
   // it's recomputed on read, and writing it would shadow/override the derived value.
   const activitiesRevenueSum = sumActivityRevenue(projectTasks);
-  const { revenueSource, displayedRevenue, persistedRevenue } = getProjectRevenue(
-    activitiesRevenueSum,
-    revenue,
-  );
+  const canViewAllTasks = hasPermission(permissions, 'projects.tasks_all.view');
+  const partialRevenue = !canViewAllTasks && project.hasHiddenTasks !== false;
+  const { revenueSource, displayedRevenue, persistedRevenue } = partialRevenue
+    ? { revenueSource: 'partial' as const, displayedRevenue: 0, persistedRevenue: undefined }
+    : getProjectRevenue(activitiesRevenueSum, revenue);
   const revenueHintBySource: Partial<Record<RevenueSource, string>> = {
     activities: t('projects:projects.revenueFromActivities'),
   };
@@ -930,7 +932,7 @@ const useProjectDetailController = ({
   // their managed users, so chart totals exclude any teammate outside that scope. Surface a
   // small note so totals aren't read as project-wide.
   const canViewAllEntries = hasPermission(permissions, 'timesheets.tracker_all.view');
-  const isPartialEntryScope = !canViewAllEntries && entriesError === null;
+  const isPartialEntryScope = (!canViewAllEntries || !canViewAllTasks) && entriesError === null;
 
   // Compare revenue numerically so trailing zeros ('100.50' vs server-normalized '100.5')
   // don't keep the sticky save bar visible after a successful save.
@@ -1733,6 +1735,14 @@ const ProjectDetailRevenueField: React.FC<{ controller: ProjectDetailController 
     revenueHintBySource,
     canUpdateProjects,
   } = controller;
+  if (revenueSource === 'partial') {
+    return (
+      <Field>
+        <FieldLabel>{t('projects:projects.projectRevenue')}</FieldLabel>
+        <p className="text-sm text-muted-foreground">{t('projects:projects.partialRevenue')}</p>
+      </Field>
+    );
+  }
   return (
     <Field>
       <FieldLabel htmlFor="detail-revenue">
@@ -2123,31 +2133,6 @@ const ProjectScopeNotice: React.FC<{ controller: ProjectDetailController }> = ({
 const ProjectAnalyticsGrid: React.FC<{ controller: ProjectDetailController }> = ({
   controller,
 }) => {
-  const { dashboard, activeWidgetDefs } = controller;
-
-  return (
-    <DashboardGrid
-      layout={dashboard.layout}
-      defs={activeWidgetDefs}
-      editing={dashboard.editing}
-      onMove={dashboard.moveWidget}
-      onResize={dashboard.resizeWidget}
-      onToggleHidden={dashboard.toggleHidden}
-    >
-      <ProjectKpiDashboardItems controller={controller} />
-      <ProjectTimelineDashboardItem controller={controller} />
-      <ProjectHoursByUserDashboardItem controller={controller} />
-      <ProjectHoursByTaskDashboardItem controller={controller} />
-      {controller.canViewCost && <ProjectCostVsRevenueDashboardItem controller={controller} />}
-      <ProjectMonthlyActivityDashboardItem controller={controller} />
-    </DashboardGrid>
-  );
-};
-
-// KPI cards + project timeline
-const ProjectKpiDashboardItems: React.FC<{ controller: ProjectDetailController }> = ({
-  controller,
-}) => {
   const {
     t,
     currency,
@@ -2163,8 +2148,17 @@ const ProjectKpiDashboardItems: React.FC<{ controller: ProjectDetailController }
     budgetUsedPct,
     displayedRevenue,
   } = controller;
+  const { dashboard, activeWidgetDefs } = controller;
+
   return (
-    <>
+    <DashboardGrid
+      layout={dashboard.layout}
+      defs={activeWidgetDefs}
+      editing={dashboard.editing}
+      onMove={dashboard.moveWidget}
+      onResize={dashboard.resizeWidget}
+      onToggleHidden={dashboard.toggleHidden}
+    >
       <DashboardItem id="totalHours" title={t('projects:detail.kpi.totalHours')}>
         <KpiCard
           title={t('projects:detail.kpi.totalHours')}
@@ -2259,7 +2253,13 @@ const ProjectKpiDashboardItems: React.FC<{ controller: ProjectDetailController }
           />
         </DashboardItem>
       )}
-    </>
+      {/* DashboardGrid reads each direct child’s id, title and content. */}
+      {renderTimelineItem(controller)}
+      {renderHoursByUserItem(controller)}
+      {renderHoursByTaskItem(controller)}
+      {controller.canViewCost && renderCostVsRevenueItem(controller)}
+      {renderMonthlyActivityItem(controller)}
+    </DashboardGrid>
   );
 };
 
@@ -2312,9 +2312,7 @@ const ProjectBudgetBar: React.FC<{ loading: boolean; budgetUsedPct: number | nul
   );
 };
 
-const ProjectTimelineDashboardItem: React.FC<{ controller: ProjectDetailController }> = ({
-  controller,
-}) => {
+const renderTimelineItem = (controller: ProjectDetailController) => {
   const { t, i18n, projectTimeline } = controller;
 
   return (
@@ -2389,9 +2387,7 @@ const ProjectTimelineDashboardItem: React.FC<{ controller: ProjectDetailControll
   );
 };
 
-const ProjectHoursByUserDashboardItem: React.FC<{ controller: ProjectDetailController }> = ({
-  controller,
-}) => {
+const renderHoursByUserItem = (controller: ProjectDetailController) => {
   const { t, entriesLoading, entriesError, hoursByUserTask, userTaskChartConfig } = controller;
 
   return (
@@ -2448,9 +2444,7 @@ const ProjectHoursByUserDashboardItem: React.FC<{ controller: ProjectDetailContr
   );
 };
 
-const ProjectHoursByTaskDashboardItem: React.FC<{ controller: ProjectDetailController }> = ({
-  controller,
-}) => {
+const renderHoursByTaskItem = (controller: ProjectDetailController) => {
   const { t, entriesLoading, entriesError, hoursByTask, taskChartConfig } = controller;
 
   return (
@@ -2565,9 +2559,7 @@ function getCostRevenueSeries({
   return { canShowCostArea, canShowRevenueLine, chartData, hasChartContent };
 }
 
-const ProjectCostVsRevenueDashboardItem: React.FC<{ controller: ProjectDetailController }> = ({
-  controller,
-}) => {
+const renderCostVsRevenueItem = (controller: ProjectDetailController) => {
   const {
     t,
     entriesLoading,
@@ -2702,9 +2694,7 @@ const ProjectCostVsRevenueDashboardItem: React.FC<{ controller: ProjectDetailCon
   );
 };
 
-const ProjectMonthlyActivityDashboardItem: React.FC<{ controller: ProjectDetailController }> = ({
-  controller,
-}) => {
+const renderMonthlyActivityItem = (controller: ProjectDetailController) => {
   const { t, entriesLoading, entriesError, monthlyActivity, activityChartConfig } = controller;
 
   return (
