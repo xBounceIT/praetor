@@ -62,6 +62,9 @@ const resale: Resale = {
 const renderResalesView = (
   resales: Resale[] = [],
   permissions = ['projects.resales.view', 'projects.economics.view'],
+  callbacks: Partial<
+    Pick<React.ComponentProps<typeof ResalesView>, 'onUpdateActivity' | 'onAddActivity'>
+  > = {},
 ) =>
   render(
     React.createElement(
@@ -81,6 +84,7 @@ const renderResalesView = (
         onCreateCategory: async () => null,
         onUpdateCategory: async () => null,
         onDeleteCategory: async () => {},
+        ...callbacks,
       }),
     ),
   );
@@ -139,6 +143,84 @@ describe('ResalesView wiring', () => {
     const addActivity = tabRow.getByRole('button', { name: 'resales.addActivity' });
     await user.click(addActivity);
     expect(await screen.findByRole('dialog')).toBeVisible();
+  });
+
+  test('requires both amounts when adding an activity to an existing resale', async () => {
+    const user = userEvent.setup();
+    const create = mock(async () => resale);
+    renderResalesView(
+      [resale],
+      [
+        'projects.resales.view',
+        'projects.resales.create',
+        'projects.economics.view',
+        'projects.economics.edit',
+      ],
+      { onAddActivity: create },
+    );
+    await user.click(screen.getByText('CO-1'));
+    await user.click(screen.getByRole('button', { name: 'resales.addActivity' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText(/resales.columns.activityName/), 'New license');
+    await user.click(dialog.getByLabelText(/resales.columns.category/));
+    await user.click(await screen.findByText('Licenses', { selector: '[role="option"] *' }));
+    const submit = dialog.getByRole('button', { name: 'common:buttons.create' });
+    await user.click(submit);
+    expect(create).not.toHaveBeenCalled();
+    expect(dialog.getAllByText('common:validation.required')).toHaveLength(2);
+    await user.type(dialog.getByLabelText(/resales.columns.cost/), '0');
+    await user.type(dialog.getByLabelText(/resales.columns.revenue/), '12,50');
+    await user.click(submit);
+    expect(create).toHaveBeenCalledWith(
+      'resale-1',
+      expect.objectContaining({ name: 'New license', cost: 0, revenue: 12.5 }),
+    );
+  });
+
+  test('keeps cleared amounts in the draft until explicit values are submitted', async () => {
+    const user = userEvent.setup();
+    const update = mock(async () => resale);
+    renderResalesView(
+      [resale],
+      [
+        'projects.resales.view',
+        'projects.resales.update',
+        'projects.economics.view',
+        'projects.economics.edit',
+      ],
+      { onUpdateActivity: update },
+    );
+    await user.click(screen.getByText('CO-1'));
+    await user.click(screen.getByRole('button', { name: 'table.rowActions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'common:buttons.edit' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const cost = dialog.getByLabelText(/resales.columns.cost/);
+    const revenue = dialog.getByLabelText(/resales.columns.revenue/);
+    const save = dialog.getByRole('button', { name: 'common:buttons.save' });
+    await user.clear(cost);
+    await user.tab();
+    await user.click(save);
+    expect(update).not.toHaveBeenCalled();
+    expect(cost).toHaveAccessibleDescription('common:validation.required');
+    expect(revenue).toHaveValue('1.500');
+    await user.type(cost, '0');
+    await user.clear(revenue);
+    await user.click(save);
+    expect(update).not.toHaveBeenCalled();
+    expect(revenue).toHaveAccessibleDescription('common:validation.required');
+    await user.type(revenue, ',');
+    await user.click(save);
+    expect(update).not.toHaveBeenCalled();
+    expect(revenue).toHaveAccessibleDescription('resales.validation.nonNegative');
+    await user.clear(revenue);
+    await user.type(revenue, '0,00');
+    await user.click(save);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(
+      'resale-1',
+      'activity-1',
+      expect.objectContaining({ cost: 0, revenue: 0 }),
+    );
   });
 
   test('hides cached resale rows when the financial grant is revoked', () => {
