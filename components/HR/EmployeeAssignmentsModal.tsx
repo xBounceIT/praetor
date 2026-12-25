@@ -26,7 +26,7 @@ interface EmployeeAssignmentsModalProps {
   onClose: () => void;
 }
 
-type AssignmentsState = Omit<UserAssignments, 'taskDetails'>;
+type AssignmentsState = Pick<UserAssignments, 'clientIds' | 'projectIds' | 'taskIds'>;
 type SaveStatus = 'idle' | 'saving' | 'stale';
 
 const EMPTY_ASSIGNMENTS: AssignmentsState = {
@@ -47,6 +47,7 @@ const EMPTY_ASSIGNMENT_PAGES: Record<AssignmentKind, number> = {
 type EmployeeAssignmentsState = {
   assignments: AssignmentsState;
   initialAssignments: AssignmentsState;
+  cascadeClientIds: string[];
   clientSearch: string;
   projectSearch: string;
   taskSearch: string;
@@ -59,7 +60,7 @@ type EmployeeAssignmentsState = {
 
 type EmployeeAssignmentsAction =
   | { type: 'resetSession' }
-  | { type: 'loadSuccess'; assignments: AssignmentsState }
+  | { type: 'loadSuccess'; assignments: UserAssignments }
   | { type: 'loadFailed' }
   | { type: 'setClientSearch'; value: string }
   | { type: 'setProjectSearch'; value: string }
@@ -76,6 +77,7 @@ type EmployeeAssignmentsAction =
 const initialState: EmployeeAssignmentsState = {
   assignments: EMPTY_ASSIGNMENTS,
   initialAssignments: EMPTY_ASSIGNMENTS,
+  cascadeClientIds: [],
   clientSearch: '',
   projectSearch: '',
   taskSearch: '',
@@ -99,14 +101,18 @@ const employeeAssignmentsReducer = (
   switch (action.type) {
     case 'resetSession':
       return initialState;
-    case 'loadSuccess':
+    case 'loadSuccess': {
+      const { clientIds, projectIds, taskIds, cascadeClientIds = [] } = action.assignments;
+      const assignments = { clientIds, projectIds, taskIds };
       return {
         ...state,
-        assignments: action.assignments,
-        initialAssignments: action.assignments,
+        assignments,
+        initialAssignments: assignments,
+        cascadeClientIds,
         isLoadingAssignments: false,
         loadFailed: false,
       };
+    }
     case 'loadFailed':
       return { ...state, isLoadingAssignments: false, loadFailed: true };
     case 'setClientSearch':
@@ -582,6 +588,7 @@ const AssignmentSession: React.FC<EmployeeAssignmentsModalProps & { user: User }
   const {
     assignments,
     initialAssignments,
+    cascadeClientIds,
     clientSearch,
     projectSearch,
     taskSearch,
@@ -605,7 +612,7 @@ const AssignmentSession: React.FC<EmployeeAssignmentsModalProps & { user: User }
 
     const loadAssignments = async () => {
       try {
-        const data = await usersApi.getAssignments(assignmentUserId);
+        const data = await usersApi.getAssignments(assignmentUserId, 'clientSources');
         if (isCancelled) return;
         dispatch({ type: 'loadSuccess', assignments: data });
       } catch (err) {
@@ -665,17 +672,35 @@ const AssignmentSession: React.FC<EmployeeAssignmentsModalProps & { user: User }
         .filter((task) => canAssignTasks && canAssignProjects && addedTasks.has(task.id))
         .map((task) => task.projectId),
     );
-    const projectIds = [...new Set([...assignments.projectIds, ...requiredProjects])];
+    const selectedProjects = new Set([...assignments.projectIds, ...requiredProjects]);
     const savedProjects = new Set(initialAssignments.projectIds);
-    const addedProjects = new Set(projectIds.filter((id) => !savedProjects.has(id)));
-    const requiredClients = new Set(
-      projects
-        .filter((project) => addedProjects.has(project.id))
-        .map((project) => project.clientId),
-    );
-    const clientIds = [...new Set([...assignments.clientIds, ...requiredClients])];
-    return { requiredProjects, requiredClients, projectIds, clientIds };
-  }, [assignments, initialAssignments, tasks, projects, canAssignTasks, canAssignProjects]);
+    const remainingClients = new Set<string>();
+    const removedClients = new Set<string>();
+    for (const project of projects) {
+      if (selectedProjects.has(project.id)) remainingClients.add(project.clientId);
+      else if (savedProjects.has(project.id)) removedClients.add(project.clientId);
+    }
+    // The server rebuilds cascade rows after a project edit. A direct client survives.
+    const cascaded = new Set(cascadeClientIds);
+    const clientIds = new Set(assignments.clientIds);
+    for (const id of removedClients) if (cascaded.has(id)) clientIds.delete(id);
+    for (const id of remainingClients) clientIds.add(id);
+    const requiredClients = new Set([...remainingClients, ...cascaded]);
+    return {
+      requiredProjects,
+      requiredClients,
+      projectIds: [...selectedProjects],
+      clientIds: [...clientIds],
+    };
+  }, [
+    assignments,
+    initialAssignments,
+    cascadeClientIds,
+    tasks,
+    projects,
+    canAssignTasks,
+    canAssignProjects,
+  ]);
 
   const clientsUpdate = changedIds(assignments.clientIds, initialAssignments.clientIds);
   const projectsUpdate = canAssignProjects

@@ -276,6 +276,12 @@ const assignmentsSchema = {
   type: 'object',
   properties: {
     ...assignmentIdProperties,
+    cascadeClientIds: {
+      type: 'array',
+      items: { type: 'string' },
+      description:
+        'Clients assigned through projects only. Returned to HR assignment editors who request client sources.',
+    },
     taskDetails: {
       type: 'array',
       description: 'Included when includeTaskDetails is true. Rows cover current task assignments.',
@@ -1848,6 +1854,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         querystring: {
           type: 'object',
           properties: {
+            includeClientSources: {
+              type: 'boolean',
+              description: 'Include project-derived client IDs for HR assignment editors.',
+            },
             includeTaskDetails: {
               type: 'boolean',
               description:
@@ -1877,14 +1887,21 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      const { includeTaskDetails } = request.query as { includeTaskDetails?: boolean };
-      if (!includeTaskDetails) return await usersRepo.getAssignments(idResult.value);
-
-      const includeTime = await canReadTrackerEntriesForUser(
-        { id: request.user?.id ?? '', permissions: request.user?.permissions ?? [] },
-        idResult.value,
-      );
-      return await usersRepo.getAssignments(idResult.value, undefined, { includeTime });
+      const { includeTaskDetails, includeClientSources } = request.query as {
+        includeTaskDetails?: boolean;
+        includeClientSources?: boolean;
+      };
+      const includeTime = includeTaskDetails
+        ? await canReadTrackerEntriesForUser(
+            { id: request.user?.id ?? '', permissions: request.user?.permissions ?? [] },
+            idResult.value,
+          )
+        : undefined;
+      return await usersRepo.getAssignments(idResult.value, undefined, {
+        includeTime,
+        includeClientSources:
+          includeClientSources && hasPermission(request, 'hr.employee_assignments.update'),
+      });
     },
   );
 

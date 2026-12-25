@@ -167,11 +167,57 @@ describe('<EmployeeAssignmentsModal />', () => {
     );
   });
 
+  test('only clears a project-derived client when its last project is removed', async () => {
+    const initial = { clientIds: ['c1', 'c2'], projectIds: ['p1', 'p2'], taskIds: [] };
+    usersApiMock.getAssignments.mockResolvedValueOnce({ ...initial, cascadeClientIds: ['c1'] });
+    const user = userEvent.setup();
+    renderModal();
+    const first = await screen.findByRole('checkbox', { name: 'Project 01' });
+    const second = screen.getByRole('checkbox', { name: 'Project 02' });
+    const client = screen.getByRole('checkbox', { name: 'Client 01' });
+    await user.click(first);
+    expect(client).toBeChecked();
+    await user.click(second);
+    expect(client).not.toBeChecked();
+    expect(client).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Client 02' })).toBeChecked();
+    await user.click(first);
+    expect(client).toBeChecked();
+    await user.click(first);
+    await user.click(screen.getByText('hr:workforce.saveAssignments'));
+    expect(usersApiMock.updateAssignments).toHaveBeenCalledWith(
+      'u1',
+      undefined,
+      [],
+      undefined,
+      initial,
+    );
+  });
+
+  test('retains a direct client when its last project is removed', async () => {
+    const initial = { clientIds: ['c1'], projectIds: ['p1'], taskIds: [] };
+    usersApiMock.getAssignments.mockResolvedValueOnce({ ...initial, cascadeClientIds: [] });
+    const user = userEvent.setup();
+    renderModal();
+    await user.click(await screen.findByRole('checkbox', { name: 'Project 01' }));
+    expect(screen.getByRole('checkbox', { name: 'Client 01' })).toBeChecked();
+    await user.click(screen.getByText('hr:workforce.saveAssignments'));
+    expect(usersApiMock.updateAssignments).toHaveBeenCalledWith(
+      'u1',
+      undefined,
+      [],
+      undefined,
+      initial,
+    );
+  });
+
   test('keeps columns independent, preserves selections, and resets pages on search', async () => {
     const user = userEvent.setup();
     renderModal();
 
-    await waitFor(() => expect(usersApiMock.getAssignments).toHaveBeenCalledWith('u1'));
+    await waitFor(() =>
+      expect(usersApiMock.getAssignments).toHaveBeenCalledWith('u1', 'clientSources'),
+    );
     await screen.findByRole('checkbox', { name: 'Client 01' });
 
     const clientsPagination = screen.getByRole('navigation', {

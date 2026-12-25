@@ -3209,14 +3209,16 @@
         "tags": [
           "users"
         ],
+        "description": "Read your own assignments or those of managed users with HR assignment or Tracker permission. Task times require separate Tracker access.",
         "parameters": [
           {
             "schema": {
-              "type": "string"
+              "type": "boolean"
             },
-            "in": "path",
-            "name": "id",
-            "required": true
+            "in": "query",
+            "name": "includeClientSources",
+            "required": false,
+            "description": "Include project-derived client IDs for HR assignment editors."
           },
           {
             "schema": {
@@ -3226,6 +3228,14 @@
             "name": "includeTaskDetails",
             "required": false,
             "description": "Include task assignment source and time summaries where Tracker access permits."
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
           }
         ],
         "responses": {
@@ -3253,6 +3263,13 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "cascadeClientIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Clients assigned through projects only. Returned to HR assignment editors who request client sources."
                     },
                     "taskDetails": {
                       "type": "array",

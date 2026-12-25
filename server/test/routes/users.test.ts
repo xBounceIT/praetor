@@ -3047,6 +3047,41 @@ describe('GET /api/users/:id/assignments', () => {
     });
   });
 
+  test('client source metadata is opt-in and restricted to assignment editors', async () => {
+    getAssignmentsMock.mockResolvedValue({
+      clientIds: ['c1'],
+      projectIds: ['p1'],
+      taskIds: [],
+      cascadeClientIds: ['c1'],
+    });
+    const response = await testApp.inject({
+      method: 'GET',
+      url: '/api/users/u-target/assignments?includeClientSources=true',
+      headers: adminAuth(),
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().cascadeClientIds).toEqual(['c1']);
+    expect(getAssignmentsMock).toHaveBeenLastCalledWith(
+      'u-target',
+      undefined,
+      expect.objectContaining({ includeClientSources: true }),
+    );
+
+    findAuthUserByIdMock.mockResolvedValue(REGULAR_USER);
+    getRolePermissionsMock.mockResolvedValue([]);
+    getAssignmentsMock.mockResolvedValue({ clientIds: [], projectIds: [], taskIds: [] });
+    const own = await testApp.inject({
+      method: 'GET',
+      url: `/api/users/${REGULAR_USER.id}/assignments?includeClientSources=true`,
+      headers: userAuth(),
+    });
+    expect(own.statusCode).toBe(200);
+    expect(getAssignmentsMock).toHaveBeenLastCalledWith(
+      REGULAR_USER.id,
+      undefined,
+      expect.objectContaining({ includeClientSources: false }),
+    );
+  });
   test('200 user views own assignments without admin perms', async () => {
     findAuthUserByIdMock.mockResolvedValue(REGULAR_USER);
     getRolePermissionsMock.mockResolvedValue([]);

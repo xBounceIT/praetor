@@ -19,13 +19,16 @@ export interface UserTaskAssignmentDetail {
 }
 
 export interface UserAssignments {
+  cascadeClientIds?: string[];
   clientIds: string[];
   projectIds: string[];
   taskIds: string[];
   taskDetails?: UserTaskAssignmentDetail[];
 }
 
-export type ExpectedUserAssignments = Partial<Omit<UserAssignments, 'taskDetails'>>;
+export type ExpectedUserAssignments = Partial<
+  Pick<UserAssignments, 'clientIds' | 'projectIds' | 'taskIds'>
+>;
 
 export const usersApi = {
   list: (): Promise<User[]> => fetchApi<User[]>('/users').then((users) => users.map(normalizeUser)),
@@ -58,8 +61,13 @@ export const usersApi = {
 
   delete: (id: string): Promise<void> => fetchApi(`/users/${id}`, { method: 'DELETE' }),
 
-  getAssignments: (id: string, includeTaskDetails = false): Promise<UserAssignments> =>
-    fetchApi(`/users/${id}/assignments${includeTaskDetails ? '?includeTaskDetails=true' : ''}`),
+  getAssignments: (
+    id: string,
+    details: boolean | 'clientSources' = false,
+  ): Promise<UserAssignments> =>
+    fetchApi(
+      `/users/${id}/assignments${details === 'clientSources' ? '?includeClientSources=true' : details ? '?includeTaskDetails=true' : ''}`,
+    ),
 
   getTrackerCatalogs: (id: string, signal?: AbortSignal): Promise<TrackerCatalogs> =>
     fetchApi<{
