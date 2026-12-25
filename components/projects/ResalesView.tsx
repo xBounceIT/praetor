@@ -236,10 +236,10 @@ export interface ResalesViewProps {
   onDeleteCategory: (id: string) => void | Promise<void>;
 }
 
-const parseMoney = (value: string) => (value ? Number.parseFloat(value) : 0);
-const parseDisplayMoney = (value: string) => {
-  const parsed = parseMoney(value);
-  return Number.isFinite(parsed) ? parsed : 0;
+const parseMoney = (value: string) => {
+  if (!value.trim()) return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount >= 0 ? amount : null;
 };
 
 const useResalesController = ({
@@ -415,7 +415,7 @@ const useResalesController = ({
     (order) => order.id === resaleForm.supplierOrderId,
   );
   const draftResaleRevenue = resaleForm.activities.reduce(
-    (sum, activity) => sum + parseDisplayMoney(activity.revenue),
+    (sum, activity) => sum + (parseMoney(activity.revenue) ?? 0),
     0,
   );
   const draftResaleCost = selectedSupplierOrder?.total ?? 0;
@@ -512,16 +512,7 @@ const useResalesController = ({
     for (const activity of resaleForm.activities) {
       const cost = parseMoney(activity.cost);
       const revenue = parseMoney(activity.revenue);
-      if (
-        !activity.name.trim() ||
-        !activity.categoryId ||
-        !activity.cost.trim() ||
-        !activity.revenue.trim() ||
-        Number.isNaN(cost) ||
-        cost < 0 ||
-        Number.isNaN(revenue) ||
-        revenue < 0
-      ) {
+      if (!activity.name.trim() || !activity.categoryId || cost === null || revenue === null) {
         errors.activities = t('resales.validation.activityRows');
         break;
       }
@@ -600,13 +591,17 @@ const useResalesController = ({
     if (!activityForm.categoryId) errors.categoryId = t('resales.validation.category');
     const cost = parseMoney(activityForm.cost);
     const revenue = parseMoney(activityForm.revenue);
-    if (Number.isNaN(cost) || cost < 0) {
-      errors.cost = t('resales.validation.nonNegative');
+    if (cost === null) {
+      errors.cost = activityForm.cost.trim()
+        ? t('resales.validation.nonNegative')
+        : t('common:validation.required');
     }
-    if (Number.isNaN(revenue) || revenue < 0) {
-      errors.revenue = t('resales.validation.nonNegative');
+    if (revenue === null) {
+      errors.revenue = activityForm.revenue.trim()
+        ? t('resales.validation.nonNegative')
+        : t('common:validation.required');
     }
-    if (Object.keys(errors).length > 0) {
+    if (cost === null || revenue === null || Object.keys(errors).length > 0) {
       setActivityForm((prev) => ({ ...prev, errors }));
       return;
     }
@@ -1531,7 +1526,7 @@ const ResaleActivityModal: React.FC<{ controller: ResalesController }> = ({ cont
   <Modal isOpen={controller.isActivityModalOpen} onClose={controller.closeActivityModal}>
     {controller.isActivityModalOpen && (
       <ModalContent size="2xl">
-        <form onSubmit={controller.submitActivity}>
+        <form noValidate onSubmit={controller.submitActivity}>
           <ModalHeader>
             <ModalTitle>
               {controller.activityForm.id
@@ -1666,10 +1661,23 @@ const ActivityMoneyInput: React.FC<{
     <ValidatedNumberInput
       id={`resale-activity-${field}`}
       min="0"
+      required
+      aria-invalid={Boolean(controller.activityForm.errors[field])}
+      aria-describedby={
+        controller.activityForm.errors[field] ? `resale-activity-${field}-error` : undefined
+      }
       value={controller.activityForm[field]}
-      onValueChange={(value) => controller.setActivityForm((prev) => ({ ...prev, [field]: value }))}
+      onValueChange={(value) =>
+        controller.setActivityForm((prev) => ({
+          ...prev,
+          [field]: value,
+          errors: { ...prev.errors, [field]: '' },
+        }))
+      }
     />
-    <FieldError className="text-xs">{controller.activityForm.errors[field]}</FieldError>
+    <FieldError id={`resale-activity-${field}-error`} className="text-xs" role="alert">
+      {controller.activityForm.errors[field]}
+    </FieldError>
   </Field>
 );
 
