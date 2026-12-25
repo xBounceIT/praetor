@@ -814,6 +814,22 @@ describe('deleteById', () => {
 });
 
 describe('bulkDelete', () => {
+  test('uses the scoped task ID across renamed snapshots when cleaning placeholders', async () => {
+    exec.enqueue({ rows: [], rowCount: 3 });
+    await entriesRepo.bulkDelete(
+      {
+        projectId: 'p-1',
+        task: 'New name',
+        taskId: 't1',
+        placeholderOnly: true,
+        restrictToManagerScopeOf: 'mgr',
+      },
+      testDb,
+    );
+    expect(exec.calls[0].params).toEqual(['p-1', 't1', 'mgr', 'mgr', true]);
+    expect(exec.calls[0].sql).toContain('"task_id" = $2');
+  });
+
   test('minimal filters: project + task only, returns row count', async () => {
     exec.enqueue({ rows: [], rowCount: 2 });
     const result = await entriesRepo.bulkDelete({ projectId: 'p-1', task: 'Dev' }, testDb);

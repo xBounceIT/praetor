@@ -607,9 +607,11 @@ export const bulkDelete = async (
 ): Promise<number> => {
   const conditions: SQL[] = [
     eq(timeEntries.projectId, filters.projectId),
-    eq(timeEntries.task, filters.task),
+    // The display snapshot may predate a rename. Only legacy clients match by name.
+    filters.taskId !== undefined
+      ? eq(timeEntries.taskId, filters.taskId)
+      : eq(timeEntries.task, filters.task),
   ];
-  if (filters.taskId) conditions.push(eq(timeEntries.taskId, filters.taskId));
   if (filters.restrictToManagerScopeOf) {
     const managerId = filters.restrictToManagerScopeOf;
     conditions.push(
