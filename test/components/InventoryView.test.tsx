@@ -549,6 +549,12 @@ test('pasting archive rows preserves empty dates and never sends current placeme
     fireEvent.click(await screen.findByRole('button', { name: 'archive' }));
     fireEvent.click(await screen.findByRole('button', { name: 'archiveImport' }));
     const input = screen.getByRole('textbox', { name: 'archiveImport' });
+    const multiline = 'QUOTE17-1366\t"Ex Dipendente\nReparto17-1366"\t2021-01-02\t2021-05-01';
+    fireEvent.change(input, { target: { value: multiline } });
+    fireEvent.click(screen.getByRole('button', { name: 'archiveSave' }));
+    expect(save).not.toHaveBeenCalled();
+    await screen.findByText('archiveInvalidCell');
+    expect((input as HTMLTextAreaElement).value).toBe(multiline);
     fireEvent.change(input, { target: { value: 'ABC\tAlex\t2024-01-02\t2024-01-01' } });
     fireEvent.click(screen.getByRole('button', { name: 'archiveSave' }));
     await screen.findByText('archiveInvalid');

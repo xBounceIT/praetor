@@ -118,6 +118,7 @@
   "archiveFormat": "Incolla fino a 200 righe da un foglio di calcolo, senza intestazioni. Colonne separate da tabulazioni in ordine di codice bene, persona, data di assegnazione e data di restituzione. Solo il codice è obbligatorio. Usa AAAA-MM-GG o lascia vuote le date ignote.",
   "archiveSearch": "Cerca codice o persona",
   "archiveResult": "Righe importate {{inserted}} · Duplicati ignorati {{duplicates}}",
+  "archiveInvalidCell": "Riga {{row}}, {{field}}. Controlla le virgolette e rimuovi tabulazioni, ritorni a capo o altri caratteri di controllo dalla cella.",
   "archiveInvalid": "Importazione non riuscita. Verifica le colonne, il codice e le date.",
   "archiveEmployee": "Persona",
   "archiveReturn": "Restituzione",

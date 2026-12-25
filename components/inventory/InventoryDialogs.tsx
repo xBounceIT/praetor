@@ -55,7 +55,7 @@ export function InventoryDialog({
   controls?: ReactNode;
   cancelEdit?: () => void;
   footer?: ReactNode;
-  error?: string;
+  error?: ReactNode;
   busy?: boolean;
 }) {
   const { t } = useTranslation('inventory');
@@ -78,7 +78,7 @@ export function InventoryDialog({
         <ModalBody className={controls ? 'min-h-0 flex-1 py-1' : 'space-y-4'}>{children}</ModalBody>
         {error && (
           <p role="alert" className="px-6 pb-3 text-sm text-destructive">
-            {t(error)}
+            {typeof error === 'string' ? t(error) : error}
           </p>
         )}
         {footer && <ModalFooter>{footer}</ModalFooter>}

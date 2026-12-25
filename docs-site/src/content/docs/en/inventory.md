@@ -28,6 +28,8 @@ Choose **Import history** and paste up to 200 tab-separated spreadsheet rows wit
 | PC-037 | Ada Rossi | 2019-03-01 | |
 | MON-021 | | | |
 
+In a double-quoted cell, use two consecutive double quotes to include one in the text. A tab, line break or other control character inside a cell blocks the entire import. Correct the indicated cell in the draft and try again.
+
 Only the code is required. Leave unknown dates blank. An unknown return date implies nothing about current assignments. Invalid dates or a return before assignment reject the whole batch. Select **Import rows** to confirm. Matching code, person and dates count as duplicates. Case and surrounding spaces are ignored.
 
 The archive is separate from live movements. Codes may exist only here. Importing never creates or reactivates accounts or changes assets, availability, assignments or totals. The importer and time of import are recorded separately from asset dates.
