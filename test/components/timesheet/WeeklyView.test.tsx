@@ -520,7 +520,9 @@ describe('<WeeklyView /> submit mutations', () => {
     await waitFor(() => {
       expect(deleteCalls).toEqual(['entry-prev']);
       expect(updateCalls.map((c) => c.id)).toEqual(['entry-today']);
-      expect(updateCalls[0].updates).toMatchObject({ version: 7, taskId: 'task-b' });
+      expect(updateCalls[0].updates).toMatchObject({ version: 7 });
+      expect(updateCalls[0].updates).not.toHaveProperty('task');
+      expect(updateCalls[0].updates).not.toHaveProperty('taskId');
       expect(addCalls).toHaveLength(1);
       expect(addCalls[0]).toHaveLength(1);
       expect(addCalls[0][0] as Record<string, unknown>).not.toHaveProperty('hourlyCost');
@@ -577,7 +579,7 @@ describe('<WeeklyView /> submit mutations', () => {
 
     render(
       <WeeklyView
-        entries={[entryBOn(today)]}
+        entries={[{ ...entryBOn(today), task: 'Old task name' }]}
         {...twoComboCatalog}
         {...sharedProps}
         onAddBulkEntries={async (entries) => {

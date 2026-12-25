@@ -18,6 +18,19 @@ describe('timeEntryDuplicate helpers', () => {
     location: 'remote' as const,
   };
 
+  test('duplicates a renamed task by its ID without changing the historical snapshot', () => {
+    const drafts = buildDuplicateTimeEntryDrafts(
+      source,
+      ['2024-03-12'],
+      [
+        { projectId: 'p1', id: 'a1', name: 'Task' },
+        { projectId: 'p1', id: 't1', name: 'Renamed' },
+      ],
+    );
+    expect(drafts[0]).toMatchObject({ taskId: 't1', task: 'Renamed' });
+    expect(source.task).toBe('Task');
+  });
+
   test('buildDuplicateTimeEntryDrafts copies fields onto each date as non-placeholders', () => {
     const drafts = buildDuplicateTimeEntryDrafts(source, ['2024-03-12', '2024-03-13']);
     expect(drafts).toEqual([

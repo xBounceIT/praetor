@@ -1093,7 +1093,7 @@ const TrackerView: React.FC<{
         throw new Error('duplicate-entry-missing');
       }
       const sameTaskDayCount = countSelectedConflictDates(dates, duplicateConflictDates);
-      const drafts = buildDuplicateTimeEntryDrafts(duplicatingEntry, dates);
+      const drafts = buildDuplicateTimeEntryDrafts(duplicatingEntry, dates, projectTasks);
       const result = await onAddBulkEntries(drafts, { silent: true });
       const createdCount = result.created.length;
       const failedCount = result.failed.length;
@@ -1125,7 +1125,7 @@ const TrackerView: React.FC<{
       }
       toastSuccess(t('entry.duplicated', { count: createdCount }));
     },
-    [duplicatingEntry, duplicateConflictDates, onAddBulkEntries, t],
+    [duplicatingEntry, duplicateConflictDates, onAddBulkEntries, projectTasks, t],
   );
 
   const handleDeleteClick = useCallback(

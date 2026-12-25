@@ -187,7 +187,7 @@ const EntryEditDialogContent: React.FC<ContentProps> = ({
   const catalogChanged =
     selection.clientId !== entry.clientId ||
     selection.projectId !== entry.projectId ||
-    selection.taskName !== entry.task ||
+    (!seededTaskId && selection.taskName !== entry.task) ||
     selection.taskId !== seededTaskId;
   const isDirty =
     catalogChanged ||

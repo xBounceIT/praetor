@@ -356,7 +356,7 @@ const useWeeklyController = ({
     const clientById = new Map(clients.map((c) => [c.id, c]));
     const projectById = new Map(projects.map((p) => [p.id, p]));
     const taskKey = (projectId: string, name: string) => `${projectId}|${name}`;
-    const taskIds = new Set(projectTasks.map((task) => task.id));
+    const tasksById = new Map(projectTasks.map((task) => [task.id, task]));
     const taskSet = new Set(projectTasks.map((task) => taskKey(task.projectId, task.name)));
     const weekDateSet = new Set(weekDates);
     const comboKey = (cid: string, pid: string, task: string, id?: string | null) =>
@@ -366,8 +366,9 @@ const useWeeklyController = ({
       (entry) =>
         clientById.has(entry.clientId) &&
         projectById.has(entry.projectId) &&
-        (!entry.taskId || taskIds.has(entry.taskId)) &&
-        taskSet.has(taskKey(entry.projectId, entry.task)),
+        (entry.taskId
+          ? tasksById.get(entry.taskId)?.projectId === entry.projectId
+          : taskSet.has(taskKey(entry.projectId, entry.task))),
     );
 
     const scopedInWeek = scopedEntries
@@ -384,7 +385,7 @@ const useWeeklyController = ({
       clientName: clientById.get(entry.clientId)?.name ?? '',
       projectId: entry.projectId,
       projectName: projectById.get(entry.projectId)?.name ?? '',
-      taskName: entry.task,
+      taskName: entry.taskId ? (tasksById.get(entry.taskId)?.name ?? entry.task) : entry.task,
       taskId: entry.taskId,
       location: entry.location ?? defaultLocation,
       baseDays: {
@@ -414,7 +415,7 @@ const useWeeklyController = ({
             clientName: clientById.get(entry.clientId)?.name ?? '',
             projectId: entry.projectId,
             projectName: projectById.get(entry.projectId)?.name ?? '',
-            taskName: entry.task,
+            taskName: entry.taskId ? (tasksById.get(entry.taskId)?.name ?? entry.task) : entry.task,
             taskId: entry.taskId,
             location: entry.location ?? defaultLocation,
             baseDays: {},
@@ -563,12 +564,7 @@ const useWeeklyController = ({
               version: base.version ?? 1,
               duration: parseDuration(edit.duration),
               notes,
-              task: meta.taskName,
-              taskId: meta.taskId,
-              projectId: meta.projectId,
-              clientId: meta.clientId,
-              clientName: client?.name || 'Unknown',
-              projectName: project?.name || 'General',
+              // A cell edit does not reassign the historical catalog snapshot.
               location: meta.location,
             },
           });

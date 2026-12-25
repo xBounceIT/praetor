@@ -1,4 +1,4 @@
-import type { TimeEntry, TimeEntryDraft } from '../types';
+import type { ProjectTask, TimeEntry, TimeEntryDraft } from '../types';
 
 export type TimeEntryDuplicateDraft = TimeEntryDraft;
 
@@ -16,17 +16,21 @@ export const buildDuplicateTimeEntryDrafts = (
     | 'location'
   > & { notes?: string | null },
   dates: string[],
+  tasks: readonly Pick<ProjectTask, 'id' | 'projectId' | 'name'>[] = [],
 ): TimeEntryDuplicateDraft[] => {
   const notes = entry.notes?.trim();
   if (!notes) throw new Error('notes is required');
 
+  const currentTask = entry.taskId
+    ? tasks.find((task) => task.id === entry.taskId && task.projectId === entry.projectId)
+    : undefined;
   return dates.map((date) => ({
     date,
     clientId: entry.clientId,
     clientName: entry.clientName,
     projectId: entry.projectId,
     projectName: entry.projectName,
-    task: entry.task,
+    task: currentTask?.name ?? entry.task,
     taskId: entry.taskId,
     notes,
     duration: entry.duration,
