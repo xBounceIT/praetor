@@ -3962,7 +3962,6 @@ const CustomerAndCatalogRoutes: React.FC<{
     handleUpdateSupplier,
     productFilterId,
     products,
-    supplierOrders,
     suppliers,
   } = controller;
 
@@ -4005,7 +4004,8 @@ const CustomerAndCatalogRoutes: React.FC<{
         activeView === 'crm/suppliers' && (
           <SuppliersView
             suppliers={suppliers}
-            supplierOrders={supplierOrders}
+            key={currentUser.id}
+            loadSentTotals={api.supplierOrders.listSentTotals}
             currency={generalSettings.currency}
             onAddSupplier={addSupplier}
             onAddSuppliersBulk={addSuppliersBulk}

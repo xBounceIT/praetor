@@ -7,6 +7,11 @@ const supplierOrderPath = (id: string): string =>
   `/accounting/supplier-orders/${encodePathSegment(id)}`;
 
 export const supplierOrdersApi = {
+  listSentTotals: (signal: AbortSignal) =>
+    fetchApi<{ supplierId: string; total: number }[]>('/accounting/supplier-orders/sent-totals', {
+      signal,
+    }),
+
   list: (): Promise<SupplierSaleOrder[]> =>
     fetchApi<SupplierSaleOrder[]>('/accounting/supplier-orders').then((orders) =>
       orders.map(normalizeSupplierSaleOrder),

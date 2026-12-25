@@ -1,6 +1,6 @@
 import { ChevronDown, FileSpreadsheet, Rows3 } from 'lucide-react';
 import type React from 'react';
-import { useCallback, useMemo, useReducer } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import HeaderAddButton from '@/components/shared/HeaderAddButton';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -21,14 +21,9 @@ import type {
   BulkSupplierCreateResponse,
   Supplier,
   SupplierContact,
-  SupplierSaleOrder,
 } from '../../types';
 import { formatInsertDate } from '../../utils/date';
-import {
-  formatDecimal,
-  getDiscountedLineTotal,
-  getDocumentDiscountAmount,
-} from '../../utils/numbers';
+import { formatDecimal } from '../../utils/numbers';
 import { hasPermission, hasScopedActionPermission } from '../../utils/permissions';
 import { toastError } from '../../utils/toast';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
@@ -53,7 +48,7 @@ import SupplierContactsSection, { type SupplierContactRow } from './SupplierCont
 
 export interface SuppliersViewProps {
   suppliers: Supplier[];
-  supplierOrders: SupplierSaleOrder[];
+  loadSentTotals: (signal: AbortSignal) => Promise<{ supplierId: string; total: number }[]>;
   currency: string;
   onAddSupplier: (supplierData: Partial<Supplier>) => Promise<void>;
   onAddSuppliersBulk: (suppliers: BulkSupplierCreateInput[]) => Promise<BulkSupplierCreateResponse>;
@@ -61,13 +56,6 @@ export interface SuppliersViewProps {
   onDeleteSupplier: (id: string) => Promise<void>;
   permissions: string[];
 }
-
-const calculateOrderTotal = (order: SupplierSaleOrder): number => {
-  const subtotal = order.items.reduce((sum, item) => sum + getDiscountedLineTotal(item), 0);
-  const discount = Number(order.discount) || 0;
-  const discountAmount = getDocumentDiscountAmount(subtotal, discount, order.discountType);
-  return subtotal - discountAmount;
-};
 
 const EMPTY_CONTACT: SupplierContact = {
   fullName: '',
@@ -691,9 +679,9 @@ const SupplierFormModal: React.FC<SupplierFormModalProps> = ({
   );
 };
 
+type SupplierRow = Supplier & { totalOrders?: number };
 type SuppliersTableProps = {
-  suppliers: Supplier[];
-  supplierOrders: SupplierSaleOrder[];
+  suppliers: SupplierRow[];
   currency: string;
   canViewSupplierDetails: boolean;
   canUpdateSuppliers: boolean;
@@ -705,7 +693,6 @@ type SuppliersTableProps = {
 
 const SuppliersTable: React.FC<SuppliersTableProps> = ({
   suppliers,
-  supplierOrders,
   currency,
   canViewSupplierDetails,
   canUpdateSuppliers,
@@ -715,7 +702,7 @@ const SuppliersTable: React.FC<SuppliersTableProps> = ({
   onStatusUpdate,
 }) => {
   const { t, i18n } = useTranslation(['crm', 'common']);
-  const columns = useMemo<Column<Supplier>[]>(
+  const columns = useMemo<Column<SupplierRow>[]>(
     () => [
       {
         header: t('crm:suppliers.tableHeaders.name'),
@@ -800,13 +787,11 @@ const SuppliersTable: React.FC<SuppliersTableProps> = ({
       {
         header: t('crm:suppliers.tableHeaders.totalOrders'),
         id: 'totalOrders',
-        accessorFn: (row: Supplier) =>
-          supplierOrders
-            .filter((order) => order.supplierId === row.id && order.status === 'sent')
-            .reduce((total, order) => total + calculateOrderTotal(order), 0),
+        accessorKey: 'totalOrders',
         align: 'right',
         cell: (info) => {
-          const totalValue = info.value as number;
+          if (typeof info.value !== 'number') return '—';
+          const totalValue = info.value;
           return (
             <span
               className={`text-xs font-semibold whitespace-nowrap ${
@@ -895,14 +880,13 @@ const SuppliersTable: React.FC<SuppliersTableProps> = ({
       canDeleteSuppliers,
       onStatusUpdate,
       onConfirmDelete,
-      supplierOrders,
       currency,
       i18n.language,
     ],
   );
 
   return (
-    <StandardTable<Supplier>
+    <StandardTable<SupplierRow>
       title={t('crm:suppliers.suppliersDirectory')}
       viewKey="suppliers.directory"
       data={suppliers}
@@ -916,7 +900,7 @@ const SuppliersTable: React.FC<SuppliersTableProps> = ({
 
 const SuppliersView: React.FC<SuppliersViewProps> = ({
   suppliers,
-  supplierOrders,
+  loadSentTotals,
   currency,
   onAddSupplier,
   onAddSuppliersBulk,
@@ -925,6 +909,33 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
   permissions,
 }) => {
   const { t } = useTranslation(['crm', 'common']);
+  const canViewOrders = hasPermission(permissions, 'accounting.supplier_orders.view');
+  const [totals, setTotals] = useState<Map<string, number> | null>(null);
+  useEffect(() => {
+    if (!canViewOrders) {
+      setTotals(null);
+      return;
+    }
+    const controller = new AbortController();
+    void loadSentTotals(controller.signal)
+      .then((rows) => {
+        if (!controller.signal.aborted)
+          setTotals(new Map(rows.map((row) => [row.supplierId, row.total])));
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setTotals(null);
+        toastError(t('common:messages.errorOccurred'));
+      });
+    return () => controller.abort();
+  }, [canViewOrders, loadSentTotals, t]);
+  const rows = useMemo(
+    () =>
+      canViewOrders && totals
+        ? suppliers.map((supplier) => ({ ...supplier, totalOrders: totals.get(supplier.id) ?? 0 }))
+        : suppliers,
+    [suppliers, canViewOrders, totals],
+  );
   const canCreateSuppliers = hasScopedActionPermission(permissions, 'crm.suppliers', 'create');
   const canUpdateSuppliers = hasPermission(permissions, 'crm.suppliers_all.update');
   const canDeleteSuppliers = hasPermission(permissions, 'crm.suppliers_all.delete');
@@ -1187,8 +1198,7 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
       />
 
       <SuppliersTable
-        suppliers={suppliers}
-        supplierOrders={supplierOrders}
+        suppliers={rows}
         currency={currency}
         canViewSupplierDetails={hasPermission(permissions, 'crm.suppliers_all.view')}
         canUpdateSuppliers={canUpdateSuppliers}
