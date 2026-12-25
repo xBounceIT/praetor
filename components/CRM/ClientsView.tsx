@@ -150,9 +150,6 @@ const normalizeContact = (contact?: ClientContact | null): ClientContact => ({
 const normalizeContacts = (contacts?: ClientContact[]) =>
   (contacts ?? []).map((contact) => normalizeContact(contact));
 
-const getNamedContacts = (contacts?: ClientContact[]) =>
-  normalizeContacts(contacts).filter((contact) => contact.fullName.length > 0);
-
 const buildLegacyPrimaryContact = (
   client: Pick<Client, 'contactName' | 'email' | 'phone'>,
 ): ClientContact | null => {
@@ -167,10 +164,8 @@ const buildLegacyPrimaryContact = (
   };
 };
 
-const hydrateContactsForEdit = (
-  client: Pick<Client, 'contactName' | 'email' | 'phone'>,
-  contacts: ClientContact[],
-): ClientContact[] => {
+const hydrateContactsForEdit = (client: Client): ClientContact[] => {
+  const contacts = normalizeContacts(client.contacts);
   const legacyPrimaryContact = buildLegacyPrimaryContact(client);
   if (!legacyPrimaryContact) {
     return contacts;
@@ -542,7 +537,7 @@ const useClientsController = ({
     (client: Client) => {
       if (!canUpdateClients) return;
 
-      const hydratedContacts = hydrateContactsForEdit(client, normalizeContacts(client.contacts));
+      const hydratedContacts = hydrateContactsForEdit(client);
       const primaryContact = hydratedContacts[0];
       dispatch({
         type: 'openEditModal',
@@ -688,7 +683,21 @@ const useClientsController = ({
     const trimmedName = formData.name?.trim() || '';
     const trimmedClientCode = formData.clientCode?.trim() || '';
     const trimmedFiscalCode = formData.fiscalCode?.trim() || '';
-    const normalizedContacts = getNamedContacts(contactsForSubmit);
+    // Sending even an empty contacts array makes the API recompute the primary fields.
+    const originalContacts = editingClient && hydrateContactsForEdit(editingClient);
+    const contactsChanged =
+      !originalContacts ||
+      contactsForSubmit.length !== originalContacts.length ||
+      contactsForSubmit.some((contact, index) => {
+        const original = originalContacts[index];
+        return (
+          contact.fullName !== original.fullName ||
+          contact.role !== original.role ||
+          contact.email !== original.email ||
+          contact.phone !== original.phone
+        );
+      });
+    const normalizedContacts = contactsForSubmit.filter((contact) => contact.fullName.length > 0);
     const primaryContact = normalizedContacts[0];
     const newErrors: Record<string, string> = {};
 
@@ -731,11 +740,13 @@ const useClientsController = ({
         }),
       name: trimmedName,
       type: formData.type,
-      contacts: normalizedContacts,
-      contactName: primaryContact?.fullName || emptySentinel,
       clientCode: trimmedClientCode,
-      email: primaryContact?.email?.trim() || emptySentinel,
-      phone: primaryContact?.phone?.trim() || emptySentinel,
+      ...(contactsChanged && {
+        contacts: normalizedContacts,
+        contactName: primaryContact?.fullName || emptySentinel,
+        email: primaryContact?.email || emptySentinel,
+        phone: primaryContact?.phone || emptySentinel,
+      }),
       addressCountry: formData.addressCountry?.trim() || '',
       addressState: formData.addressState?.trim() || '',
       addressCap: formData.addressCap?.trim() || '',

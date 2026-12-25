@@ -793,30 +793,79 @@ describe('<ClientsView /> contact validation', () => {
     expect(screen.queryByText('common:validation.required')).not.toBeInTheDocument();
   });
 
-  test('regression #405: edit submit sends null for cleared email/phone/contactName', async () => {
-    // Render a client whose primary contact is already cleared (no legacy
-    // contactName/email/phone, no contacts array). Opening edit and submitting
-    // without changes used to send `undefined` for these fields, which
-    // `normalizeClientPayload` stripped from the wire body — so the server
-    // never saw the keys and never cleared the columns. The fix sends
-    // explicit `null` for cleared fields.
-    const existingClient: Client = {
+  const contactCases: Partial<Client>[] = [
+    { email: 'office@example.test', phone: '+39 06 1234' },
+    { email: 'office@example.test' },
+    { phone: '+39 06 1234' },
+    { contactName: 'Ada Rossi', email: 'ada@example.test' },
+    { contacts: [{ fullName: 'Ada Rossi' }, { fullName: 'Luca Bianchi' }] },
+  ];
+
+  test.each(contactCases)(
+    'leaves contact fields untouched on a description edit with %j',
+    async (details) => {
+      const client: Client = {
+        id: 'client-1',
+        name: 'Acme Srl',
+        clientCode: 'ACME',
+        fiscalCode: 'IT12345678901',
+        contacts: [],
+        ...details,
+      };
+      const props = renderClientsView({ clients: [client] });
+      const user = userEvent.setup();
+      await user.click(await screen.findByText(client.name));
+      await user.type(await screen.findByPlaceholderText('crm:clients.description'), 'Updated');
+      await submitClientForm(user);
+
+      await waitFor(() => expect(props.onUpdateClient).toHaveBeenCalledTimes(1));
+      const payload = (props.onUpdateClient as ReturnType<typeof mock>).mock.calls[0][1];
+      expect(payload).toMatchObject({ description: 'Updated' });
+      for (const field of ['contacts', 'contactName', 'email', 'phone']) {
+        expect(payload).not.toHaveProperty(field);
+      }
+    },
+  );
+
+  const openPrimaryContactActions = async () => {
+    const client: Client = {
       id: 'client-1',
       name: 'Acme Srl',
       clientCode: 'ACME',
       fiscalCode: 'IT12345678901',
-      contacts: [],
+      contacts: [{ fullName: 'Ada Rossi', email: 'ada@example.test', phone: '+39 06 1234' }],
     };
-    const props = renderClientsView({ clients: [existingClient] });
-
+    const props = renderClientsView({ clients: [client] });
     const user = userEvent.setup();
-    const nameCell = await screen.findByText('Acme Srl');
-    const row = nameCell.closest('tr');
-    if (!row) throw new Error('row for existing client not found');
-    await user.click(row);
+    await user.click(await screen.findByText(client.name));
+    await user.click(await screen.findByRole('button', { name: /crm:clients.contactsList/ }));
+    const contactRow = (await screen.findByText('Ada Rossi')).closest('tr');
+    if (!contactRow) throw new Error('contact row not found');
+    await user.click(within(contactRow).getByRole('button', { name: 'table.rowActions' }));
+    return { props, user };
+  };
 
-    await screen.findByText('crm:clients.editClient');
+  test('clearing only the primary email keeps the phone and contact on submit', async () => {
+    const { props, user } = await openPrimaryContactActions();
+    await user.click(await screen.findByRole('menuitem', { name: 'common:buttons.edit' }));
+    await user.clear(await screen.findByDisplayValue('ada@example.test'));
+    await submitClientForm(user);
+    await waitFor(() =>
+      expect(props.onUpdateClient).toHaveBeenCalledWith(
+        'client-1',
+        expect.objectContaining({
+          contacts: [{ fullName: 'Ada Rossi', role: '', email: '', phone: '+39 06 1234' }],
+          contactName: 'Ada Rossi',
+          email: null,
+          phone: '+39 06 1234',
+        }),
+      ),
+    );
+  });
 
+  test('regression #405: removing the last contact clears all primary fields', async () => {
+    const { props, user } = await openPrimaryContactActions();
+    await user.click(await screen.findByRole('menuitem', { name: 'common:buttons.delete' }));
     await submitClientForm(user);
 
     await waitFor(() => expect(props.onUpdateClient).toHaveBeenCalledTimes(1));

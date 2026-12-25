@@ -15,6 +15,8 @@ In master-data tables, contact references are available in dedicated columns. Su
 
 Customer and supplier records can contain multiple contacts, each with a required name and optional role, email, and phone. The first contact is the primary contact and supplies the contact-person, email, and phone columns in the directory; when it is removed, the next contact becomes primary. The contact list may also be left empty.
 
+If a customer has an email address or phone number without a named contact, editing other fields preserves those details.
+
 Certified email (PEC), IBAN and website are optional and independent of contacts. Enter an email address for PEC, an IBAN with or without spaces and a full HTTP or HTTPS URL without credentials. Users with access to supplier details can select these columns for display and export.
 
 ### Customer classification
