@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ApiError } from '../../services/api/client';
 import type { Role, User } from '../../types';
 import { TOP_MANAGER_ROLE_ID } from '../../utils/permissions';
 import { toastError } from '../../utils/toast';
@@ -24,6 +25,7 @@ const EMPTY_ROLES: Role[] = [];
 
 type UserAssignmentState = {
   assignedUserIds: string[];
+  loadedUserIds: string[];
   loadState: LoadState;
   userSearch: string;
   selectedAvailableIds: Set<string>;
@@ -34,6 +36,7 @@ type UserAssignmentState = {
 type UserAssignmentAction =
   | { type: 'loadStart' }
   | { type: 'loadSuccess'; userIds: string[] }
+  | { type: 'rebase'; userIds: string[] }
   | { type: 'loadError' }
   | { type: 'setUserSearch'; value: string }
   | { type: 'resetSelection' }
@@ -48,6 +51,7 @@ type UserAssignmentAction =
 
 const createUserAssignmentState = (): UserAssignmentState => ({
   assignedUserIds: [],
+  loadedUserIds: [],
   loadState: 'ready',
   userSearch: '',
   selectedAvailableIds: new Set(),
@@ -85,7 +89,27 @@ const userAssignmentReducer = (
         selectedAssignedIds: new Set(),
       };
     case 'loadSuccess':
-      return { ...state, assignedUserIds: action.userIds, loadState: 'ready' };
+      return {
+        ...state,
+        assignedUserIds: action.userIds,
+        loadedUserIds: action.userIds,
+        loadState: 'ready',
+      };
+    case 'rebase': {
+      // Replay only local changes against the fresh list. A second save still checks that list.
+      const loaded = new Set(state.loadedUserIds);
+      const draft = new Set(state.assignedUserIds);
+      const current = new Set(action.userIds);
+      for (const id of loaded) if (!draft.has(id)) current.delete(id);
+      for (const id of draft) if (!loaded.has(id)) current.add(id);
+      return {
+        ...state,
+        assignedUserIds: [...current],
+        loadedUserIds: action.userIds,
+        selectedAvailableIds: new Set(),
+        selectedAssignedIds: new Set(),
+      };
+    }
     case 'loadError':
       return { ...state, loadState: 'error' };
     case 'setUserSearch':
@@ -149,7 +173,8 @@ export interface UserAssignmentModalProps {
   users: AssignmentUser[];
   roles?: Role[];
   loadAssignedUserIds: (signal?: AbortSignal) => Promise<string[]>;
-  saveAssignedUserIds: (userIds: string[]) => Promise<void>;
+  saveAssignedUserIds: (userIds: string[], loadedUserIds: string[]) => Promise<void>;
+  conflictReload?: { load: () => Promise<string[]>; message: string };
   entityLabel: string;
   entityName: string;
   title?: React.ReactNode;
@@ -368,6 +393,7 @@ const UserAssignmentModal: React.FC<UserAssignmentModalProps> = ({
   roles = EMPTY_ROLES,
   loadAssignedUserIds,
   saveAssignedUserIds,
+  conflictReload,
   entityLabel,
   entityName,
   title,
@@ -460,9 +486,19 @@ const UserAssignmentModal: React.FC<UserAssignmentModalProps> = ({
     if (disabled || isSaving || loadState !== 'ready') return;
     dispatch({ type: 'saveStart' });
     try {
-      await saveAssignedUserIds(assignedUserIds);
+      await saveAssignedUserIds(assignedUserIds, state.loadedUserIds);
       forceClose();
     } catch (err) {
+      if (conflictReload && err instanceof ApiError && err.errorCode === 'stale_assignments') {
+        try {
+          const userIds = await conflictReload.load();
+          dispatch({ type: 'rebase', userIds });
+          toastError(conflictReload.message);
+          return;
+        } catch (reloadError) {
+          console.error('Failed to reload assignments', reloadError);
+        }
+      }
       console.error('Failed to save assignments', err);
       toastError(saveErrorMessage || t('assignment.saveFailed'));
     } finally {
@@ -473,6 +509,8 @@ const UserAssignmentModal: React.FC<UserAssignmentModalProps> = ({
     isSaving,
     loadState,
     saveAssignedUserIds,
+    conflictReload,
+    state.loadedUserIds,
     assignedUserIds,
     forceClose,
     saveErrorMessage,
@@ -567,7 +605,10 @@ const UserAssignmentModal: React.FC<UserAssignmentModalProps> = ({
             ) : loadState === 'error' ? (
               <AssignmentErrorState onRetry={load} />
             ) : (
-              <div className="flex-1 flex gap-0 overflow-hidden p-4">
+              <div
+                inert={isSaving && !!conflictReload}
+                className="flex-1 flex gap-0 overflow-hidden p-4"
+              >
                 <div className="flex-1 flex flex-col min-w-0">
                   <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3 px-1">
                     {t('assignment.availableUsers')}

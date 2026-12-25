@@ -54,11 +54,12 @@ export interface WorkUnitsViewProps {
   onAddWorkUnit: (data: WorkUnitPayload) => Promise<string | void>;
   onUpdateWorkUnit: (id: string, updates: WorkUnitMutationPayload) => Promise<void>;
   onDeleteWorkUnit: (id: string) => Promise<void>;
-  refreshWorkUnits: () => Promise<void>;
+  refreshWorkUnits: () => Promise<WorkUnit[] | void>;
 }
 
 type WorkUnitsState = {
   selectedId?: string;
+  managerSnapshot?: WorkUnit;
   dialog: 'create' | 'edit' | 'managers' | 'members' | 'delete' | null;
   name: string;
   selectedManagerIds: string[];
@@ -71,9 +72,9 @@ type WorkUnitsState = {
 type WorkUnitsAction =
   | { type: 'select'; id?: string }
   | {
-      type: 'openCreate' | 'openManagerAssignments' | 'openAssignments' | 'confirmDelete' | 'close';
+      type: 'openCreate' | 'openAssignments' | 'confirmDelete' | 'close';
     }
-  | { type: 'openEdit'; unit: WorkUnit }
+  | { type: 'openEdit' | 'openManagerAssignments' | 'refreshManagers'; unit: WorkUnit }
   | { type: 'setName'; name: string }
   | { type: 'setSelectedManagerIds'; selectedManagerIds: string[] }
   | { type: 'setDescription'; description: string }
@@ -258,7 +259,11 @@ const workUnitsReducer = (state: WorkUnitsState, action: WorkUnitsAction): WorkU
         errors: {},
       };
     case 'openManagerAssignments':
-      return { ...state, dialog: 'managers' };
+      return { ...state, dialog: 'managers', managerSnapshot: action.unit };
+    case 'refreshManagers':
+      return state.dialog === 'managers' && state.selectedId === action.unit.id
+        ? { ...state, managerSnapshot: action.unit }
+        : state;
     case 'openAssignments':
       return { ...state, dialog: 'members' };
     case 'confirmDelete':
@@ -450,9 +455,9 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
     return workUnitsApi.getUsers(unit.id, signal);
   };
 
-  const saveAssignedUnitUserIds = async (userIds: string[]) => {
+  const saveAssignedUnitUserIds = async (userIds: string[], expectedUserIds: string[]) => {
     if (!unit) return;
-    await workUnitsApi.updateUsers(unit.id, userIds);
+    await workUnitsApi.updateUsers(unit.id, userIds, expectedUserIds);
     await refreshWorkUnits();
   };
 
@@ -538,7 +543,9 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
           <WorkUnitPeopleColumn
             unit={unit}
             kind="managers"
-            onManage={canUpdate ? () => dispatch({ type: 'openManagerAssignments' }) : undefined}
+            onManage={
+              canUpdate ? () => dispatch({ type: 'openManagerAssignments', unit }) : undefined
+            }
           />
           <WorkUnitPeopleColumn
             unit={unit}
@@ -603,12 +610,29 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
       />
 
       <UserAssignmentModal
+        key={`managers-${unit?.id}`}
         isOpen={dialog === 'managers' && !!unit && canUpdate}
         onClose={closeDialog}
         users={managerOptions}
-        loadAssignedUserIds={async () => unit?.managers.map((manager) => manager.id) ?? []}
-        saveAssignedUserIds={async (managerIds) => {
-          if (unit) await onUpdateWorkUnit(unit.id, { managerIds });
+        loadAssignedUserIds={async () =>
+          state.managerSnapshot?.managers.map((manager) => manager.id) ?? []
+        }
+        conflictReload={{
+          message: t('hr:competenceCenters.assignmentConflict'),
+          load: async () => {
+            const current = (await refreshWorkUnits())?.find((item) => item.id === unit?.id);
+            if (!current) throw new Error('Work unit unavailable');
+            dispatch({ type: 'refreshManagers', unit: current });
+            return current.managers.map((manager) => manager.id);
+          },
+        }}
+        saveAssignedUserIds={async (managerIds, expectedManagerIds) => {
+          if (unit)
+            await onUpdateWorkUnit(unit.id, {
+              managerIds,
+              expectedManagerIds,
+              expectedUserIds: state.managerSnapshot?.members?.map((member) => member.id),
+            });
         }}
         entityLabel={t('hr:competenceCenters.title')}
         entityName={unit?.name || ''}
@@ -620,11 +644,16 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
       />
 
       <UserAssignmentModal
+        key={`members-${unit?.id}`}
         isOpen={dialog === 'members' && !!unit && canAssign}
         onClose={closeDialog}
         users={users}
         loadAssignedUserIds={loadAssignedUnitUserIds}
         saveAssignedUserIds={saveAssignedUnitUserIds}
+        conflictReload={{
+          load: loadAssignedUnitUserIds,
+          message: t('hr:competenceCenters.assignmentConflict'),
+        }}
         entityLabel={t('hr:competenceCenters.title')}
         entityName={unit?.name || ''}
         title={t('hr:competenceCenters.manageMembers')}

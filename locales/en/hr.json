@@ -152,6 +152,7 @@
     "createDescription": "Define the new team's identity and managers.",
     "editDescription": "Update the team's name and description.",
     "saveChanges": "Save Changes",
+    "assignmentConflict": "Assignments changed. The refreshed list includes your edits. Review and save again.",
     "failedToSaveManagers": "Failed to save managers",
     "failedToSaveAssignments": "Failed to save assignments",
     "failedToLoadUnitUsers": "Failed to load competence center members. Saving now could remove existing members — please close and retry.",

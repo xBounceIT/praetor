@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from 'bun:test';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CurrentUserIdProvider } from '../../../contexts/CurrentUserContext';
+import { ApiError } from '../../../services/api/client';
 import type { User, WorkUnit } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
@@ -110,7 +111,11 @@ describe('<WorkUnitsView /> member assignments', () => {
     await user.click(screen.getByRole('button', { name: 'hr:competenceCenters.saveManagers' }));
 
     await waitFor(() =>
-      expect(onUpdate).toHaveBeenCalledWith('wu-1', { managerIds: ['u1', 'u2'] }),
+      expect(onUpdate).toHaveBeenCalledWith('wu-1', {
+        managerIds: ['u1', 'u2'],
+        expectedManagerIds: ['u1'],
+        expectedUserIds: undefined,
+      }),
     );
     expect(getUsersMock).not.toHaveBeenCalled();
     expect(updateUsersMock).not.toHaveBeenCalled();
@@ -136,6 +141,37 @@ describe('<WorkUnitsView /> member assignments', () => {
     expect(
       screen.getByRole('heading', { name: 'hr:competenceCenters.manageManagers' }),
     ).toBeInTheDocument();
+  });
+
+  test('retains the draft through a failed reload and retries against the refreshed member list', async () => {
+    const stale = new ApiError('conflict', 409, false, 'stale_assignments');
+    updateUsersMock.mockClear();
+    toastErrorMock.mockClear();
+    getUsersMock
+      .mockResolvedValueOnce(['u1'])
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([]);
+    updateUsersMock.mockRejectedValueOnce(stale).mockRejectedValueOnce(stale);
+    renderUnit();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'hr:competenceCenters.manageMembers: Engineering' }),
+    );
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.doubleClick(await dialog.findByText('Bob'));
+    const save = dialog.getByRole('button', { name: 'hr:competenceCenters.saveAssignments' });
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith('hr:competenceCenters.failedToSaveAssignments'),
+    );
+    expect(dialog.getByText('assignment.assignedUsers')).toHaveTextContent('(2)');
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith('hr:competenceCenters.assignmentConflict'),
+    );
+    expect(updateUsersMock).toHaveBeenCalledTimes(2);
+    expect(dialog.getByText('assignment.assignedUsers')).toHaveTextContent('(1)');
+    fireEvent.click(save);
+    await waitFor(() => expect(updateUsersMock).toHaveBeenLastCalledWith('wu-1', ['u2'], []));
   });
 
   test('renders the manage-members action as a native shadcn outline button', () => {
@@ -169,7 +205,7 @@ describe('<WorkUnitsView /> member assignments', () => {
     fireEvent.click(screen.getByRole('button', { name: /assignment.assignSelected/ }));
     fireEvent.click(screen.getByRole('button', { name: 'hr:competenceCenters.saveAssignments' }));
 
-    await waitFor(() => expect(updateUsersMock).toHaveBeenCalledWith('wu-1', ['u1', 'u2']));
+    await waitFor(() => expect(updateUsersMock).toHaveBeenCalledWith('wu-1', ['u1', 'u2'], ['u1']));
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

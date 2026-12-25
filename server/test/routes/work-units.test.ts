@@ -37,7 +37,6 @@ const lockByIdMock = mock();
 const updateFieldsMock = mock();
 const clearManagersMock = mock();
 const clearUsersMock = mock();
-const findNameByIdMock = mock();
 const findUserIdsMock = mock();
 const deleteByIdMock = mock();
 const isUserManagerOfUnitMock = mock();
@@ -74,7 +73,6 @@ beforeAll(async () => {
     updateFields: updateFieldsMock,
     clearManagers: clearManagersMock,
     clearUsers: clearUsersMock,
-    findNameById: findNameByIdMock,
     findUserIds: findUserIdsMock,
     deleteById: deleteByIdMock,
     isUserManagerOfUnit: isUserManagerOfUnitMock,
@@ -152,7 +150,6 @@ const allMocks = [
   updateFieldsMock,
   clearManagersMock,
   clearUsersMock,
-  findNameByIdMock,
   findUserIdsMock,
   deleteByIdMock,
   isUserManagerOfUnitMock,
@@ -605,7 +602,8 @@ describe('GET /api/work-units/:id/users', () => {
 
 describe('POST /api/work-units/:id/users', () => {
   test('200 clear+replace flow', async () => {
-    findNameByIdMock.mockResolvedValue('Engineering');
+    lockByIdMock.mockResolvedValue(true);
+    findByIdMock.mockResolvedValue(SAMPLE_UNIT);
     clearUsersMock.mockResolvedValue(undefined);
     addUsersToUnitMock.mockResolvedValue(undefined);
 
@@ -629,7 +627,7 @@ describe('POST /api/work-units/:id/users', () => {
   });
 
   test('404 unit not found', async () => {
-    findNameByIdMock.mockResolvedValue(null);
+    lockByIdMock.mockResolvedValue(false);
 
     const res = await testApp.inject({
       method: 'POST',
@@ -658,7 +656,60 @@ describe('POST /api/work-units/:id/users', () => {
     });
 
     expect(res.statusCode).toBe(403);
-    expect(findNameByIdMock).not.toHaveBeenCalled();
+    expect(lockByIdMock).not.toHaveBeenCalled();
     expect(clearUsersMock).not.toHaveBeenCalled();
   });
+});
+
+describe('work unit assignment conflicts', () => {
+  test('manager save checks membership before implicitly adding members', async () => {
+    lockByIdMock.mockResolvedValue(true);
+    findByIdMock.mockResolvedValue(SAMPLE_UNIT);
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/work-units/wu-1',
+      headers: authHeader(),
+      payload: { managerIds: ['u1', 'u3'], expectedManagerIds: ['u1'], expectedUserIds: ['u1'] },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(clearManagersMock).not.toHaveBeenCalled();
+    expect(addUsersToUnitMock).not.toHaveBeenCalled();
+  });
+
+  test('a scoped manager removed while waiting cannot replace members', async () => {
+    getRolePermissionsMock.mockResolvedValue(['hr.work_units.update', 'hr.work_units.assign']);
+    isUserManagerOfUnitMock.mockResolvedValue(true);
+    lockByIdMock.mockResolvedValue(true);
+    findByIdMock.mockResolvedValue({ ...SAMPLE_UNIT, managers: [] });
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/work-units/wu-1/users',
+      headers: authHeader(),
+      payload: { userIds: [], expectedUserIds: ['u2', 'u1'] },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(clearUsersMock).not.toHaveBeenCalled();
+  });
+
+  for (const managers of [true, false]) {
+    test(`409 before changing stale ${managers ? 'managers' : 'members'}`, async () => {
+      lockByIdMock.mockResolvedValue(true);
+      findByIdMock.mockResolvedValue(SAMPLE_UNIT);
+      const res = await testApp.inject({
+        method: managers ? 'PUT' : 'POST',
+        url: '/api/work-units/wu-1' + (managers ? '' : '/users'),
+        headers: authHeader(),
+        payload: managers
+          ? { name: 'Renamed', managerIds: ['u3'], expectedManagerIds: [] }
+          : { userIds: ['u1', 'u3'], expectedUserIds: ['u1'] },
+      });
+      expect(res.statusCode).toBe(409);
+      expect(res.json().errorCode).toBe('stale_assignments');
+      expect(lockByIdMock).toHaveBeenCalledWith('wu-1', TX_SENTINEL);
+      expect(updateFieldsMock).not.toHaveBeenCalled();
+      expect(clearManagersMock).not.toHaveBeenCalled();
+      expect(clearUsersMock).not.toHaveBeenCalled();
+      expect(addUsersToUnitMock).not.toHaveBeenCalled();
+    });
+  }
 });
