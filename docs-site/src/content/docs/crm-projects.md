@@ -15,6 +15,8 @@ Nelle tabelle anagrafiche, i riferimenti di contatto sono consultabili in colonn
 
 Nelle schede di clienti e fornitori puoi aggiungere più contatti, ciascuno con nome obbligatorio e ruolo, email e telefono facoltativi. Il primo contatto dell'elenco è quello principale e alimenta le colonne referente, email e telefono dell'anagrafica; eliminandolo, il contatto successivo diventa principale. Puoi anche lasciare l'elenco vuoto.
 
+Se un cliente ha un indirizzo email o un numero di telefono senza un referente, modificare altri dati della scheda conserva questi recapiti.
+
 PEC, IBAN e sito web sono facoltativi e indipendenti dai contatti. Inserisci la PEC come indirizzo email, l’IBAN anche con spazi e il sito completo di http:// o https:// senza credenziali. Chi può vedere i dettagli può selezionare le colonne da mostrare ed esportare.
 
 ### Classificazione dei clienti
