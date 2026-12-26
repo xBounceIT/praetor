@@ -38,6 +38,7 @@ const recipients: ProjectRuleRecipientOptions = {
 };
 
 const rule: ProjectRule = {
+  configVersion: 0,
   id: 'rule-1',
   projectId: 'project-1',
   name: 'Revenue warning',

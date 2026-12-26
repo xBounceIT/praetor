@@ -80,6 +80,7 @@ clearSpyStateAfterAll();
 const ProjectRules = (await import('../../../components/projects/ProjectRules')).default;
 
 const RULE: ProjectRule = {
+  configVersion: 0,
   id: 'pr-1',
   projectId: 'p1',
   name: 'Budget warning',
@@ -260,6 +261,7 @@ describe('<ProjectRules />', () => {
         actionType: 'notify',
         actionConfig: expect.objectContaining({ webhookIds: ['webhook-1'] }),
       }),
+      expect.any(String),
     );
   });
 
@@ -349,13 +351,19 @@ describe('<ProjectRules />', () => {
       expect(updateMock).toHaveBeenCalledWith(
         'p1',
         'pr-1',
-        expect.objectContaining({ name: 'Edited rule' }),
+        expect.objectContaining({ name: 'Edited rule', configVersion: 0 }),
+        expect.any(String),
       ),
     );
 
     fireEvent.click(screen.getByRole('switch', { name: 'projects:detail.rules.actions.toggle' }));
     await waitFor(() =>
-      expect(updateMock).toHaveBeenCalledWith('p1', 'pr-1', { isEnabled: false }),
+      expect(updateMock).toHaveBeenCalledWith(
+        'p1',
+        'pr-1',
+        { isEnabled: false, configVersion: 0 },
+        expect.any(String),
+      ),
     );
   });
 
@@ -367,7 +375,9 @@ describe('<ProjectRules />', () => {
     fireEvent.click(screen.getByRole('button', { name: 'projects:detail.rules.actions.delete' }));
     fireEvent.click(screen.getByRole('button', { name: 'common:buttons.delete' }));
 
-    await waitFor(() => expect(deleteMock).toHaveBeenCalledWith('p1', 'pr-1'));
+    await waitFor(() =>
+      expect(deleteMock).toHaveBeenCalledWith('p1', 'pr-1', 0, expect.any(String)),
+    );
   });
 
   test('prevents duplicate delete submits while deletion is pending', async () => {

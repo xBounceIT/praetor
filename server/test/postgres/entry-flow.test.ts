@@ -35,6 +35,7 @@ import {
   mutationReceipts,
   notifications,
   projects,
+  projectRules,
   rolePermissions,
   roles,
   sales,
@@ -438,6 +439,104 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       if (originalEncryptionKey === undefined) delete process.env.ENCRYPTION_KEY;
       else process.env.ENCRYPTION_KEY = originalEncryptionKey;
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
+    });
+
+    test('rule intents serialize configuration edits without replaying stale writes or deletes', async () => {
+      const path = '/api/projects/' + projectId + '/rules';
+      const grants = [
+        'projects.rules.view',
+        'projects.rules.create',
+        'projects.rules.update',
+        'projects.rules.delete',
+      ];
+      const key = randomUUID();
+      const payload = {
+        name: 'Draft warning',
+        field: 'hours_to_date',
+        operator: 'gte',
+        value: '80',
+        actionType: 'notify',
+        actionConfig: { recipientUserIds: [ownerId] },
+        isEnabled: false,
+      };
+      type Rule = { id: string; configVersion: number; name: string };
+      const write = (
+        method: 'POST' | 'PUT' | 'DELETE',
+        suffix: string,
+        body?: object,
+        intent: string = randomUUID(),
+      ) =>
+        request<Rule>(path + suffix, {
+          headers: { ...member, 'Idempotency-Key': intent },
+          method,
+          payload: body,
+        });
+      await db
+        .insert(rolePermissions)
+        .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+      try {
+        const create = () => write('POST', '', payload, key);
+        const [a, b] = await Promise.all([create(), create()]);
+        expect(a.status, JSON.stringify(a.body)).toBe(201);
+        expect(b.body.id).toBe(a.body.id);
+        expect(a.body.configVersion).toBe(0);
+        const suffix = '/' + a.body.id;
+        expect((await write('PUT', suffix, { name: 'missing' })).status).toBe(400);
+        expect((await write('DELETE', suffix)).status).toBe(400);
+        expect((await write('POST', '', { ...payload, name: 'mismatch' }, key)).status).toBe(409);
+        const distinct = await write('POST', '', payload);
+        expect(distinct.status).toBe(201);
+        expect(distinct.body.id).not.toBe(a.body.id);
+        expect((await write('DELETE', '/' + distinct.body.id + '?configVersion=0')).status).toBe(
+          204,
+        );
+        await db
+          .update(projectRules)
+          .set({ conditionMet: true })
+          .where(eq(projectRules.id, a.body.id));
+        const edit = (name: string) => write('PUT', suffix, { name, configVersion: 0 });
+        const race = await Promise.all([edit('first'), edit('second')]);
+        expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
+        const current = race[0].status === 200 ? race[0].body : race[1].body;
+        expect(current.configVersion).toBe(1);
+        expect((await create()).body.name).toBe(current.name);
+        expect((await write('DELETE', suffix + '?configVersion=0')).status).toBe(409);
+        const toggleKey = randomUUID();
+        const toggle = () => write('PUT', suffix, { configVersion: 1, isEnabled: true }, toggleKey);
+        const [x, y] = await Promise.all([toggle(), toggle()]);
+        expect([x.status, y.status]).toEqual([200, 200]);
+        expect([x.body.configVersion, y.body.configVersion]).toEqual([2, 2]);
+        await db
+          .delete(userProjects)
+          .where(and(eq(userProjects.projectId, projectId), eq(userProjects.userId, ownerId)));
+        try {
+          expect((await toggle()).status).toBe(403);
+        } finally {
+          await db.insert(userProjects).values({ projectId, userId: ownerId });
+        }
+        const deletion = randomUUID();
+        expect(
+          (await write('DELETE', suffix + '?configVersion=2', undefined, deletion)).status,
+        ).toBe(204);
+        const mcp = await callTool<{ status: number }>(writer, 'praetor_mutate', {
+          method: 'DELETE',
+          path: path + suffix,
+          query: { configVersion: 2 },
+          idempotencyKey: deletion,
+        });
+        expect(mcp.body.result.structuredContent.status).toBe(204);
+        expect((await create()).status).toBe(404);
+        expect((await toggle()).status).toBe(404);
+      } finally {
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
     });
 
     test('project edits serialize retries and reject stale transitions across HTTP and MCP', async () => {

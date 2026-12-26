@@ -269,7 +269,8 @@ export const findByProjectAndId = async (
     .select()
     .from(projectRules)
     .where(and(eq(projectRules.projectId, projectId), eq(projectRules.id, ruleId)))
-    .limit(1);
+    .limit(1)
+    .for('update');
   return rows[0] ? mapRow(rows[0]) : null;
 };
 
