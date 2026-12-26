@@ -21,6 +21,8 @@ Il modulo propone un nome distinto e un nuovo codice con suffisso `-COPY`. Puoi 
 
 ## Pacchetti del listino
 
+Se un altro utente ha modificato il pacchetto dopo che lo hai aperto, il sistema blocca il salvataggio o l’eliminazione. Annota le modifiche, ricarica il listino e controlla i collegamenti prima di riprovare. Se manca solo la conferma di salvataggio, riprova nella stessa finestra senza cambiare la bozza.
+
 In **Catalogo → Listino Interno → Pacchetti**, scegli **Nuovo pacchetto**, inserisci il nome e il **Codice pacchetto**. Il codice deve essere univoco tra i pacchetti e può contenere fino a 50 lettere latine non accentate, numeri, trattini e trattini bassi. Le maiuscole e le minuscole sono distinte. I pacchetti esistenti senza codice restano modificabili. Per creare una copia occorre un codice.
 
 Premi **Aggiungi prodotto**. Cerca il prodotto per nome e selezionalo. Ripeti per ogni riga. Puoi collegare lo stesso prodotto a più pacchetti, una sola volta per pacchetto. Nella tabella **Prodotti** puoi filtrare per prodotto o codice e passare da una pagina all’altra. **Aggiungi prodotto** porta alla nuova riga anche con i filtri attivi. Il cestino rimuove solo il collegamento. Per modificare o eliminare un pacchetto usa le azioni della riga. Se un prodotto è disabilitato, sostituiscilo o rimuovilo prima di riutilizzare il pacchetto. Il listino non consente di eliminare prodotti ancora inclusi in un pacchetto.

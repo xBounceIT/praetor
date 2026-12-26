@@ -27623,6 +27623,16 @@
           "products"
         ],
         "description": "Compatibility route for items with quantity. Use /api/v2/product-packages for product links, package codes and internal notes.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "withVersion",
+            "required": false
+          }
+        ],
         "deprecated": true,
         "responses": {
           "200": {
@@ -27640,6 +27650,11 @@
                         "minLength": 1,
                         "maxLength": 50,
                         "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                      },
+                      "version": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$",
+                        "description": "Current aggregate version, shared by both API variants."
                       },
                       "name": {
                         "type": "string",
@@ -27888,6 +27903,18 @@
             }
           }
         },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
+          }
+        ],
         "deprecated": true,
         "responses": {
           "201": {
@@ -27903,6 +27930,11 @@
                       "minLength": 1,
                       "maxLength": 50,
                       "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Current aggregate version, shared by both API variants."
                     },
                     "name": {
                       "type": "string",
@@ -28156,6 +28188,16 @@
           {
             "schema": {
               "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "in": "query",
+            "name": "expectedVersion",
+            "required": false,
+            "description": "Required on keyed replacement and deletion. Read with GET ?withVersion=true."
+          },
+          {
+            "schema": {
+              "type": "string",
               "minLength": 1,
               "maxLength": 50,
               "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
@@ -28163,6 +28205,16 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "deprecated": true,
@@ -28180,6 +28232,11 @@
                       "minLength": 1,
                       "maxLength": 50,
                       "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Current aggregate version, shared by both API variants."
                     },
                     "name": {
                       "type": "string",
@@ -28382,6 +28439,16 @@
           {
             "schema": {
               "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "in": "query",
+            "name": "expectedVersion",
+            "required": false,
+            "description": "Required on keyed replacement and deletion. Read with GET ?withVersion=true."
+          },
+          {
+            "schema": {
+              "type": "string",
               "minLength": 1,
               "maxLength": 50,
               "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
@@ -28389,6 +28456,16 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "deprecated": true,
@@ -28552,6 +28629,16 @@
         "tags": [
           "products"
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "withVersion",
+            "required": false
+          }
+        ],
         "responses": {
           "200": {
             "description": "Default Response",
@@ -28568,6 +28655,11 @@
                         "minLength": 1,
                         "maxLength": 50,
                         "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                      },
+                      "version": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$",
+                        "description": "Current aggregate version, shared by both API variants."
                       },
                       "name": {
                         "type": "string",
@@ -28833,6 +28925,18 @@
             }
           }
         },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
+          }
+        ],
         "responses": {
           "201": {
             "description": "Default Response",
@@ -28847,6 +28951,11 @@
                       "minLength": 1,
                       "maxLength": 50,
                       "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Current aggregate version, shared by both API variants."
                     },
                     "name": {
                       "type": "string",
@@ -29116,6 +29225,16 @@
           {
             "schema": {
               "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "in": "query",
+            "name": "expectedVersion",
+            "required": false,
+            "description": "Required on keyed replacement and deletion. Read with GET ?withVersion=true."
+          },
+          {
+            "schema": {
+              "type": "string",
               "minLength": 1,
               "maxLength": 50,
               "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
@@ -29123,6 +29242,16 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -29139,6 +29268,11 @@
                       "minLength": 1,
                       "maxLength": 50,
                       "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Current aggregate version, shared by both API variants."
                     },
                     "name": {
                       "type": "string",
@@ -29349,6 +29483,16 @@
           {
             "schema": {
               "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "in": "query",
+            "name": "expectedVersion",
+            "required": false,
+            "description": "Required on keyed replacement and deletion. Read with GET ?withVersion=true."
+          },
+          {
+            "schema": {
+              "type": "string",
               "minLength": 1,
               "maxLength": 50,
               "pattern": "^(?![\\s\\S]*\\x00)\\s*\\S"
@@ -29356,6 +29500,16 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {

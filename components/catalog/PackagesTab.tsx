@@ -30,6 +30,7 @@ import {
 } from '@/server/utils/packageGroup';
 import { productPackagesApi } from '@/services/api/productPackages';
 import type { Product, ProductPackage } from '@/types';
+import { createBrowserUuid } from '@/utils/browserUuid';
 import { copyCatalogCode, copyName } from '@/utils/catalogCopy';
 import { toastError } from '@/utils/toast';
 
@@ -94,7 +95,7 @@ export function PackagesTab({ products, actionOutlet }: Props) {
   useEffect(() => {
     let current = true;
     productPackagesApi
-      .list()
+      .list(true)
       .then((data) => {
         if (current) setRows(data);
       })
@@ -108,32 +109,50 @@ export function PackagesTab({ products, actionOutlet }: Props) {
       current = false;
     };
   }, [t]);
+  // Each edit creates a new draft object. Keep the key on failure until the user
+  // changes the draft or starts a new operation.
+  const intent = useRef<{ source: ProductPackage; key: string; pending: boolean } | null>(null);
+  function begin(source: ProductPackage) {
+    if (intent.current?.pending) return;
+    const key = intent.current?.source === source ? intent.current.key : createBrowserUuid();
+    intent.current = { source, key, pending: true };
+    return intent.current;
+  }
   async function save() {
     if (!allowed || busy) return;
+    const attempt = begin(draft);
+    if (!attempt) return;
     setBusy(true);
     try {
-      const saved = await productPackagesApi.save({
-        ...draft,
-        items: draft.items.map(({ productId }) => ({ productId })),
-      });
+      const saved = await productPackagesApi.save(
+        {
+          ...draft,
+          items: draft.items.map(({ productId }) => ({ productId })),
+        },
+        attempt.key,
+      );
       setRows((old) => [saved, ...old.filter((row) => row.id !== saved.id)]);
       setDraft(null);
     } catch (error) {
       toastError((error as Error).message || t('crm:packages.failed'));
     } finally {
+      attempt.pending = false;
       setBusy(false);
     }
   }
   async function remove() {
     if (!deleting || busy) return;
+    const attempt = begin(deleting);
+    if (!attempt) return;
     setBusy(true);
     try {
-      await productPackagesApi.delete(deleting.id);
+      await productPackagesApi.delete(deleting, attempt.key);
       setRows((old) => old.filter((row) => row.id !== deleting.id));
       setDeleting(null);
     } catch {
       toastError(t('crm:packages.failed'));
     } finally {
+      attempt.pending = false;
       setBusy(false);
     }
   }
@@ -243,7 +262,7 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                     aria-label={t('common:buttons.delete')}
                     onClick={(event) => {
                       event.stopPropagation();
-                      setDeleting(row);
+                      setDeleting({ ...row });
                     }}
                   >
                     <Trash2 />
@@ -450,7 +469,9 @@ export function PackagesTab({ products, actionOutlet }: Props) {
       )}
       <DeleteConfirmModal
         isOpen={Boolean(deleting)}
-        onClose={() => setDeleting(null)}
+        onClose={() => {
+          if (!busy) setDeleting(null);
+        }}
         onConfirm={remove}
         title={t('crm:packages.delete')}
         description={t('crm:packages.confirm', { name: deleting?.name })}
