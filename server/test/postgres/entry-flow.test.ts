@@ -20,6 +20,7 @@ import {
   customerOffers,
   internalAssets,
   assetArchive,
+  assetHistory,
   internalSubscriptions,
   inventoryOptions,
   inventoryUserFlags,
@@ -1461,6 +1462,198 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
               inArray(rolePermissions.permission, grants),
             ),
           );
+      }
+    }, 30000);
+
+    test('inventory retries preserve one intent across sessions, MCP and intervening changes', async () => {
+      const grants = [
+        'inventory.assets.view',
+        'inventory.assets.create',
+        'inventory.assets.update',
+        'inventory.catalog.update',
+        'inventory.subscriptions.view',
+        'inventory.subscriptions.create',
+        'inventory.subscriptions.update',
+        'inventory.assets.add_type',
+        'inventory.assets.edit_type',
+        'inventory.assets.remove_type',
+        'hr.work_units_all.view',
+      ];
+      const code = prefix + '-intent';
+      const second = await signIn(ownerId);
+      const other = await signIn(reviewerId);
+      const api = async (
+        method: 'POST' | 'PUT' | 'DELETE',
+        path: string,
+        payload: object,
+        key: string,
+        session = member,
+      ) => {
+        const { status, body } = await request<{
+          id: string;
+          inserted?: number;
+          duplicates?: number;
+        }>('/api/inventory/' + path, {
+          method,
+          headers: { ...session, 'Idempotency-Key': key },
+          payload,
+        });
+        return { status, body };
+      };
+      const same = async (
+        method: 'POST' | 'PUT' | 'DELETE',
+        path: string,
+        payload: object,
+        key = randomUUID(),
+      ) => {
+        const [a, b] = await Promise.all([
+          api(method, path, payload, key),
+          api(method, path, payload, key, second),
+        ]);
+        expect(a.status).toBe(method === 'POST' ? 201 : 200);
+        expect(b).toEqual(a);
+        return a.body.id;
+      };
+      const sub = {
+        product: code,
+        supplier: 'Synthetic',
+        type: 'ongoing',
+        active: true,
+        billingFrequency: 'monthly',
+        amount: 12.34,
+      };
+      const intent = randomUUID();
+      const revoke = () =>
+        db
+          .delete(rolePermissions)
+          .where(
+            and(
+              inArray(rolePermissions.roleId, [memberRole, reviewerRole]),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      try {
+        await db
+          .insert(rolePermissions)
+          .values(
+            [memberRole, reviewerRole].flatMap((roleId) =>
+              grants.map((permission) => ({ roleId, permission })),
+            ),
+          );
+        const id = await same('POST', 'subscriptions', sub, intent);
+        const retry = await callTool(writer, 'praetor_save_subscription', {
+          subscription: sub,
+          idempotencyKey: intent,
+        });
+        expect(retry.body.result.structuredContent.body).toEqual({ id });
+        expect((await api('POST', 'subscriptions', { ...sub, active: false }, intent)).status).toBe(
+          409,
+        );
+        expect((await api('POST', 'subscriptions', sub, intent, other)).body.id).not.toBe(id);
+        expect(await same('POST', 'subscriptions', sub)).not.toBe(id);
+        expect(
+          await db.$count(internalSubscriptions, eq(internalSubscriptions.product, code)),
+        ).toBe(3);
+        const path = 'subscriptions/' + id;
+        await same('PUT', path, { ...sub, version: 1, active: false });
+        expect((await api('PUT', path, { ...sub, version: 1 }, randomUUID())).status).toBe(409);
+        const opt = { kind: 'type', name: code, active: true, scope: 'personal' };
+        const type = await same('POST', 'options', opt);
+        await same('PUT', 'options/' + type, { ...opt, version: 1, name: code + '2' });
+        await same('DELETE', 'options/' + type, { scope: 'personal', version: 2 });
+        const flagId = await same('POST', 'options', { name: code, active: true, kind: 'flag' });
+        const fp = 'people/' + ownerId + '/flags/' + flagId;
+        const key = randomUUID();
+        const on = { enabled: true, version: 0 };
+        await same('PUT', fp, on, key);
+        const directory = await request<{
+          people: { id: string; flagVersions: Record<string, number> }[];
+        }>('/api/inventory/assets?scope=personal', { headers: member });
+        expect(directory.body.people.find((p) => p.id === ownerId)?.flagVersions[flagId]).toBe(1);
+        expect((await api('PUT', fp, { enabled: true, version: 1 }, randomUUID())).status).toBe(
+          200,
+        );
+
+        await same('PUT', fp, { enabled: false, version: 1 });
+        expect((await api('PUT', fp, on, key)).status).toBe(200);
+        expect((await api('PUT', fp, on, randomUUID())).status).toBe(409);
+        expect(await db.$count(inventoryUserFlags, eq(inventoryUserFlags.flagId, flagId))).toBe(0);
+        expect(
+          await db.$count(
+            auditLogs,
+            and(eq(auditLogs.entityId, flagId), eq(auditLogs.action, 'inventory_flag.assigned')),
+          ),
+        ).toBe(1);
+        const asset = {
+          code,
+          type: 'pc',
+          placement: 'personal',
+          effectiveOn: '2026-04-01',
+          amount: 12.34,
+          hasOsLicense: true,
+        };
+        const assetId = await same('POST', 'assets', asset);
+        const failedKey = randomUUID();
+        expect((await api('POST', 'assets', asset, failedKey)).status).toBe(409);
+        expect(await db.$count(mutationReceipts, eq(mutationReceipts.key, failedKey))).toBe(0);
+        const move = {
+          target: { id: assetId, version: 1 },
+          placement: 'internal',
+          type: 'server',
+          destination: 'Office',
+          effectiveOn: '2026-04-02',
+          idempotencyKey: randomUUID(),
+        };
+        const moveAsset = async () =>
+          (await callTool(writer, 'praetor_move_asset', move)).body.result.structuredContent;
+        expect((await moveAsset()).status).toBe(200);
+        const assetPath = 'assets/' + assetId;
+        const edit = {
+          ...asset,
+          type: 'server',
+          placement: 'internal',
+          effectiveOn: move.effectiveOn,
+          destination: 'Office',
+          version: 2,
+          notes: 'edited',
+        };
+        await same('PUT', assetPath, edit);
+        expect((await moveAsset()).status).toBe(200);
+        const changes = await Promise.all(
+          ['A', 'B'].map((destination) =>
+            api('PUT', assetPath, { ...edit, destination, version: 3 }, randomUUID()),
+          ),
+        );
+        expect(changes.map((r) => r.status).sort()).toEqual([200, 409]);
+        const [current] = await db
+          .select()
+          .from(internalAssets)
+          .where(eq(internalAssets.id, assetId));
+        expect(current).toMatchObject({
+          version: 4,
+          notes: 'edited',
+          amount: '12.34',
+          hasOsLicense: true,
+        });
+        expect(await db.$count(assetHistory, eq(assetHistory.assetId, assetId))).toBe(3);
+        const rows = Array.from({ length: 198 }, (_, i) => ({ code, employee: 'Person ' + i }));
+        const batch = randomUUID();
+        const [a, b] = await Promise.all([
+          api('POST', 'archive', { rows }, batch),
+          api('POST', 'archive', { rows: rows.toReversed() }, randomUUID(), other),
+        ]);
+        expect([a.status, b.status]).toEqual([201, 201]);
+        expect(Number(a.body.inserted) + Number(b.body.inserted)).toBe(rows.length);
+        expect(await api('POST', 'archive', { rows }, batch, second)).toEqual(a);
+        expect(await db.$count(assetArchive, eq(assetArchive.code, code))).toBe(rows.length);
+        await revoke();
+        expect((await api('POST', 'subscriptions', sub, intent)).status).toBe(403);
+      } finally {
+        await revoke();
+        await db.delete(assetArchive).where(eq(assetArchive.code, code));
+        await db.delete(internalAssets).where(eq(internalAssets.code, code));
+        await db.delete(internalSubscriptions).where(eq(internalSubscriptions.product, code));
+        await db.delete(inventoryOptions).where(inArray(inventoryOptions.name, [code, code + '2']));
       }
     }, 30000);
 

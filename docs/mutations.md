@@ -121,17 +121,19 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 
 ### Inventory
 
+Verified² covers HTTP retries in `inventory retries preserve one intent` and the existing inventory tests in `server/test/postgres/entry-flow.test.ts`. These exercise dedicated MCP writes, including a subscription replay across transports and a movement replay after another edit. Desktop response loss was checked on subscription creation. Flag writes require a supplied pair version for stale detection. Import receipts identify the immutable batch. The user deletion FK and placement trigger still release equipment independently.
+
 | Method | Path | Test |
 |---|---|---|
-| POST | `/api/inventory/archive` | Batch |
-| POST | `/api/inventory/assets` | Intent |
-| DELETE | `/api/inventory/options/{id}` | CAS |
-| PUT | `/api/inventory/options/{id}` | CAS |
-| POST | `/api/inventory/subscriptions` | Intent |
-| POST | `/api/inventory/options` | Intent |
-| PUT | `/api/inventory/assets/{id}` | CAS |
-| PUT | `/api/inventory/subscriptions/{id}` | CAS |
-| PUT | `/api/inventory/people/{userId}/flags/{flagId}` | CAS |
+| POST | `/api/inventory/archive` | Verified² Batch |
+| POST | `/api/inventory/assets` | Verified² Intent |
+| DELETE | `/api/inventory/options/{id}` | Verified² CAS |
+| PUT | `/api/inventory/options/{id}` | Verified² CAS |
+| POST | `/api/inventory/subscriptions` | Verified² Intent |
+| POST | `/api/inventory/options` | Verified² Intent |
+| PUT | `/api/inventory/assets/{id}` | Verified² CAS |
+| PUT | `/api/inventory/subscriptions/{id}` | Verified² CAS |
+| PUT | `/api/inventory/people/{userId}/flags/{flagId}` | Verified² CAS |
 
 ### Time
 
@@ -296,7 +298,7 @@ Hidden transport `POST /api/mcp` in `server/routes/mcp.ts`. GET and DELETE retur
 |---|---|
 | Infrastructure | `mutate`, `bulk_mutate` inject REST per item. Batch order is preserved, individual commits are independent. Keys only work on opted-in targets. |
 | CRM | `save_crm_record`, `delete_crm_record`, `import_crm` delegate to clients or suppliers including bulk. |
-| Inventory | `import_asset_archive`, `save_asset`, `move_asset`, `save_subscription`, `save_inventory_option`, `delete_asset_type`, `set_user_flag` in `inventory-mcp.ts`. |
+| Inventory | `import_asset_archive`, `save_asset`, `move_asset`, `save_subscription`, `save_inventory_option`, `delete_asset_type`, `set_user_flag` in `inventory-mcp.ts` accept a key per operation. |
 | Time | `create_time_entry`, `update_time_entry`, `delete_time_entry`, `bulk_create_time_entries`, `bulk_update_time_entries`, `bulk_delete_time_entries` call services directly. |
 | Purchases and preferences | `upload_supplier_quote_attachment`, `upload_branding_logo` use multipart injection. |
 | Inbox | `mark_notification_read`, `delete_notification`, `mark_all_notifications_read` inject REST. Only the last accepts a key here. |

@@ -91,6 +91,19 @@ for (const [version, previous, encoding] of releaseServers) {
           await client.connect();
           const baseline = await ledger();
           await client.query(`
+            INSERT INTO inventory_options(id,kind,name) VALUES ('legacy-flag','flag','Existing');
+            INSERT INTO inventory_user_flags(user_id,flag_id) VALUES ('u1','legacy-flag');
+          `);
+          const checkFlag = async () => {
+            expect(
+              await rows("SELECT user_id FROM inventory_user_flags WHERE flag_id='legacy-flag'"),
+            ).toEqual([{ user_id: 'u1' }]);
+            expect(
+              await rows("SELECT * FROM inventory_flag_versions WHERE flag_id='legacy-flag'"),
+            ).toEqual([]);
+          };
+
+          await client.query(`
             INSERT INTO suppliers(id,name,supplier_code,contacts,notes)
             VALUES ('legacy-s','Original','LEG','[{"fullName":"Jane"}]','keep')
           `);
@@ -104,7 +117,7 @@ for (const [version, previous, encoding] of releaseServers) {
             const permissions = () =>
               rows("SELECT * FROM role_permissions WHERE role_id='custom' ORDER BY permission");
             const before = await permissions();
-            if (baseline.length === 18) {
+            if (baseline.length === 18 || baseline.length === 19) {
               await client.query('BEGIN; LOCK TABLE users IN ACCESS EXCLUSIVE MODE');
               try {
                 start(candidate, true);
@@ -116,6 +129,7 @@ for (const [version, previous, encoding] of releaseServers) {
               await client.query(`INSERT INTO mutation_receipts(user_id,key,fingerprint,expires_at)
                 VALUES ('u1',gen_random_uuid(),'fixture',now()+interval '24 hours')`);
               start(candidate);
+              await checkFlag();
               expect(await rows('SELECT fingerprint FROM mutation_receipts')).toEqual([
                 { fingerprint: 'fixture' },
               ]);
@@ -157,6 +171,7 @@ for (const [version, previous, encoding] of releaseServers) {
               expect(await rows('SELECT * FROM table_view_defaults')).toEqual([
                 { user_id: 'reader', scope_key: 'clients.directory', view_id: 'v' },
               ]);
+              await checkFlag();
               expect(await views()).toEqual(saved);
               expect(await permissions()).toEqual(before);
               expect(await grants()).toEqual(effective);
@@ -343,6 +358,7 @@ for (const [version, previous, encoding] of releaseServers) {
             'crm.clients.view',
           ]);
           start(candidate);
+          await checkFlag();
           expect(await assets()).toEqual(upgraded);
           expect(await history()).toEqual(movements);
           expect(await grants()).toEqual(expanded);

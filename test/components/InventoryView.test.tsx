@@ -268,6 +268,7 @@ test('internal type pages keep editing and confirmed deletion in scope and clamp
     await modal.findByText('Projector');
     expect(save).toHaveBeenCalledWith(
       expect.objectContaining({ scope: 'internal', name: 'Projector', id: 'internal-10' }),
+      expect.any(String),
     );
     await user.click(modal.getByText('common:buttons.delete'));
     await user.click(await screen.findByText('buttons.noGoBack'));
@@ -278,6 +279,7 @@ test('internal type pages keep editing and confirmed deletion in scope and clamp
     expect(remove).toHaveBeenCalledWith(
       'internal',
       expect.objectContaining({ id: 'internal-10', version: 2 }),
+      expect.any(String),
     );
     expect(modal.queryByText('Projector')).toBeNull();
     expect(modal.getByText('1 / 1')).toBeTruthy();
@@ -365,6 +367,7 @@ test('live search covers every page and keeps one focused draft above filtered r
     await modal.findByText('empty');
     expect(save).toHaveBeenCalledWith(
       expect.objectContaining({ scope: 'personal', kind: 'type', name: 'Printer A' }),
+      expect.any(String),
     );
     expect(modal.queryByRole('textbox')).toBeNull();
     expect(document.activeElement).toBe(search);
@@ -563,10 +566,13 @@ test('pasting archive rows preserves empty dates and never sends current placeme
     fireEvent.change(input, { target: { value: 'ABC\tAlex\t\t2024-01-01\r\nOLD' } });
     fireEvent.click(screen.getByRole('button', { name: 'archiveSave' }));
     await screen.findByText('archiveResult');
-    expect(save).toHaveBeenCalledWith([
-      { code: 'ABC', employee: 'Alex', effectiveOn: null, returnedOn: '2024-01-01' },
-      { code: 'OLD', employee: null, effectiveOn: null, returnedOn: null },
-    ]);
+    expect(save).toHaveBeenCalledWith(
+      [
+        { code: 'ABC', employee: 'Alex', effectiveOn: null, returnedOn: '2024-01-01' },
+        { code: 'OLD', employee: null, effectiveOn: null, returnedOn: null },
+      ],
+      expect.any(String),
+    );
   } finally {
     assets.mockRestore();
     read.mockRestore();
@@ -661,3 +667,41 @@ for (const scenario of [
     }
   });
 }
+
+test('an uncertain subscription save keeps its key until a new form is opened', async () => {
+  const load = spyOn(inventoryApi, 'subscriptions').mockResolvedValue([]);
+  const save = spyOn(inventoryApi, 'saveSubscription')
+    .mockRejectedValueOnce(new Error('lost response'))
+    .mockResolvedValue({ id: 'created' });
+  try {
+    const user = userEvent.setup();
+    render(
+      <InventoryView
+        view="inventory/subscriptions"
+        permissions={['inventory.subscriptions.view', 'inventory.subscriptions.create']}
+        currency="EUR"
+      />,
+    );
+    async function open() {
+      await user.click(await screen.findByRole('button', { name: 'newSubscription' }));
+      const modal = within(await screen.findByRole('dialog'));
+      fireEvent.change(modal.getByLabelText(/product/), { target: { value: 'Same' } });
+      fireEvent.change(modal.getByLabelText(/supplier/), { target: { value: 'Provider' } });
+      return modal.getByRole('button', { name: 'save' });
+    }
+    const submit = await open();
+    await user.click(submit);
+    await screen.findByText('saveError');
+    await user.click(submit);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(await open());
+    const keys = save.mock.calls.map(([, key]) => key);
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  } finally {
+    load.mockRestore();
+    save.mockRestore();
+  }
+});
