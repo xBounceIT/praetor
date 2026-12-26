@@ -320,7 +320,7 @@ const clientUpdateBodySchema = {
     type: { type: ['string', 'null'] },
     contacts: { type: 'array', items: clientContactSchema },
     contactName: { type: ['string', 'null'] },
-    clientCode: { type: ['string', 'null'] },
+    clientCode: { type: 'string' },
     email: { type: ['string', 'null'] },
     phone: { type: ['string', 'null'] },
     address: { type: ['string', 'null'] },
