@@ -5,6 +5,8 @@ description: Assegnazioni, cessioni, flag personali, garanzie e costi delle sott
 
 Usa i filtri nelle intestazioni della tabella per cercare e selezionare i valori su tutte le pagine. **Avvisi** raggruppa le scadenze di garanzie e sottoscrizioni. La colonna **Flag** apre tutte le selezioni della persona. Sui piccoli schermi scorri orizzontalmente nella tabella e apri **Configurazione** (icona delle impostazioni) per i cataloghi. Tocca un testo abbreviato o selezionalo con la tastiera per leggerlo per intero.
 
+Se ripristini l’ubicazione, l’assegnatario o il destinatario originale prima di salvare, la data torna a quella iniziale e lo storico resta invariato. Se scegli tu una data diversa, il salvataggio registra un movimento con quella data.
+
 ## Asset utenti
 
 Da **Inventario → Asset utenti** scegli **Nuovo asset** e assegna un ID univoco. PC, telefoni, SIM, monitor e licenze Office sono tipi dello stesso registro. Con **Configurazione → Tipi di asset utenti** puoi aggiungerne altri. Per ritrovare una dotazione cerca ID, modello o seriale oppure filtra per tipo, assegnatario e fine garanzia.
