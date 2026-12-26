@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import type { CustomerIntent } from '../../services/api/customerIntent';
 import type { ClientOffer, OfferVersion, OfferVersionRow } from '../../types';
 import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 import { render } from '../helpers/render';
@@ -23,9 +24,9 @@ const listVersionsMock = mock<(id: string) => Promise<OfferVersionRow[]>>(() =>
 const getVersionMock = mock<(id: string, versionId: string) => Promise<OfferVersion>>(() =>
   Promise.reject(new Error('not configured')),
 );
-const restoreVersionMock = mock<(id: string, versionId: string) => Promise<ClientOffer>>(() =>
-  Promise.reject(new Error('not configured')),
-);
+const restoreVersionMock = mock<
+  (id: string, versionId: string, intent?: CustomerIntent) => Promise<ClientOffer>
+>(() => Promise.reject(new Error('not configured')));
 
 // Stable rendering for createdAt; the panel passes (timestamp, language). Spread the real
 // module so unrelated date helpers stay available if the panel grows new imports.
@@ -121,6 +122,7 @@ const RESTORED_OFFER = {
 };
 
 const baseProps = {
+  updatedAt: 1700000000000,
   offerId: 'co-1',
   selectedVersionId: null,
   onPreview: () => {},
@@ -129,7 +131,8 @@ const baseProps = {
   versionApi: {
     listVersions: (id: string) => listVersionsMock(id),
     getVersion: (id: string, versionId: string) => getVersionMock(id, versionId),
-    restoreVersion: (id: string, versionId: string) => restoreVersionMock(id, versionId),
+    restoreVersion: (id: string, versionId: string, intent?: CustomerIntent) =>
+      restoreVersionMock(id, versionId, intent),
   },
 };
 
@@ -246,7 +249,12 @@ describe('<OfferVersionsPanel />', () => {
     listVersionsMock.mockClear();
     fireEvent.click(screen.getByText('confirm-yes'));
 
-    await waitFor(() => expect(restoreVersionMock).toHaveBeenCalledWith('co-1', 'ov-1'));
+    await waitFor(() =>
+      expect(restoreVersionMock).toHaveBeenCalledWith('co-1', 'ov-1', {
+        key: expect.any(String),
+        version: String(baseProps.updatedAt),
+      }),
+    );
     expect(onRestored).toHaveBeenCalledWith(RESTORED_OFFER);
     // After success, the panel reloads the list.
     await waitFor(() => expect(listVersionsMock).toHaveBeenCalled());
@@ -269,5 +277,8 @@ describe('<OfferVersionsPanel />', () => {
     await waitFor(() =>
       expect(screen.getByText('Non-draft offers are read-only')).toBeInTheDocument(),
     );
+    fireEvent.click(screen.getByText('confirm-yes'));
+    await waitFor(() => expect(restoreVersionMock).toHaveBeenCalledTimes(2));
+    expect(restoreVersionMock.mock.calls[1][2]).toEqual(restoreVersionMock.mock.calls[0][2]);
   });
 });

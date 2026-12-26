@@ -200,3 +200,9 @@ Se il salvataggio di un canale non riceve risposta, riprova nella stessa finestr
 ## Modifiche simultanee a ordini e fatture cliente
 
 Se un altro utente modifica il documento o lo sostituisce riutilizzando il codice, il salvataggio, il cambio di stato, il ripristino o l'eliminazione dalla versione precedente vengono bloccati. Copia gli eventuali appunti prima di ricaricare e controlla la versione corrente. Se la risposta si interrompe, riprova dalla stessa finestra senza cambiare i dati. Entro 24 ore il sistema riconosce la stessa operazione. Riaprire il modulo di creazione avvia una nuova operazione.
+
+## Ripristino di preventivi e offerte cliente
+
+Apri lo storico completo, seleziona una versione salvata e conferma il ripristino. Il documento corrente appare in una riga distinta. Se la risposta si interrompe, riprova dalla stessa finestra entro 24 ore. Se un altro utente ha modificato la bozza, ricarica e verifica i valori aggiornati.
+
+Un ordine collegato blocca il ripristino anche quando è in bozza. Per annullare una promozione usa il comando dedicato. Se il ripristino di una versione inviata cambia il contenuto commerciale, Praetor registra una nuova revisione prima della promozione o dell’accettazione. Per generare l’ordine usa il normale flusso di accettazione.

@@ -531,6 +531,37 @@ describe('POST /api/sales/client-offers/:id/versions/:versionId/restore', () => 
     expect(replacedItems[0].durationUnit).toBe('years');
   });
 
+  test('cannot restore acceptance without the order creation flow', async () => {
+    setupHappyPath();
+    ovFindByIdMock.mockResolvedValue({
+      ...SAMPLE_VERSION,
+      snapshot: { ...SAMPLE_SNAPSHOT, offer: { ...SAMPLE_OFFER, status: 'accepted' } },
+    });
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/sales/client-offers/off-1/versions/ov-1/restore',
+      headers: authHeader(),
+    });
+    expect(res.statusCode).toBe(409);
+    expect(coRestoreSnapshotOfferMock).not.toHaveBeenCalled();
+    expect(ovInsertMock).not.toHaveBeenCalled();
+  });
+  test('records the restored sent content in the same transaction', async () => {
+    setupHappyPath();
+    ovFindByIdMock.mockResolvedValue({
+      ...SAMPLE_VERSION,
+      snapshot: { ...SAMPLE_SNAPSHOT, offer: { ...SAMPLE_OFFER, status: 'sent' } },
+    });
+    coRestoreSnapshotOfferMock.mockResolvedValue({ ...SAMPLE_OFFER, status: 'sent' });
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/sales/client-offers/off-1/versions/ov-1/restore',
+      headers: authHeader(),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(createOfferRevisionIfChangedMock).toHaveBeenCalledWith('off-1', 'u1', TX_SENTINEL);
+  });
+
   test('200 happy path snapshots current then applies version atomically', async () => {
     setupHappyPath();
 

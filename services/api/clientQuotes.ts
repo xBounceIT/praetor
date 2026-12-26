@@ -9,6 +9,7 @@ import type {
   RevisionTitleUpdate,
 } from '../../types';
 import { fetchApi } from './client';
+import { type CustomerIntent, precondition, intentHeaders } from './customerIntent';
 import { normalizeQuote } from './normalizers';
 import { encodePathSegment } from './path';
 
@@ -53,10 +54,10 @@ export const clientQuotesApi = {
       `/sales/client-quotes/${encodePathSegment(id)}/versions/${encodePathSegment(versionId)}`,
     ),
 
-  restoreVersion: (id: string, versionId: string): Promise<Quote> =>
+  restoreVersion: (id: string, versionId: string, intent?: CustomerIntent): Promise<Quote> =>
     fetchApi<Quote>(
-      `/sales/client-quotes/${encodePathSegment(id)}/versions/${encodePathSegment(versionId)}/restore`,
-      { method: 'POST' },
+      `/sales/client-quotes/${encodePathSegment(id)}/versions/${encodePathSegment(versionId)}/restore${precondition(intent)}`,
+      { method: 'POST', ...intentHeaders(intent) },
     ).then(normalizeQuote),
 
   listRevisions: (id: string): Promise<RevisionRow[]> =>

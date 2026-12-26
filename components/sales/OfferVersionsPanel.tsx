@@ -2,6 +2,7 @@ import type React from 'react';
 import { useCallback, useEffect, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { clientOffersApi } from '../../services/api/clientOffers';
+import { customerActions } from '../../services/api/customerIntent';
 import type { ClientOffer, OfferVersion, OfferVersionRow } from '../../types';
 import { asyncRowsReducer, createInitialAsyncRowsState } from '../shared/asyncRowsState';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
@@ -14,6 +15,7 @@ type OfferVersionApi = Pick<
 
 interface OfferVersionsPanelProps {
   offerId: string;
+  updatedAt: number;
   selectedVersionId: string | null;
   onPreview: (version: OfferVersion) => void;
   onClearPreview: () => void;
@@ -26,6 +28,7 @@ interface OfferVersionsPanelProps {
 
 const OfferVersionsPanel: React.FC<OfferVersionsPanelProps> = ({
   offerId,
+  updatedAt,
   selectedVersionId,
   onPreview,
   onClearPreview,
@@ -40,6 +43,8 @@ const OfferVersionsPanel: React.FC<OfferVersionsPanelProps> = ({
     asyncRowsReducer<OfferVersionRow>,
     createInitialAsyncRowsState<OfferVersionRow>(),
   );
+  const [submit] = useState(customerActions);
+  const [owner] = useState({});
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [restoreInFlight, setRestoreInFlight] = useState(false);
 
@@ -75,11 +80,18 @@ const OfferVersionsPanel: React.FC<OfferVersionsPanelProps> = ({
     if (!selectedVersionId) return;
     setRestoreInFlight(true);
     try {
-      const updated = await versionApi.restoreVersion(offerId, selectedVersionId);
-      dispatchHistory({ type: 'setError', error: null });
-      onRestored(updated);
-      setConfirmOpen(false);
-      await reload();
+      await submit(
+        owner,
+        JSON.stringify([offerId, updatedAt, selectedVersionId]),
+        String(updatedAt),
+        async (intent) => {
+          const updated = await versionApi.restoreVersion(offerId, selectedVersionId, intent);
+          dispatchHistory({ type: 'setError', error: null });
+          onRestored(updated);
+          setConfirmOpen(false);
+          await reload();
+        },
+      );
     } catch (e) {
       dispatchHistory({
         type: 'setError',
@@ -89,11 +101,12 @@ const OfferVersionsPanel: React.FC<OfferVersionsPanelProps> = ({
     } finally {
       setRestoreInFlight(false);
     }
-  }, [selectedVersionId, offerId, onRestored, reload, t, versionApi]);
+  }, [submit, owner, updatedAt, selectedVersionId, offerId, onRestored, reload, t, versionApi]);
 
   return (
     <>
       <VersionHistoryPanel
+        separateCurrent
         layout={layout}
         className={className}
         rows={historyState.rows}
@@ -126,6 +139,7 @@ const OfferVersionsPanel: React.FC<OfferVersionsPanelProps> = ({
         onClose={() => setConfirmOpen(false)}
         onConfirm={handleRestoreConfirmed}
         zIndex={70}
+        restoreLabel={t('clientOffers.versionHistory.restoreButton')}
         title={t('clientOffers.versionHistory.restoreConfirmTitle')}
         description={t('clientOffers.versionHistory.restoreConfirmDescription')}
       />
