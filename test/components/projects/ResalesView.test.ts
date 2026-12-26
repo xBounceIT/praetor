@@ -117,6 +117,34 @@ describe('ResalesView wiring', () => {
     expect(screen.queryAllByRole('button', { name: 'resales.addActivity' }).length).toBe(0);
   });
 
+  test('shows a reversed period inline and clears it when the start date is corrected', async () => {
+    const user = userEvent.setup();
+    renderResalesView(
+      [],
+      [
+        'projects.resales.view',
+        'projects.resales.create',
+        'projects.economics.view',
+        'projects.economics.edit',
+      ],
+    );
+    await user.click(screen.getByRole('button', { name: 'resales.addResale' }));
+    const start = screen.getByLabelText(/resales.fields.startDate/);
+    const due = screen.getByLabelText(/resales.fields.dueDate/);
+    await user.click(start);
+    await user.click(await screen.findByText('20', { selector: 'span' }));
+    await user.click(due);
+    await user.click(await screen.findByText('10', { selector: 'span' }));
+    await user.type(screen.getByPlaceholderText('resales.columns.activityName'), 'License');
+    for (const amount of screen.getAllByPlaceholderText('0,00')) await user.type(amount, '0');
+    await user.click(screen.getByRole('button', { name: 'common:buttons.create' }));
+    expect(due.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('resales.validation.dateOrder')).toBeVisible();
+    await user.click(start);
+    await user.click(await screen.findByText('10', { selector: 'span' }));
+    expect(screen.queryByText('resales.validation.dateOrder')).toBeNull();
+  });
+
   test('groups archive actions on the tab row and switches to add activity on selection', async () => {
     const user = userEvent.setup();
     renderResalesView(

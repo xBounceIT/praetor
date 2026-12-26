@@ -252,6 +252,21 @@ export const findById = async (id: string, exec: DbExecutor = db): Promise<Resal
   return hydrated[0] ?? null;
 };
 
+// Serialize partial edits so complementary date changes cannot cross in flight.
+export const findForUpdate = async (id: string, tx: DbExecutor) => {
+  const [row] = await tx
+    .select({
+      clientOrderId: resales.clientOrderId,
+      supplierOrderId: resales.supplierOrderId,
+      startDate: resales.startDate,
+      dueDate: resales.dueDate,
+    })
+    .from(resales)
+    .where(eq(resales.id, id))
+    .for('update');
+  return row ?? null;
+};
+
 export const existsById = async (id: string, exec: DbExecutor = db): Promise<boolean> => {
   const rows = await exec.select({ id: resales.id }).from(resales).where(eq(resales.id, id));
   return rows.length > 0;

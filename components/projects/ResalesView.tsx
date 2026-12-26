@@ -508,6 +508,9 @@ const useResalesController = ({
     }
     if (!resaleForm.startDate) errors.startDate = t('resales.validation.startDate');
     if (!resaleForm.dueDate) errors.dueDate = t('resales.validation.dueDate');
+    else if (resaleForm.dueDate < resaleForm.startDate) {
+      errors.dueDate = t('resales.validation.dateOrder');
+    }
     const activityInputs: UpsertResaleActivityBody[] = [];
     for (const activity of resaleForm.activities) {
       const cost = parseMoney(activity.cost);
@@ -1413,7 +1416,11 @@ const ResaleCreateModal: React.FC<{ controller: ResalesController }> = ({ contro
                       controller.setResaleForm((prev) => ({
                         ...prev,
                         startDate: value,
-                        errors: { ...prev.errors, startDate: '' },
+                        errors: {
+                          ...prev.errors,
+                          startDate: '',
+                          dueDate: prev.dueDate ? '' : prev.errors.dueDate,
+                        },
                       }))
                     }
                     required
@@ -1429,6 +1436,9 @@ const ResaleCreateModal: React.FC<{ controller: ResalesController }> = ({ contro
                   </FieldLabel>
                   <DateField
                     id="resale-due-date"
+                    aria-describedby={
+                      controller.resaleForm.errors.dueDate ? 'resale-due-date-error' : undefined
+                    }
                     value={controller.resaleForm.dueDate}
                     onChange={(value) =>
                       controller.setResaleForm((prev) => ({
@@ -1440,7 +1450,7 @@ const ResaleCreateModal: React.FC<{ controller: ResalesController }> = ({ contro
                     required
                     aria-invalid={Boolean(controller.resaleForm.errors.dueDate)}
                   />
-                  <FieldError className="text-xs">
+                  <FieldError id="resale-due-date-error" className="text-xs">
                     {controller.resaleForm.errors.dueDate}
                   </FieldError>
                 </Field>
