@@ -548,7 +548,7 @@ export type NewClientOrderItem = ProductCostSnapshot & {
 
 // Serialize customer line writes with supplier order rename, replacement and deletion.
 // Take the parent locks in a consistent order before removing existing customer lines.
-async function lockSupplierOrders(items: NewClientOrderItem[], tx: DbExecutor) {
+async function lockSupplierOrders(items: NewClientOrderItem[], tx: DbExecutor, replacing?: string) {
   const ids = [...new Set(items.flatMap((i) => (i.supplierSaleId ? [i.supplierSaleId] : [])))];
   const lines = [
     ...new Set(items.flatMap((i) => (i.supplierSaleItemId ? [i.supplierSaleItemId] : []))),
@@ -568,21 +568,40 @@ async function lockSupplierOrders(items: NewClientOrderItem[], tx: DbExecutor) {
       if (isLockUnavailable(error)) throw conflict();
       throw error;
     });
-  if (parents.length !== ids.length) throw conflict();
-  if (!lines.length) return;
+  const present = new Set(parents.map((row) => row.id));
   const rows = await tx
     .select({ id: supplierSaleItems.id, order: supplierSaleItems.saleId })
     .from(supplierSaleItems)
     .where(inArray(supplierSaleItems.id, lines));
   const owners = new Map(rows.map((r) => [r.id, r.order]));
-  if (
-    items.some(
-      (i) =>
-        i.supplierSaleItemId &&
-        (!i.supplierSaleId || owners.get(i.supplierSaleItemId) !== i.supplierSaleId),
-    )
-  )
-    throw conflict();
+  const invalid = items.filter(
+    (i) =>
+      (i.supplierSaleId && !present.has(i.supplierSaleId)) ||
+      (i.supplierSaleItemId &&
+        (!i.supplierSaleId || owners.get(i.supplierSaleItemId) !== i.supplierSaleId)),
+  );
+  if (!invalid.length) return;
+  if (!replacing) throw conflict();
+  // Historical item replacement could leave a dangling link. Preserve only existing
+  // occurrences on this document. Never guess a replacement by product or position.
+  const old = await tx
+    .select({
+      supplierSaleId: saleItems.supplierSaleId,
+      supplierSaleItemId: saleItems.supplierSaleItemId,
+    })
+    .from(saleItems)
+    .where(eq(saleItems.saleId, replacing))
+    .for('update');
+  const pair = (row: (typeof old)[number]) =>
+    JSON.stringify([row.supplierSaleId, row.supplierSaleItemId]);
+  const counts = new Map<string, number>();
+  for (const row of old) counts.set(pair(row), (counts.get(pair(row)) ?? 0) + 1);
+  for (const row of invalid) {
+    const key = pair(row),
+      count = counts.get(key) ?? 0;
+    if (!count) throw conflict();
+    counts.set(key, count - 1);
+  }
 }
 export const insertItems = async (
   orderId: string,
@@ -593,41 +612,46 @@ export const insertItems = async (
     if (items.length === 0) return [];
     await lockClientDocumentSupplierReferences(items, tx);
     await lockSupplierOrders(items, tx);
-    const rows = await tx
-      .insert(saleItems)
-      .values(
-        items.map((item, position) => ({
-          position,
-          id: item.id,
-          saleId: orderId,
-          productId: item.productId,
-          packageGroup: item.packageGroup,
-          productName: item.productName,
-          quantity: numericForDb(item.quantity),
-          unitPrice: numericForDb(item.unitPrice),
-          productCost: numericForDb(item.productCost),
-          productCostUnit: item.productCostUnit,
-          unitCostOverride: numericForDb(item.unitCostOverride),
-          saleBasis: item.saleBasis,
-          productMolPercentage: numericForDb(item.productMolPercentage),
-          discount: numericForDb(item.discount),
-          note: item.note,
-          supplierQuoteId: item.supplierQuoteId,
-          supplierQuoteItemId: item.supplierQuoteItemId,
-          supplierQuoteSupplierName: item.supplierQuoteSupplierName,
-          supplierQuoteUnitPrice: numericForDb(item.supplierQuoteUnitPrice),
-          supplierSaleId: item.supplierSaleId,
-          supplierSaleItemId: item.supplierSaleItemId,
-          supplierSaleSupplierName: item.supplierSaleSupplierName,
-          unitType: item.unitType,
-          durationMonths: item.durationMonths ?? 1,
-          durationUnit: item.durationUnit ?? 'months',
-          pricingSemanticsVersion: normalizePricingSemanticsVersion(item.pricingSemanticsVersion),
-        })),
-      )
-      .returning();
-    return rows.sort((a, b) => a.position - b.position).map(mapItem);
+    return persistItems(orderId, items, tx);
   });
+
+async function persistItems(orderId: string, items: NewClientOrderItem[], tx: DbExecutor) {
+  if (!items.length) return [];
+  const rows = await tx
+    .insert(saleItems)
+    .values(
+      items.map((item, position) => ({
+        position,
+        id: item.id,
+        saleId: orderId,
+        productId: item.productId,
+        packageGroup: item.packageGroup,
+        productName: item.productName,
+        quantity: numericForDb(item.quantity),
+        unitPrice: numericForDb(item.unitPrice),
+        productCost: numericForDb(item.productCost),
+        productCostUnit: item.productCostUnit,
+        unitCostOverride: numericForDb(item.unitCostOverride),
+        saleBasis: item.saleBasis,
+        productMolPercentage: numericForDb(item.productMolPercentage),
+        discount: numericForDb(item.discount),
+        note: item.note,
+        supplierQuoteId: item.supplierQuoteId,
+        supplierQuoteItemId: item.supplierQuoteItemId,
+        supplierQuoteSupplierName: item.supplierQuoteSupplierName,
+        supplierQuoteUnitPrice: numericForDb(item.supplierQuoteUnitPrice),
+        supplierSaleId: item.supplierSaleId,
+        supplierSaleItemId: item.supplierSaleItemId,
+        supplierSaleSupplierName: item.supplierSaleSupplierName,
+        unitType: item.unitType,
+        durationMonths: item.durationMonths ?? 1,
+        durationUnit: item.durationUnit ?? 'months',
+        pricingSemanticsVersion: normalizePricingSemanticsVersion(item.pricingSemanticsVersion),
+      })),
+    )
+    .returning();
+  return rows.sort((a, b) => a.position - b.position).map(mapItem);
+}
 
 export const replaceItems = async (
   orderId: string,
@@ -635,13 +659,14 @@ export const replaceItems = async (
   exec: DbExecutor = db,
 ): Promise<ClientOrderItem[]> =>
   runAtomically(exec, async (tx) => {
-    await lockSupplierOrders(items, tx);
+    await lockClientDocumentSupplierReferences(items, tx);
+    await lockSupplierOrders(items, tx, orderId);
     const storedItems = await tx
       .delete(saleItems)
       .where(eq(saleItems.saleId, orderId))
       .returning({ id: saleItems.id, pricingSemanticsVersion: saleItems.pricingSemanticsVersion });
     const versionedItems = preservePricingSemanticsVersions(items, storedItems);
-    return insertItems(orderId, versionedItems, tx);
+    return persistItems(orderId, versionedItems, tx);
   });
 
 export const deleteDraftById = async (

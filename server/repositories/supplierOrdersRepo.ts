@@ -365,7 +365,12 @@ export async function reconcileCustomerLinks(
   if (!nextId) return false;
   if (retained) {
     const keep = new Set(retained);
-    if (links.some((link) => link.item && !keep.has(link.item))) return false;
+    const current = await tx
+      .select({ id: supplierSaleItems.id })
+      .from(supplierSaleItems)
+      .where(eq(supplierSaleItems.saleId, nextId));
+    const removed = new Set(current.filter((row) => !keep.has(row.id)).map((row) => row.id));
+    if (links.some((link) => link.item && removed.has(link.item))) return false;
   }
   if (id !== nextId)
     await tx

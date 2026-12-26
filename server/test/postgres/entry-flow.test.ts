@@ -60,6 +60,7 @@ import {
   workUnits,
 } from '../../db/schema/index.ts';
 import { findSsoUser } from '../../repositories/authRepo.ts';
+import * as clientOrders from '../../repositories/clientsOrdersRepo.ts';
 import { lockById } from '../../repositories/usersRepo.ts';
 import { runMutation } from '../../services/mutation.ts';
 import { formatLocalDateOnly } from '../../utils/date.ts';
@@ -505,6 +506,24 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           supplierSaleId: next,
           supplierSaleItemId: id,
         });
+        // Simulate a pre-upgrade replacement that orphaned a text-only item reference.
+        await db
+          .update(saleItems)
+          .set({ supplierSaleItemId: 'old-item' })
+          .where(eq(saleItems.id, id));
+        const customerLines = await clientOrders.findItemsForOrder(orderIds[0]);
+        const preserved = await clientOrders.replaceItems(
+          orderIds[0],
+          customerLines.map((row) => ({ ...row, note: 'new note' })),
+        );
+        expect(preserved[0]).toMatchObject({ supplierSaleItemId: 'old-item', note: 'new note' });
+        await expect(
+          clientOrders.replaceItems(
+            orderIds[0],
+            preserved.map((row) => ({ ...row, supplierSaleItemId: 'another-orphan' })),
+          ),
+        ).rejects.toMatchObject({ statusCode: 409 });
+        await db.update(saleItems).set({ supplierSaleItemId: id }).where(eq(saleItems.id, id));
         const current = path + '/' + next + version(a.body);
         expect((await send(current, 'PUT', { items: [{ ...line, id: 'new' }] })).status).toBe(409);
         const history = await versions();
