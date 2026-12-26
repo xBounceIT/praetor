@@ -65,6 +65,8 @@ Update the listing when costs, margins, or sales conditions change so new docume
 
 ## Jobs and tasks
 
+The detail page saves only the fields you edit. If someone else has updated the job, the save is rejected and your edits remain in the form. Copy your edits before reopening the job, then compare them with the current values. Enabling or disabling a job also requires a current version.
+
 **Financial data** shows revenue and margins on accessible jobs and tasks. It is off for User. Changing amounts additionally requires financial editing and write permission on the record. Costs and budget indicators also require cost reporting access.
 
 Jobs connect customers, tasks, and time entries. The module remains named **Projects**, but its operational pages are **Jobs** and **Resales**. Inside **Jobs**, use the **Jobs** and **Tasks** tabs to switch between the jobs archive and task management; the archive also shows each job's start and end dates. When your role allows creation, **Add Job** or **Add Task** appears to the right of the tabs.
@@ -100,6 +102,8 @@ When a job ends, move its status to **Terminato** to block new time entries, the
 ### Resales
 
 The **Resales** entry in the Projects module manages economic resale operations separately from operational tasks, timesheets, and user assignments. The page is split into **Resales** and **Activities** tabs: the first tab shows the resales list with start and end dates, while Activities becomes available after selecting a resale and contains the economic summary plus resale activities. With create permission, the active tab’s add button appears to the right of the tabs. When creating a resale, choose the customer first to see their eligible **client orders**. Select a client order, exactly one **supplier order** linked to that client order, set the required **start date** and **resale due date**, and add at least one **resale activity** in the initial activities table: the system accepts the supplier order only when at least one client-order line references it. The resale due date must be on or after the start date.
+
+If you lose the response, retry in the same form with unchanged values. If someone edited the same activity or deleted the category, refresh the page and review the current values before saving. Each client and supplier order pair can have only one resale.
 
 Each resale shows **Resale revenue** as the sum of the revenues entered on its activities. The official **Resale cost** is imported from the supplier order total and is not edited manually. The create form shows both values as read-only fields while you fill in the activities. Resale activities are entered manually and include activity name, billing frequency (monthly, quarterly, annual, or one-time), category, cost, revenue, released status, independent due date, and notes.
 

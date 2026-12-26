@@ -17,9 +17,11 @@ import {
   productPackages,
   productPackageItems,
   quotes,
+  quoteCommunicationChannels,
   customerOffers,
   internalAssets,
   assetArchive,
+  assetHistory,
   internalSubscriptions,
   inventoryOptions,
   inventoryUserFlags,
@@ -38,6 +40,9 @@ import {
   rolePermissions,
   roles,
   sales,
+  saleItems,
+  resales,
+  resaleCategories,
   supplierQuotes,
   supplierSales,
   supplierSaleItems,
@@ -416,6 +421,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       });
 
     let member: Record<string, string>;
+    let secondMemberSession: Record<string, string>;
     let reader: string;
     let writer: string;
     let denied: string;
@@ -428,6 +434,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       process.env.UPLOAD_PATH = uploadRoot;
       process.env.ENCRYPTION_KEY ??= randomUUID();
       member = await signIn(ownerId);
+      // Share the second browser session across retry contracts within the login rate limit.
+      secondMemberSession = await signIn(ownerId);
       reader = await mcpToken(member, 'read_only');
       writer = await mcpToken(member, 'full');
       denied = await mcpToken(await signIn(reviewerId), 'full');
@@ -532,10 +540,477 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       }
     });
 
+    test('resale intents replay across sessions and MCP, preserving intervening activity edits', async () => {
+      const grants = [
+        'projects.economics.view',
+        'projects.economics.edit',
+        'projects.resales.view',
+        'projects.resales.create',
+        'projects.resales.update',
+        'projects.resales.delete',
+      ];
+      const path = '/api/projects/resales';
+      const categories = path + '/categories';
+      const supplierId = prefix + '-resale';
+      const second = secondMemberSession;
+      type Row = { id: string; updatedAt: number };
+      type Resale = Row & { activities: (Row & { cost: number; released: boolean })[] };
+      const write = <T = Resale>(
+        url: string,
+        method: 'POST' | 'PUT' | 'DELETE',
+        payload?: object,
+        key: string = randomUUID(),
+        session = member,
+      ) => request<T>(url, { method, headers: { ...session, 'idempotency-key': key }, payload });
+      const version = (row: Row) => '?expectedUpdatedAt=' + row.updatedAt;
+      try {
+        await db
+          .insert(rolePermissions)
+          .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        await db.insert(suppliers).values({ id: supplierId, name: prefix });
+        await db.insert(supplierSales).values({ id: supplierId, supplierId, supplierName: prefix });
+        await db.insert(saleItems).values({
+          id: supplierId,
+          saleId: orderIds[0],
+          supplierSaleId: supplierId,
+          productName: prefix,
+        });
+        const key = randomUUID();
+        const category = { name: prefix };
+        const [first, retry] = await Promise.all([
+          write<Row>(categories, 'POST', category, key),
+          write<Row>(categories, 'POST', category, key, second),
+        ]);
+        expect(first.status).toBe(201);
+        expect(retry.body).toEqual(first.body);
+        const cat = categories + '/' + first.body.id;
+        const renamed = await write<Row>(cat + version(first.body), 'PUT', { name: supplierId });
+        expect(renamed.status).toBe(200);
+        expect((await write(cat + version(first.body), 'DELETE')).status).toBe(409);
+        const item = {
+          name: prefix,
+          categoryId: first.body.id,
+          cost: 10.01,
+          revenue: 20,
+          billingFrequency: 'monthly',
+        };
+        const body = {
+          clientOrderId: orderIds[0],
+          supplierOrderId: supplierId,
+          startDate: '2026-01-03',
+          dueDate: '2026-02-03',
+          activities: [item],
+        };
+        const createKey = randomUUID();
+        expect(
+          (
+            await write(
+              path,
+              'POST',
+              { ...body, activities: [item, { ...item, categoryId: prefix + '-gone' }] },
+              createKey,
+            )
+          ).status,
+        ).toBe(409);
+        const created = await write(path, 'POST', body, createKey);
+        expect(created.status).toBe(201);
+        expect((await write(path, 'POST', body)).status).toBe(409);
+        const url = path + '/' + created.body.id;
+        const edited = await write(url + version(created.body), 'PUT', { notes: 'after create' });
+        expect(edited.status).toBe(200);
+        const activities = url + '/activities';
+        const addKey = randomUUID();
+        const [added, replayed] = await Promise.all([
+          write(activities, 'POST', item, addKey),
+          write(activities, 'POST', item, addKey, second),
+        ]);
+        expect(added.body.activities).toHaveLength(2);
+        expect(replayed.body).toEqual(added.body);
+        expect((await write(activities, 'POST', { ...item, cost: 12 }, addKey)).status).toBe(409);
+        const distinct = await Promise.all([
+          write(activities, 'POST', item),
+          write(activities, 'POST', item),
+        ]);
+        expect(distinct.map((r) => r.body.activities.length).sort()).toEqual([3, 4]);
+        expect((await write(url + version(edited.body), 'DELETE')).status).toBe(409);
+        const original = created.body.activities[0];
+        const child = activities + '/' + original.id;
+        const stale = child + version(original);
+        const changes = await Promise.all([
+          write(stale, 'PUT', { released: true }),
+          write(stale, 'PUT', { cost: 22 }),
+        ]);
+        expect(changes.map((r) => r.status).sort()).toEqual([200, 409]);
+        const current = changes
+          .find((r) => r.status === 200)
+          ?.body.activities.find((row) => row.id === original.id);
+        if (!current) throw new Error('Missing updated activity');
+        expect((await write(stale, 'DELETE')).status).toBe(409);
+        const replay = await callTool<{ status: number; body: Resale }>(writer, 'praetor_mutate', {
+          path: activities,
+          method: 'POST',
+          body: item,
+          idempotencyKey: addKey,
+        });
+        expect(replay.body.result.structuredContent.body.activities).toHaveLength(4);
+        expect((await write(child, 'DELETE')).status).toBe(400);
+        expect(
+          (await write(child + version(current), 'PUT', { categoryId: prefix + '-gone' })).status,
+        ).toBe(409);
+        const removeKey = randomUUID();
+        const removed = await write(child + version(current), 'DELETE', undefined, removeKey);
+        expect(removed.body.activities).toHaveLength(3);
+        expect(
+          (await write(child + version(current), 'DELETE', undefined, removeKey)).body,
+        ).toEqual(removed.body);
+        const deletions = await db
+          .select()
+          .from(auditLogs)
+          .where(
+            and(
+              eq(auditLogs.entityId, original.id),
+              eq(auditLogs.action, 'resale_activity.deleted'),
+            ),
+          );
+        expect(deletions).toHaveLength(1);
+        const remove = url + version(removed.body);
+        const deleteKey = randomUUID();
+        expect((await write(remove, 'DELETE', undefined, deleteKey)).status).toBe(204);
+        expect((await write(remove, 'DELETE', undefined, deleteKey)).status).toBe(204);
+        expect((await write(path, 'POST', body, createKey)).status).toBe(404);
+        expect((await write(cat + version(renamed.body), 'DELETE')).status).toBe(204);
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              eq(rolePermissions.permission, 'projects.resales.create'),
+            ),
+          );
+        expect((await write(categories, 'POST', category, key)).status).toBe(403);
+      } finally {
+        await db.delete(resales).where(eq(resales.supplierOrderId, supplierId));
+        await db
+          .delete(resaleCategories)
+          .where(inArray(resaleCategories.name, [prefix, supplierId]));
+        await db.delete(saleItems).where(eq(saleItems.id, supplierId));
+        await db.delete(supplierSales).where(eq(supplierSales.id, supplierId));
+        await db.delete(suppliers).where(eq(suppliers.id, supplierId));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
+
+    test('project edits serialize retries and reject stale transitions across HTTP and MCP', async () => {
+      const id = prefix + '-linked-assigned';
+      const path = '/api/projects/' + id;
+      const grants = ['projects.manage.update', 'projects.manage.transition'];
+      const otherSession = secondMemberSession;
+      type Snapshot = { version: string; status: string; description: string | null };
+      const read = async () => (await request<Snapshot>(path, { headers: member })).body;
+      const write = (payload: object, key: string = randomUUID(), headers = member) =>
+        request<Snapshot>(path, {
+          method: 'PUT',
+          headers: { ...headers, 'Idempotency-Key': key },
+          payload,
+        });
+      const changeGrants = async (enable: boolean) => {
+        if (enable)
+          await db
+            .insert(rolePermissions)
+            .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        else
+          await db
+            .delete(rolePermissions)
+            .where(
+              and(
+                eq(rolePermissions.roleId, memberRole),
+                inArray(rolePermissions.permission, grants),
+              ),
+            );
+      };
+      const original = await read();
+      expect(original.version).toMatch(/^[a-f0-9]{32}$/);
+      await changeGrants(true);
+      try {
+        const key = randomUUID();
+        const pause = { version: original.version, status: 'in_pausa' };
+        // An unrelated project update must not invalidate this editor.
+        await db
+          .update(projects)
+          .set({ description: 'independent' })
+          .where(eq(projects.id, prefix + '-linked-one'));
+        expect((await write({ description: 'missing version' })).status).toBe(400);
+        const [first, retry] = await Promise.all([
+          write(pause, key),
+          write(pause, key, otherSession),
+        ]);
+        expect([first.status, retry.status]).toEqual([200, 200]);
+        expect(first.body.version).not.toBe(original.version);
+        expect(retry.body.version).toBe(first.body.version);
+        expect(
+          await db
+            .select()
+            .from(auditLogs)
+            .where(and(eq(auditLogs.entityId, id), eq(auditLogs.action, 'project.updated'))),
+        ).toHaveLength(1);
+        expect((await write({ ...pause, status: 'in_corso' }, key)).status).toBe(409);
+        expect((await write({ ...pause, status: 'in_corso', description: 'stale' })).status).toBe(
+          409,
+        );
+        expect((await read()).status).toBe('in_pausa');
+        const edit = { version: first.body.version, description: 'current' };
+        const results = await Promise.all([write(edit), write({ ...edit, description: 'other' })]);
+        expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+        const current = await read();
+        expect(current.status).toBe('in_pausa');
+        const replay = await callTool<{ status: number; body: Snapshot }>(
+          writer,
+          'praetor_mutate',
+          { path, method: 'PUT', body: pause, idempotencyKey: key },
+        );
+        expect(replay.body.result.structuredContent.status).toBe(200);
+        expect(replay.body.result.structuredContent.body.version).toBe(current.version);
+        const invalidKey = randomUUID();
+        expect(
+          (
+            await write(
+              { version: current.version, startDate: '2026-05-02', endDate: '2026-05-01' },
+              invalidKey,
+            )
+          ).status,
+        ).toBe(400);
+        expect(
+          await db.select().from(mutationReceipts).where(eq(mutationReceipts.key, invalidKey)),
+        ).toHaveLength(0);
+        expect((await read()).version).toBe(current.version);
+        const toggle = await write({ version: current.version, isDisabled: true });
+        expect(toggle.status).toBe(200);
+        expect((await write({ version: current.version, isDisabled: false })).status).toBe(409);
+        await changeGrants(false);
+        expect((await write(pause, key)).status).toBe(403);
+      } finally {
+        await changeGrants(false);
+        await db
+          .update(projects)
+          .set({ status: 'da_fare', description: null, isDisabled: false })
+          .where(eq(projects.id, id));
+        await db
+          .update(projects)
+          .set({ description: null })
+          .where(eq(projects.id, prefix + '-linked-one'));
+      }
+    });
+
+    test('customer documents serialize intents, reject stale editors and preserve replacements', async () => {
+      const grants = [
+        'accounting.clients_orders.create',
+        'accounting.clients_orders.update',
+        'accounting.clients_orders.delete',
+        'accounting.clients_orders.history',
+        'accounting.clients_orders.restore',
+        'accounting.clients_orders.accept',
+        'accounting.clients_invoices.view',
+        'accounting.clients_invoices.create',
+        'accounting.clients_invoices.update',
+        'accounting.clients_invoices.delete',
+        'accounting.clients_invoices.payment',
+        'accounting.clients_invoices.transition',
+      ];
+      const client = prefix + '-doc';
+      const session = secondMemberSession;
+      type Doc = { id: string; version: string; discount?: number; amountPaid?: number };
+      try {
+        await db
+          .insert(rolePermissions)
+          .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        await db.insert(clients).values({ id: client, name: client });
+        await db.insert(products).values({ id: client, name: client, productCode: client });
+        for (const order of [true, false]) {
+          const path = order ? '/api/clients-orders' : '/api/invoices';
+          const line = { quantity: 1, unitPrice: 100 };
+          const data = {
+            clientId: client,
+            clientName: client,
+            ...(order
+              ? { items: [{ ...line, productId: client, productName: client }], discount: 10 }
+              : {
+                  issueDate: '2026-01-01',
+                  dueDate: '2026-01-05',
+                  items: [{ ...line, description: client, unitOfMeasure: 'unit' }],
+                }),
+          };
+          const key = randomUUID();
+          const send = (headers: Record<string, string>, k: string = key) =>
+            request<Doc>(path, {
+              method: 'POST',
+              payload: data,
+              headers: { ...headers, 'idempotency-key': k },
+            });
+          const [first, second] = await Promise.all([send(member), send(session)]);
+          expect([first.status, second.status], JSON.stringify(first.body)).toEqual([201, 201]);
+          expect(first.body.version).toBeTruthy();
+          expect(second.body.id).toBe(first.body.id);
+          expect((await send(member)).body.id).toBe(first.body.id);
+          const independent = await send(session, randomUUID());
+          expect(independent.status).toBe(201);
+          expect(independent.body.id).not.toBe(first.body.id);
+          const url = path + '/' + first.body.id;
+          const versioned = url + '?expectedVersion=' + first.body.version;
+          // A rejected write must release its connection before auditing (also with PG_POOL_MAX=1).
+          const collision = await request(versioned, {
+            method: 'PUT',
+            headers: { ...member, 'idempotency-key': randomUUID() },
+            payload: { id: independent.body.id },
+          });
+          expect(collision.status).toBe(409);
+          const conflicts = await db
+            .select()
+            .from(auditLogs)
+            .where(
+              and(
+                eq(auditLogs.entityId, first.body.id),
+                eq(
+                  auditLogs.action,
+                  order ? 'client_order.update.conflict' : 'invoice.update.conflict',
+                ),
+              ),
+            );
+          expect(conflicts).toHaveLength(1);
+          const change = order ? { discount: 18 } : { amountPaid: 70 };
+          const editKey = randomUUID();
+          expect(
+            (
+              await request(url, {
+                method: 'PUT',
+                headers: { ...member, 'idempotency-key': editKey },
+                payload: change,
+              })
+            ).status,
+          ).toBe(400);
+          const invalid = order ? { discount: 101 } : { amountPaid: 101 };
+          expect(
+            (
+              await request(versioned, {
+                method: 'PUT',
+                headers: { ...member, 'idempotency-key': editKey },
+                payload: invalid,
+              })
+            ).status,
+          ).toBe(400);
+          const update = await request<Doc>(versioned, {
+            method: 'PUT',
+            headers: { ...member, 'idempotency-key': editKey },
+            payload: change,
+          });
+          expect(update.status, JSON.stringify(update.body)).toBe(200);
+          expect(
+            (
+              await request(versioned, {
+                method: 'PUT',
+                headers: { ...member, 'idempotency-key': editKey },
+                payload: { notes: 'different' },
+              })
+            ).status,
+          ).toBe(409);
+          const retry = await callTool(writer, 'praetor_mutate', {
+            method: 'PUT',
+            path: url,
+            query: { expectedVersion: first.body.version },
+            idempotencyKey: editKey,
+            body: change,
+          });
+          expect(retry.body.result.structuredContent.status).toBe(200);
+          expect(
+            (
+              await request(versioned, {
+                method: 'PUT',
+                headers: session,
+                payload: { ...data, notes: 'old' },
+              })
+            ).status,
+          ).toBe(409);
+          expect((await request(versioned, { method: 'DELETE', headers: session })).status).toBe(
+            409,
+          );
+          expect(
+            (await request<Doc[]>(path, { headers: member })).body.find(
+              (d) => d.id === first.body.id,
+            ),
+          ).toMatchObject(change);
+          let version = update.body.version;
+          if (order) {
+            const history = () => request<{ id: string }[]>(url + '/versions', { headers: member });
+            const versions = await history();
+            expect(versions.body).toHaveLength(1);
+            const restoreKey = randomUUID();
+            const restore = () =>
+              request<Doc>(
+                url +
+                  '/versions/' +
+                  versions.body[0].id +
+                  '/restore?expectedVersion=' +
+                  update.body.version,
+                { method: 'POST', headers: { ...member, 'idempotency-key': restoreKey } },
+              );
+            const restored = await restore();
+            expect(restored.status).toBe(200);
+            expect((await restore()).body.version).toBe(restored.body.version);
+            expect((await history()).body).toHaveLength(2);
+            version = restored.body.version;
+          }
+          const deletion = randomUUID();
+          const remove = () =>
+            request(url + '?expectedVersion=' + version, {
+              method: 'DELETE',
+              headers: { ...member, 'idempotency-key': deletion },
+            });
+          expect((await remove()).status).toBe(204);
+          const replacement = await request<Doc>(path, {
+            method: 'POST',
+            headers: session,
+            payload: { ...data, id: first.body.id },
+          });
+          expect(replacement.status).toBe(201);
+          expect((await remove()).status).toBe(204);
+          expect((await send(member)).status).toBe(409);
+          const race = (payload: object) =>
+            request(url + '?expectedVersion=' + replacement.body.version, {
+              method: 'PUT',
+              headers: { ...session, 'idempotency-key': randomUUID() },
+              payload,
+            });
+          const results = await Promise.all([
+            race(order ? { status: 'confirmed' } : { status: 'paid', amountPaid: 100 }),
+            race({ notes: 'different' }),
+          ]);
+          expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+        }
+      } finally {
+        await db.delete(invoices).where(eq(invoices.clientId, client));
+        await db.delete(sales).where(eq(sales.clientId, client));
+        await db.delete(products).where(eq(products.id, client));
+        await db.delete(clients).where(eq(clients.id, client));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
     test('read-all retries across sessions and MCP preserve later deliveries', async () => {
       const path = '/api/notifications/read-all';
       const key = randomUUID();
-      const session = await signIn(ownerId);
+      const session = secondMemberSession;
       const put = (headers: Record<string, string>, id: string = key) =>
         request(path, {
           method: 'PUT',
@@ -604,6 +1079,101 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       expect(write.body.result.structuredContent.status).toBe(403);
     });
 
+    test('channel intents serialize, preserve intervening edits and never recreate deleted channels', async () => {
+      const path = '/api/sales/quote-communication-channels';
+      const grants = [
+        'sales.client_quotes.channels',
+        'sales.client_quotes.create',
+        'sales.client_quotes.delete',
+      ];
+      const key = randomUUID();
+      const name = prefix + '-channel';
+      const updatedName = name + '-edited';
+      const headers = { ...member, 'idempotency-key': key };
+      type Channel = { id: string; updatedAt: number; name: string };
+      const create = (h = headers) =>
+        request<Channel>(path, { method: 'POST', headers: h, payload: { name } });
+      try {
+        await db
+          .insert(rolePermissions)
+          .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        const [first, retry] = await Promise.all([create(), create()]);
+        expect([first.status, retry.status]).toEqual([201, 201]);
+        expect(retry.body.id).toBe(first.body.id);
+        const target = path + '/' + first.body.id;
+        const noVersion = { ...member, 'idempotency-key': randomUUID() };
+        expect(
+          (
+            await request(target, {
+              method: 'PUT',
+              headers: noVersion,
+              payload: { name: updatedName },
+            })
+          ).status,
+        ).toBe(400);
+        expect((await request(target, { method: 'DELETE', headers: noVersion })).status).toBe(400);
+        const edit = (k: string, icon: string) =>
+          request<Channel>(target, {
+            method: 'PUT',
+            headers: { ...member, 'idempotency-key': k },
+            payload: { name: updatedName, icon, updatedAt: first.body.updatedAt },
+          });
+        expect((await edit(key, 'phone')).status).toBe(409);
+        const intents = [
+          { id: randomUUID(), icon: 'phone' },
+          { id: randomUUID(), icon: 'video' },
+        ];
+        const edits = await Promise.all(intents.map((intent) => edit(intent.id, intent.icon)));
+        expect(edits.map((r) => r.status).sort()).toEqual([200, 409]);
+        const index = edits.findIndex((r) => r.status === 200);
+        const changed = edits[index];
+        const winner = intents[index];
+        expect((await edit(winner.id, winner.icon)).body.updatedAt).toBe(changed.body.updatedAt);
+        expect((await edit(randomUUID(), 'globe')).status).toBe(409);
+        const replay = await callTool(writer, 'praetor_mutate', {
+          method: 'POST',
+          path,
+          body: { name },
+          idempotencyKey: key,
+        });
+        expect(replay.body.result.structuredContent).toMatchObject({
+          status: 201,
+          body: { name: updatedName, id: first.body.id },
+        });
+        const deleteKey = randomUUID();
+        const remove = (updatedAt: number) =>
+          request(target + '?updatedAt=' + updatedAt, {
+            headers: { ...member, 'idempotency-key': deleteKey },
+            method: 'DELETE',
+          });
+        expect((await remove(first.body.updatedAt)).status).toBe(409);
+        expect((await remove(changed.body.updatedAt)).status).toBe(204);
+        expect((await remove(changed.body.updatedAt)).status).toBe(204);
+        expect((await create()).status).toBe(404);
+        const distinct = await create({ ...member, 'idempotency-key': randomUUID() });
+        expect(distinct.status).toBe(201);
+        expect(distinct.body.id).not.toBe(first.body.id);
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, grants[0])),
+          );
+        expect((await create()).status).toBe(403);
+      } finally {
+        await db
+          .delete(quoteCommunicationChannels)
+          .where(inArray(quoteCommunicationChannels.name, [name, updatedName]));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
+
     test('daily product types use the existing HTTP and MCP catalog permissions', async () => {
       const path = '/api/products/internal-types';
       const body = { name: prefix + ' Daily', costUnit: 'days' };
@@ -637,6 +1207,157 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           );
       }
     });
+
+    for (const legacy of [false, true]) {
+      test(`package intents protect ordered links and audit across aliases (legacy=${legacy})`, async () => {
+        const path = legacy ? '/api/product-packages' : '/api/v2/product-packages';
+        const other = legacy ? '/api/v2/product-packages' : '/api/product-packages';
+        const name = prefix + '-kit-' + legacy;
+        const ids = Array.from({ length: 7 }, (_, i) => name + i);
+        const grants = [
+          'view',
+          'view_packages',
+          'add_package',
+          'edit_package',
+          'remove_package',
+        ].map((x) => 'catalog.internal_listing.' + x);
+        const session = secondMemberSession;
+        type Entry = { id: string; name: string; version: string; items: { productId: string }[] };
+        const send = (
+          method: 'POST' | 'PUT' | 'DELETE',
+          url: string,
+          key: string,
+          payload?: object,
+          headers = member,
+        ) =>
+          request<Entry>(url, { method, headers: { ...headers, 'idempotency-key': key }, payload });
+        const items = ids.map((productId) => ({ productId, ...(legacy && { quantity: 2.55 }) }));
+        const payload = {
+          name,
+          ...(!legacy && { packageCode: name, notes: 'private' }),
+          items: items.slice(0, 6),
+        };
+        const create = randomUUID();
+        try {
+          await db
+            .insert(rolePermissions)
+            .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+          await db.insert(products).values(ids.map((id) => ({ id, name: id, productCode: id })));
+          const [a, b] = await Promise.all([
+            send('POST', path, create, payload),
+            send('POST', path, create, payload, session),
+          ]);
+          expect([a.status, b.status]).toEqual([201, 201]);
+          expect(a.body).toEqual(b.body);
+          const { id, version } = a.body;
+          expect(version).toMatch(/^[a-f0-9]{64}$/);
+          const list = async () =>
+            (await request<Entry[]>(other + '?withVersion=true', { headers: member })).body.find(
+              (x) => x.id === id,
+            );
+          expect((await list())?.version).toBe(version);
+          const url = path + '/' + id;
+          const stale = url + '?expectedVersion=' + version;
+          const independent = await send('POST', path, randomUUID(), {
+            ...payload,
+            name: name + '-other',
+            ...(!legacy && { packageCode: name + '-other' }),
+          });
+          expect(independent.status).toBe(201);
+          expect(independent.body.id).not.toBe(id);
+          expect((await send('PUT', url, randomUUID(), payload)).status).toBe(400);
+          const update = randomUUID();
+          const links = { ...payload, items };
+          await db.update(products).set({ isDisabled: true }).where(eq(products.id, ids[6]));
+          expect((await send('PUT', stale, update, links)).status).toBe(400);
+          expect((await list())?.version).toBe(version);
+          await db.update(products).set({ isDisabled: false }).where(eq(products.id, ids[6]));
+          const changed = await send('PUT', stale, update, links);
+          expect(changed.status).toBe(200);
+          expect(
+            (await send('PUT', stale, randomUUID(), { ...payload, name: name + 'x' })).status,
+          ).toBe(409);
+          expect((await send('DELETE', stale, randomUUID())).status).toBe(409);
+          expect((await list())?.items).toHaveLength(7);
+          const remote = await callTool(writer, 'praetor_mutate', {
+            method: 'PUT',
+            path: url,
+            query: { expectedVersion: version },
+            body: links,
+            idempotencyKey: update,
+          });
+          expect(remote.body.result.structuredContent).toMatchObject({
+            status: 200,
+            body: changed.body,
+          });
+          expect((await send('PUT', stale, update, payload)).status).toBe(409);
+          const current = url + '?expectedVersion=' + changed.body.version;
+          const edits = await Promise.all(
+            ['a', 'b'].map((s) => send('PUT', current, randomUUID(), { ...links, name: name + s })),
+          );
+          expect(edits.map((x) => x.status).sort()).toEqual([200, 409]);
+          const latest = await list();
+          if (!latest) throw new Error('Missing package after simultaneous changes');
+          expect((await send('PUT', stale, update, links)).body.version).toBe(latest.version);
+          // A change visible only through the other projection also invalidates this draft.
+          const otherPayload = {
+            name,
+            ...(legacy && { notes: 'new' }),
+            items: ids.map((productId) => ({ productId, ...(!legacy && { quantity: 4.25 }) })),
+          };
+          const cross = await send(
+            'PUT',
+            other + '/' + id + '?expectedVersion=' + latest.version,
+            randomUUID(),
+            { ...otherPayload, name: edits.find((x) => x.status === 200)?.body.name },
+          );
+          expect(cross.status).toBe(200);
+          expect(cross.body.version).not.toBe(latest.version);
+          expect(
+            (await send('DELETE', url + '?expectedVersion=' + latest.version, randomUUID())).status,
+          ).toBe(409);
+          const del = randomUUID();
+          const target = url + '?expectedVersion=' + cross.body.version;
+          expect((await send('DELETE', target, del)).status).toBe(204);
+          expect((await send('DELETE', target, del)).status).toBe(204);
+          expect((await send('POST', path, create, payload)).status).toBe(404);
+          expect(await list()).toBeUndefined();
+          expect(await db.select().from(auditLogs).where(eq(auditLogs.entityId, id))).toHaveLength(
+            5,
+          );
+          await db
+            .delete(rolePermissions)
+            .where(
+              and(
+                eq(rolePermissions.roleId, memberRole),
+                eq(rolePermissions.permission, grants[4]),
+              ),
+            );
+          expect((await send('DELETE', target, del)).status).toBe(403);
+        } finally {
+          await db
+            .delete(productPackages)
+            .where(
+              inArray(productPackages.name, [
+                name,
+                name + 'a',
+                name + 'b',
+                name + 'x',
+                name + '-other',
+              ]),
+            );
+          await db.delete(products).where(inArray(products.id, ids));
+          await db
+            .delete(rolePermissions)
+            .where(
+              and(
+                eq(rolePermissions.roleId, memberRole),
+                inArray(rolePermissions.permission, grants),
+              ),
+            );
+        }
+      }, 30000);
+    }
 
     test('package grants apply to MCP and HTTP, with document-owned snapshots across the pipeline', async () => {
       const legacyRoute = '/api/product-packages';
@@ -1298,6 +2019,198 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
               inArray(rolePermissions.permission, grants),
             ),
           );
+      }
+    }, 30000);
+
+    test('inventory retries preserve one intent across sessions, MCP and intervening changes', async () => {
+      const grants = [
+        'inventory.assets.view',
+        'inventory.assets.create',
+        'inventory.assets.update',
+        'inventory.catalog.update',
+        'inventory.subscriptions.view',
+        'inventory.subscriptions.create',
+        'inventory.subscriptions.update',
+        'inventory.assets.add_type',
+        'inventory.assets.edit_type',
+        'inventory.assets.remove_type',
+        'hr.work_units_all.view',
+      ];
+      const code = prefix + '-intent';
+      const second = await signIn(ownerId);
+      const other = await signIn(reviewerId);
+      const api = async (
+        method: 'POST' | 'PUT' | 'DELETE',
+        path: string,
+        payload: object,
+        key: string,
+        session = member,
+      ) => {
+        const { status, body } = await request<{
+          id: string;
+          inserted?: number;
+          duplicates?: number;
+        }>('/api/inventory/' + path, {
+          method,
+          headers: { ...session, 'Idempotency-Key': key },
+          payload,
+        });
+        return { status, body };
+      };
+      const same = async (
+        method: 'POST' | 'PUT' | 'DELETE',
+        path: string,
+        payload: object,
+        key = randomUUID(),
+      ) => {
+        const [a, b] = await Promise.all([
+          api(method, path, payload, key),
+          api(method, path, payload, key, second),
+        ]);
+        expect(a.status).toBe(method === 'POST' ? 201 : 200);
+        expect(b).toEqual(a);
+        return a.body.id;
+      };
+      const sub = {
+        product: code,
+        supplier: 'Synthetic',
+        type: 'ongoing',
+        active: true,
+        billingFrequency: 'monthly',
+        amount: 12.34,
+      };
+      const intent = randomUUID();
+      const revoke = () =>
+        db
+          .delete(rolePermissions)
+          .where(
+            and(
+              inArray(rolePermissions.roleId, [memberRole, reviewerRole]),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      try {
+        await db
+          .insert(rolePermissions)
+          .values(
+            [memberRole, reviewerRole].flatMap((roleId) =>
+              grants.map((permission) => ({ roleId, permission })),
+            ),
+          );
+        const id = await same('POST', 'subscriptions', sub, intent);
+        const retry = await callTool(writer, 'praetor_save_subscription', {
+          subscription: sub,
+          idempotencyKey: intent,
+        });
+        expect(retry.body.result.structuredContent.body).toEqual({ id });
+        expect((await api('POST', 'subscriptions', { ...sub, active: false }, intent)).status).toBe(
+          409,
+        );
+        expect((await api('POST', 'subscriptions', sub, intent, other)).body.id).not.toBe(id);
+        expect(await same('POST', 'subscriptions', sub)).not.toBe(id);
+        expect(
+          await db.$count(internalSubscriptions, eq(internalSubscriptions.product, code)),
+        ).toBe(3);
+        const path = 'subscriptions/' + id;
+        await same('PUT', path, { ...sub, version: 1, active: false });
+        expect((await api('PUT', path, { ...sub, version: 1 }, randomUUID())).status).toBe(409);
+        const opt = { kind: 'type', name: code, active: true, scope: 'personal' };
+        const type = await same('POST', 'options', opt);
+        await same('PUT', 'options/' + type, { ...opt, version: 1, name: code + '2' });
+        await same('DELETE', 'options/' + type, { scope: 'personal', version: 2 });
+        const flagId = await same('POST', 'options', { name: code, active: true, kind: 'flag' });
+        const fp = 'people/' + ownerId + '/flags/' + flagId;
+        const key = randomUUID();
+        const on = { enabled: true, version: 0 };
+        await same('PUT', fp, on, key);
+        const directory = await request<{
+          people: { id: string; flagVersions: Record<string, number> }[];
+        }>('/api/inventory/assets?scope=personal', { headers: member });
+        expect(directory.body.people.find((p) => p.id === ownerId)?.flagVersions[flagId]).toBe(1);
+        expect((await api('PUT', fp, { enabled: true, version: 1 }, randomUUID())).status).toBe(
+          200,
+        );
+
+        await same('PUT', fp, { enabled: false, version: 1 });
+        expect((await api('PUT', fp, on, key)).status).toBe(200);
+        expect((await api('PUT', fp, on, randomUUID())).status).toBe(409);
+        expect(await db.$count(inventoryUserFlags, eq(inventoryUserFlags.flagId, flagId))).toBe(0);
+        expect(
+          await db.$count(
+            auditLogs,
+            and(eq(auditLogs.entityId, flagId), eq(auditLogs.action, 'inventory_flag.assigned')),
+          ),
+        ).toBe(1);
+        const asset = {
+          code,
+          type: 'pc',
+          placement: 'personal',
+          effectiveOn: '2026-04-01',
+          amount: 12.34,
+          hasOsLicense: true,
+        };
+        const assetId = await same('POST', 'assets', asset);
+        const failedKey = randomUUID();
+        expect((await api('POST', 'assets', asset, failedKey)).status).toBe(409);
+        expect(await db.$count(mutationReceipts, eq(mutationReceipts.key, failedKey))).toBe(0);
+        const move = {
+          target: { id: assetId, version: 1 },
+          placement: 'internal',
+          type: 'server',
+          destination: 'Office',
+          effectiveOn: '2026-04-02',
+          idempotencyKey: randomUUID(),
+        };
+        const moveAsset = async () =>
+          (await callTool(writer, 'praetor_move_asset', move)).body.result.structuredContent;
+        expect((await moveAsset()).status).toBe(200);
+        const assetPath = 'assets/' + assetId;
+        const edit = {
+          ...asset,
+          type: 'server',
+          placement: 'internal',
+          effectiveOn: move.effectiveOn,
+          destination: 'Office',
+          version: 2,
+          notes: 'edited',
+        };
+        await same('PUT', assetPath, edit);
+        expect((await moveAsset()).status).toBe(200);
+        const changes = await Promise.all(
+          ['A', 'B'].map((destination) =>
+            api('PUT', assetPath, { ...edit, destination, version: 3 }, randomUUID()),
+          ),
+        );
+        expect(changes.map((r) => r.status).sort()).toEqual([200, 409]);
+        const [current] = await db
+          .select()
+          .from(internalAssets)
+          .where(eq(internalAssets.id, assetId));
+        expect(current).toMatchObject({
+          version: 4,
+          notes: 'edited',
+          amount: '12.34',
+          hasOsLicense: true,
+        });
+        expect(await db.$count(assetHistory, eq(assetHistory.assetId, assetId))).toBe(3);
+        const rows = Array.from({ length: 198 }, (_, i) => ({ code, employee: 'Person ' + i }));
+        const batch = randomUUID();
+        const [a, b] = await Promise.all([
+          api('POST', 'archive', { rows }, batch),
+          api('POST', 'archive', { rows: rows.toReversed() }, randomUUID(), other),
+        ]);
+        expect([a.status, b.status]).toEqual([201, 201]);
+        expect(Number(a.body.inserted) + Number(b.body.inserted)).toBe(rows.length);
+        expect(await api('POST', 'archive', { rows }, batch, second)).toEqual(a);
+        expect(await db.$count(assetArchive, eq(assetArchive.code, code))).toBe(rows.length);
+        await revoke();
+        expect((await api('POST', 'subscriptions', sub, intent)).status).toBe(403);
+      } finally {
+        await revoke();
+        await db.delete(assetArchive).where(eq(assetArchive.code, code));
+        await db.delete(internalAssets).where(eq(internalAssets.code, code));
+        await db.delete(internalSubscriptions).where(eq(internalSubscriptions.product, code));
+        await db.delete(inventoryOptions).where(inArray(inventoryOptions.name, [code, code + '2']));
       }
     }, 30000);
 

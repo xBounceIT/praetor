@@ -1,5 +1,6 @@
 import type React from 'react';
 import api from '../../services/api';
+import { type CustomerIntent } from '../../services/api/customerIntent';
 import type {
   AutoCreatedSupplierOrder,
   ClientOffer,
@@ -202,6 +203,7 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
         createdOffer ? refreshClientQuoteCachesBestEffort() : refreshClientQuoteFlow(),
         supplierRefreshNeeded ? refreshLinkedSupplierQuotes() : Promise.resolve(),
       ]);
+      return updated;
     } catch (err) {
       console.error('Failed to update quote:', err);
       throw err;
@@ -384,9 +386,13 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
     }
   };
 
-  const updateClientsOrder = async (id: string, updates: Partial<ClientsOrder>) => {
+  const updateClientsOrder = async (
+    id: string,
+    updates: Partial<ClientsOrder>,
+    intent?: CustomerIntent,
+  ) => {
     try {
-      await api.clientsOrders.update(id, updates);
+      await api.clientsOrders.update(id, updates, intent);
       await refreshClientOrderFlow();
     } catch (err) {
       console.error('Failed to update order:', err);
@@ -394,17 +400,19 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
     }
   };
 
-  const deleteClientsOrder = async (id: string) => {
+  const deleteClientsOrder = async (id: string, intent?: CustomerIntent) => {
     try {
-      await api.clientsOrders.delete(id);
-      setClientsOrders((prev) => prev.filter((o) => o.id !== id));
+      await api.clientsOrders.delete(id, intent);
+      setClientsOrders((prev) =>
+        prev.filter((o) => o.id !== id || (!!intent?.version && intent.version !== o.version)),
+      );
     } catch (err) {
       console.error('Failed to delete order:', err);
       throw err;
     }
   };
 
-  const createClientsOrderFromOffer = async (offer: ClientOffer) => {
+  const createClientsOrderFromOffer = async (offer: ClientOffer, intent?: CustomerIntent) => {
     try {
       const orderData: Partial<ClientsOrder> = {
         clientId: offer.clientId,
@@ -422,8 +430,8 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
         notes: offer.notes,
       };
 
-      const order = await api.clientsOrders.create(orderData);
-      setClientsOrders((prev) => [...prev, order]);
+      const order = await api.clientsOrders.create(orderData, intent);
+      setClientsOrders((prev) => (prev.some((i) => i.id === order.id) ? prev : [...prev, order]));
       setActiveView('accounting/clients-orders');
       notifyClientOrderCreated?.(order.id);
       for (const supplierOrder of order.supplierOrders ?? []) {
@@ -433,6 +441,7 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
       // Order creation can auto-create supplier orders and consume supplier quotes.
       await refreshLinkedSupplierQuotes();
     } catch (err) {
+      if (intent) throw err;
       console.error('Failed to create order from offer:', err);
       toastError((err as Error).message || 'Failed to create order from offer');
     }

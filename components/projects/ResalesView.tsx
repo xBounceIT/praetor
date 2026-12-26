@@ -18,7 +18,11 @@ import { Tabs, TabsContent, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { usePageTab } from '@/contexts/PageHeaderOutletContext';
-import type { CreateResaleBody, UpsertResaleActivityBody } from '@/services/api/resales';
+import type {
+  ResaleIntent,
+  CreateResaleBody,
+  UpsertResaleActivityBody,
+} from '@/services/api/resales';
 import { canEditEconomics } from '../../server/utils/actionCatalog';
 import type {
   Resale,
@@ -27,6 +31,7 @@ import type {
   ResaleCategory,
   ResaleOrderOption,
 } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { formatDateOnlyForLocale } from '../../utils/date';
 import { formatDecimal } from '../../utils/numbers';
 import { buildPermission, hasPermission, hasViewAccess } from '../../utils/permissions';
@@ -80,6 +85,8 @@ type DraftResaleActivity = {
 };
 
 type ActivityFormState = {
+  updatedAt?: number;
+  resaleId?: string;
   id: string | null;
   name: string;
   billingFrequency: ResaleBillingFrequency;
@@ -216,24 +223,60 @@ const resalesUiReducer = (state: ResalesUiState, action: ResalesUiAction): Resal
   }
 };
 
+// A retry belongs to this open form. A changed submission or a newly opened
+// form is a new intent, even when a previous form had identical values.
+function useResaleIntent() {
+  const current = useRef<{ payload: string; key: string } | null>(null);
+  return useMemo(
+    () => ({
+      reset() {
+        current.current = null;
+      },
+      isCurrent(intent: ResaleIntent) {
+        return current.current?.key === intent.key;
+      },
+      forInput(input: unknown, expectedUpdatedAt?: number): ResaleIntent {
+        const payload = JSON.stringify([input, expectedUpdatedAt]);
+        if (current.current?.payload !== payload)
+          current.current = { payload, key: createBrowserUuid() };
+        return { key: current.current.key, expectedUpdatedAt };
+      },
+    }),
+    [],
+  );
+}
+
 export interface ResalesViewProps {
   resales: Resale[];
   categories: ResaleCategory[];
   orderOptions: ResaleOrderOption[];
   permissions: string[];
   currency: string;
-  onAddResale: (input: CreateResaleBody) => Promise<Resale | null>;
-  onDeleteResale: (id: string) => void | Promise<void>;
-  onAddActivity: (resaleId: string, input: UpsertResaleActivityBody) => Promise<Resale | null>;
+  onAddResale: (input: CreateResaleBody, intent: ResaleIntent) => Promise<Resale | null>;
+  onDeleteResale: (id: string, intent: ResaleIntent) => void | Promise<void>;
+  onAddActivity: (
+    resaleId: string,
+    input: UpsertResaleActivityBody,
+    intent: ResaleIntent,
+  ) => Promise<Resale | null>;
   onUpdateActivity: (
     resaleId: string,
     activityId: string,
     updates: Partial<UpsertResaleActivityBody>,
+    intent: ResaleIntent,
   ) => Promise<Resale | null>;
-  onDeleteActivity: (resaleId: string, activityId: string) => Promise<Resale | null>;
-  onCreateCategory: (name: string) => Promise<ResaleCategory | null>;
-  onUpdateCategory: (id: string, name: string) => Promise<ResaleCategory | null>;
-  onDeleteCategory: (id: string) => void | Promise<void>;
+  onDeleteActivity: (
+    resaleId: string,
+    activityId: string,
+    intent: ResaleIntent,
+  ) => Promise<Resale | null>;
+  onCreateCategory: (name: string, intent: ResaleIntent) => Promise<ResaleCategory | null>;
+  onUpdateCategory: (
+    id: string,
+    name: string,
+    intent: ResaleIntent,
+  ) => Promise<ResaleCategory | null>;
+  onDeleteCategory: (id: string, intent: ResaleIntent) => void | Promise<void>;
 }
 
 const parseMoney = (value: string) => {
@@ -307,6 +350,16 @@ const useResalesController = ({
     (update: StateUpdate<boolean>) => dispatchUiState({ type: 'setIsActivityModalOpen', update }),
     [],
   );
+  const resaleIntent = useResaleIntent();
+  const activityIntent = useResaleIntent();
+  const categoryIntent = useResaleIntent();
+  const categoryVersion = useRef(0);
+  const deleteKeys = useRef(new WeakMap<object, string>());
+  const deleteIntent = useCallback((row: Resale | ResaleCategory | ResaleActivity) => {
+    const key = deleteKeys.current.get(row) ?? createBrowserUuid();
+    deleteKeys.current.set(row, key);
+    return { key, expectedUpdatedAt: row.updatedAt ?? 0 };
+  }, []);
   const categoryTriggerRef = useRef<HTMLButtonElement>(null);
   const setIsCategoryModalOpen = useCallback(
     (update: StateUpdate<boolean>) => dispatchUiState({ type: 'setIsCategoryModalOpen', update }),
@@ -440,6 +493,7 @@ const useResalesController = ({
   );
 
   const openCreateResale = () => {
+    resaleIntent.reset();
     if (!canCreate) return;
     setResaleForm({
       ...initialResaleForm,
@@ -449,11 +503,13 @@ const useResalesController = ({
   };
 
   const closeResaleModal = () => {
+    resaleIntent.reset();
     setIsResaleModalOpen(false);
     setResaleForm(initialResaleForm);
   };
 
   const openCategoryModal = () => {
+    categoryIntent.reset();
     if (!canCreate && !canUpdate && !canDelete) return;
     setEditingCategoryId(null);
     setCategoryName('');
@@ -462,6 +518,7 @@ const useResalesController = ({
   };
 
   const closeCategoryModal = () => {
+    categoryIntent.reset();
     setIsCategoryModalOpen(false);
     setEditingCategoryId(null);
     setCategoryName('');
@@ -537,14 +594,17 @@ const useResalesController = ({
       setResaleForm((prev) => ({ ...prev, errors }));
       return;
     }
-    const created = await onAddResale({
+    const input = {
       clientOrderId: resaleForm.clientOrderId,
       supplierOrderId: resaleForm.supplierOrderId,
       startDate: resaleForm.startDate,
       dueDate: resaleForm.dueDate,
       notes: resaleForm.notes.trim() || null,
       activities: activityInputs,
-    });
+    };
+    const intent = resaleIntent.forInput(input);
+    const created = await onAddResale(input, intent);
+    if (!resaleIntent.isCurrent(intent)) return;
     if (created) {
       setSelectedResaleId(created.id);
       setActiveTab('activities');
@@ -554,8 +614,10 @@ const useResalesController = ({
 
   const openCreateActivity = () => {
     if (!selectedResale || !canCreate) return;
+    activityIntent.reset();
     setActivityForm({
       ...initialActivityForm,
+      resaleId: selectedResale.id,
       categoryId: categories[0]?.id ?? '',
     });
     setIsActivityModalOpen(true);
@@ -564,8 +626,11 @@ const useResalesController = ({
   const openEditActivity = useCallback(
     (activity: ResaleActivity) => {
       if (!canUpdate) return;
+      activityIntent.reset();
       setActivityForm({
         id: activity.id,
+        resaleId: activity.resaleId,
+        updatedAt: activity.updatedAt ?? 0,
         name: activity.name,
         billingFrequency: activity.billingFrequency,
         categoryId: activity.categoryId,
@@ -578,17 +643,18 @@ const useResalesController = ({
       });
       setIsActivityModalOpen(true);
     },
-    [canUpdate, setActivityForm, setIsActivityModalOpen],
+    [activityIntent, canUpdate, setActivityForm, setIsActivityModalOpen],
   );
 
   const closeActivityModal = () => {
+    activityIntent.reset();
     setIsActivityModalOpen(false);
     setActivityForm(initialActivityForm);
   };
 
   const submitActivity = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!selectedResale) return;
+    if (!selectedResale || selectedResale.id !== activityForm.resaleId) return;
     const errors: Record<string, string> = {};
     if (!activityForm.name.trim()) errors.name = t('resales.validation.activityName');
     if (!activityForm.categoryId) errors.categoryId = t('resales.validation.category');
@@ -620,10 +686,11 @@ const useResalesController = ({
       notes: activityForm.notes.trim() || null,
     };
 
+    const intent = activityIntent.forInput(payload, activityForm.updatedAt);
     const result = activityForm.id
-      ? await onUpdateActivity(selectedResale.id, activityForm.id, payload)
-      : await onAddActivity(selectedResale.id, payload);
-    if (result) closeActivityModal();
+      ? await onUpdateActivity(selectedResale.id, activityForm.id, payload, intent)
+      : await onAddActivity(selectedResale.id, payload, intent);
+    if (result && activityIntent.isCurrent(intent)) closeActivityModal();
   };
 
   const submitCategory = async (event: React.FormEvent) => {
@@ -634,10 +701,14 @@ const useResalesController = ({
       return;
     }
     const wasEditing = Boolean(editingCategoryId);
+    const intent = editingCategoryId
+      ? categoryIntent.forInput([editingCategoryId, trimmedName], categoryVersion.current)
+      : categoryIntent.forInput(trimmedName);
     const saved = editingCategoryId
-      ? await onUpdateCategory(editingCategoryId, trimmedName)
-      : await onCreateCategory(trimmedName);
-    if (saved) {
+      ? await onUpdateCategory(editingCategoryId, trimmedName, intent)
+      : await onCreateCategory(trimmedName, intent);
+    if (saved && categoryIntent.isCurrent(intent)) {
+      categoryIntent.reset();
       if (!wasEditing) {
         setResaleForm((prev) => ({
           ...prev,
@@ -896,6 +967,8 @@ const useResalesController = ({
                 variant="ghost"
                 size="icon-sm"
                 onClick={() => {
+                  categoryVersion.current = row.updatedAt ?? 0;
+                  categoryIntent.reset();
                   setEditingCategoryId(row.id);
                   setCategoryName(row.name);
                   setCategoryError('');
@@ -910,7 +983,7 @@ const useResalesController = ({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                onClick={() => onDeleteCategory(row.id)}
+                onClick={() => onDeleteCategory(row.id, deleteIntent(row))}
                 disabled={row.hasLinkedActivities}
                 aria-label={t('common:buttons.delete')}
                 className="text-muted-foreground hover:text-destructive"
@@ -925,6 +998,8 @@ const useResalesController = ({
     [
       canDelete,
       canUpdate,
+      categoryIntent,
+      deleteIntent,
       onDeleteCategory,
       setCategoryError,
       setCategoryName,
@@ -1145,6 +1220,7 @@ const useResalesController = ({
     setResaleToDelete,
     setActivityToDelete,
     formatMoney,
+    deleteIntent,
     onDeleteResale,
     onDeleteActivity,
   };
@@ -1776,7 +1852,10 @@ const ResaleDeleteDialogs: React.FC<{ controller: ResalesController }> = ({ cont
       onClose={() => controller.setResaleToDelete(null)}
       onConfirm={async () => {
         if (controller.resaleToDelete) {
-          await controller.onDeleteResale(controller.resaleToDelete.id);
+          await controller.onDeleteResale(
+            controller.resaleToDelete.id,
+            controller.deleteIntent(controller.resaleToDelete),
+          );
           if (controller.selectedResaleId === controller.resaleToDelete.id) {
             controller.clearSelectedResale();
           }
@@ -1793,8 +1872,9 @@ const ResaleDeleteDialogs: React.FC<{ controller: ResalesController }> = ({ cont
       onConfirm={async () => {
         if (controller.selectedResale && controller.activityToDelete) {
           await controller.onDeleteActivity(
-            controller.selectedResale.id,
+            controller.activityToDelete.resaleId,
             controller.activityToDelete.id,
+            controller.deleteIntent(controller.activityToDelete),
           );
         }
         controller.setActivityToDelete(null);

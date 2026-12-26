@@ -22,6 +22,12 @@ export type CreateResaleBody = {
 
 export type UpdateResaleBody = Omit<CreateResaleBody, 'activities'>;
 
+export type ResaleIntent = { key: string; expectedUpdatedAt?: number };
+
+const versionQuery = (intent?: ResaleIntent) =>
+  intent?.expectedUpdatedAt === undefined ? '' : `?expectedUpdatedAt=${intent.expectedUpdatedAt}`;
+const headers = (intent?: ResaleIntent) => (intent ? { 'Idempotency-Key': intent.key } : undefined);
+
 export const resalesApi = {
   list: (): Promise<Resale[]> =>
     fetchApi<Resale[]>('/projects/resales').then((items) => items.map(normalizeResale)),
@@ -36,22 +42,37 @@ export const resalesApi = {
       items.map(normalizeResaleOrderOption),
     ),
 
-  create: (data: CreateResaleBody): Promise<Resale> =>
+  create: (data: CreateResaleBody, intent?: ResaleIntent): Promise<Resale> =>
     fetchApi<Resale>('/projects/resales', {
+      headers: headers(intent),
       method: 'POST',
       body: JSON.stringify(data),
     }).then(normalizeResale),
 
-  update: (id: string, updates: Partial<UpdateResaleBody>): Promise<Resale> =>
-    fetchApi<Resale>(`/projects/resales/${id}`, {
+  update: (
+    id: string,
+    updates: Partial<UpdateResaleBody>,
+    intent?: ResaleIntent,
+  ): Promise<Resale> =>
+    fetchApi<Resale>(`/projects/resales/${id}${versionQuery(intent)}`, {
+      headers: headers(intent),
       method: 'PUT',
       body: JSON.stringify(updates),
     }).then(normalizeResale),
 
-  delete: (id: string): Promise<void> => fetchApi(`/projects/resales/${id}`, { method: 'DELETE' }),
+  delete: (id: string, intent?: ResaleIntent): Promise<void> =>
+    fetchApi(`/projects/resales/${id}${versionQuery(intent)}`, {
+      headers: headers(intent),
+      method: 'DELETE',
+    }),
 
-  createActivity: (resaleId: string, data: UpsertResaleActivityBody): Promise<Resale> =>
+  createActivity: (
+    resaleId: string,
+    data: UpsertResaleActivityBody,
+    intent?: ResaleIntent,
+  ): Promise<Resale> =>
     fetchApi<Resale>(`/projects/resales/${resaleId}/activities`, {
+      headers: headers(intent),
       method: 'POST',
       body: JSON.stringify(data),
     }).then(normalizeResale),
@@ -60,29 +81,43 @@ export const resalesApi = {
     resaleId: string,
     activityId: string,
     updates: Partial<UpsertResaleActivityBody>,
+    intent?: ResaleIntent,
   ): Promise<Resale> =>
-    fetchApi<Resale>(`/projects/resales/${resaleId}/activities/${activityId}`, {
-      method: 'PUT',
-      body: JSON.stringify(updates),
-    }).then(normalizeResale),
+    fetchApi<Resale>(
+      `/projects/resales/${resaleId}/activities/${activityId}${versionQuery(intent)}`,
+      {
+        headers: headers(intent),
+        method: 'PUT',
+        body: JSON.stringify(updates),
+      },
+    ).then(normalizeResale),
 
-  deleteActivity: (resaleId: string, activityId: string): Promise<Resale> =>
-    fetchApi<Resale>(`/projects/resales/${resaleId}/activities/${activityId}`, {
-      method: 'DELETE',
-    }).then(normalizeResale),
+  deleteActivity: (resaleId: string, activityId: string, intent?: ResaleIntent): Promise<Resale> =>
+    fetchApi<Resale>(
+      `/projects/resales/${resaleId}/activities/${activityId}${versionQuery(intent)}`,
+      {
+        headers: headers(intent),
+        method: 'DELETE',
+      },
+    ).then(normalizeResale),
 
-  createCategory: (name: string): Promise<ResaleCategory> =>
+  createCategory: (name: string, intent?: ResaleIntent): Promise<ResaleCategory> =>
     fetchApi<ResaleCategory>('/projects/resales/categories', {
+      headers: headers(intent),
       method: 'POST',
       body: JSON.stringify({ name }),
     }).then(normalizeResaleCategory),
 
-  updateCategory: (id: string, name: string): Promise<ResaleCategory> =>
-    fetchApi<ResaleCategory>(`/projects/resales/categories/${id}`, {
+  updateCategory: (id: string, name: string, intent?: ResaleIntent): Promise<ResaleCategory> =>
+    fetchApi<ResaleCategory>(`/projects/resales/categories/${id}${versionQuery(intent)}`, {
+      headers: headers(intent),
       method: 'PUT',
       body: JSON.stringify({ name }),
     }).then(normalizeResaleCategory),
 
-  deleteCategory: (id: string): Promise<void> =>
-    fetchApi(`/projects/resales/categories/${id}`, { method: 'DELETE' }),
+  deleteCategory: (id: string, intent?: ResaleIntent): Promise<void> =>
+    fetchApi(`/projects/resales/categories/${id}${versionQuery(intent)}`, {
+      headers: headers(intent),
+      method: 'DELETE',
+    }),
 };

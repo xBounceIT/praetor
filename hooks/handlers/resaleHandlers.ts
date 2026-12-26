@@ -2,6 +2,7 @@ import type React from 'react';
 import api from '../../services/api';
 import type {
   CreateResaleBody,
+  ResaleIntent,
   UpdateResaleBody,
   UpsertResaleActivityBody,
 } from '../../services/api/resales';
@@ -17,6 +18,7 @@ export type ResaleHandlersDeps = {
 const upsertResale = (items: Resale[], resale: Resale): Resale[] => {
   const index = items.findIndex((item) => item.id === resale.id);
   if (index === -1) return [resale, ...items];
+  if (items[index].updatedAt > resale.updatedAt) return items;
   const next = [...items];
   next[index] = resale;
   return next;
@@ -25,6 +27,7 @@ const upsertResale = (items: Resale[], resale: Resale): Resale[] => {
 const upsertCategory = (items: ResaleCategory[], category: ResaleCategory): ResaleCategory[] => {
   const index = items.findIndex((item) => item.id === category.id);
   if (index === -1) return [...items, category].sort((a, b) => a.name.localeCompare(b.name));
+  if ((items[index].updatedAt ?? 0) > (category.updatedAt ?? 0)) return items;
   const next = [...items];
   next[index] = category;
   return next.sort((a, b) => a.name.localeCompare(b.name));
@@ -33,9 +36,9 @@ const upsertCategory = (items: ResaleCategory[], category: ResaleCategory): Resa
 export const makeResaleHandlers = (deps: ResaleHandlersDeps) => {
   const { setResales, setResaleCategories } = deps;
 
-  const create = async (input: CreateResaleBody): Promise<Resale | null> => {
+  const create = async (input: CreateResaleBody, intent: ResaleIntent): Promise<Resale | null> => {
     try {
-      const created = await api.resales.create(input);
+      const created = await api.resales.create(input, intent);
       setResales((prev) => upsertResale(prev, created));
       return created;
     } catch (err) {
@@ -45,9 +48,9 @@ export const makeResaleHandlers = (deps: ResaleHandlersDeps) => {
     }
   };
 
-  const update = async (id: string, updates: Partial<UpdateResaleBody>) => {
+  const update = async (id: string, updates: Partial<UpdateResaleBody>, intent: ResaleIntent) => {
     try {
-      const updated = await api.resales.update(id, updates);
+      const updated = await api.resales.update(id, updates, intent);
       setResales((prev) => upsertResale(prev, updated));
       return updated;
     } catch (err) {
@@ -57,9 +60,9 @@ export const makeResaleHandlers = (deps: ResaleHandlersDeps) => {
     }
   };
 
-  const remove = async (id: string) => {
+  const remove = async (id: string, intent: ResaleIntent) => {
     try {
-      await api.resales.delete(id);
+      await api.resales.delete(id, intent);
       setResales((prev) => prev.filter((item) => item.id !== id));
     } catch (err) {
       console.error('Failed to delete resale:', err);
@@ -70,9 +73,10 @@ export const makeResaleHandlers = (deps: ResaleHandlersDeps) => {
   const createActivity = async (
     resaleId: string,
     input: UpsertResaleActivityBody,
+    intent: ResaleIntent,
   ): Promise<Resale | null> => {
     try {
-      const updated = await api.resales.createActivity(resaleId, input);
+      const updated = await api.resales.createActivity(resaleId, input, intent);
       setResales((prev) => upsertResale(prev, updated));
       return updated;
     } catch (err) {
@@ -86,9 +90,10 @@ export const makeResaleHandlers = (deps: ResaleHandlersDeps) => {
     resaleId: string,
     activityId: string,
     updates: Partial<UpsertResaleActivityBody>,
+    intent: ResaleIntent,
   ): Promise<Resale | null> => {
     try {
-      const updated = await api.resales.updateActivity(resaleId, activityId, updates);
+      const updated = await api.resales.updateActivity(resaleId, activityId, updates, intent);
       setResales((prev) => upsertResale(prev, updated));
       return updated;
     } catch (err) {
@@ -98,9 +103,13 @@ export const makeResaleHandlers = (deps: ResaleHandlersDeps) => {
     }
   };
 
-  const deleteActivity = async (resaleId: string, activityId: string): Promise<Resale | null> => {
+  const deleteActivity = async (
+    resaleId: string,
+    activityId: string,
+    intent: ResaleIntent,
+  ): Promise<Resale | null> => {
     try {
-      const updated = await api.resales.deleteActivity(resaleId, activityId);
+      const updated = await api.resales.deleteActivity(resaleId, activityId, intent);
       setResales((prev) => upsertResale(prev, updated));
       return updated;
     } catch (err) {
@@ -110,9 +119,12 @@ export const makeResaleHandlers = (deps: ResaleHandlersDeps) => {
     }
   };
 
-  const createCategory = async (name: string): Promise<ResaleCategory | null> => {
+  const createCategory = async (
+    name: string,
+    intent: ResaleIntent,
+  ): Promise<ResaleCategory | null> => {
     try {
-      const created = await api.resales.createCategory(name);
+      const created = await api.resales.createCategory(name, intent);
       setResaleCategories((prev) => upsertCategory(prev, created));
       return created;
     } catch (err) {
@@ -122,9 +134,13 @@ export const makeResaleHandlers = (deps: ResaleHandlersDeps) => {
     }
   };
 
-  const updateCategory = async (id: string, name: string): Promise<ResaleCategory | null> => {
+  const updateCategory = async (
+    id: string,
+    name: string,
+    intent: ResaleIntent,
+  ): Promise<ResaleCategory | null> => {
     try {
-      const updated = await api.resales.updateCategory(id, name);
+      const updated = await api.resales.updateCategory(id, name, intent);
       setResaleCategories((prev) => upsertCategory(prev, updated));
       setResales((prev) =>
         prev.map((resale) => ({
@@ -142,9 +158,9 @@ export const makeResaleHandlers = (deps: ResaleHandlersDeps) => {
     }
   };
 
-  const deleteCategory = async (id: string) => {
+  const deleteCategory = async (id: string, intent: ResaleIntent) => {
     try {
-      await api.resales.deleteCategory(id);
+      await api.resales.deleteCategory(id, intent);
       setResaleCategories((prev) => prev.filter((item) => item.id !== id));
     } catch (err) {
       console.error('Failed to delete resale category:', err);

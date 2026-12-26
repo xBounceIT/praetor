@@ -34,7 +34,7 @@ import { ApiError } from '../../services/api/client';
 import { normalizeQuote, normalizeQuoteItem } from '../../services/api/normalizers';
 import type {
   QuoteCommunicationChannel,
-  QuoteCommunicationChannelIcon,
+  ChannelActions,
 } from '../../services/api/quoteCommunicationChannels';
 import type {
   Client,
@@ -164,22 +164,17 @@ export interface ClientQuotesViewProps {
   communicationChannels?: QuoteCommunicationChannel[];
   canManageCommunicationChannels?: boolean;
   canEditRevisionTitles?: boolean;
-  onCreateCommunicationChannel?: (data: {
-    name: string;
-    icon: QuoteCommunicationChannelIcon;
-  }) => Promise<void>;
-  onUpdateCommunicationChannel?: (
-    id: string,
-    updates: { name: string; icon: QuoteCommunicationChannelIcon },
-  ) => Promise<void>;
-  onDeleteCommunicationChannel?: (id: string) => Promise<void>;
+  onCreateCommunicationChannel?: ChannelActions['onCreate'];
+  onUpdateCommunicationChannel?: ChannelActions['onUpdate'];
+  onDeleteCommunicationChannel?: ChannelActions['onDelete'];
+
   onAddQuote: (quoteData: QuoteMutation) => void | Promise<void>;
-  onUpdateQuote: (id: string, updates: QuoteMutation) => void | Promise<void>;
+  onUpdateQuote: (id: string, updates: QuoteMutation) => void | Promise<Quote | void>;
   onQuoteRestored?: (quote: Quote) => void;
   onDeleteQuote: (id: string) => void | Promise<void>;
   onCreateOfferFromLegacyQuote?: (quote: Quote) => void;
   onPromoteCandidate?: (quoteId: string, candidateId: string) => Promise<unknown>;
-  onRollbackPromotion?: (quoteId: string) => Promise<unknown>;
+  onRollbackPromotion?: (quoteId: string) => Promise<Quote | void>;
   onViewOffer?: (offerId: string) => void;
   quoteFilterId?: string | null;
   quoteIdsWithOffers?: Set<string>;
@@ -948,9 +943,9 @@ const useClientQuotesController = ({
   const rollbackCandidatePromotion = async (quoteId: string) => {
     if (!onRollbackPromotion) return;
     try {
-      await onRollbackPromotion(quoteId);
+      const saved = await onRollbackPromotion(quoteId);
       if (editingQuote?.id === quoteId) {
-        applyQuoteDraftLocally(editingQuote, true);
+        applyQuoteDraftLocally(saved || editingQuote, true);
       }
     } catch (error) {
       toastError((error as Error).message || t('sales:clientQuotes.failedToUpdateStatus'));
@@ -1028,7 +1023,10 @@ const useClientQuotesController = ({
       }
       dispatch({ type: 'setIsSubmitting', value: true });
       try {
-        await onUpdateQuote(editingQuote.id, { expirationDate: formData.expirationDate });
+        await onUpdateQuote(editingQuote.id, {
+          updatedAt: editingQuote.updatedAt,
+          expirationDate: formData.expirationDate,
+        });
       } catch (err) {
         toastError((err as Error).message || t('sales:clientQuotes.failedToSave'));
         return;
@@ -1194,6 +1192,7 @@ const useClientQuotesController = ({
           editingQuote.candidates?.flatMap((candidate) => candidate.items) ?? editingQuote.items;
         await onUpdateQuote(editingQuote.id, {
           ...updates,
+          updatedAt: editingQuote.updatedAt,
           ...packageRemovalPatch(
             originalItems,
             submittedCandidatePayloads.flatMap((candidate) => candidate.items),
@@ -1224,16 +1223,17 @@ const useClientQuotesController = ({
     dispatch({ type: 'confirmDelete', quote });
   }, []);
 
-  const handleStatusUpdate = async (id: string, updates: QuoteMutation) => {
+  const handleStatusUpdate = async (quote: Quote, updates: QuoteMutation) => {
+    const { id, updatedAt } = quote;
     try {
-      const quote = quotes.find((entry) => entry.id === id);
-      if (updates.status === 'sent' && quote?.candidates?.length) {
+      if (updates.status === 'sent' && quote.candidates?.length) {
         await onUpdateQuote(id, {
           id: quote.id,
           description: quote.description,
           clientId: quote.clientId,
           clientName: quote.clientName,
           status: updates.status,
+          updatedAt,
           candidates: quote.candidates,
           items: quote.candidates[0].items,
           paymentTerms: quote.candidates[0].paymentTerms,
@@ -1244,10 +1244,9 @@ const useClientQuotesController = ({
           notes: quote.candidates[0].notes,
         });
       } else {
-        await onUpdateQuote(id, updates);
-      }
-      if (editingQuote?.id === id && updates.status === 'draft') {
-        applyQuoteDraftLocally(editingQuote);
+        const saved = await onUpdateQuote(id, { ...updates, updatedAt });
+        if (editingQuote?.id === id && updates.status === 'draft')
+          applyQuoteDraftLocally(saved || editingQuote);
       }
     } catch (err) {
       toastError((err as Error).message || t('sales:clientQuotes.failedToUpdateStatus'));
@@ -2159,7 +2158,7 @@ const useClientQuotesController = ({
                       onClick={(e) => {
                         e.stopPropagation();
                         if (sendDisabled) return;
-                        handleStatusUpdate(row.id, { status: 'sent' });
+                        handleStatusUpdate(row, { status: 'sent' });
                       }}
                       disabled={sendDisabled}
                       aria-label={t('sales:clientQuotes.markAsSent')}
@@ -2221,7 +2220,7 @@ const useClientQuotesController = ({
                       onClick={(e) => {
                         e.stopPropagation();
                         if (denyDisabled) return;
-                        handleStatusUpdate(row.id, { status: 'denied' });
+                        handleStatusUpdate(row, { status: 'denied' });
                       }}
                       disabled={denyDisabled}
                       aria-label={t('sales:clientQuotes.markAsDenied')}
@@ -2278,7 +2277,7 @@ const useClientQuotesController = ({
                           if (row.status === 'offer' && row.selectedCandidateId) {
                             rollbackCandidatePromotion(row.id);
                           } else {
-                            handleStatusUpdate(row.id, { status: 'draft' });
+                            handleStatusUpdate(row, { status: 'draft' });
                           }
                         }}
                         disabled={restoreDisabled}
@@ -2963,7 +2962,7 @@ function getQuoteRestoreAction(controller: ClientQuotesController) {
         if (editingQuote.status === 'offer' && editingQuote.selectedCandidateId) {
           void rollbackCandidatePromotion(editingQuote.id);
         } else {
-          void handleStatusUpdate(editingQuote.id, { status: 'draft' });
+          void handleStatusUpdate(editingQuote, { status: 'draft' });
         }
       };
     }

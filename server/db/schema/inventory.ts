@@ -177,3 +177,18 @@ export const assetArchive = pgTable(
     index('idx_asset_archive_recorded').on(t.recordedAt, t.id),
   ],
 );
+
+// A removed assignment still needs a revision so stale forms cannot restore it.
+export const inventoryFlagVersions = pgTable(
+  'inventory_flag_versions',
+  {
+    userId: varchar('user_id', { length: 50 })
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    flagId: varchar('flag_id', { length: 50 })
+      .notNull()
+      .references(() => inventoryOptions.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.flagId] })],
+);

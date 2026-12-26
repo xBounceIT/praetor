@@ -65,6 +65,8 @@ Aggiorna il listino quando cambiano costi, margini o condizioni di vendita, cos�
 
 ## Commesse e attività
 
+Il dettaglio salva solo i campi modificati. Se nel frattempo qualcuno ha aggiornato la commessa, il salvataggio viene rifiutato e le tue modifiche restano nel modulo. Copiale prima di riaprire la commessa e confrontale con i valori aggiornati. Anche le azioni di attivazione e disattivazione richiedono una versione aggiornata.
+
 **Dati economici** permette di vedere ricavi e margini di commesse e attività già accessibili. È disattivato per User. Per modificare gli importi occorrono anche l’azione economica di modifica e il permesso di scrittura sulla risorsa. Costi e indicatori legati al budget richiedono inoltre il permesso sui costi dei report.
 
 Le commesse collegano clienti, attività e registrazioni di tempo. Il modulo resta **Progetti**, ma le pagine operative sono **Commesse** e **Rivendite**. Dentro **Commesse**, usa le tab **Commesse** e **Attività** per passare dall'archivio commesse alla gestione attività; l'archivio mostra anche data inizio e data fine di ogni commessa. Quando il tuo ruolo consente la creazione, il pulsante per aggiungere una commessa o un'attività compare a destra sulla stessa riga delle tab.
@@ -100,6 +102,8 @@ Quando una commessa termina, passa lo stato a **Terminato** per impedire nuove o
 ### Rivendite
 
 La voce **Rivendite** nel modulo Progetti gestisce operazioni economiche separate da attività operative, timesheet e assegnazioni utenti. La pagina è divisa nelle tab **Rivendite** e **Attività**: la prima mostra l'elenco rivendite con data inizio e data fine, mentre la tab attività si abilita dopo aver selezionato una rivendita e contiene riepilogo economico e attività rivendita. Se hai il permesso di creazione, trovi il pulsante per aggiungere una rivendita o un'attività a destra delle tab. In creazione scegli prima il cliente per vedere gli **ordini cliente** idonei. Seleziona un ordine cliente, un solo **ordine fornitore** collegato a quell'ordine cliente, indicare **data inizio** e **scadenza rivendita** obbligatorie e aggiungere almeno una **attività rivendita** nella tabella iniziale: il sistema accetta l'ordine fornitore solo se almeno una riga dell'ordine cliente lo referenzia. La scadenza della rivendita può coincidere con la data di inizio o essere successiva.
+
+Se il salvataggio non riceve risposta, riprova nello stesso modulo senza cambiare i dati. Se un altro utente ha modificato la stessa attività o eliminato la categoria, aggiorna la pagina e ricontrolla i dati prima di salvare. Due rivendite non possono usare la stessa coppia di ordini.
 
 Ogni rivendita mostra il **Ricavo Rivendita** come somma dei ricavi inseriti nelle sue attività. Il **Costo Rivendita** ufficiale è invece importato dal totale dell'ordine fornitore e non viene modificato manualmente. Nel form di creazione entrambi i valori sono mostrati in sola lettura mentre compili le attività. Le attività rivendita restano compilate a mano e includono nome attività, fatturazione (mensile, trimestrale, annuale o una tantum), categoria, costo, ricavo, stato rilasciato, scadenza indipendente e note.
 

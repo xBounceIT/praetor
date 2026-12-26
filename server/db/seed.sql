@@ -882,6 +882,7 @@ ON CONFLICT (id) DO UPDATE SET
     sale_basis = EXCLUDED.sale_basis,
     pricing_semantics_version = EXCLUDED.pricing_semantics_version;
 
+-- Document instance and version are database-generated, including demo refreshes.
 INSERT INTO sales (
     id,
     description,

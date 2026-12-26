@@ -38,7 +38,10 @@ mock.module('../../../services/api', () => ({
 }));
 
 let packages: ProductPackage[] = [];
-const savePackage = mock(async (draft: ProductPackage) => ({ ...draft, id: 'pkg-copy' }));
+const savePackage = mock(async (draft: ProductPackage, _key: string) => ({
+  ...draft,
+  id: 'pkg-copy',
+}));
 mock.module('../../../services/api/productPackages', () => ({
   productPackagesApi: { list: async () => packages, save: savePackage },
 }));
@@ -695,12 +698,15 @@ describe('catalog row cloning', () => {
     await user.click(dialog.getByText('crm:packages.choose'));
     await user.click(await screen.findByRole('option', { name: /Solar Panel/ }));
     await user.click(save);
-    expect(savePackage).toHaveBeenCalledWith({
-      id: '',
-      name: 'Green kit',
-      packageCode: 'GREEN-KIT_1',
-      items: [{ productId: 'prod-2' }, { productId: 'prod-1' }],
-    });
+    expect(savePackage).toHaveBeenCalledWith(
+      {
+        id: '',
+        name: 'Green kit',
+        packageCode: 'GREEN-KIT_1',
+        items: [{ productId: 'prod-2' }, { productId: 'prod-1' }],
+      },
+      expect.any(String),
+    );
   });
 
   test('the package editor paginates its product table and focuses an appended row on page two', async () => {
@@ -768,11 +774,14 @@ describe('catalog row cloning', () => {
     await waitFor(() => expect(document.activeElement === add).toBe(true));
     await user.click(dialog.getByRole('button', { name: 'common:buttons.delete Part 3' }));
     await user.click(dialog.getByText('common:buttons.save'));
-    expect(savePackage).toHaveBeenCalledWith({
-      id: 'kit',
-      name: 'Solar kit',
-      items: [...items.slice(0, 3), items[4], { productId: 'part-6' }],
-    });
+    expect(savePackage).toHaveBeenCalledWith(
+      {
+        id: 'kit',
+        name: 'Solar kit',
+        items: [...items.slice(0, 3), items[4], { productId: 'part-6' }],
+      },
+      expect.any(String),
+    );
   });
 
   test('only package creation is needed for an independent copy of ordered product links', async () => {
@@ -820,6 +829,7 @@ describe('catalog row cloning', () => {
           notes: 'New copy',
           items: [items[1]],
         },
+        expect.any(String),
       ],
     ]);
     expect(items).toEqual([{ productId: 'prod-2' }, { productId: 'prod-1' }]);
@@ -856,11 +866,17 @@ describe('catalog row cloning', () => {
         }),
     );
     fireEvent.click(dialog.getByText('common:buttons.save'));
-    expect(savePackage).toHaveBeenCalledWith({ ...source, notes: 'Keep my draft' });
+    expect(savePackage).toHaveBeenCalledWith(
+      { ...source, notes: 'Keep my draft' },
+      expect.any(String),
+    );
     expect(notes).toBeDisabled();
     await act(async () => reject(new Error('Save failed')));
     expect(notes).toBeEnabled();
     expect(notes).toHaveValue('Keep my draft');
+    fireEvent.click(dialog.getByText('common:buttons.save'));
+    expect(savePackage.mock.calls[1][1]).toBe(savePackage.mock.calls[0][1]);
+    await screen.findByText('Keep my draft');
   });
 
   test('requires unavailable products to be removed from a package copy', async () => {

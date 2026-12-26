@@ -754,10 +754,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     },
     async (request) => {
       const canViewOrders = requestHasPermission(request, 'accounting.clients_orders.view');
-      const [offers, items] = await Promise.all([
-        clientOffersRepo.listAll(),
-        clientOffersRepo.listAllItems(),
-      ]);
+      const [offers, items] = await withDbTransaction(
+        (tx) => Promise.all([clientOffersRepo.listAll(tx), clientOffersRepo.listAllItems(tx)]),
+        { isolationLevel: 'repeatable read', accessMode: 'read only' },
+      );
 
       const itemsByOffer = new Map<string, clientOffersRepo.ClientOfferItem[]>();
       for (const item of items) {

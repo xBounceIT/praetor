@@ -59,8 +59,41 @@ describe('<QuoteCommunicationChannelField />', () => {
     fireEvent.click(screen.getByRole('button', { name: 'common:buttons.add' }));
 
     await waitFor(() => {
-      expect(onCreate).toHaveBeenCalledWith({ name: 'PEC', icon: 'comments' });
+      expect(onCreate).toHaveBeenCalledWith(
+        { name: 'PEC', icon: 'comments' },
+        expect.objectContaining({ key: expect.any(String) }),
+      );
     });
+  });
+
+  test('an uncertain save keeps its key until success, then the next create gets a new key', async () => {
+    const keys: string[] = [];
+    renderField({
+      onCreate: async (_, intent) => {
+        keys.push(intent.key);
+        if (keys.length === 1) throw new Error('lost response');
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'common:buttons.manage' }));
+    const fill = () =>
+      fireEvent.change(screen.getByPlaceholderText('sales:communicationChannels.namePlaceholder'), {
+        target: { value: 'PEC' },
+      });
+    const add = () => fireEvent.click(screen.getByRole('button', { name: 'common:buttons.add' }));
+    fill();
+    add();
+    await screen.findByText('lost response');
+    add();
+    await waitFor(() =>
+      expect(
+        screen.getByPlaceholderText('sales:communicationChannels.namePlaceholder'),
+      ).toHaveValue(''),
+    );
+    fill();
+    add();
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
   });
 
   test('opens icon choices from a compact button and closes after selection', async () => {
@@ -133,6 +166,7 @@ describe('<QuoteCommunicationChannelField />', () => {
         ...baseChannels,
         {
           id: 'qcc_phone',
+          updatedAt: 77,
           name: 'Phone',
           icon: 'comments',
           isDefault: false,
@@ -171,13 +205,22 @@ describe('<QuoteCommunicationChannelField />', () => {
     await user.click(screen.getByRole('button', { name: 'common:buttons.save' }));
 
     await waitFor(() =>
-      expect(onUpdate).toHaveBeenCalledWith('qcc_phone', { name: 'Phone', icon: 'video' }),
+      expect(onUpdate).toHaveBeenCalledWith(
+        'qcc_phone',
+        { name: 'Phone', icon: 'video' },
+        { key: expect.any(String), updatedAt: 77 },
+      ),
     );
 
     await user.click(customActions);
     await user.click(await screen.findByRole('menuitem', { name: 'common:buttons.delete' }));
 
-    await waitFor(() => expect(onDelete).toHaveBeenCalledWith('qcc_phone'));
+    await waitFor(() =>
+      expect(onDelete).toHaveBeenCalledWith('qcc_phone', {
+        key: expect.any(String),
+        updatedAt: 77,
+      }),
+    );
   });
 
   test('shows default icons and keeps default channels immutable', () => {

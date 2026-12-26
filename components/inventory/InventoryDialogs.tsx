@@ -38,6 +38,7 @@ import { Input } from '../ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group';
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '../ui/select';
 import { Switch } from '../ui/switch';
+import { useInventoryIntent } from './useInventoryIntent';
 
 type DialogProps = { close: () => void };
 export function InventoryDialog({
@@ -171,6 +172,7 @@ export function CatalogDialog({
   const input = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
+  const intent = useInventoryIntent();
   const [busy, setBusy] = useState(false);
 
   const creating = types && draft?.id === '';
@@ -236,6 +238,7 @@ export function CatalogDialog({
   const visible = creating ? [draft, ...rows.slice(0, size - 1)] : rows;
   const pages = Math.max(1, Math.ceil((result?.total ?? 0) / size));
   function edit(item?: CatalogOption) {
+    intent.reset();
     setDraft(item);
     setName(item?.name ?? '');
     setError('');
@@ -246,8 +249,8 @@ export function CatalogDialog({
     setBusy(true);
     setError('');
     try {
-      if (remove) await inventoryApi.deleteType(scope, item);
-      else await inventoryApi.saveOption(item);
+      if (remove) await inventoryApi.deleteType(scope, item, intent.key([scope, item, remove]));
+      else await inventoryApi.saveOption(item, intent.key([scope, item, remove]));
       edit();
       if (types) {
         setChanged(true);
@@ -512,6 +515,7 @@ export function FlagsDialog({
   const { t } = useTranslation('inventory');
   const [userId, setUserId] = useState(initialUserId);
   const [error, setError] = useState('');
+  const intent = useInventoryIntent();
   const [busy, setBusy] = useState(false);
   const user = directory.people.find((p) => p.id === userId);
   const flags = directory.catalog.filter((c) => c.kind === 'flag');
@@ -519,7 +523,15 @@ export function FlagsDialog({
     setBusy(true);
     setError('');
     try {
-      await inventoryApi.setFlag(userId, id, checked);
+      const version = user?.flagVersions?.[id] ?? 0;
+      await inventoryApi.setFlag(
+        userId,
+        id,
+        checked,
+        version,
+        intent.key([userId, id, checked, version]),
+      );
+      intent.reset();
       refresh();
     } catch (err) {
       setError(saveError(err));
