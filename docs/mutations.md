@@ -142,9 +142,9 @@ Verified² covers HTTP retries in `inventory retries preserve one intent` and th
 | Method | Path | Test |
 |---|---|---|
 | DELETE | `/api/entries/` | CAS |
-| POST | `/api/entries/` | Intent |
-| DELETE | `/api/entries/{id}` | CAS |
-| PUT | `/api/entries/{id}` | CAS |
+| POST | `/api/entries/` | Verified in entry intents and entry MCP retries (entry-flow.test.ts), DailyView and WeeklyView |
+| DELETE | `/api/entries/{id}` | Verified in entry intents (entry-flow.test.ts) and WeeklyView. CAS requires version |
+| PUT | `/api/entries/{id}` | Verified in entry intents and entry MCP retries (entry-flow.test.ts) |
 | POST | `/api/entries/recurring/generate` | Batch |
 | POST | `/api/entries/recurring/refresh` | Transition |
 | DELETE | `/api/ril-drafts/{monthKey}` | CAS |
@@ -305,7 +305,7 @@ Hidden transport `POST /api/mcp` in `server/routes/mcp.ts`. GET and DELETE retur
 | Infrastructure | `mutate`, `bulk_mutate` inject REST per item. Batch order is preserved, individual commits are independent. Keys only work on opted-in targets. |
 | CRM | `save_crm_record`, `delete_crm_record`, `import_crm` delegate to clients or suppliers including bulk. |
 | Inventory | `import_asset_archive`, `save_asset`, `move_asset`, `save_subscription`, `save_inventory_option`, `delete_asset_type`, `set_user_flag` in `inventory-mcp.ts` accept a key per operation. |
-| Time | `create_time_entry`, `update_time_entry`, `delete_time_entry`, `bulk_create_time_entries`, `bulk_update_time_entries`, `bulk_delete_time_entries` call services directly. |
+| Time | `create_time_entry`, `update_time_entry`, `delete_time_entry`, `bulk_create_time_entries`, `bulk_update_time_entries`, `bulk_delete_time_entries` call services directly. Time entry keys are per item. See entry MCP retries in entry-flow.test.ts. |
 | Purchases and preferences | `upload_supplier_quote_attachment`, `upload_branding_logo` use multipart injection. |
 | Inbox | `mark_notification_read`, `delete_notification`, `mark_all_notifications_read` inject REST. All three accept `idempotencyKey` per intent. |
 

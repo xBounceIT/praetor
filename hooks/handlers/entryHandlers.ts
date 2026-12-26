@@ -1,6 +1,7 @@
 import type React from 'react';
 import api from '../../services/api';
 import type { TimeEntry, TimeEntryDraft, User } from '../../types';
+import { EntryIntents } from '../../utils/entryIntents';
 import { toastError } from '../../utils/toast';
 
 type TimeEntryUpdate = Partial<Omit<TimeEntry, 'version'>> & Pick<TimeEntry, 'version'>;
@@ -13,7 +14,7 @@ export type AddBulkResult = {
 const upsertEntriesById = (prev: TimeEntry[], next: TimeEntry[]): TimeEntry[] => {
   const byId = new Map(prev.map((entry) => [entry.id, entry]));
   for (const entry of next) {
-    byId.set(entry.id, entry);
+    if ((byId.get(entry.id)?.version ?? 0) <= (entry.version ?? 0)) byId.set(entry.id, entry);
   }
   return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt);
 };
@@ -34,14 +35,18 @@ export type EntryHandlersDeps = {
 export const makeEntryHandlers = (deps: EntryHandlersDeps) => {
   const { currentUser, viewingUserId, setEntries } = deps;
 
-  const add = async (newEntry: TimeEntryDraft) => {
+  const intents = new EntryIntents();
+  const add = async (newEntry: TimeEntryDraft, key?: string) => {
     if (!currentUser) return false;
     try {
       const targetUserId = viewingUserId || currentUser.id;
-      const entry = await api.entries.create({
-        ...newEntry,
-        userId: targetUserId,
-      });
+      const entry = await api.entries.create(
+        {
+          ...newEntry,
+          userId: targetUserId,
+        },
+        key,
+      );
       setEntries((prev) => upsertEntriesById(prev, [entry]));
       return true;
     } catch (err) {
@@ -53,22 +58,28 @@ export const makeEntryHandlers = (deps: EntryHandlersDeps) => {
 
   const addBulk = async (
     newEntries: TimeEntryDraft[],
-    options?: { silent?: boolean },
+    options?: { silent?: boolean; keys?: string[] },
   ): Promise<AddBulkResult> => {
-    if (!currentUser) return { created: [], failed: [] };
+    if (!currentUser)
+      return {
+        created: [],
+        failed: newEntries.map((entry) => ({ entry, error: new Error('Not signed in') })),
+      };
     const targetUserId = viewingUserId || currentUser.id;
     const created: TimeEntry[] = [];
     const failures: Array<{ error: unknown; entry: TimeEntryDraft }> = [];
 
-    // Each POST locks the user row inside a SERIALIZABLE transaction; parallel
-    // creates for the same user trigger Postgres 40001 serialization failures.
-    for (const entry of newEntries) {
+    // Same-owner writes serialize on the user row. Keep each outcome tied to its draft.
+    for (const [index, entry] of newEntries.entries()) {
       try {
         // react-doctor-disable-next-line react-doctor/async-await-in-loop -- These writes are intentionally serialized to avoid same-user transaction conflicts.
-        const createdEntry = await api.entries.create({
-          ...entry,
-          userId: targetUserId,
-        });
+        const createdEntry = await api.entries.create(
+          {
+            ...entry,
+            userId: targetUserId,
+          },
+          options?.keys?.[index],
+        );
         created.push(createdEntry);
       } catch (err) {
         failures.push({ error: err, entry });
@@ -87,19 +98,28 @@ export const makeEntryHandlers = (deps: EntryHandlersDeps) => {
     return { created, failed: failures };
   };
 
-  const remove = async (id: string) => {
+  const remove = async (id: string, version?: number) => {
+    const slot = 'delete:' + id;
+    const key = intents.key(slot, { version });
     try {
-      await api.entries.delete(id);
+      await api.entries.delete(id, version, key);
+      intents.acknowledge(slot, key);
       setEntries((prev) => prev.filter((e) => e.id !== id));
     } catch (err) {
       console.error('Failed to delete entry:', err);
+      throw err;
     }
   };
 
   const update = async (id: string, updates: TimeEntryUpdate) => {
     try {
-      const updated = await api.entries.update(id, updates);
-      setEntries((prev) => prev.map((e) => (e.id === id ? updated : e)));
+      const slot = 'update:' + id;
+      const key = intents.key(slot, updates);
+      const updated = await api.entries.update(id, updates, key);
+      intents.acknowledge(slot, key);
+      setEntries((prev) =>
+        prev.map((e) => (e.id === id && (e.version ?? 0) <= (updated.version ?? 0) ? updated : e)),
+      );
     } catch (err) {
       console.error('Failed to update entry:', err);
       throw err;

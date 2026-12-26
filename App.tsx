@@ -41,6 +41,7 @@ import InternalEmployeesView from './components/HR/InternalEmployeesView';
 import Layout from './components/Layout';
 import Login from './components/Login';
 import NotFound from './components/NotFound';
+import { EntryIntents } from './utils/entryIntents';
 
 // Lazy-load the detail view so the recharts bundle (~150kB) only ships when a user
 // actually navigates to a project detail page — keeps the initial app bundle slim.
@@ -973,8 +974,8 @@ const TrackerView: React.FC<{
   clients: Client[];
   projects: Project[];
   projectTasks: ProjectTask[];
-  onAddEntry: (entry: TimeEntryDraft) => Promise<boolean>;
-  onDeleteEntry: (id: string) => void;
+  onAddEntry: (entry: TimeEntryDraft, key?: string) => Promise<boolean>;
+  onDeleteEntry: (id: string, version: number) => Promise<void>;
   onUpdateEntry: (
     id: string,
     updates: Partial<Omit<TimeEntry, 'version'>> & Pick<TimeEntry, 'version'>,
@@ -997,7 +998,7 @@ const TrackerView: React.FC<{
   dailyGoal: number;
   onAddBulkEntries: (
     entries: TimeEntryDraft[],
-    options?: { silent?: boolean },
+    options?: { silent?: boolean; keys?: string[] },
   ) => Promise<AddBulkResult>;
   onRecurringAction: (taskId: string, action: 'stop' | 'delete_future' | 'delete_all') => void;
   defaultLocation?: TimeEntryLocation;
@@ -1081,6 +1082,7 @@ const TrackerView: React.FC<{
     [canCreateTrackerEntries, permissions, projectsById],
   );
 
+  const duplicateIntents = useRef(new EntryIntents());
   const handleDuplicateEntry = useCallback(
     async (dates: string[]) => {
       if (!duplicatingEntry) {
@@ -1088,25 +1090,28 @@ const TrackerView: React.FC<{
       }
       const sameTaskDayCount = countSelectedConflictDates(dates, duplicateConflictDates);
       const drafts = buildDuplicateTimeEntryDrafts(duplicatingEntry, dates, projectTasks);
-      const result = await onAddBulkEntries(drafts, { silent: true });
+      const keys = drafts.map((d) => duplicateIntents.current.key(d.date, d));
+      const result = await onAddBulkEntries(drafts, { silent: true, keys });
+      const failedDates = new Set(result.failed.map(({ entry }) => entry.date));
+      drafts.forEach(({ date }, index) => {
+        if (!failedDates.has(date)) duplicateIntents.current.acknowledge(date, keys[index]);
+      });
       const createdCount = result.created.length;
       const failedCount = result.failed.length;
 
       if (createdCount === 0) {
-        // Always-append creates are not idempotent: after a lost response the row may
-        // already exist, so close and ask the user to verify before trying again.
         toastError(t('entry.duplicateFailed'));
-        return;
+        return dates;
       }
       if (failedCount > 0) {
-        toastSuccess(
+        toastWarning(
           t('entry.duplicatePartial', {
             created: createdCount,
             total: dates.length,
             failed: failedCount,
           }),
         );
-        return;
+        return result.failed.map(({ entry }) => entry.date);
       }
       if (sameTaskDayCount > 0) {
         toastWarning(
@@ -1135,10 +1140,12 @@ const TrackerView: React.FC<{
         setPendingDeleteEntry(entry);
       } else {
         // Direct delete for normal entries
-        onDeleteEntry(entry.id);
+        void onDeleteEntry(entry.id, entry.version).catch(() =>
+          toastError(t('entry.entryUpdateFailed')),
+        );
       }
     },
-    [projectTasks, onDeleteEntry],
+    [projectTasks, onDeleteEntry, t],
   );
 
   const handleRecurringDelete = (action: 'stop' | 'delete_future' | 'delete_all') => {
@@ -1246,7 +1253,10 @@ const TrackerView: React.FC<{
 
       <EntryDuplicateDialog
         entry={duplicatingEntry}
-        onClose={() => setDuplicatingEntry(null)}
+        onClose={() => {
+          duplicateIntents.current = new EntryIntents();
+          setDuplicatingEntry(null);
+        }}
         onDuplicate={handleDuplicateEntry}
         existingConflictDates={duplicateConflictDates}
         startOfWeek={startOfWeek}
@@ -3827,6 +3837,7 @@ const TimesheetRoutes: React.FC<{ controller: AuthenticatedAppContentController 
     <>
       {activeView === 'timesheets/tracker' && (
         <TrackerView
+          key={JSON.stringify([currentUser.id, viewingUserId])}
           entries={entries.filter((e) => e.userId === viewingUserId)}
           clients={trackerCatalogs.clients}
           projects={trackerCatalogs.projects}

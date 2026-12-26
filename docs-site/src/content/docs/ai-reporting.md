@@ -233,6 +233,8 @@ Accesso, scelta del ruolo attivo nel browser e gestione delle credenziali richie
 
 Gli strumenti di aggiornamento dei consuntivi richiedono il campo `version` restituito da `praetor_list_time_entries`. Se la registrazione è stata modificata dopo la lettura, l'aggiornamento restituisce un errore di conflitto e l'agente deve rileggere i dati prima di riprovare.
 
+Per creazione, aggiornamento e cancellazione dei consuntivi usa un nuovo UUID v4 come `idempotencyKey` per elemento. Riutilizzalo solo per la stessa azione entro 24 ore, anche riprovando tramite il gateway REST. Mantieni la chiave associata alla voce se riordini il batch. Per la cancellazione massiva `ids` accetta oggetti come `{"id":"te-1","version":3,"idempotencyKey":"2fe06bfd-8168-4225-8d8d-1b13cbb62e0e"}` o ID testuali legacy. Includi la versione originale per evitare cancellazioni obsolete. Senza chiave i tentativi ripetuti possono creare ulteriori registrazioni.
+
 I risultati delle presenze, incluse le risposte delle scritture singole e bulk, includono `hourlyCost` e `cost` soltanto se il ruolo associato al token possiede `reports.cost.view`, come nelle route REST.
 
 Note di sicurezza:
