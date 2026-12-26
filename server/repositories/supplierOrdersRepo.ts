@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, getTableColumns, ne, sql } from 'drizzle-orm';
 import { type DbExecutor, db, runAtomically } from '../db/drizzle.ts';
+import { saleItems } from '../db/schema/sales.ts';
 import { supplierInvoices } from '../db/schema/supplierInvoices.ts';
 import { supplierQuotes } from '../db/schema/supplierQuotes.ts';
 import { supplierSaleItems, supplierSales } from '../db/schema/supplierSales.ts';
@@ -348,7 +349,34 @@ export const create = async (
   return mapOrder(row);
 };
 
+// Customer order lines use text links, so FK cascades cannot maintain these references.
+export async function reconcileCustomerLinks(
+  tx: DbExecutor,
+  id: string,
+  nextId: string | null,
+  retained?: string[],
+) {
+  const links = await tx
+    .select({ item: saleItems.supplierSaleItemId })
+    .from(saleItems)
+    .where(eq(saleItems.supplierSaleId, id))
+    .for('update');
+  if (!links.length) return true;
+  if (!nextId) return false;
+  if (retained) {
+    const keep = new Set(retained);
+    if (links.some((link) => link.item && !keep.has(link.item))) return false;
+  }
+  if (id !== nextId)
+    await tx
+      .update(saleItems)
+      .set({ supplierSaleId: nextId })
+      .where(eq(saleItems.supplierSaleId, id));
+  return true;
+}
+
 export type SupplierOrderUpdate = {
+  touch?: boolean;
   supplierId?: string;
   supplierName?: string;
   paymentTerms?: string;
@@ -379,7 +407,7 @@ export const update = async (
       discountType: sql`COALESCE(${patch.discountType ?? null}, ${supplierSales.discountType})`,
       status: sql`COALESCE(${patch.status ?? null}, ${supplierSales.status})`,
       notes: sql`COALESCE(${patch.notes ?? null}, ${supplierSales.notes})`,
-      updatedAt: sql`CURRENT_TIMESTAMP`,
+      updatedAt: sql`greatest(clock_timestamp(), updated_at + interval '1 millisecond')`,
     })
     .where(eq(supplierSales.id, id))
     .returning();
@@ -395,7 +423,10 @@ export const rename = async (
 ): Promise<SupplierOrder | null> => {
   const [row] = await exec
     .update(supplierSales)
-    .set({ id: newId, updatedAt: sql`CURRENT_TIMESTAMP` })
+    .set({
+      id: newId,
+      updatedAt: sql`greatest(clock_timestamp(), updated_at + interval '1 millisecond')`,
+    })
     .where(eq(supplierSales.id, currentId))
     .returning();
   return row ? mapOrder(row) : null;
@@ -421,7 +452,7 @@ export const restoreSnapshotOrder = async (
       discountType: snapshot.discountType,
       status: snapshot.status,
       notes: snapshot.notes,
-      updatedAt: sql`CURRENT_TIMESTAMP`,
+      updatedAt: sql`greatest(clock_timestamp(), updated_at + interval '1 millisecond')`,
     })
     .where(eq(supplierSales.id, id))
     .returning();

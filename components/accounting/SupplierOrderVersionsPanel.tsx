@@ -1,14 +1,16 @@
 import type React from 'react';
-import { useCallback, useEffect, useReducer, useState } from 'react';
+import { useCallback, useEffect, useReducer, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { supplierOrdersApi } from '../../services/api/supplierOrders';
 import type { SupplierOrderVersion, SupplierOrderVersionRow, SupplierSaleOrder } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { asyncRowsReducer, createInitialAsyncRowsState } from '../shared/asyncRowsState';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import { VersionHistoryPanel } from '../shared/VersionHistoryPanel';
 
 interface SupplierOrderVersionsPanelProps {
   orderId: string;
+  expectedUpdatedAt?: number;
   selectedVersionId: string | null;
   onPreview: (version: SupplierOrderVersion) => void;
   onClearPreview: () => void;
@@ -20,6 +22,7 @@ interface SupplierOrderVersionsPanelProps {
 
 const SupplierOrderVersionsPanel: React.FC<SupplierOrderVersionsPanelProps> = ({
   orderId,
+  expectedUpdatedAt,
   selectedVersionId,
   onPreview,
   onClearPreview,
@@ -64,11 +67,18 @@ const SupplierOrderVersionsPanel: React.FC<SupplierOrderVersionsPanelProps> = ({
     [orderId, onPreview, selectedVersionId, t],
   );
 
+  const restoreIntent = useRef<{ payload: string; key: string } | null>(null);
   const handleRestoreConfirmed = useCallback(async () => {
     if (!selectedVersionId) return;
     setRestoreInFlight(true);
     try {
-      const updated = await supplierOrdersApi.restoreVersion(orderId, selectedVersionId);
+      const payload = JSON.stringify([orderId, selectedVersionId, expectedUpdatedAt]);
+      if (restoreIntent.current?.payload !== payload)
+        restoreIntent.current = { payload, key: createBrowserUuid() };
+      const updated = await supplierOrdersApi.restoreVersion(orderId, selectedVersionId, {
+        key: restoreIntent.current.key,
+        expectedUpdatedAt,
+      });
       dispatchHistory({ type: 'setError', error: null });
       onRestored(updated);
       setConfirmOpen(false);
@@ -84,7 +94,7 @@ const SupplierOrderVersionsPanel: React.FC<SupplierOrderVersionsPanelProps> = ({
     } finally {
       setRestoreInFlight(false);
     }
-  }, [selectedVersionId, orderId, onRestored, reload, t]);
+  }, [selectedVersionId, orderId, expectedUpdatedAt, onRestored, reload, t]);
 
   return (
     <>
