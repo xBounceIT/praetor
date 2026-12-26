@@ -42,7 +42,6 @@ import {
   optionalEnum,
   optionalLocalizedNonNegativeNumber,
   parseBooleanField,
-  parseDateString,
   requireNonEmptyString,
 } from '../utils/validation.ts';
 
@@ -122,6 +121,28 @@ const taskUpdateBodySchema = {
     billingFrequency: { type: 'string', enum: BILLING_FREQUENCIES },
   },
 } as const;
+
+const updateTask = async (id: string, patch: tasksRepo.TaskUpdate) => {
+  const invalidRange = (current: tasksRepo.TaskUpdate = {}) => {
+    const { recurrenceStart = current.recurrenceStart, recurrenceEnd = current.recurrenceEnd } =
+      patch;
+    return recurrenceStart != null && recurrenceEnd != null && recurrenceStart > recurrenceEnd;
+  };
+
+  // Only a one-sided date edit depends on a stored bound. Lock it until the
+  // update commits so simultaneous edits cannot both pass against stale dates.
+  const { recurrenceStart: start, recurrenceEnd: end } = patch;
+  if ((start && end === undefined) || (end && start === undefined)) {
+    return withDbTransaction(async (tx) => {
+      const current = await tasksRepo.lockRecurrenceDates(id, tx);
+      if (!current) return null;
+      if (invalidRange(current)) return 'invalid_dates';
+      return tasksRepo.update(id, patch, tx);
+    });
+  }
+  if (invalidRange()) return 'invalid_dates';
+  return tasksRepo.update(id, patch);
+};
 
 const userIdsSchema = {
   type: 'object',
@@ -612,31 +633,22 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       );
       if (!billingFrequencyResult.ok) return badRequest(reply, billingFrequencyResult.message);
 
-      if (recurrenceStart !== undefined && recurrenceStart !== null && recurrenceStart !== '') {
-        const startResult = parseDateString(recurrenceStart, 'recurrenceStart');
-        if (!startResult.ok) return badRequest(reply, startResult.message);
-      }
-
-      if (recurrenceEnd !== undefined && recurrenceEnd !== null && recurrenceEnd !== '') {
-        const endResult = parseDateString(recurrenceEnd, 'recurrenceEnd');
-        if (!endResult.ok) return badRequest(reply, endResult.message);
-      }
-
-      if (recurrenceStart && recurrenceEnd && recurrenceStart > recurrenceEnd) {
-        return badRequest(reply, 'recurrenceStart must be on or before recurrenceEnd');
-      }
+      const startResult = optionalDateString(recurrenceStart, 'recurrenceStart');
+      if (!startResult.ok) return badRequest(reply, startResult.message);
+      const endResult = optionalDateString(recurrenceEnd, 'recurrenceEnd');
+      if (!endResult.ok) return badRequest(reply, endResult.message);
 
       const isRecurringResult = parseBooleanField(body, 'isRecurring');
       if (!isRecurringResult.ok) return badRequest(reply, isRecurringResult.message);
       const isRecurringValue = isRecurringResult.value;
 
-      const updated = await tasksRepo.update(idResult.value, {
+      const updated = await updateTask(idResult.value, {
         name: name || undefined,
         description: description || undefined,
         isRecurring: isRecurringValue,
         recurrencePattern: recurrencePattern || undefined,
-        recurrenceStart: recurrenceStart || undefined,
-        recurrenceEnd: recurrenceEnd === '' ? undefined : recurrenceEnd,
+        recurrenceStart: startResult.value ?? undefined,
+        recurrenceEnd: recurrenceEnd === null ? null : (endResult.value ?? undefined),
         // optionalLocalizedNonNegativeNumber returns null when the body field is omitted; the
         // dynamic-SET in tasksRepo.update would interpret null as "set to NULL" and clobber the
         // existing recurrence_duration. Forward undefined instead so the column is left alone.
@@ -650,6 +662,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         billingFrequency: billingFrequencyResult.value ?? undefined,
       });
 
+      if (updated === 'invalid_dates') {
+        return badRequest(reply, 'recurrenceStart must be on or before recurrenceEnd');
+      }
       if (!updated) {
         return replyError(request, reply, {
           statusCode: 404,

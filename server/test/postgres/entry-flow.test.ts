@@ -2653,6 +2653,69 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       expect((await callTool(writer, 'praetor_get_current_user')).status).toBe(200);
     });
 
+    test('partial recurrence dates use the stored bound and reject the whole invalid edit', async () => {
+      const id = `${prefix}-range`;
+      const recurrenceStart = '2026-12-10';
+      const recurrenceEnd = '2026-12-20';
+      const name = 'Scheduled review';
+      const path = `/api/tasks/${id}`;
+      const permission = 'projects.tasks.update';
+      const edit = (payload: object) => request(path, { method: 'PUT', headers: member, payload });
+      await db.insert(tasks).values({
+        id,
+        projectId,
+        name,
+        isRecurring: true,
+        recurrencePattern: 'daily',
+        recurrenceStart,
+        recurrenceEnd,
+      });
+      try {
+        const mutation = { method: 'PUT', path, body: { recurrenceEnd: '2026-12-09' } };
+        const mutate = async () =>
+          (await callTool(writer, 'praetor_mutate', mutation)).body.result.structuredContent;
+        await db.insert(userTasks).values({ userId: ownerId, taskId: id });
+        expect((await mutate()).status).toBe(403);
+        await db.insert(rolePermissions).values({ roleId: memberRole, permission });
+        const error = 'recurrenceStart must be on or before recurrenceEnd';
+        expect(await mutate()).toMatchObject({ status: 400, body: { error } });
+        for (const patch of [{ recurrenceEnd: '2026-12-09' }, { recurrenceStart: '2026-12-21' }]) {
+          const result = await edit({ ...patch, name: 'Rejected' });
+          expect(result.status, JSON.stringify(result.body)).toBe(400);
+          expect(result.body).toMatchObject({ error });
+        }
+        const read = async () => (await db.select().from(tasks).where(eq(tasks.id, id)))[0];
+        expect(await read()).toMatchObject({ name, recurrenceStart, recurrenceEnd });
+        expect((await edit({ recurrenceEnd: '', recurrenceStart: ' 2026-12-21 ' })).status).toBe(
+          400,
+        );
+        const results = await Promise.all([
+          edit({ recurrenceStart: '2026-12-18' }),
+          edit({ recurrenceEnd: '2026-12-12' }),
+        ]);
+        expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
+        const current = await read();
+        expect(current).toMatchObject(
+          results[0].status === 200
+            ? { recurrenceStart: '2026-12-18', recurrenceEnd }
+            : { recurrenceStart, recurrenceEnd: '2026-12-12' },
+        );
+        expect((await edit({ recurrenceEnd: current.recurrenceStart })).status).toBe(200);
+        expect((await edit({ recurrenceStart: '2026-12-25', recurrenceEnd: null })).status).toBe(
+          200,
+        );
+        expect((await edit({ recurrenceStart: '2026-12-26' })).status).toBe(200);
+        expect(await read()).toMatchObject({ recurrenceStart: '2026-12-26', recurrenceEnd: null });
+      } finally {
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, permission)),
+          );
+        await db.delete(tasks).where(eq(tasks.id, id));
+      }
+    });
+
     test('a project editor cannot set or clear revenue without both financial grants via HTTP or MCP', async () => {
       const path = '/api/projects/' + projectId;
       const grants = ['projects.manage.update', 'projects.economics.edit'];

@@ -86,7 +86,7 @@ Ogni template ricorrente è definito sull'attività di progetto e include:
 
 - `recurrencePattern`: `daily`, `weekly`, `monthly`, oppure i pattern personalizzati `monthly:first:<dow>`, `monthly:second:<dow>`, `monthly:third:<dow>`, `monthly:fourth:<dow>`, `monthly:last:<dow>` (con `<dow>` = 0 domenica … 6 sabato).
 - `recurrenceStart`: data da cui partono le occorrenze.
-- `recurrenceEnd` (opzionale): se valorizzata, blocca la generazione oltre tale data.
+- `recurrenceEnd` (opzionale): se valorizzata, blocca la generazione oltre tale data. Può coincidere con la data di inizio o seguirla. Se modifichi una sola data, il sistema la confronta con quella già salvata.
 - `recurrenceDuration`: ore di default per ciascuna registrazione generata. Limitato a 24 ore, in linea con il tetto applicato alle singole registrazioni.
 
 Per le ricorrenze `monthly`, se il giorno della data di inizio non esiste in un mese più corto, l'occorrenza viene generata nell'ultimo giorno di quel mese.

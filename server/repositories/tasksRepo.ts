@@ -183,6 +183,15 @@ export const create = async (task: NewTask, exec: DbExecutor = db): Promise<Task
   }
 };
 
+export const lockRecurrenceDates = async (id: string, tx: DbExecutor) => {
+  const [row] = await tx
+    .select({ recurrenceStart: tasks.recurrenceStart, recurrenceEnd: tasks.recurrenceEnd })
+    .from(tasks)
+    .where(eq(tasks.id, id))
+    .for('update');
+  return row ?? null;
+};
+
 export type TaskUpdate = {
   name?: string | null;
   description?: string | null;

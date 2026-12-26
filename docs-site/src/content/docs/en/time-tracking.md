@@ -86,7 +86,7 @@ Each recurring template is defined on a project task and includes:
 
 - `recurrencePattern`: `daily`, `weekly`, `monthly`, or the custom patterns `monthly:first:<dow>`, `monthly:second:<dow>`, `monthly:third:<dow>`, `monthly:fourth:<dow>`, `monthly:last:<dow>` (with `<dow>` = 0 Sunday … 6 Saturday).
 - `recurrenceStart`: the date occurrences begin from.
-- `recurrenceEnd` (optional): when set, generation stops on this date.
+- `recurrenceEnd` (optional): when set, generation stops on this date. The end date can be the same as or later than the start date. When you edit one date, Praetor checks it against the other saved date.
 - `recurrenceDuration`: the default duration (in hours) of each generated entry. Capped at 24 hours to match the per-entry limit.
 
 For `monthly` recurrences, if the start-date day does not exist in a shorter month, the occurrence is generated on that month's final day.
