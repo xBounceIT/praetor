@@ -1,29 +1,9 @@
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 import { Select as SelectPrimitive } from 'radix-ui';
-import * as React from 'react';
+import type * as React from 'react';
 
+import { getShadcnThemeClassName, useUnscopedShadcnTheme } from '@/components/ui/use-shadcn-theme';
 import { cn } from '@/lib/utils';
-import { getResolvedTheme, type ResolvedTheme, THEME_CHANGE_EVENT } from '@/utils/theme';
-
-const getShadcnThemeClassName = (theme: ResolvedTheme) => {
-  return theme === 'dark' ? 'dark' : undefined;
-};
-
-const useResolvedShadcnTheme = () => {
-  const [resolvedTheme, setResolvedTheme] = React.useState<ResolvedTheme>(() => getResolvedTheme());
-
-  React.useEffect(() => {
-    const handleThemeChange = (event: Event) => {
-      const detail = (event as CustomEvent<{ resolvedTheme?: ResolvedTheme }>).detail;
-      setResolvedTheme(detail?.resolvedTheme ?? getResolvedTheme());
-    };
-
-    window.addEventListener(THEME_CHANGE_EVENT, handleThemeChange);
-    return () => window.removeEventListener(THEME_CHANGE_EVENT, handleThemeChange);
-  }, []);
-
-  return resolvedTheme;
-};
 
 function Select({ ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) {
   return <SelectPrimitive.Root data-slot="select" {...props} />;
@@ -71,7 +51,7 @@ function SelectContent({
   align = 'center',
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
-  const resolvedTheme = useResolvedShadcnTheme();
+  const resolvedTheme = useUnscopedShadcnTheme();
   const themeClassName = getShadcnThemeClassName(resolvedTheme);
 
   return (

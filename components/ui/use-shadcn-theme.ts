@@ -54,3 +54,20 @@ export const useBrowserTheme = (): ResolvedTheme => {
 
   return browserTheme;
 };
+
+// Select and context menus follow the theme event directly, independent of the DOM scope.
+export const useUnscopedShadcnTheme = () => {
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => getResolvedTheme());
+
+  useEffect(() => {
+    const handleThemeChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ resolvedTheme?: ResolvedTheme }>).detail;
+      setResolvedTheme(detail?.resolvedTheme ?? getResolvedTheme());
+    };
+
+    window.addEventListener(THEME_CHANGE_EVENT, handleThemeChange);
+    return () => window.removeEventListener(THEME_CHANGE_EVENT, handleThemeChange);
+  }, []);
+
+  return resolvedTheme;
+};

@@ -1,29 +1,9 @@
 import { CheckIcon, ChevronRightIcon, CircleIcon } from 'lucide-react';
 import { ContextMenu as ContextMenuPrimitive } from 'radix-ui';
-import * as React from 'react';
+import type * as React from 'react';
 
+import { getShadcnThemeClassName, useUnscopedShadcnTheme } from '@/components/ui/use-shadcn-theme';
 import { cn } from '@/lib/utils';
-import { getResolvedTheme, type ResolvedTheme, THEME_CHANGE_EVENT } from '@/utils/theme';
-
-const getShadcnThemeClassName = (theme: ResolvedTheme) => {
-  return theme === 'dark' ? 'dark' : undefined;
-};
-
-const useResolvedShadcnTheme = () => {
-  const [resolvedTheme, setResolvedTheme] = React.useState<ResolvedTheme>(() => getResolvedTheme());
-
-  React.useEffect(() => {
-    const handleThemeChange = (event: Event) => {
-      const detail = (event as CustomEvent<{ resolvedTheme?: ResolvedTheme }>).detail;
-      setResolvedTheme(detail?.resolvedTheme ?? getResolvedTheme());
-    };
-
-    window.addEventListener(THEME_CHANGE_EVENT, handleThemeChange);
-    return () => window.removeEventListener(THEME_CHANGE_EVENT, handleThemeChange);
-  }, []);
-
-  return resolvedTheme;
-};
 
 function ContextMenu({ ...props }: React.ComponentProps<typeof ContextMenuPrimitive.Root>) {
   return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />;
@@ -81,7 +61,7 @@ function ContextMenuSubContent({
   className,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.SubContent>) {
-  const resolvedTheme = useResolvedShadcnTheme();
+  const resolvedTheme = useUnscopedShadcnTheme();
   const themeClassName = getShadcnThemeClassName(resolvedTheme);
 
   return (
@@ -103,7 +83,7 @@ function ContextMenuContent({
   className,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Content>) {
-  const resolvedTheme = useResolvedShadcnTheme();
+  const resolvedTheme = useUnscopedShadcnTheme();
   const themeClassName = getShadcnThemeClassName(resolvedTheme);
 
   return (

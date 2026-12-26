@@ -80,21 +80,23 @@ const mockUser: User = {
 const mockRoles: Role[] = [];
 const aiReportingViewPermission = buildPermission('reports.ai_reporting', 'view');
 
-const renderLayout = ({ children, ...props }: Partial<React.ComponentProps<typeof Layout>> = {}) =>
-  render(
-    <Layout
-      activeView="timesheets/tracker"
-      onViewChange={() => {}}
-      onOpenUserSettings={() => {}}
-      currentUser={mockUser}
-      onLogout={() => {}}
-      onSwitchRole={() => {}}
-      roles={mockRoles}
-      {...props}
-    >
-      {children ?? <div>content</div>}
-    </Layout>,
-  );
+const layout = ({ children, ...props }: Partial<React.ComponentProps<typeof Layout>>) => (
+  <Layout
+    activeView="timesheets/tracker"
+    onViewChange={() => {}}
+    onOpenUserSettings={() => {}}
+    currentUser={mockUser}
+    onLogout={() => {}}
+    onSwitchRole={() => {}}
+    roles={mockRoles}
+    {...props}
+  >
+    {children ?? <div>content</div>}
+  </Layout>
+);
+
+const renderLayout = (props: Partial<React.ComponentProps<typeof Layout>> = {}) =>
+  render(layout(props));
 
 describe('<Layout />', () => {
   beforeEach(() => {
@@ -630,6 +632,19 @@ describe('<Layout />', () => {
     expect(onViewChange).toHaveBeenCalledWith('reports/ai-reporting');
   });
 
+  test('keeps the expanded group and uses the latest navigation callback after a rerender', () => {
+    const first = mock(() => {});
+    const next = mock(() => {});
+    const { rerender } = renderLayout({ onViewChange: first });
+    fireEvent.click(screen.getByRole('button', { name: 'modules.crm' }));
+
+    rerender(layout({ onViewChange: next }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'routes.clients' }));
+    expect(first).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith('crm/clients');
+  });
+
   test('active module expands when active view changes', () => {
     const { rerender } = renderLayout();
 
@@ -638,19 +653,7 @@ describe('<Layout />', () => {
     fireEvent.click(inactiveModule);
     expect(inactiveModule.getAttribute('data-state')).toBe('closed');
 
-    rerender(
-      <Layout
-        activeView="crm/clients"
-        onViewChange={() => {}}
-        onOpenUserSettings={() => {}}
-        currentUser={mockUser}
-        onLogout={() => {}}
-        onSwitchRole={() => {}}
-        roles={mockRoles}
-      >
-        <div>content</div>
-      </Layout>,
-    );
+    rerender(layout({ activeView: 'crm/clients' }));
 
     expect(screen.getByRole('button', { name: 'modules.crm' }).getAttribute('data-state')).toBe(
       'open',

@@ -1,5 +1,5 @@
 import { ChevronRight, type LucideIcon } from 'lucide-react';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
@@ -39,7 +39,7 @@ interface NavMainProps {
   onViewChange: (view: View) => void;
 }
 
-export function NavMain({ label, items, onViewChange }: NavMainProps) {
+export const NavMain = memo(function NavMain({ label, items, onViewChange }: NavMainProps) {
   const { isMobile, setOpenMobile, state } = useSidebar();
   const compact = !isMobile && state === 'collapsed';
   const [openOverrides, setOpenOverrides] = useState(() => new Map<string, boolean>());
@@ -128,4 +128,4 @@ export function NavMain({ label, items, onViewChange }: NavMainProps) {
       </SidebarMenu>
     </SidebarGroup>
   );
-}
+});
