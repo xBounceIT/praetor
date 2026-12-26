@@ -51,6 +51,7 @@ test('read-only customer summary is isolated from internal fields and export rig
   expect(dialog.getByText('Example · TEST_01')).toBeTruthy();
   expect(dialog.getAllByRole('row')).toHaveLength(3);
   expect(dialog.getByText(/crm:packages.total.*354/)).toBeTruthy();
+  expect(dialog.queryByText(/crm:packages.rounding/)).toBeNull();
   expect(dialog.queryByText(/Private component|76|CSV|crm:packages.print/)).toBeNull();
 });
 
@@ -171,4 +172,19 @@ test('position sorts numerically without reordering lines and protects manual mo
       .every((btn) => btn.hasAttribute('disabled')),
   ).toBe(true);
   expect(change).toHaveBeenCalledTimes(1);
+});
+
+test('customer preview shows a signed adjustment only for unreconciled amounts', async () => {
+  const lines = items.map((item, index) => ({
+    ...item,
+    unitPrice: 100.05,
+    discount: 10,
+    packageGroup: index === 2 ? null : { ...item.packageGroup, collapsed: false },
+  }));
+  render(<PackageLines {...props} items={lines} />);
+  fireEvent.click(screen.getByText('crm:packages.preview'));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getAllByText(/90[.,]05 EUR/)).toHaveLength(3);
+  expect(dialog.getByText(/crm:packages.total.*270[.,]14 EUR/)).toBeTruthy();
+  expect(dialog.getByText(/crm:packages.rounding.*-0[.,]01 EUR/)).toBeTruthy();
 });

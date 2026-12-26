@@ -1,8 +1,13 @@
 import type { PackageGroup } from '@/server/utils/packageGroup';
-import type { Product, ProductPackage } from '@/types';
+import type { DiscountType, Product, ProductPackage } from '@/types';
 import { createBrowserUuid } from './browserUuid';
 import { createTemporaryLineItemId } from './lineItemIndex';
-import { getDiscountedLineTotal, type PricingItem, roundCurrency } from './numbers';
+import {
+  calculatePricingTotals,
+  getDiscountedLineTotal,
+  type PricingItem,
+  roundCurrency,
+} from './numbers';
 
 import { catalogProductPricing } from './pricingHandlers';
 
@@ -79,10 +84,10 @@ export function packageSummary(items: PackageLine[]) {
 
 // Explicit customer-facing allowlist. Never spread a commercial line into printable output.
 // Keep VAT bases by rate, even when the customer sees a single package row.
-export function customerRows(items: PackageLine[]) {
+export function customerRows(items: PackageLine[], discount = 0, discountType?: DiscountType) {
   const groups = packageSummary(items);
   const seen = new Set<string>();
-  let taxTotal = 0;
+  let rawTaxTotal = 0;
   const taxes = new Map<number, { rate: number; base: number; tax: number }>();
   const rows = [];
   for (const item of items) {
@@ -93,7 +98,7 @@ export function customerRows(items: PackageLine[]) {
       tax.base += amount;
       const lineTax = (amount * rate) / 100;
       tax.tax += lineTax;
-      taxTotal += lineTax;
+      rawTaxTotal += lineTax;
       taxes.set(rate, tax);
     }
     const group = item.packageGroup && groups.get(item.packageGroup.instanceId);
@@ -117,7 +122,24 @@ export function customerRows(items: PackageLine[]) {
       });
     }
   }
-  return { rows, taxes: [...taxes.values()], taxTotal: roundCurrency(taxTotal) };
+  const { total: net, discountAmount } = calculatePricingTotals(items, discount, discountType);
+  const taxTotal = roundCurrency(rawTaxTotal);
+  const total = roundCurrency(net + taxTotal);
+  // Reconcile exactly what the customer sees, in cents. Keep negotiated prices and VAT bases intact.
+  const taxRows = [...taxes.values()];
+  const displayedCents =
+    rows.reduce((sum, row) => sum + Math.round(row.amount * 100), 0) -
+    Math.round(discountAmount * 100) +
+    taxRows.reduce((sum, row) => sum + Math.round(roundCurrency(row.tax) * 100), 0);
+  const rounding = (Math.round(total * 100) - displayedCents) / 100;
+  return {
+    rows,
+    taxes: taxRows,
+    taxTotal,
+    discountAmount,
+    rounding,
+    total,
+  };
 }
 
 // Acknowledge only groups that were visible when this editor opened and whose

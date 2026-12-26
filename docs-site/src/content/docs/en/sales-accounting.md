@@ -33,6 +33,8 @@ After a Praetor upgrade, refresh open tabs before editing a document. If a save 
 
 **Customer preview** shows sales lines and totals without internal costs, notes, suppliers or margins. With export permission you can download a CSV or choose **Print / PDF** and save a PDF from the browser. For invoices with different VAT rates, the preview keeps each rate separate in the tax summary even with **Single line** on.
 
+If the amounts displayed to two decimal places, including document discount and VAT, do not add up to the total calculated at full precision, the preview, CSV and printout show the difference as **Rounding**. Prices and the total stay unchanged.
+
 ## Customer quotes and offers
 
 In document archives, filtering by customer or supplier narrows the available document codes. Changing the selected party clears any selected codes outside its scope.
