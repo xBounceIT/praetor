@@ -5,7 +5,7 @@ import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as rolesRepo from '../repositories/rolesRepo.ts';
 import { standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import { logAudit } from '../utils/audit.ts';
-import { getForeignKeyViolation } from '../utils/db-errors.ts';
+import { getForeignKeyViolation, getUniqueViolation } from '../utils/db-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import {
   ADMIN_BASE_PERMISSIONS,
@@ -19,6 +19,23 @@ import {
 } from '../utils/permissions.ts';
 import { replyError } from '../utils/replyError.ts';
 import { badRequest, ensureArrayOfStrings, requireNonEmptyString } from '../utils/validation.ts';
+
+function replyRoleNameConflict(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  err: unknown,
+  roleId?: string,
+) {
+  if (getUniqueViolation(err)?.constraint !== 'roles_name_unique') throw err;
+  return replyError(request, reply, {
+    statusCode: 409,
+    message: 'A role with this name already exists',
+    errorCode: 'role_name_taken',
+    action: roleId ? 'role.rename.conflict' : 'role.create.conflict',
+    entityType: 'role',
+    entityId: roleId,
+  });
+}
 
 const roleSchema = {
   type: 'object',
@@ -144,7 +161,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['roles'],
         summary: 'Create role',
         description:
-          'Requires administration.roles.create and administration.roles.grant. A new role starts with only submitted permissions and the mandatory personal notification actions.',
+          'Requires administration.roles.create and administration.roles.grant. A new role starts with only submitted permissions and the mandatory personal notification actions. Duplicate names return 409 (role_name_taken).',
         body: roleCreateBodySchema,
         response: {
           201: roleSchema,
@@ -189,10 +206,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         );
       }
 
-      await withDbTransaction(async (tx) => {
-        await rolesRepo.insertRole(id, nameResult.value, tx);
-        await rolesRepo.insertPermissions(id, normalizedPermissions, tx);
-      });
+      try {
+        await withDbTransaction(async (tx) => {
+          await rolesRepo.insertRole(id, nameResult.value, tx);
+          await rolesRepo.insertPermissions(id, normalizedPermissions, tx);
+        });
+      } catch (err) {
+        return replyRoleNameConflict(request, reply, err);
+      }
 
       const [role] = await Promise.all([
         mapRoleRow({
@@ -227,6 +248,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['roles'],
         summary: 'Rename role',
+        description: 'Duplicate names return 409 (role_name_taken).',
         params: idParamSchema,
         body: roleUpdateBodySchema,
         response: {
@@ -267,7 +289,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await rolesRepo.updateRoleName(idResult.value, nameResult.value);
+      try {
+        await rolesRepo.updateRoleName(idResult.value, nameResult.value);
+      } catch (err) {
+        return replyRoleNameConflict(request, reply, err, idResult.value);
+      }
       const [updatedRole] = await Promise.all([
         mapRoleRow({ ...roleRow, name: nameResult.value }),
         logAudit({

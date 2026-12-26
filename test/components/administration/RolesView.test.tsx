@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import RolesView from '../../../components/administration/RolesView';
+import { actionResource } from '../../../server/utils/actionCatalog';
 import { installI18nMock } from '../../helpers/i18n';
 import { render } from '../../helpers/render';
 installI18nMock();
@@ -31,7 +32,9 @@ function mount(
   return save;
 }
 const toggle = (id: string) =>
-  screen.getByRole('switch', { name: 'administration:roles.actions.' + id.replaceAll('.', '_') });
+  screen.getByRole('switch', {
+    name: `administration:permissions.${actionResource(id)} administration:roles.actions.${id.replaceAll('.', '_')}`,
+  });
 
 describe('Role action editor', () => {
   test('renders the role selector and independent action switches instead of bulk grants', () => {
@@ -91,4 +94,29 @@ test('paginates within a section and retains edits across sections and searches'
       'projects.manage.update',
     ]),
   );
+});
+
+test('listing every customer does not imply access to customer details', () => {
+  mount();
+  const search = screen.getByRole('searchbox');
+  fireEvent.change(search, { target: { value: 'crm.clients_all.view' } });
+  fireEvent.click(screen.getByRole('switch'));
+  expect(screen.queryAllByText('administration:roles.scopeAll')).toHaveLength(0);
+  expect(screen.getByText('administration:roles.customerList')).toBeDefined();
+  fireEvent.change(search, { target: { value: 'crm.clients.view' } });
+  expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false');
+  expect(screen.queryAllByText('administration:roles.inherited')).toHaveLength(0);
+});
+
+test('import switches identify their resource and describe prerequisites', () => {
+  mount();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '.import' } });
+  for (const resource of ['clients', 'suppliers']) {
+    expect(
+      screen.getByRole('switch', {
+        name: `administration:permissions.crm.${resource} administration:roles.actions.crm_${resource}_import`,
+        description: 'administration:roles.needs',
+      }),
+    ).toBeDefined();
+  }
 });

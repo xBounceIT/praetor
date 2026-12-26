@@ -15,6 +15,8 @@ Manage tasks in **HR → Internal Employees**. Role assignment remains in **User
 
 In **Roles**, choose a role at the top or click **Create**. Pick an area or search across actions. Changes stay pending when you switch pages or areas. Each Yes/No switch controls a single action. Save or cancel before switching role. A missing prerequisite stays off until you explicitly enable it. Personal notifications are always available. Admin is locked.
 
+Each role needs a unique name. In CRM, **List all customers** shows summary data even for unassigned customers. **View details of accessible customers** shows details for assigned customers or, with both permissions, for all customers.
+
 An action covering all records also works on unassigned records within the same resource. This is indicated beside the narrower action. Employee costs for yourself and for others are separate. A normal write grant alone cannot approve an offer, record a payment, restore a version, change assignments or import a batch.
 
 **Access and sharing** controls saved views, table exports and tokens. A full MCP token requires both read and write grants. Access is checked on each request against the selected role and the token scope. A read-only token remains read-only even after a role change.

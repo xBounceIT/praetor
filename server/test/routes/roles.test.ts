@@ -794,3 +794,27 @@ describe('PUT /api/roles/:id/permissions', () => {
     expect(res.statusCode).toBe(401);
   });
 });
+
+for (const method of ['POST', 'PUT'] as const) {
+  test(`${method} reports only role name collisions as name conflicts`, async () => {
+    const create = method === 'POST';
+    const write = create ? insertRoleMock : updateRoleNameMock;
+    findByIdMock.mockResolvedValue({ id: 'role-x', name: 'Old', isSystem: false, isAdmin: false });
+    const submit = () =>
+      testApp.inject({
+        method,
+        url: create ? '/api/roles' : '/api/roles/role-x',
+        headers: adminAuth(),
+        payload: { name: 'User' },
+      });
+    write.mockRejectedValueOnce(
+      new Error('query failed', { cause: makeDbError('23505', 'roles_name_unique') }),
+    );
+    const response = await submit();
+    expect(response.statusCode).toBe(409);
+    expect(response.json().errorCode).toBe('role_name_taken');
+    expect(insertPermissionsMock).not.toHaveBeenCalled();
+    write.mockRejectedValueOnce(makeDbError('23505', 'roles_pkey'));
+    expect((await submit()).statusCode).toBe(500);
+  });
+}
