@@ -11,6 +11,7 @@ import type {
   UserWorkLocation,
 } from '../db/schema/users.ts';
 import { users } from '../db/schema/users.ts';
+import { computeAvatarInitials } from '../utils/initials.ts';
 import { parseDbNumber, parseNullableDbNumber } from '../utils/parse.ts';
 import { ADMIN_ROLE_ID, TOP_MANAGER_ROLE_ID } from '../utils/permissions.ts';
 import { revokeSessionsForUser } from './authRepo.ts';
@@ -786,7 +787,10 @@ export const updateUserDynamic = async (
   exec: DbExecutor = db,
 ): Promise<UpdatedUserRow | null> => {
   const set: Record<string, unknown> = {};
-  if (fields.name !== undefined) set.name = fields.name;
+  if (fields.name !== undefined) {
+    set.name = fields.name;
+    set.avatarInitials = computeAvatarInitials(fields.name);
+  }
   if (fields.isDisabled !== undefined) set.isDisabled = fields.isDisabled;
   if (fields.costPerHour !== undefined) {
     set.costPerHour = fields.costPerHour === null ? null : String(fields.costPerHour);
