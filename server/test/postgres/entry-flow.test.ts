@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -60,6 +60,7 @@ import {
   workUnits,
 } from '../../db/schema/index.ts';
 import { findSsoUser } from '../../repositories/authRepo.ts';
+import * as taskWrites from '../../repositories/tasksRepo.ts';
 import { lockById } from '../../repositories/usersRepo.ts';
 import { runMutation } from '../../services/mutation.ts';
 import { formatLocalDateOnly } from '../../utils/date.ts';
@@ -826,6 +827,114 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         await db.delete(saleItems).where(eq(saleItems.id, supplierId));
         await db.delete(supplierSales).where(eq(supplierSales.id, supplierId));
         await db.delete(suppliers).where(eq(suppliers.id, supplierId));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
+
+    test('project creation commits one aggregate per intent and checks draft permissions on replay', async () => {
+      const grants = [
+        'projects.manage_all.create',
+        'projects.manage.link',
+        'projects.tasks.create',
+      ];
+      const key = randomUUID();
+      const payload = {
+        name: prefix + '-aggregate',
+        clientId,
+        tipo: 'attivo',
+        orderId: orderIds[2],
+        startDate: '2026-01-01',
+        endDate: '2026-12-31',
+        billingType: 'time_and_materials',
+        draftTasks: [{ name: 'one', billingType: 'retainer', duration: 1.5 }, { name: 'two' }],
+      };
+      const create = (intent: string = key, body: object = payload) =>
+        request<{ id: string; billingType: string }>('/api/projects', {
+          method: 'POST',
+          headers: { ...member, 'Idempotency-Key': intent },
+          payload: body,
+        });
+      await db
+        .insert(rolePermissions)
+        .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+      try {
+        const insert = taskWrites.create;
+        const failed = spyOn(taskWrites, 'create').mockImplementation(async (task, tx) => {
+          if (task.name === 'two') throw new Error('synthetic failure after first draft');
+          return insert(task, tx);
+        });
+        try {
+          expect((await create()).status).toBe(500);
+          expect(failed).toHaveBeenCalledTimes(2);
+          expect(
+            await db.select().from(projects).where(eq(projects.name, payload.name)),
+          ).toHaveLength(0);
+        } finally {
+          failed.mockRestore();
+        }
+        const [a, b] = await Promise.all([create(), create()]);
+        expect([a.status, b.status]).toEqual([201, 201]);
+        expect(a.body.id).toBe(b.body.id);
+        expect([a.body.billingType, b.body.billingType]).toEqual(['mixed', 'mixed']);
+        expect((await create()).body.id).toBe(a.body.id);
+        const mcp = await callTool<{ status: number; body: { id: string } }>(
+          writer,
+          'praetor_mutate',
+          { path: '/api/projects/', method: 'POST', body: payload, idempotencyKey: key },
+        );
+        expect(mcp.body.result.structuredContent).toMatchObject({
+          status: 201,
+          body: { id: a.body.id },
+        });
+        expect(
+          await db
+            .select()
+            .from(auditLogs)
+            .where(and(eq(auditLogs.entityId, a.body.id), eq(auditLogs.action, 'project.created'))),
+        ).toHaveLength(1);
+        const rows = await db
+          .select()
+          .from(tasks)
+          .where(eq(tasks.projectId, a.body.id))
+          .orderBy(tasks.name);
+        expect(rows.map((row) => [row.name, row.duration])).toEqual([
+          ['one', '1.50'],
+          ['two', '1.00'],
+        ]);
+        expect((await create(key, { ...payload, draftTasks: [] })).status).toBe(409);
+        const otherKey = randomUUID();
+        const other = await create(otherKey);
+        expect(other.status).toBe(201);
+        expect(other.body.id).not.toBe(a.body.id);
+        await db.delete(projects).where(eq(projects.id, other.body.id));
+        // Deletion also removes the scoped creator’s assignment.
+        expect((await create(otherKey)).status).toBe(403);
+        const invalid = await create(randomUUID(), {
+          ...payload,
+          draftTasks: [{ name: 'valid' }, { name: '  ' }],
+        });
+        expect(invalid.status).toBe(400);
+        expect(
+          await db.select().from(projects).where(eq(projects.name, payload.name)),
+        ).toHaveLength(1);
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              eq(rolePermissions.permission, 'projects.tasks.create'),
+            ),
+          );
+        expect((await create()).status).toBe(403);
+      } finally {
+        await db.delete(projects).where(eq(projects.name, payload.name));
         await db
           .delete(rolePermissions)
           .where(
