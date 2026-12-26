@@ -17,6 +17,10 @@ import {
 } from '../utils/invoice-math.ts';
 import { numericForDb, parseDbNumber } from '../utils/parse.ts';
 
+// updatedAt is also the public write version. CURRENT_TIMESTAMP is the transaction
+// start and can move backwards after waiting for a lock. Keep millisecond precision.
+const nextVersion = sql`greatest(clock_timestamp(), updated_at + interval '1 millisecond')`;
+
 const epochMs = (value: unknown): number => {
   if (value === null || value === undefined) return 0;
   return new Date(value as string | number | Date).getTime();
@@ -260,16 +264,27 @@ export const findForUpdate = async (id: string, tx: DbExecutor) => {
       supplierOrderId: resales.supplierOrderId,
       startDate: resales.startDate,
       dueDate: resales.dueDate,
+      updatedAt: resales.updatedAt,
     })
     .from(resales)
     .where(eq(resales.id, id))
     .for('update');
-  return row ?? null;
+  return row ? { ...row, updatedAt: epochMs(row.updatedAt) } : null;
 };
 
-export const existsById = async (id: string, exec: DbExecutor = db): Promise<boolean> => {
-  const rows = await exec.select({ id: resales.id }).from(resales).where(eq(resales.id, id));
-  return rows.length > 0;
+export const touchResale = async (id: string, tx: DbExecutor) => {
+  await tx.update(resales).set({ updatedAt: nextVersion }).where(eq(resales.id, id));
+};
+
+export const findCategory = async (id: string, tx: DbExecutor) => {
+  const [row] = await tx
+    .select()
+    .from(resaleCategories)
+    .where(eq(resaleCategories.id, id))
+    .for('update');
+  return row
+    ? mapCategory({ ...row, activityCount: await countActivitiesByCategory(id, tx) })
+    : null;
 };
 
 export const existsByOrderPair = async (
@@ -300,7 +315,8 @@ export const isSupplierOrderLinkedToClientOrder = async (
     .select({ id: saleItems.id })
     .from(saleItems)
     .where(and(eq(saleItems.saleId, clientOrderId), eq(saleItems.supplierSaleId, supplierOrderId)))
-    .limit(1);
+    .limit(1)
+    .for('share');
   return rows.length > 0;
 };
 
@@ -347,7 +363,7 @@ export const update = async (
   if (patch.dueDate !== undefined) set.dueDate = patch.dueDate;
   if (patch.notes !== undefined) set.notes = patch.notes;
   if (Object.keys(set).length > 0) {
-    set.updatedAt = sql`CURRENT_TIMESTAMP`;
+    set.updatedAt = nextVersion;
     await exec.update(resales).set(set).where(eq(resales.id, id));
   }
   return findById(id, exec);
@@ -383,18 +399,6 @@ export const findActivityById = async (
     .where(eq(resaleActivities.id, id))
     .limit(1);
   return rows[0] ? mapActivity(rows[0] as ActivitySelectResult) : null;
-};
-
-export const findActivityResaleId = async (
-  id: string,
-  exec: DbExecutor = db,
-): Promise<string | null> => {
-  const rows = await exec
-    .select({ resaleId: resaleActivities.resaleId })
-    .from(resaleActivities)
-    .where(eq(resaleActivities.id, id))
-    .limit(1);
-  return rows[0]?.resaleId ?? null;
 };
 
 export type NewResaleActivity = {
@@ -448,7 +452,7 @@ export const updateActivity = async (
   if (patch.dueDate !== undefined) set.dueDate = patch.dueDate;
   if (patch.notes !== undefined) set.notes = patch.notes;
   if (Object.keys(set).length > 0) {
-    set.updatedAt = sql`CURRENT_TIMESTAMP`;
+    set.updatedAt = nextVersion;
     await exec.update(resaleActivities).set(set).where(eq(resaleActivities.id, id));
   }
   return findActivityById(id, exec);
@@ -505,7 +509,7 @@ export const updateCategory = async (
 ): Promise<ResaleCategory | null> => {
   const [row] = await exec
     .update(resaleCategories)
-    .set({ name, updatedAt: sql`CURRENT_TIMESTAMP` })
+    .set({ name, updatedAt: nextVersion })
     .where(eq(resaleCategories.id, id))
     .returning();
   return row ? mapCategory(row) : null;
