@@ -19,6 +19,8 @@ In **Catalog → Internal Listing**, right-click a row under **Products** or **P
 
 The form suggests a unique name and a new code with the `-COPY` suffix. You can change both before saving. Enter a code if there is no valid suggestion. For a package, review the linked products and replace or remove unavailable products. The copy references the same catalog products. Saving creates a new entry and leaves the original unchanged. Select **Cancel** to discard the copy.
 
+When another user changes a product, type, category or subcategory, an outdated save or deletion is blocked. Keep a copy of your edits and reload the catalog. If you lost the confirmation, retry in the same dialog with the same values.
+
 ## Catalog packages
 
 If someone changes the package after you open it, saving or deleting it will be blocked. Note your changes, reload the catalog and check the links before trying again. If you just lost the save confirmation, retry in the same dialog without changing the draft.

@@ -86,7 +86,7 @@ const countProductsForSubcategoryMock = mock();
 const checkProductsLinkedToTransactionsMock = mock();
 
 const findSupplierNameByIdMock = mock();
-const logAuditMock = mock(async () => undefined);
+const logAuditMock = mock(async (_event: unknown) => undefined);
 const { withDbTransactionMock, resetWithDbTransactionMock } = makeWithDbTransactionMock();
 
 let routePlugin: FastifyPluginAsync;
@@ -158,6 +158,10 @@ beforeAll(async () => {
   mock.module('../../utils/audit.ts', () => ({
     ...auditSnap,
     logAudit: logAuditMock,
+    stageAudit: async (_tx: unknown, event: unknown) => {
+      await logAuditMock(event);
+      return async () => {};
+    },
   }));
   mock.module('../../db/drizzle.ts', () => ({
     ...drizzleSnap,
@@ -576,6 +580,7 @@ describe('PUT /api/products/:id', () => {
         costo: 25.14,
         molPercentage: 0.01,
       }),
+      TX_SENTINEL,
     );
   });
 
@@ -593,6 +598,7 @@ describe('PUT /api/products/:id', () => {
     expect(updateProductDynamicMock).toHaveBeenCalledWith(
       'p-1',
       expect.objectContaining({ name: 'Renamed' }),
+      TX_SENTINEL,
     );
     expect(logAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'product.updated' }),
@@ -649,10 +655,11 @@ describe('PUT /api/products/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(findProductCoreByIdMock).toHaveBeenCalledWith('p-1');
+    expect(findProductCoreByIdMock).toHaveBeenCalledWith('p-1', TX_SENTINEL);
     expect(updateProductDynamicMock).toHaveBeenCalledWith(
       'p-1',
       expect.objectContaining({ type: 'services', costUnit: 'hours' }),
+      TX_SENTINEL,
     );
   });
 
@@ -1462,7 +1469,7 @@ describe('DELETE /api/products/internal-types/:id', () => {
     });
 
     expect(res.statusCode).toBe(204);
-    expect(deleteProductTypeIfUnusedMock).toHaveBeenCalledWith('pt-1');
+    expect(deleteProductTypeIfUnusedMock).toHaveBeenCalledWith('pt-1', TX_SENTINEL);
     expect(countProductsForTypeMock).not.toHaveBeenCalled();
     expect(countCategoriesForTypeMock).not.toHaveBeenCalled();
     expect(logAuditMock).toHaveBeenCalledWith(

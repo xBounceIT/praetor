@@ -14,6 +14,7 @@ import pool from '../../db/index.ts';
 import {
   products,
   productTypes,
+  productCategories,
   productPackages,
   productPackageItems,
   quotes,
@@ -1459,6 +1460,196 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           );
       }
     });
+
+    test('product intents survive session and MCP retries and reject stale classification edits', async () => {
+      const grants = ['view', 'create', 'update', 'delete', 'classify'].map(
+        (x) => 'catalog.internal_listing.' + x,
+      );
+      const session = secondMemberSession;
+      const p = '/api/products',
+        t = p + '/internal-types',
+        c = p + '/internal-categories',
+        s = p + '/internal-subcategories';
+      const type = prefix + '-custom',
+        category = prefix + '-category',
+        name = prefix + '-item';
+      type Entry = {
+        id: string;
+        name: string;
+        version: string;
+        costUnit: string;
+        costo: number;
+        subcategory?: string;
+      };
+      const send = (
+        method: 'POST' | 'PUT' | 'DELETE',
+        url: string,
+        key: string,
+        payload?: object,
+        headers = member,
+      ) =>
+        request<Entry>(url, { method, headers: { ...headers, 'idempotency-key': key }, payload });
+      const create = async (path: string, body: object) => {
+        const key = randomUUID();
+        const [a, b] = await Promise.all([
+          send('POST', path, key, body),
+          send('POST', path, key, body, session),
+        ]);
+        expect([a.status, b.status]).toEqual([201, 201]);
+        expect(a.body).toEqual(b.body);
+        expect(a.body.version).toBeString();
+        return a.body;
+      };
+      const update = async (path: string, row: Entry, body: object) => {
+        const url = path + '?expectedVersion=' + row.version,
+          key = randomUUID();
+        const first = await send('PUT', url, key, body);
+        expect(first.status).toBe(200);
+        const retry = await callTool(writer, 'praetor_mutate', {
+          method: 'PUT',
+          path,
+          query: { expectedVersion: row.version },
+          body,
+          idempotencyKey: key,
+        });
+        expect(retry.body.result.structuredContent).toMatchObject({
+          status: 200,
+          body: first.body,
+        });
+        expect((await send('PUT', url, randomUUID(), body)).status).toBe(409);
+        return first.body;
+      };
+      const remove = async (path: string, row: Entry) => {
+        const url = path + (path.includes('?') ? '&' : '?') + 'expectedVersion=' + row.version,
+          key = randomUUID();
+        expect((await send('DELETE', url, key)).status).toBe(204);
+        expect((await send('DELETE', url, key)).status).toBe(204);
+      };
+      const read = async (path: string, label: string) => {
+        const rows = await request<Entry[]>(path, { headers: member });
+        const row = rows.body.find((r) => r.name === label);
+        if (!row) throw Error('Missing ' + label);
+        return row;
+      };
+      try {
+        await db
+          .insert(rolePermissions)
+          .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        const kind = await create(t, { name: type, costUnit: 'hours' });
+        const cat = await create(c, { name: category, type });
+        const sub = await create(s, { type, category, name: 'Old' });
+        const product = await create(p, {
+          type,
+          category,
+          subcategory: 'Old',
+          name,
+          productCode: name,
+          costo: 1.005,
+          molPercentage: 12.345,
+        });
+        expect(product.costo).toBe(1.01);
+        const url = p + '/' + product.id;
+        const patch = url + '?expectedVersion=' + product.version;
+        const key = randomUUID();
+        expect((await send('PUT', url, key, { costo: 20 })).status).toBe(400);
+        // Post-image validation fails after UPDATE. Both cost and receipt roll back.
+        expect((await send('PUT', patch, key, { subcategory: 'Gone', costo: 20 })).status).toBe(
+          409,
+        );
+        expect(await read(p, name)).toMatchObject({ version: product.version, costo: 1.01 });
+        const toggle = { isDisabled: true };
+        const toggled = await send('PUT', patch, key, toggle);
+        expect(toggled.status).toBe(200);
+        expect((await send('PUT', patch, key, { isDisabled: false })).status).toBe(409);
+        const edited = await update(url, toggled.body, { costo: 22 });
+        expect((await send('PUT', patch, key, toggle)).body.costo).toBe(22);
+        const permission = 'catalog.internal_listing.update';
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, permission)),
+          );
+        expect((await send('PUT', patch, key, toggle)).status).toBe(403);
+        await db.insert(rolePermissions).values({ roleId: memberRole, permission });
+        const next = await update(t + '/' + kind.id, kind, { costUnit: 'days' });
+        expect(
+          (await send('DELETE', url + '?expectedVersion=' + edited.version, randomUUID())).status,
+        ).toBe(409);
+        expect((await read(p, name)).costUnit).toBe('days');
+        const renamed = await update(s + '/Old', sub, { type, category, newName: 'New' });
+        expect((await read(p, name)).subcategory).toBe('New');
+        const replacement = await create(s, { type, category, name: 'Old' });
+        const suffix = '?type=' + type + '&category=' + category;
+        expect(
+          (
+            await send(
+              'DELETE',
+              s + '/Old' + suffix + '&expectedVersion=' + sub.version,
+              randomUUID(),
+            )
+          ).status,
+        ).toBe(409);
+        await remove(s + '/Old' + suffix, replacement);
+        await remove(s + '/New' + suffix, renamed);
+        const fresh = await read(c + '?type=' + type, category);
+        expect(fresh.version).not.toBe(cat.version);
+        // A line inserted before the gate holds KEY SHARE until commit. The
+        // classification writer must see that line after waiting for the lock.
+        const line = randomUUID();
+        const writerClient = await pool.connect();
+        const renameUrl = c + '/' + cat.id + '?expectedVersion=' + fresh.version;
+        try {
+          await writerClient.query('BEGIN');
+          await writerClient.query(
+            'INSERT INTO sale_items (id,sale_id,product_id,product_name) VALUES ($1,$2,$3,$4)',
+            [line, orderIds[0], product.id, name],
+          );
+          const rename = send('PUT', renameUrl, randomUUID(), { name: category + 'Linked' });
+          let blocked = false;
+          for (let i = 0; i < 200 && !blocked; i++) {
+            const probe = await writerClient.query(
+              'SELECT EXISTS(SELECT FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting',
+            );
+            blocked = probe.rows[0].waiting;
+            if (!blocked) await Bun.sleep(20);
+          }
+          await writerClient.query('COMMIT');
+          expect((await rename).status).toBe(409);
+          expect(blocked).toBe(true);
+        } finally {
+          await writerClient.query('ROLLBACK');
+          await writerClient.query('DELETE FROM sale_items WHERE id=$1', [line]);
+          writerClient.release();
+        }
+        const changes = await Promise.all(
+          ['A', 'B'].map((suffix) =>
+            send('PUT', c + '/' + cat.id + '?expectedVersion=' + fresh.version, randomUUID(), {
+              name: category + suffix,
+            }),
+          ),
+        );
+        expect(changes.map((x) => x.status).sort()).toEqual([200, 409]);
+        const current = changes.find((x) => x.status === 200)?.body;
+        if (!current) throw Error('Missing winning category');
+        expect(await read(p, name)).toMatchObject({ category: current.name, costo: 22 });
+        await remove(c + '/' + cat.id, current);
+        await remove(url, await read(p, name));
+        expect((await send('PUT', patch, key, toggle)).status).toBe(404);
+        await remove(t + '/' + kind.id, next);
+      } finally {
+        await db.delete(products).where(eq(products.name, name));
+        await db.delete(productCategories).where(eq(productCategories.type, type));
+        await db.delete(productTypes).where(eq(productTypes.name, type));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    }, 30000);
 
     for (const legacy of [false, true]) {
       test(`package intents protect ordered links and audit across aliases (legacy=${legacy})`, async () => {
