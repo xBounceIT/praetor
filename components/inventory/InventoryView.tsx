@@ -143,7 +143,9 @@ function InventoryRegister({ view, permissions, currency }: Props) {
     }),
   );
   const assets = directory.assets.filter((row) => (row.placement === 'personal') === personal);
-  const rows: Item[] = services ? subscriptions : assets;
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- TanStack caches translated values by data reference.
+  const subscriptionRows = useMemo(() => subscriptions.slice(), [subscriptions, i18n.language]);
+  const rows: Item[] = services ? subscriptionRows : assets;
 
   const money = (amount: number | null) =>
     amount === null ? '—' : formatDecimal(amount) + ' ' + currency;

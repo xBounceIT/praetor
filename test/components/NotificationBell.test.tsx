@@ -364,14 +364,16 @@ describe('<NotificationBell />', () => {
   });
 
   test('"Show projects" toggle expands and collapses the project list', () => {
-    render(<NotificationBell {...baseProps} />);
+    const projectNames = Array.from({ length: 12 }, (_, i) => 'Project ' + (i + 1));
+    const notification = { ...sampleNotifications[0], data: { projectNames } };
+    render(<NotificationBell {...baseProps} notifications={[notification]} />);
 
     openDropdown();
-
+    expect(screen.queryByRole('list')).toBeNull();
     fireEvent.click(screen.getByText('notifications.showProjects'));
-    expect(screen.getByText('notifications.hideProjects')).toBeInTheDocument();
-
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(projectNames);
     fireEvent.click(screen.getByText('notifications.hideProjects'));
+    expect(screen.queryByRole('list')).toBeNull();
     expect(screen.getByText('notifications.showProjects')).toBeInTheDocument();
   });
 

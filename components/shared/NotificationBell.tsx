@@ -284,40 +284,33 @@ const NotificationBell: React.FC<NotificationBellProps> = ({
                   {notification.type === 'new_projects' &&
                     notification.data?.projectNames &&
                     notification.data.projectNames.length > 0 && (
-                      <div
-                        className={`ml-11 mt-2 overflow-hidden transition-[max-height,opacity] duration-200 ${
-                          expandedId === notification.id ? 'max-h-40' : 'max-h-0'
-                        }`}
-                      >
-                        <ul className="space-y-1 border-l-2 border-border pl-3 text-xs text-muted-foreground">
-                          {notification.data.projectNames.map((name, idx) => (
-                            <li key={`${name}-${idx}`} className="truncate">
-                              {name}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                  {notification.type === 'new_projects' &&
-                    notification.data?.projectNames &&
-                    notification.data.projectNames.length > 0 && (
-                      <button
-                        type="button"
-                        className="ml-11 mt-1 flex items-center gap-1 text-xs text-primary hover:text-primary/80"
-                        onClick={() => {
-                          setExpandedId(expandedId === notification.id ? null : notification.id);
-                        }}
-                      >
-                        <i
-                          className={`fa-solid fa-chevron-down text-[8px] transition-transform ${
-                            expandedId === notification.id ? 'rotate-180' : ''
-                          }`}
-                        ></i>
-                        {expandedId === notification.id
-                          ? t('notifications.hideProjects', 'Hide projects')
-                          : t('notifications.showProjects', 'Show projects')}
-                      </button>
+                      <>
+                        {expandedId === notification.id && (
+                          <ul className="ml-11 mt-2 space-y-1 border-l-2 border-border pl-3 text-xs text-muted-foreground">
+                            {notification.data.projectNames.map((name, idx) => (
+                              <li key={`${name}-${idx}`} className="truncate">
+                                {name}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        <button
+                          type="button"
+                          className="ml-11 mt-1 flex items-center gap-1 text-xs text-primary hover:text-primary/80"
+                          onClick={() => {
+                            setExpandedId(expandedId === notification.id ? null : notification.id);
+                          }}
+                        >
+                          <i
+                            className={`fa-solid fa-chevron-down text-[8px] transition-transform ${
+                              expandedId === notification.id ? 'rotate-180' : ''
+                            }`}
+                          ></i>
+                          {expandedId === notification.id
+                            ? t('notifications.hideProjects', 'Hide projects')
+                            : t('notifications.showProjects', 'Show projects')}
+                        </button>
+                      </>
                     )}
                 </div>
               ))
