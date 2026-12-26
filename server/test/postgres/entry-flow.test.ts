@@ -731,7 +731,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         'accounting.clients_invoices.transition',
       ];
       const client = prefix + '-doc';
-      const session = await signIn(ownerId);
+      const session = secondMemberSession;
       type Doc = { id: string; version: string; discount?: number; amountPaid?: number };
       try {
         await db
