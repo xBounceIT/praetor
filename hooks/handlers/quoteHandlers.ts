@@ -430,6 +430,7 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
       const orderData: Partial<ClientsOrder> = {
         clientId: offer.clientId,
         clientName: offer.clientName,
+        description: offer.description,
         status: 'draft',
         linkedQuoteId: offer.linkedQuoteId,
         linkedOfferId: offer.id,

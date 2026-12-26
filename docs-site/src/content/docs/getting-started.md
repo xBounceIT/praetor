@@ -17,6 +17,8 @@ Il modello Compose per l'avvio dai sorgenti include un amministratore di esempio
 
 ## Navigazione
 
+Se la sessione è attiva, aprendo la radice di Praetor (`/`) arrivi alla prima pagina disponibile per il tuo ruolo.
+
 La barra superiore mostra il percorso della pagina corrente, per esempio **Presenze › Time Tracker**. Nelle pagine con più schede, l’ultima voce indica la scheda attiva. In **Progetti › Commesse**, per esempio, il percorso passa da **Progetti › Commesse › Commesse** a **Progetti › Commesse › Attività** quando selezioni **Attività**. Qui trovi anche la data e le notifiche. L'azione principale, quando disponibile, si trova a destra nella prima riga dell'area dei contenuti, accanto alle tab nelle pagine che le prevedono.
 
 Apri le notifiche dalla campanella. Premi **Tab** per raggiungere le azioni, inclusa **Elimina**, oppure **Esc** per chiudere il pannello e tornare alla campanella.
@@ -35,7 +37,7 @@ La barra laterale raggruppa i moduli principali. Le voci disponibili dipendono d
 
 ## Viste tabella e condivisione
 
-La maggior parte degli elenchi in Praetor (progetti, attività, clienti, fornitori, documenti contabili, utenti) usa una tabella comune con cui puoi mostrare o nascondere colonne, ordinare e applicare filtri. Puoi salvare una combinazione come **vista con nome** per richiamarla in seguito.
+La maggior parte degli elenchi in Praetor (progetti, attività, clienti, fornitori, documenti contabili, utenti) usa una tabella comune con cui puoi mostrare o nascondere colonne, ordinare e applicare filtri. Puoi salvare una combinazione come **vista con nome** per richiamarla in seguito. Il nome può contenere fino a 255 caratteri.
 
 Quando apri una tabella, **Adatta colonne al contenuto** (↔) è già attivo accanto a **Riduci dimensione testo**. La tabella adatta le colonne visibili alle intestazioni e ai valori più larghi. La tabella scorre in orizzontale se lo spazio non basta. Puoi cambiare la dimensione del testo anche mentre il pulsante è attivo.
 

@@ -3458,7 +3458,8 @@
           },
           {
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 150
             },
             "in": "query",
             "name": "scopeKey",
@@ -3493,10 +3494,12 @@
                         ]
                       },
                       "scopeKey": {
-                        "type": "string"
+                        "type": "string",
+                        "maxLength": 150
                       },
                       "name": {
-                        "type": "string"
+                        "type": "string",
+                        "maxLength": 255
                       },
                       "config": {
                         "type": "object",
@@ -3708,10 +3711,12 @@
                     ]
                   },
                   "scopeKey": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 150
                   },
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                   },
                   "config": {
                     "type": "object",
@@ -3782,10 +3787,12 @@
                       ]
                     },
                     "scopeKey": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 150
                     },
                     "name": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 255
                     },
                     "config": {
                       "type": "object",
@@ -4347,7 +4354,8 @@
                 "type": "object",
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                   },
                   "config": {
                     "type": "object",
@@ -4394,10 +4402,12 @@
                       ]
                     },
                     "scopeKey": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 150
                     },
                     "name": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 255
                     },
                     "config": {
                       "type": "object",
@@ -6719,7 +6729,6 @@
                           "type": "string"
                         }
                       },
-                      "required": [],
                       "additionalProperties": false
                     },
                     "minItems": 1,
@@ -17409,7 +17418,8 @@
                 "type": "object",
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Up to 100 characters after trimming."
                   }
                 },
                 "required": [
@@ -17613,7 +17623,8 @@
                 "type": "object",
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Up to 100 characters after trimming."
                   }
                 },
                 "required": [
@@ -18549,6 +18560,7 @@
                           "type": "string"
                         },
                         "cost": {
+                          "description": "Non-negative activity cost up to 9999999999999.99, including localized numbers.",
                           "anyOf": [
                             {
                               "type": "number"
@@ -19418,6 +19430,7 @@
                     "type": "string"
                   },
                   "cost": {
+                    "description": "Non-negative activity cost up to 9999999999999.99, including localized numbers.",
                     "anyOf": [
                       {
                         "type": "number"
@@ -19779,6 +19792,7 @@
                     "type": "string"
                   },
                   "cost": {
+                    "description": "Non-negative activity cost up to 9999999999999.99, including localized numbers.",
                     "anyOf": [
                       {
                         "type": "number"
@@ -31062,16 +31076,20 @@
                 "type": "object",
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                   },
                   "productCode": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 50
                   },
                   "description": {
                     "type": "string"
                   },
                   "costo": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Maximum 9999999999999.99 after rounding half up to two decimals."
                   },
                   "molPercentage": {
                     "type": "number",
@@ -31346,16 +31364,20 @@
                 "type": "object",
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                   },
                   "productCode": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 50
                   },
                   "description": {
                     "type": "string"
                   },
                   "costo": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Maximum 9999999999999.99 after rounding half up to two decimals."
                   },
                   "molPercentage": {
                     "type": "number",
@@ -53527,7 +53549,6 @@
                           "type": "string"
                         }
                       },
-                      "required": [],
                       "additionalProperties": false
                     },
                     "minItems": 1,

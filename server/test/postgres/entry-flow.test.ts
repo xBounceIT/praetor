@@ -1057,6 +1057,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const path = '/api/projects/resales';
       const categories = path + '/categories';
       const supplierId = prefix + '-resale';
+      const maxName = prefix.padEnd(99, 'a') + '📦';
       const second = secondMemberSession;
       type Row = { id: string; updatedAt: number };
       type Resale = Row & { activities: (Row & { cost: number; released: boolean })[] };
@@ -1089,7 +1090,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(first.status).toBe(201);
         expect(retry.body).toEqual(first.body);
         const cat = categories + '/' + first.body.id;
-        const renamed = await write<Row>(cat + version(first.body), 'PUT', { name: supplierId });
+        const boundary = await write<Row & { name: string }>(cat + version(first.body), 'PUT', {
+          name: ' ' + maxName + ' ',
+        });
+        expect(boundary.body.name).toBe(maxName);
+        const renamed = await write<Row>(cat + version(boundary.body), 'PUT', { name: supplierId });
         expect(renamed.status).toBe(200);
         expect((await write(cat + version(first.body), 'DELETE')).status).toBe(409);
         const item = {
@@ -1104,8 +1109,15 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           supplierOrderId: supplierId,
           startDate: '2026-01-03',
           dueDate: '2026-02-03',
-          activities: [item],
+          activities: [{ ...item, cost: '9999999999999,99' }],
         };
+        const longName = { name: 'a'.repeat(101) };
+        const overflow = { ...item, cost: 10_000_000_000_000 };
+        const badCategory = await write(categories, 'POST', longName);
+        const badCost = await write(path, 'POST', { ...body, activities: [overflow] });
+        expect(badCategory.status).toBe(400);
+        expect(badCost.status).toBe(400);
+        expect((await write(cat + version(renamed.body), 'PUT', longName)).status).toBe(400);
         const createKey = randomUUID();
         expect(
           (
@@ -1119,6 +1131,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         ).toBe(409);
         const created = await write(path, 'POST', body, createKey);
         expect(created.status).toBe(201);
+        expect(created.body.activities[0].cost).toBe(9_999_999_999_999.99);
         expect((await write(path, 'POST', body)).status).toBe(409);
         const url = path + '/' + created.body.id;
         const edited = await write(url + version(created.body), 'PUT', { notes: 'after create' });
@@ -1141,6 +1154,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const original = created.body.activities[0];
         const child = activities + '/' + original.id;
         const stale = child + version(original);
+        expect((await write(stale, 'PUT', { cost: '10000000000000,00' })).status).toBe(400);
+        expect((await write(activities, 'POST', overflow)).status).toBe(400);
         const changes = await Promise.all([
           write(stale, 'PUT', { released: true }),
           write(stale, 'PUT', { cost: 22 }),
@@ -1197,7 +1212,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         await db.delete(resales).where(eq(resales.supplierOrderId, supplierId));
         await db
           .delete(resaleCategories)
-          .where(inArray(resaleCategories.name, [prefix, supplierId]));
+          .where(inArray(resaleCategories.name, [prefix, supplierId, maxName]));
         await db.delete(saleItems).where(eq(saleItems.id, supplierId));
         await db.delete(supplierSales).where(eq(supplierSales.id, supplierId));
         await db.delete(suppliers).where(eq(suppliers.id, supplierId));
@@ -2615,6 +2630,31 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(product.costo).toBe(1.01);
         const url = p + '/' + product.id;
         const patch = url + '?expectedVersion=' + product.version;
+        const boundary = {
+          name: name.padEnd(255, 'N'),
+          productCode: name.padEnd(50, 'C'),
+          costo: 9_999_999_999_999.99,
+        };
+        const largest = await create(p, { type, molPercentage: 20, ...boundary });
+        expect(largest).toMatchObject(boundary);
+        await remove(p + '/' + largest.id, largest);
+        for (const field of [
+          { costo: 1e13 },
+          { name: 'N'.repeat(256) },
+          { productCode: 'C'.repeat(51) },
+        ]) {
+          const draft = {
+            type,
+            name: name + '-new',
+            productCode: name + '-new',
+            costo: 25.02,
+            molPercentage: 20,
+            ...field,
+          };
+          expect((await send('POST', p, randomUUID(), draft)).status).toBe(400);
+          expect((await send('PUT', patch, randomUUID(), field)).status).toBe(400);
+        }
+        expect(await read(p, name)).toMatchObject(product);
         const key = randomUUID();
         expect((await send('PUT', url, key, { costo: 20 })).status).toBe(400);
         // Post-image validation fails after UPDATE. Both cost and receipt roll back.
@@ -3345,6 +3385,23 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           });
           return first.body;
         };
+        expect((await send(path, { status: 'sent' }, 'PUT')).status).toBe(200);
+        const firstRevision = await request<{ id: string }[]>(path + '/revisions', {
+          headers: member,
+        });
+        await send(path, { status: 'draft' }, 'PUT');
+        const editedQuote = await send(path, { description: 'Later description' }, 'PUT');
+        expect(editedQuote.body).toMatchObject({ description: 'Later description' });
+        const restoredQuote = await request(
+          path +
+            '/revisions/' +
+            firstRevision.body[0].id +
+            '/restore?expectedUpdatedAt=' +
+            (editedQuote.body as { updatedAt: number }).updatedAt,
+          { method: 'POST', headers: { ...member, 'Idempotency-Key': randomUUID() } },
+        );
+        expect(restoredQuote.status, JSON.stringify(restoredQuote.body)).toBe(200);
+        expect(restoredQuote.body).toMatchObject({ status: 'draft', description: null });
         expect((await send(path, { status: 'sent' }, 'PUT')).status).toBe(200);
         const sentQuote = (await restoreSent(path, 'Changed quote')) as typeof quote;
         assertLines(sentQuote, true);

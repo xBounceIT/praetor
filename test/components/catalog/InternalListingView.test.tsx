@@ -112,6 +112,13 @@ describe('<InternalListingView /> product columns', () => {
       label.getAttribute('data-column-header-label'),
     );
 
+  test('shows the difference between displayed sale price and cost as margin', async () => {
+    render(<InternalListingView {...baseProps} products={[buildProduct({ costo: 25.02 })]} />);
+    await settleCatalogLoad();
+    expect(screen.getByText(/31,28 EUR/)).toBeVisible();
+    expect(screen.getByText('6,26 EUR')).toBeVisible();
+  });
+
   test('follows the creation form, with metadata and actions last', async () => {
     const user = userEvent.setup();
     render(<InternalListingView {...baseProps} products={products} />);
@@ -574,7 +581,15 @@ describe('catalog row cloning', () => {
       fireEvent.blur(input);
     };
     const mol = dialog.getByDisplayValue('20,00');
-    change(dialog.getByDisplayValue('50,00'), '25,135');
+    const cost = dialog.getByDisplayValue('50,00');
+    change(cost, '10000000000000');
+    fireEvent.click(dialog.getByText('crm:internalListing.saveProduct'));
+    expect(dialog.getByText('common:validation.maxValue')).toBeVisible();
+    expect(onAddProduct).not.toHaveBeenCalled();
+    change(cost, '25,02');
+    expect(dialog.getByText('31,28 EUR')).toBeVisible();
+    expect(dialog.getByText('6,26 EUR')).toBeVisible();
+    change(cost, '25,135');
     change(mol, '98');
     expect(dialog.getByText('1.257,00 EUR')).toBeVisible();
     expect(dialog.getByText('1.231,86 EUR')).toBeVisible();

@@ -548,6 +548,8 @@
       "dateOrder": "The due date cannot be before the start date.",
       "activityName": "Activity name is required",
       "activitiesRequired": "Add at least one activity to the resale",
+      "categoryLimit": "Use at most 100 characters for the category name",
+      "costLimit": "Each activity cost must be at most 9,999,999,999,999.99",
       "activityRows": "Complete name, category, cost, and revenue for every activity",
       "category": "Category is required",
       "nonNegative": "Enter a value greater than or equal to zero",
