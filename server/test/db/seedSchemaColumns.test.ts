@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getTableColumns } from 'drizzle-orm';
 import { COMPATIBILITY_DEFAULT_CLIENTS, DEMO_ASSET_SCOPES } from '../../db/demoSeedManifest.ts';
-import { sales, invoices } from '../../db/schema/index.ts';
+import { sales, invoices, timeEntries } from '../../db/schema/index.ts';
 import {
   internalAssets,
   internalSubscriptions,
@@ -106,4 +106,9 @@ test('customer demo documents rely on fresh DB-generated identities and versions
       expect(rows.some((row) => Object.hasOwn(row, column.name))).toBe(false);
     }
   }
+});
+
+test('seeded time entries start without user corrections', () => {
+  expect(timeEntries.manuallyEdited.default).toBe(false);
+  expect(SEED_SQL).not.toMatch(/INSERT INTO time_entries\s*\([^)]*manually_edited/i);
 });

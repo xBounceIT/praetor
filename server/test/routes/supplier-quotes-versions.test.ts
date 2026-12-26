@@ -468,9 +468,13 @@ describe('POST /api/sales/supplier-quotes/:id/versions/:versionId/restore', () =
       expect.objectContaining({ quoteId: 'sq-1', reason: 'restore', createdByUserId: 'u1' }),
       TX_SENTINEL,
     );
-    expect(suppliersFindByIdMock).toHaveBeenCalledWith('s1');
-    expect(productsGetSnapshotsMock).toHaveBeenCalledWith(['p-1']);
-    expect(sqHasClientSyncedCostsMock).toHaveBeenCalledWith('sq-1', SAMPLE_VERSION.createdAt);
+    expect(suppliersFindByIdMock).toHaveBeenCalledWith('s1', TX_SENTINEL);
+    expect(productsGetSnapshotsMock).toHaveBeenCalledWith(['p-1'], TX_SENTINEL);
+    expect(sqHasClientSyncedCostsMock).toHaveBeenCalledWith(
+      'sq-1',
+      SAMPLE_VERSION.createdAt,
+      TX_SENTINEL,
+    );
     expect(sqRestoreSnapshotQuoteMock).toHaveBeenCalledWith(
       'sq-1',
       expect.objectContaining({
@@ -552,7 +556,11 @@ describe('POST /api/sales/supplier-quotes/:id/versions/:versionId/restore', () =
     expect(restoredItems[0]).toEqual(
       expect.objectContaining({ listPrice: 37.75, discountPercent: 15, unitPrice: 32.0875 }),
     );
-    expect(sqHasClientSyncedCostsMock).toHaveBeenCalledWith('sq-1', SAMPLE_VERSION.createdAt);
+    expect(sqHasClientSyncedCostsMock).toHaveBeenCalledWith(
+      'sq-1',
+      SAMPLE_VERSION.createdAt,
+      TX_SENTINEL,
+    );
   });
 
   test('200 preserves description when restoring a legacy snapshot without the field', async () => {
@@ -647,7 +655,7 @@ describe('POST /api/sales/supplier-quotes/:id/versions/:versionId/restore', () =
     expect(JSON.parse(res.body).error).toBe(
       'Cannot restore a supplier quote whose items are used by client quotes, offers or orders',
     );
-    expect(sqIsSourcedByClientDocumentsMock).toHaveBeenCalledWith('sq-1');
+    expect(sqIsSourcedByClientDocumentsMock).toHaveBeenCalledWith('sq-1', TX_SENTINEL);
     expect(sqRestoreSnapshotQuoteMock).not.toHaveBeenCalled();
     expect(sqReplaceItemsMock).not.toHaveBeenCalled();
     expect(sqvInsertMock).not.toHaveBeenCalled();
@@ -705,7 +713,7 @@ describe('POST /api/sales/supplier-quotes/:id/versions/:versionId/restore', () =
 
     expect(res.statusCode).toBe(409);
     expect(JSON.parse(res.body).error).toContain('Snapshot client');
-    expect(clientsExistsByIdMock).toHaveBeenCalledWith('cli-gone');
+    expect(clientsExistsByIdMock).toHaveBeenCalledWith('cli-gone', TX_SENTINEL);
     expect(sqRestoreSnapshotQuoteMock).not.toHaveBeenCalled();
   });
 
@@ -727,7 +735,7 @@ describe('POST /api/sales/supplier-quotes/:id/versions/:versionId/restore', () =
     });
 
     expect(res.statusCode).toBe(200);
-    expect(clientsExistsByIdMock).toHaveBeenCalledWith('cli-1');
+    expect(clientsExistsByIdMock).toHaveBeenCalledWith('cli-1', TX_SENTINEL);
     expect(sqRestoreSnapshotQuoteMock).toHaveBeenCalled();
   });
 
@@ -743,7 +751,7 @@ describe('POST /api/sales/supplier-quotes/:id/versions/:versionId/restore', () =
     });
 
     expect(res.statusCode).toBe(404);
-    expect(sqvFindByIdMock).toHaveBeenCalledWith('sq-1', 'sqv-other');
+    expect(sqvFindByIdMock).toHaveBeenCalledWith('sq-1', 'sqv-other', TX_SENTINEL);
     expect(sqRestoreSnapshotQuoteMock).not.toHaveBeenCalled();
   });
 

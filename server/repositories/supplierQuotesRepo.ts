@@ -742,6 +742,7 @@ export const create = async (
 };
 
 export type SupplierQuoteUpdate = {
+  touch?: boolean;
   description?: string | null;
   supplierId?: string | null;
   supplierName?: string | null;
@@ -784,7 +785,7 @@ export const update = async (
       expirationDate: sql`COALESCE(${patch.expirationDate ?? null}::date, ${supplierQuotes.expirationDate})`,
       communicationChannelId: sql`COALESCE(${patch.communicationChannelId ?? null}, ${supplierQuotes.communicationChannelId})`,
       notes: sql`COALESCE(${patch.notes ?? null}, ${supplierQuotes.notes})`,
-      updatedAt: sql`CURRENT_TIMESTAMP`,
+      updatedAt: sql`greatest(clock_timestamp(),updated_at+interval '1 millisecond')`,
     })
     .where(eq(supplierQuotes.id, id))
     .returning();
@@ -800,7 +801,10 @@ export const rename = async (
 ): Promise<SupplierQuote | null> => {
   const [row] = await exec
     .update(supplierQuotes)
-    .set({ id: newId, updatedAt: sql`CURRENT_TIMESTAMP` })
+    .set({
+      id: newId,
+      updatedAt: sql`greatest(clock_timestamp(),updated_at+interval '1 millisecond')`,
+    })
     .where(eq(supplierQuotes.id, currentId))
     .returning();
   return row ? await findById(row.id, exec) : null;
@@ -840,7 +844,7 @@ export const restoreSnapshotQuote = async (
       expirationDate: snapshot.expirationDate,
       communicationChannelId: snapshot.communicationChannelId,
       notes: snapshot.notes,
-      updatedAt: sql`CURRENT_TIMESTAMP`,
+      updatedAt: sql`greatest(clock_timestamp(),updated_at+interval '1 millisecond')`,
     })
     .where(eq(supplierQuotes.id, id))
     .returning();
@@ -1040,7 +1044,7 @@ export const syncItemPricing = async (
   );
   await exec
     .update(supplierQuotes)
-    .set({ updatedAt: sql`CURRENT_TIMESTAMP` })
+    .set({ updatedAt: sql`greatest(clock_timestamp(),updated_at+interval '1 millisecond')` })
     .where(eq(supplierQuotes.id, quoteId));
 };
 

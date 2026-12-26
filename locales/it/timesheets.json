@@ -39,6 +39,9 @@
     "draft": {
       "saving": "Salvataggio bozza…",
       "saved": "Bozza salvata",
+      "conflict": "Il mese è cambiato. Copia le modifiche locali prima di ricaricare.",
+      "reload": "Scarta modifiche locali e ricarica",
+      "retry": "Riprova",
       "saveError": "Impossibile salvare la bozza"
     },
     "summary": {

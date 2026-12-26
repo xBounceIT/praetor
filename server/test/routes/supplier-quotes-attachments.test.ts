@@ -344,6 +344,7 @@ describe('POST /api/sales/supplier-quotes/:id/attachments', () => {
         storedName: 'abc-123.xlsx',
         uploadedByUserId: 'u1',
       }),
+      TX_SENTINEL,
     );
     expect(deleteAttachmentMock).not.toHaveBeenCalled();
     expect(logAuditMock).toHaveBeenCalledWith(
@@ -645,7 +646,7 @@ describe('DELETE /api/sales/supplier-quotes/:id/attachments/:attachmentId', () =
     });
 
     expect(res.statusCode).toBe(204);
-    expect(sqaDeleteByIdMock).toHaveBeenCalledWith('sqa-1', 'sq-1');
+    expect(sqaDeleteByIdMock).toHaveBeenCalledWith('sqa-1', 'sq-1', TX_SENTINEL);
     expect(deleteAttachmentMock).toHaveBeenCalledWith('abc-123.xlsx');
     expect(logAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'supplier_quote_attachment.deleted' }),

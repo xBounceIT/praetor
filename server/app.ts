@@ -51,6 +51,7 @@ import {
   requestSchemaController,
 } from './utils/ajv-formats.ts';
 import { APP_VERSION } from './utils/app-version.ts';
+import { SupplierOrderReferenceConflict } from './utils/db-errors.ts';
 import { logger, serializeError } from './utils/logger.ts';
 import { PATH_PARAMETER_MAX_LENGTH } from './utils/path-segments.ts';
 import { GLOBAL_RATE_LIMIT } from './utils/rate-limit.ts';
@@ -66,7 +67,8 @@ export const buildErrorResponseMessage = (
   error: Error & { statusCode?: number },
   env: NodeJS.ProcessEnv = process.env,
 ): { statusCode: number; message: string } => {
-  const statusCode = error.statusCode || 500;
+  const statusCode =
+    error instanceof SupplierOrderReferenceConflict ? 409 : error.statusCode || 500;
   const exposeInternalErrors =
     env.NODE_ENV === 'development' && env.EXPOSE_INTERNAL_ERRORS?.trim().toLowerCase() === 'true';
   const shouldMaskMessage = statusCode >= 500 && !exposeInternalErrors;

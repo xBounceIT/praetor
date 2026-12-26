@@ -116,9 +116,12 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
   const updateEmployee = async (
     id: string,
     updates: Partial<User>,
+    intent?: import('../../services/api/employees').EmployeeIntent,
   ): Promise<{ success: boolean; error?: string }> => {
     try {
-      const updated = await api.employees.update(id, updates);
+      const updated = intent
+        ? await api.employees.update(id, updates, intent)
+        : await api.employees.update(id, updates);
       setUsers((prev) => prev.map((u) => (u.id === id ? updated : u)));
       return { success: true };
     } catch (err) {
@@ -185,10 +188,14 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
     }
   };
 
-  const addWorkUnit = async (data: WorkUnitMutationPayload) => {
+  const addWorkUnit = async (data: WorkUnitMutationPayload, key: string) => {
     try {
-      const unit = await api.workUnits.create(data);
-      setWorkUnits((prev) => [...prev, unit]);
+      const unit = await api.workUnits.create(data, key);
+      setWorkUnits((prev) =>
+        prev.some((w) => w.id === unit.id)
+          ? prev.map((w) => (w.id === unit.id ? unit : w))
+          : [...prev, unit],
+      );
       return unit.id;
     } catch (err) {
       console.error('Failed to add work unit:', err);
@@ -196,9 +203,9 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
     }
   };
 
-  const updateWorkUnit = async (id: string, updates: WorkUnitMutationPayload) => {
+  const updateWorkUnit = async (id: string, updates: WorkUnitMutationPayload, key: string) => {
     try {
-      const updated = await api.workUnits.update(id, updates);
+      const updated = await api.workUnits.update(id, updates, key);
       setWorkUnits((prev) => prev.map((w) => (w.id === id ? updated : w)));
     } catch (err) {
       console.error('Failed to update work unit:', err);
@@ -206,9 +213,9 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
     }
   };
 
-  const deleteWorkUnit = async (id: string) => {
+  const deleteWorkUnit = async (id: string, version: string | undefined, key: string) => {
     try {
-      await api.workUnits.delete(id);
+      await api.workUnits.delete(id, version, key);
       setWorkUnits((prev) => prev.filter((w) => w.id !== id));
     } catch (err) {
       console.error('Failed to delete work unit:', err);

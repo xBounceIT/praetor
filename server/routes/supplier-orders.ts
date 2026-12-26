@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
+import type { DbExecutor } from '../db/drizzle.ts';
 import {
   guardDocumentFields,
   requireAction,
@@ -21,6 +21,13 @@ import {
   allocateDocumentCode,
   reserveDocumentCodeCounterFromCode,
 } from '../services/documentCodes.ts';
+import { mutationHeaders } from '../services/mutation.ts';
+import {
+  checkSupplierVersion,
+  supplierMutation,
+  supplierVersionQuery,
+  supplierConflict,
+} from '../services/supplierMutation.ts';
 import { logAudit } from '../utils/audit.ts';
 import { getUniqueViolation } from '../utils/db-errors.ts';
 import { replyDocumentCodeCollision } from '../utils/document-code-replies.ts';
@@ -32,6 +39,7 @@ import {
 import { type DurationUnit, defaultDurationMonthsForUnit } from '../utils/duration-unit.ts';
 import { generatePrefixedId, ITEM_ID_PREFIXES } from '../utils/order-ids.ts';
 import { requirePathSegment } from '../utils/path-segments.ts';
+import { requestHasPermission } from '../utils/permissions.ts';
 import { inheritPricingSemanticsVersions } from '../utils/pricing-semantics.ts';
 import { effectiveSupplierQuoteStatusFromDate } from '../utils/quote-status.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
@@ -175,6 +183,7 @@ const createBodySchema = {
   properties: {
     id: manualSupplierOrderCodeCreateSchema,
     linkedQuoteId: { type: 'string' },
+    expectedQuoteUpdatedAt: { type: 'integer', minimum: 0 },
     supplierId: { type: 'string' },
     supplierName: { type: 'string' },
     items: { type: 'array', items: itemBodySchema },
@@ -298,6 +307,31 @@ const normalizeVersionSnapshot = (
   })),
 });
 
+const identity = (order: supplierOrdersRepo.SupplierOrder) => order.createdAt + ':' + order.id;
+async function replayOrder(request: FastifyRequest, tx: DbExecutor, token: string) {
+  if (!requestHasPermission(request, 'accounting.supplier_orders.view'))
+    supplierConflict('Insufficient permissions', 403);
+  const id = token.slice(token.indexOf(':') + 1);
+  if (!(await supplierOrdersRepo.lockExistingById(id, tx)))
+    supplierConflict('Order no longer exists', 404);
+  const live = await supplierOrdersRepo.findFullForSnapshot(id, tx);
+  if (!live || identity(live.order) !== token) supplierConflict('Order no longer exists', 404);
+  return live;
+}
+async function checkVersion(request: FastifyRequest, tx: DbExecutor, id: string) {
+  if (
+    !request.headers['idempotency-key'] &&
+    (request.query as { expectedUpdatedAt?: number }).expectedUpdatedAt === undefined
+  )
+    return;
+  const row = await supplierOrdersRepo.findById(id, tx);
+  if (!row) supplierConflict('Order no longer exists', 404);
+  checkSupplierVersion(request, row.updatedAt);
+}
+async function protectLinks(tx: DbExecutor, id: string, next: string | null, retained?: string[]) {
+  if (!(await supplierOrdersRepo.reconcileCustomerLinks(tx, id, next, retained)))
+    supplierConflict('Customer order still references this order or one of its lines');
+}
 export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.addHook('onRequest', authenticateToken);
 
@@ -406,6 +440,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requirePermission('accounting.supplier_orders.create')],
       schema: {
         tags: ['supplier-orders'],
+        headers: mutationHeaders,
         summary: 'Create supplier sale order',
         body: createBodySchema,
         response: {
@@ -418,6 +453,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const {
         id: nextId,
         linkedQuoteId,
+        expectedQuoteUpdatedAt,
         supplierId,
         supplierName,
         items,
@@ -429,6 +465,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       } = request.body as {
         id?: unknown;
         linkedQuoteId: unknown;
+        expectedQuoteUpdatedAt?: number;
         supplierId: unknown;
         supplierName: unknown;
         items: SupplierOrderItemInput[] | unknown;
@@ -451,63 +488,64 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         return badRequest(reply, 'Items must be a non-empty array');
       }
 
-      const [sourceQuote, existingOrderId] = await Promise.all([
-        supplierQuotesRepo.findById(linkedQuoteIdResult.value),
-        supplierOrdersRepo.findExistingByLinkedQuote(linkedQuoteIdResult.value),
-      ]);
-      if (!sourceQuote) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Source quote not found',
-          action: 'supplier_order.create.not_found',
-          entityType: 'supplier_quote',
-          entityId: linkedQuoteIdResult.value,
+      if (!request.headers['idempotency-key']) {
+        const [sourceQuote, existingOrderId] = await Promise.all([
+          supplierQuotesRepo.findById(linkedQuoteIdResult.value),
+          supplierOrdersRepo.findExistingByLinkedQuote(linkedQuoteIdResult.value),
+        ]);
+        if (!sourceQuote) {
+          return replyError(request, reply, {
+            statusCode: 404,
+            message: 'Source quote not found',
+            action: 'supplier_order.create.not_found',
+            entityType: 'supplier_quote',
+            entityId: linkedQuoteIdResult.value,
+          });
+        }
+        // Effective accepted (issue #779): a supplier quote linked to an accepted client quote is
+        // orderable even if its own stored status is still draft; `accepted` is frozen so its own
+        // expiry never demotes it.
+        const sourceEffective = effectiveSupplierQuoteStatusFromDate({
+          expirationDate: sourceQuote.expirationDate,
+          linkedClientStatus: sourceQuote.linkedClientQuoteStatus,
+          linkedClientQuoteExpiration: sourceQuote.linkedClientQuoteExpiration,
+          linkedOfferStatus: sourceQuote.linkedOfferStatus,
+          linkedOfferExpiration: sourceQuote.linkedOfferExpiration,
         });
+        if (sourceEffective !== 'accepted') {
+          return replyError(request, reply, {
+            statusCode: 409,
+            message: 'Supplier orders can only be created from accepted quotes',
+            action: 'supplier_order.create.conflict',
+            entityType: 'supplier_quote',
+            entityId: linkedQuoteIdResult.value,
+            details: { secondaryLabel: 'source_quote_not_accepted', fromValue: sourceEffective },
+          });
+        }
+        if (existingOrderId) {
+          return replyError(request, reply, {
+            statusCode: 409,
+            message: 'A supplier order already exists for this quote',
+            action: 'supplier_order.create.conflict',
+            entityType: 'supplier_quote',
+            entityId: linkedQuoteIdResult.value,
+            details: { secondaryLabel: 'duplicate_order_for_quote' },
+          });
+        }
+        if (
+          supplierIdResult.value !== sourceQuote.supplierId ||
+          supplierNameResult.value !== sourceQuote.supplierName
+        ) {
+          return replyError(request, reply, {
+            statusCode: 409,
+            message: 'Supplier details must match the source quote',
+            action: 'supplier_order.create.conflict',
+            entityType: 'supplier_quote',
+            entityId: linkedQuoteIdResult.value,
+            details: { secondaryLabel: 'supplier_mismatch' },
+          });
+        }
       }
-      // Effective accepted (issue #779): a supplier quote linked to an accepted client quote is
-      // orderable even if its own stored status is still draft; `accepted` is frozen so its own
-      // expiry never demotes it.
-      const sourceEffective = effectiveSupplierQuoteStatusFromDate({
-        expirationDate: sourceQuote.expirationDate,
-        linkedClientStatus: sourceQuote.linkedClientQuoteStatus,
-        linkedClientQuoteExpiration: sourceQuote.linkedClientQuoteExpiration,
-        linkedOfferStatus: sourceQuote.linkedOfferStatus,
-        linkedOfferExpiration: sourceQuote.linkedOfferExpiration,
-      });
-      if (sourceEffective !== 'accepted') {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'Supplier orders can only be created from accepted quotes',
-          action: 'supplier_order.create.conflict',
-          entityType: 'supplier_quote',
-          entityId: linkedQuoteIdResult.value,
-          details: { secondaryLabel: 'source_quote_not_accepted', fromValue: sourceEffective },
-        });
-      }
-      if (existingOrderId) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'A supplier order already exists for this quote',
-          action: 'supplier_order.create.conflict',
-          entityType: 'supplier_quote',
-          entityId: linkedQuoteIdResult.value,
-          details: { secondaryLabel: 'duplicate_order_for_quote' },
-        });
-      }
-      if (
-        supplierIdResult.value !== sourceQuote.supplierId ||
-        supplierNameResult.value !== sourceQuote.supplierName
-      ) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'Supplier details must match the source quote',
-          action: 'supplier_order.create.conflict',
-          entityType: 'supplier_quote',
-          entityId: linkedQuoteIdResult.value,
-          details: { secondaryLabel: 'supplier_mismatch' },
-        });
-      }
-
       const discountTypeValue = discountType === 'currency' ? 'currency' : 'percentage';
       const discountResult = optionalLocalizedDocumentDiscount(
         discount,
@@ -529,87 +567,102 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             items: supplierOrdersRepo.SupplierOrderItem[];
           };
 
+      let replayed = false;
       let result: CreateOutcome;
       try {
-        result = await withDbTransaction(async (tx): Promise<CreateOutcome> => {
-          // Lock the source supplier quote so a concurrent auto-create from a client order
-          // (which also locks this row) serializes with this insert.
-          const lockedQuote = await supplierQuotesRepo.lockEffectiveStatusById(
-            linkedQuoteIdResult.value,
-            tx,
-          );
-          if (!lockedQuote) {
-            return { ok: false, status: 404, body: { error: 'Source quote not found' } };
-          }
-          const lockedEffective = effectiveSupplierQuoteStatusFromDate({
-            expirationDate: lockedQuote.expirationDate,
-            linkedClientStatus: lockedQuote.linkedClientStatus,
-            linkedClientQuoteExpiration: lockedQuote.linkedClientQuoteExpiration,
-            linkedOfferStatus: lockedQuote.linkedOfferStatus,
-            linkedOfferExpiration: lockedQuote.linkedOfferExpiration,
-          });
-          if (lockedEffective !== 'accepted') {
-            return {
-              ok: false,
-              status: 409,
-              body: { error: 'Supplier orders can only be created from accepted quotes' },
-            };
-          }
-          const existing = await supplierOrdersRepo.findExistingByLinkedQuote(
-            linkedQuoteIdResult.value,
-            tx,
-          );
-          if (existing) {
-            return {
-              ok: false,
-              status: 409,
-              body: { error: 'A supplier order already exists for this quote' },
-            };
-          }
-
-          const sourceQuoteItems = await supplierQuotesRepo.findItemsForQuote(
-            linkedQuoteIdResult.value,
-            tx,
-          );
-          const sourceMarkers = inheritPricingSemanticsVersions(
-            sourceItemIds.map((id) => ({ id })),
-            sourceQuoteItems,
-          );
-          const versionedItems = normalizedItems.map((item, index) => ({
-            ...item,
-            pricingSemanticsVersion: sourceMarkers[index].pricingSemanticsVersion,
-          }));
-
-          let orderId: string;
-          if (nextIdResult.value) {
-            await reserveDocumentCodeCounterFromCode('supplier_order', nextIdResult.value, tx);
-            orderId = nextIdResult.value;
-          } else {
-            orderId = await allocateDocumentCode('supplier_order', {
-              exec: tx,
-              sourceCode: linkedQuoteIdResult.value,
+        ({ value: result, replayed } = await supplierMutation<CreateOutcome>(
+          request,
+          'supplier_order.create',
+          async (tx): Promise<CreateOutcome> => {
+            // Lock the source supplier quote so a concurrent auto-create from a client order
+            // (which also locks this row) serializes with this insert.
+            const lockedQuote = await supplierQuotesRepo.lockEffectiveStatusById(
+              linkedQuoteIdResult.value,
+              tx,
+            );
+            if (!lockedQuote) {
+              return { ok: false, status: 404, body: { error: 'Source quote not found' } };
+            }
+            const lockedEffective = effectiveSupplierQuoteStatusFromDate({
+              expirationDate: lockedQuote.expirationDate,
+              linkedClientStatus: lockedQuote.linkedClientStatus,
+              linkedClientQuoteExpiration: lockedQuote.linkedClientQuoteExpiration,
+              linkedOfferStatus: lockedQuote.linkedOfferStatus,
+              linkedOfferExpiration: lockedQuote.linkedOfferExpiration,
             });
-          }
-          const order = await supplierOrdersRepo.create(
-            {
-              id: orderId,
-              linkedQuoteId: linkedQuoteIdResult.value,
-              supplierId: supplierIdResult.value,
-              supplierName: supplierNameResult.value,
-              paymentTerms:
-                typeof paymentTerms === 'string' && paymentTerms.length > 0
-                  ? paymentTerms
-                  : 'immediate',
-              discount: discountResult.value || 0,
-              discountType: discountTypeValue,
-              status: statusResult.value || 'draft',
-              notes: typeof notes === 'string' ? notes : null,
-            },
-            tx,
-          );
-          const createdItems = await supplierOrdersRepo.insertItems(order.id, versionedItems, tx);
-          return { ok: true, order, items: createdItems };
-        });
+            if (lockedEffective !== 'accepted') {
+              return {
+                ok: false,
+                status: 409,
+                body: { error: 'Supplier orders can only be created from accepted quotes' },
+              };
+            }
+            const existing = await supplierOrdersRepo.findExistingByLinkedQuote(
+              linkedQuoteIdResult.value,
+              tx,
+            );
+            if (existing) {
+              return {
+                ok: false,
+                status: 409,
+                body: { error: 'A supplier order already exists for this quote' },
+              };
+            }
+
+            const source = await supplierQuotesRepo.findById(linkedQuoteIdResult.value, tx);
+            if (
+              !source ||
+              source.supplierId !== supplierIdResult.value ||
+              source.supplierName !== supplierNameResult.value ||
+              (expectedQuoteUpdatedAt !== undefined && expectedQuoteUpdatedAt !== source.updatedAt)
+            )
+              supplierConflict('Source quote has changed');
+            const sourceQuoteItems = await supplierQuotesRepo.findItemsForQuote(
+              linkedQuoteIdResult.value,
+              tx,
+            );
+            const sourceMarkers = inheritPricingSemanticsVersions(
+              sourceItemIds.map((id) => ({ id })),
+              sourceQuoteItems,
+            );
+            const versionedItems = normalizedItems.map((item, index) => ({
+              ...item,
+              pricingSemanticsVersion: sourceMarkers[index].pricingSemanticsVersion,
+            }));
+
+            let orderId: string;
+            if (nextIdResult.value) {
+              await reserveDocumentCodeCounterFromCode('supplier_order', nextIdResult.value, tx);
+              orderId = nextIdResult.value;
+            } else {
+              orderId = await allocateDocumentCode('supplier_order', {
+                exec: tx,
+                sourceCode: linkedQuoteIdResult.value,
+              });
+            }
+            const order = await supplierOrdersRepo.create(
+              {
+                id: orderId,
+                linkedQuoteId: linkedQuoteIdResult.value,
+                supplierId: supplierIdResult.value,
+                supplierName: supplierNameResult.value,
+                paymentTerms:
+                  typeof paymentTerms === 'string' && paymentTerms.length > 0
+                    ? paymentTerms
+                    : 'immediate',
+                discount: discountResult.value || 0,
+                discountType: discountTypeValue,
+                status: statusResult.value || 'draft',
+                notes: typeof notes === 'string' ? notes : null,
+              },
+              tx,
+            );
+            const createdItems = await supplierOrdersRepo.insertItems(order.id, versionedItems, tx);
+            return { ok: true, order, items: createdItems };
+          },
+          (r) => (r.ok ? identity(r.order) : null),
+          async (tx, id) => ({ ok: true as const, ...(await replayOrder(request, tx, id)) }),
+        ));
       } catch (error) {
         const codeCollision = replyDocumentCodeCollision(
           request,
@@ -651,16 +704,17 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         return reply.code(result.status).send(result.body);
       }
 
-      await logAudit({
-        request,
-        action: 'supplier_order.created',
-        entityType: 'supplier_order',
-        entityId: result.order.id,
-        details: {
-          targetLabel: result.order.id,
-          secondaryLabel: result.order.supplierName,
-        },
-      });
+      if (!replayed)
+        await logAudit({
+          request,
+          action: 'supplier_order.created',
+          entityType: 'supplier_order',
+          entityId: result.order.id,
+          details: {
+            targetLabel: result.order.id,
+            secondaryLabel: result.order.supplierName,
+          },
+        });
       return reply.code(201).send({
         ...result.order,
         items: result.items,
@@ -675,6 +729,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requirePermission('accounting.supplier_orders.update')],
       schema: {
         tags: ['supplier-orders'],
+        headers: mutationHeaders,
+        querystring: supplierVersionQuery,
         summary: 'Update supplier sale order',
         params: idParamSchema,
         body: updateBodySchema,
@@ -730,7 +786,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           : Promise.resolve(false),
       ]);
 
-      if (!existingOrder) {
+      if (!existingOrder && !request.headers['idempotency-key']) {
         return replyError(request, reply, {
           statusCode: 404,
           message: 'Order not found',
@@ -739,7 +795,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           entityId: idResult.value,
         });
       }
-      if (idConflict) {
+      if (idConflict && !request.headers['idempotency-key']) {
         return replyError(request, reply, {
           statusCode: 409,
           message: 'Order ID already exists',
@@ -769,7 +825,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         if (supplierNameResult.value !== null) patch.supplierName = supplierNameResult.value;
       }
 
-      if (existingOrder.linkedQuoteId) {
+      if (!request.headers['idempotency-key'] && existingOrder?.linkedQuoteId) {
         const lockedFields: string[] = [];
         if (patch.supplierId !== undefined && patch.supplierId !== existingOrder.supplierId) {
           lockedFields.push('supplierId');
@@ -800,23 +856,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           : discountType === 'currency'
             ? 'currency'
             : 'percentage';
-      const effectiveDiscountType = discountTypeValue ?? existingOrder.discountType;
-      const discountPairChanged =
-        (discount !== undefined && discount !== existingOrder.discount) ||
-        (discountTypeValue !== undefined && discountTypeValue !== existingOrder.discountType);
-      if (discountPairChanged) {
-        const discountResult = optionalLocalizedDocumentDiscount(
-          discount === undefined ? existingOrder.discount : discount,
-          effectiveDiscountType,
-          'discount',
-        );
-        if (!discountResult.ok) return badRequest(reply, discountResult.message);
-        if (discount !== undefined && discountResult.value !== null) {
-          patch.discount = discountResult.value;
-        }
-      }
-      if (discountTypeValue !== undefined) patch.discountType = discountTypeValue;
-
       const statusResult = optionalEnum(status, SUPPLIER_ORDER_STATUSES, 'status');
       if (!statusResult.ok) return badRequest(reply, statusResult.message);
       if (statusResult.value !== null) patch.status = statusResult.value;
@@ -855,72 +894,123 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             previousStatus: string;
           };
 
+      let replayed = false;
       let result: UpdateOutcome;
       try {
-        result = await withDbTransaction(async (tx): Promise<UpdateOutcome> => {
-          // Supplier-invoice creation takes this same parent-row lock before inserting the
-          // linked invoice. Lock first, then re-run every mutation gate in this transaction.
-          const current = await supplierOrdersRepo.lockExistingById(idResult.value, tx);
-          if (!current) return { kind: 'not_found' };
-          if (current.status !== 'draft' && hasLockedFieldUpdates) {
-            return {
-              kind: 'conflict',
-              message: 'Non-draft orders are read-only',
-              secondaryLabel: 'non_draft_read_only',
-              fromValue: current.status,
-              extraBody: { currentStatus: current.status },
-            };
-          }
-          const linkedInvoiceId = await supplierOrdersRepo.findLinkedInvoiceId(idResult.value, tx);
-          if (linkedInvoiceId) {
-            return {
-              kind: 'conflict',
-              message: 'Cannot update an order once an invoice has been created from it',
-              secondaryLabel: 'invoice_exists',
-            };
-          }
+        ({ value: result, replayed } = await supplierMutation<UpdateOutcome>(
+          request,
+          'supplier_order.update',
+          async (tx): Promise<UpdateOutcome> => {
+            // Supplier-invoice creation takes this same parent-row lock before inserting the
+            // linked invoice. Lock first, then re-run every mutation gate in this transaction.
+            const current = await supplierOrdersRepo.lockExistingById(idResult.value, tx);
+            if (!current) return { kind: 'not_found' };
+            await checkVersion(request, tx, idResult.value);
+            if (
+              current.linkedQuoteId &&
+              ((patch.supplierId !== undefined && patch.supplierId !== current.supplierId) ||
+                (patch.supplierName !== undefined && patch.supplierName !== current.supplierName))
+            )
+              supplierConflict('Quote-linked order supplier details are read-only');
+            const effectiveDiscountType = discountTypeValue ?? current.discountType;
+            const discountPairChanged =
+              (discount !== undefined && discount !== current.discount) ||
+              (discountTypeValue !== undefined && discountTypeValue !== current.discountType);
+            if (discountPairChanged) {
+              const discountResult = optionalLocalizedDocumentDiscount(
+                discount === undefined ? current.discount : discount,
+                effectiveDiscountType,
+                'discount',
+              );
+              if (!discountResult.ok) supplierConflict(discountResult.message, 400);
+              if (discount !== undefined && discountResult.value !== null) {
+                patch.discount = discountResult.value;
+              }
+            }
+            if (discountTypeValue !== undefined) patch.discountType = discountTypeValue;
 
-          const preState = shouldSnapshot
-            ? await snapshotPreState(idResult.value, 'update', request, tx)
-            : null;
-          let renamedOrder: supplierOrdersRepo.SupplierOrder | null = null;
-          if (nextIdValue && nextIdValue !== idResult.value) {
-            renamedOrder = await supplierOrdersRepo.rename(idResult.value, nextIdValue, tx);
-            if (!renamedOrder) return { kind: 'not_found' };
-            await reserveDocumentCodeCounterFromCode('supplier_order', nextIdValue, tx);
-          }
-          // id-only renames have nothing left to write — reuse the row returned by rename().
-          const order =
-            Object.keys(patch).length === 0 && renamedOrder
-              ? renamedOrder
-              : await supplierOrdersRepo.update(renamedOrder?.id ?? idResult.value, patch, tx);
-          if (!order) return { kind: 'not_found' };
-          let versionedItems = normalizedItems;
-          if (normalizedItems && sourceItemIds?.some((id) => id)) {
-            const existingItems = await supplierOrdersRepo.findItemsForOrder(order.id, tx);
-            const sourceMarkers = inheritPricingSemanticsVersions(
-              sourceItemIds.map((id) => ({ id })),
-              existingItems,
+            if (current.status !== 'draft' && hasLockedFieldUpdates) {
+              return {
+                kind: 'conflict',
+                message: 'Non-draft orders are read-only',
+                secondaryLabel: 'non_draft_read_only',
+                fromValue: current.status,
+                extraBody: { currentStatus: current.status },
+              };
+            }
+            const linkedInvoiceId = await supplierOrdersRepo.findLinkedInvoiceId(
+              idResult.value,
+              tx,
             );
-            versionedItems = normalizedItems.map((item, index) => ({
-              ...item,
-              pricingSemanticsVersion: sourceMarkers[index].pricingSemanticsVersion,
-            }));
-          }
-          const replacementItems =
-            versionedItems && itemInputs && preState
-              ? preserveLegacyDiscountRounding(versionedItems, itemInputs, preState.items)
-              : versionedItems;
-          const finalItems = replacementItems
-            ? await supplierOrdersRepo.replaceItems(order.id, replacementItems, tx)
-            : await supplierOrdersRepo.findItemsForOrder(order.id, tx);
-          return {
-            kind: 'success',
-            order,
-            items: finalItems,
-            previousStatus: current.status,
-          };
-        });
+            if (linkedInvoiceId) {
+              return {
+                kind: 'conflict',
+                message: 'Cannot update an order once an invoice has been created from it',
+                secondaryLabel: 'invoice_exists',
+              };
+            }
+
+            if (normalizedItems) patch.touch = true;
+            const preState = shouldSnapshot
+              ? await snapshotPreState(idResult.value, 'update', request, tx)
+              : null;
+            let renamedOrder: supplierOrdersRepo.SupplierOrder | null = null;
+            if (nextIdValue && nextIdValue !== idResult.value) {
+              renamedOrder = await supplierOrdersRepo.rename(idResult.value, nextIdValue, tx);
+              if (!renamedOrder) return { kind: 'not_found' };
+              await reserveDocumentCodeCounterFromCode('supplier_order', nextIdValue, tx);
+            }
+            // id-only renames have nothing left to write — reuse the row returned by rename().
+            const order =
+              Object.keys(patch).length === 0 && renamedOrder
+                ? renamedOrder
+                : await supplierOrdersRepo.update(renamedOrder?.id ?? idResult.value, patch, tx);
+            if (!order) return { kind: 'not_found' };
+            let versionedItems = normalizedItems;
+            if (normalizedItems && sourceItemIds?.some((id) => id)) {
+              const existingItems = await supplierOrdersRepo.findItemsForOrder(order.id, tx);
+              const owned = new Set(existingItems.map((item) => item.id));
+              const sourceMarkers = inheritPricingSemanticsVersions(
+                sourceItemIds.map((id) => ({ id })),
+                existingItems,
+              );
+              const ids = sourceItemIds;
+              versionedItems = normalizedItems.map((item, index) => {
+                const id = ids[index];
+                return {
+                  ...item,
+                  id: id && owned.delete(id) ? id : item.id,
+                  pricingSemanticsVersion: sourceMarkers[index].pricingSemanticsVersion,
+                };
+              });
+            }
+            const replacementItems =
+              versionedItems && itemInputs && preState
+                ? preserveLegacyDiscountRounding(versionedItems, itemInputs, preState.items)
+                : versionedItems;
+            if (replacementItems || renamedOrder)
+              await protectLinks(
+                tx,
+                idResult.value,
+                order.id,
+                replacementItems?.map((item) => item.id),
+              );
+            const finalItems = replacementItems
+              ? await supplierOrdersRepo.replaceItems(order.id, replacementItems, tx)
+              : await supplierOrdersRepo.findItemsForOrder(order.id, tx);
+            return {
+              kind: 'success',
+              order,
+              items: finalItems,
+              previousStatus: current.status,
+            };
+          },
+          (r) => (r.kind === 'success' ? identity(r.order) : null),
+          async (tx, id) => {
+            const live = await replayOrder(request, tx, id);
+            return { kind: 'success', ...live, previousStatus: live.order.status };
+          },
+        ));
       } catch (error) {
         const dup = getUniqueViolation(error);
         if (dup && (dup.constraint === 'supplier_sales_pkey' || dup.detail?.includes('(id)'))) {
@@ -963,18 +1053,19 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const updated = result.order;
       const didStatusChange =
         statusResult.value !== null && result.previousStatus !== updated.status;
-      await logAudit({
-        request,
-        action: 'supplier_order.updated',
-        entityType: 'supplier_order',
-        entityId: updated.id,
-        details: {
-          targetLabel: updated.id,
-          secondaryLabel: updated.supplierName,
-          fromValue: didStatusChange ? result.previousStatus : undefined,
-          toValue: didStatusChange ? updated.status : undefined,
-        },
-      });
+      if (!replayed)
+        await logAudit({
+          request,
+          action: 'supplier_order.updated',
+          entityType: 'supplier_order',
+          entityId: updated.id,
+          details: {
+            targetLabel: updated.id,
+            secondaryLabel: updated.supplierName,
+            fromValue: didStatusChange ? result.previousStatus : undefined,
+            toValue: didStatusChange ? updated.status : undefined,
+          },
+        });
       return {
         ...updated,
         items: result.items,
@@ -1106,6 +1197,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requirePermission('accounting.supplier_orders.update')],
       schema: {
         tags: ['supplier-orders'],
+        headers: mutationHeaders,
+        querystring: supplierVersionQuery,
         summary: 'Restore a supplier sale order to a prior version',
         params: versionParamSchema,
         response: {
@@ -1141,120 +1234,142 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       // against the supplier-invoice create path (which locks this row before inserting an
       // invoice with linked_sale_id), closing the TOCTOU window between the linked-invoice
       // check and the restore write.
-      const result: RestoreOutcome = await withDbTransaction(async (tx) => {
-        const current = await supplierOrdersRepo.lockExistingById(idResult.value, tx);
-        if (!current) {
-          return {
-            ok: false,
-            statusCode: 404,
-            message: 'Order not found',
-            action: 'supplier_order.restore.not_found',
-          };
-        }
-        if (current.status !== 'draft') {
-          return {
-            ok: false,
-            statusCode: 409,
-            message: 'Non-draft orders are read-only',
-            action: 'supplier_order.restore.conflict',
-            secondaryLabel: 'non_draft_read_only',
-            fromValue: current.status,
-            extraBody: { currentStatus: current.status },
-          };
-        }
+      const { value: result, replayed } = await supplierMutation<RestoreOutcome>(
+        request,
+        'supplier_order.restore',
+        async (tx) => {
+          const current = await supplierOrdersRepo.lockExistingById(idResult.value, tx);
+          if (!current) {
+            return {
+              ok: false,
+              statusCode: 404,
+              message: 'Order not found',
+              action: 'supplier_order.restore.not_found',
+            };
+          }
+          await checkVersion(request, tx, idResult.value);
+          if (current.status !== 'draft') {
+            return {
+              ok: false,
+              statusCode: 409,
+              message: 'Non-draft orders are read-only',
+              action: 'supplier_order.restore.conflict',
+              secondaryLabel: 'non_draft_read_only',
+              fromValue: current.status,
+              extraBody: { currentStatus: current.status },
+            };
+          }
 
-        const [linkedInvoiceId, version] = await Promise.all([
-          supplierOrdersRepo.findLinkedInvoiceId(idResult.value, tx),
-          supplierOrderVersionsRepo.findById(idResult.value, versionIdResult.value, tx),
-        ]);
+          const [linkedInvoiceId, version] = await Promise.all([
+            supplierOrdersRepo.findLinkedInvoiceId(idResult.value, tx),
+            supplierOrderVersionsRepo.findById(idResult.value, versionIdResult.value, tx),
+          ]);
 
-        if (linkedInvoiceId) {
-          return {
-            ok: false,
-            statusCode: 409,
-            message: 'Cannot restore an order once an invoice has been created from it',
-            action: 'supplier_order.restore.conflict',
-            secondaryLabel: 'invoice_exists',
-          };
-        }
-        if (!version) {
-          return {
-            ok: false,
-            statusCode: 404,
-            message: 'Version not found',
-            action: 'supplier_order.restore.not_found',
-            secondaryLabel: versionIdResult.value,
-          };
-        }
-        const snapshot = normalizeVersionSnapshot(version.snapshot);
-        const snapshotDiscountResult = optionalLocalizedDocumentDiscount(
-          snapshot.order.discount,
-          snapshot.order.discountType,
-          'discount',
-        );
-        if (!snapshotDiscountResult.ok) {
-          return {
-            ok: false,
-            statusCode: 409,
-            message: `Snapshot has an invalid discount: ${snapshotDiscountResult.message}`,
-            action: 'supplier_order.restore.conflict',
-            secondaryLabel: 'snapshot_discount_invalid',
-          };
-        }
-        const missingSnapshotReference = await findMissingSnapshotReference(snapshot, tx);
-        if (missingSnapshotReference) {
-          return {
-            ok: false,
-            statusCode: 409,
-            message: missingSnapshotReference,
-            action: 'supplier_order.restore.conflict',
-            secondaryLabel: 'snapshot_reference_missing',
-          };
-        }
+          if (linkedInvoiceId) {
+            return {
+              ok: false,
+              statusCode: 409,
+              message: 'Cannot restore an order once an invoice has been created from it',
+              action: 'supplier_order.restore.conflict',
+              secondaryLabel: 'invoice_exists',
+            };
+          }
+          if (!version) {
+            return {
+              ok: false,
+              statusCode: 404,
+              message: 'Version not found',
+              action: 'supplier_order.restore.not_found',
+              secondaryLabel: versionIdResult.value,
+            };
+          }
+          const snapshot = normalizeVersionSnapshot(version.snapshot);
+          const snapshotDiscountResult = optionalLocalizedDocumentDiscount(
+            snapshot.order.discount,
+            snapshot.order.discountType,
+            'discount',
+          );
+          if (!snapshotDiscountResult.ok) {
+            return {
+              ok: false,
+              statusCode: 409,
+              message: `Snapshot has an invalid discount: ${snapshotDiscountResult.message}`,
+              action: 'supplier_order.restore.conflict',
+              secondaryLabel: 'snapshot_discount_invalid',
+            };
+          }
+          const missingSnapshotReference = await findMissingSnapshotReference(snapshot, tx);
+          if (missingSnapshotReference) {
+            return {
+              ok: false,
+              statusCode: 409,
+              message: missingSnapshotReference,
+              action: 'supplier_order.restore.conflict',
+              secondaryLabel: 'snapshot_reference_missing',
+            };
+          }
 
-        const snapshotItems: supplierOrdersRepo.NewSupplierOrderItem[] = snapshot.items.map(
-          ({ orderId: _o, ...rest }) => ({
-            ...rest,
-            id: generatePrefixedId(ITEM_ID_PREFIXES.supplierItem),
-            // Empty-string productIds slip through some snapshots; the DB column needs NULL.
-            productId: rest.productId || null,
-            // Version snapshots created before quantity units were stored have no unitType.
-            unitType: rest.unitType ?? 'hours',
-            // Snapshots taken before duration existed (issue #776) lack these keys; default to a
-            // single month so the restored line keeps its pre-duration total.
-            durationMonths: rest.durationMonths ?? 1,
-            durationUnit: rest.durationUnit ?? 'months',
-          }),
-        );
+          const owned = new Set(
+            (await supplierOrdersRepo.findItemsForOrder(idResult.value, tx)).map((item) => item.id),
+          );
+          const snapshotItems: supplierOrdersRepo.NewSupplierOrderItem[] = snapshot.items.map(
+            ({ orderId: _o, ...rest }) => ({
+              ...rest,
+              id: owned.has(rest.id) ? rest.id : generatePrefixedId(ITEM_ID_PREFIXES.supplierItem),
+              // Empty-string productIds slip through some snapshots; the DB column needs NULL.
+              productId: rest.productId || null,
+              // Version snapshots created before quantity units were stored have no unitType.
+              unitType: rest.unitType ?? 'hours',
+              // Snapshots taken before duration existed (issue #776) lack these keys; default to a
+              // single month so the restored line keeps its pre-duration total.
+              durationMonths: rest.durationMonths ?? 1,
+              durationUnit: rest.durationUnit ?? 'months',
+            }),
+          );
 
-        if (snapshot.order.status !== 'draft')
-          requireDocumentStatus(request, 'accounting.supplier_orders', snapshot.order.status);
-        await snapshotPreState(idResult.value, 'restore', request, tx);
+          if (snapshot.order.status !== 'draft')
+            requireDocumentStatus(request, 'accounting.supplier_orders', snapshot.order.status);
+          await protectLinks(
+            tx,
+            idResult.value,
+            idResult.value,
+            snapshotItems.map((item) => item.id),
+          );
+          await snapshotPreState(idResult.value, 'restore', request, tx);
 
-        const order = await supplierOrdersRepo.restoreSnapshotOrder(
-          idResult.value,
-          {
-            supplierId: snapshot.order.supplierId,
-            supplierName: snapshot.order.supplierName,
-            paymentTerms: snapshot.order.paymentTerms,
-            discount: snapshot.order.discount,
-            discountType: snapshot.order.discountType,
-            status: snapshot.order.status,
-            notes: snapshot.order.notes,
-          },
-          tx,
-        );
-        if (!order) {
-          return {
-            ok: false,
-            statusCode: 404,
-            message: 'Order not found',
-            action: 'supplier_order.restore.not_found',
-          };
-        }
-        const items = await supplierOrdersRepo.replaceItems(order.id, snapshotItems, tx);
-        return { ok: true, order, items };
-      });
+          const order = await supplierOrdersRepo.restoreSnapshotOrder(
+            idResult.value,
+            {
+              supplierId: snapshot.order.supplierId,
+              supplierName: snapshot.order.supplierName,
+              paymentTerms: snapshot.order.paymentTerms,
+              discount: snapshot.order.discount,
+              discountType: snapshot.order.discountType,
+              status: snapshot.order.status,
+              notes: snapshot.order.notes,
+            },
+            tx,
+          );
+          if (!order) {
+            return {
+              ok: false,
+              statusCode: 404,
+              message: 'Order not found',
+              action: 'supplier_order.restore.not_found',
+            };
+          }
+          const items = await supplierOrdersRepo.replaceItems(order.id, snapshotItems, tx);
+          return { ok: true, order, items };
+        },
+        (r) => (r.ok ? r.order.status + ':' + identity(r.order) : null),
+        async (tx, token) => {
+          const split = token.indexOf(':');
+          const status = token.slice(0, split);
+          if (status !== 'draft')
+            requireDocumentStatus(request, 'accounting.supplier_orders', status);
+          return { ok: true as const, ...(await replayOrder(request, tx, token.slice(split + 1))) };
+        },
+      );
 
       if (!result.ok) {
         return replyError(request, reply, {
@@ -1269,17 +1384,18 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
       const restored = { order: result.order, items: result.items };
 
-      await logAudit({
-        request,
-        action: 'supplier_order.restored',
-        entityType: 'supplier_order',
-        entityId: restored.order.id,
-        details: {
-          targetLabel: restored.order.id,
-          secondaryLabel: restored.order.supplierName,
-          toValue: versionIdResult.value,
-        },
-      });
+      if (!replayed)
+        await logAudit({
+          request,
+          action: 'supplier_order.restored',
+          entityType: 'supplier_order',
+          entityId: restored.order.id,
+          details: {
+            targetLabel: restored.order.id,
+            secondaryLabel: restored.order.supplierName,
+            toValue: versionIdResult.value,
+          },
+        });
 
       return {
         ...restored.order,
@@ -1294,6 +1410,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requirePermission('accounting.supplier_orders.delete')],
       schema: {
         tags: ['supplier-orders'],
+        headers: mutationHeaders,
+        querystring: supplierVersionQuery,
         summary: 'Delete supplier sale order',
         params: idParamSchema,
         response: {
@@ -1316,33 +1434,41 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             fromValue?: string;
           }
         | { kind: 'success'; supplierName: string };
-      const result = await withDbTransaction(async (tx): Promise<DeleteOutcome> => {
-        // Serialize with supplier-invoice creation, which locks this row before linking it.
-        const current = await supplierOrdersRepo.lockExistingById(idResult.value, tx);
-        if (!current) return { kind: 'not_found' };
+      const { value: result, replayed } = await supplierMutation<DeleteOutcome>(
+        request,
+        'supplier_order.delete',
+        async (tx): Promise<DeleteOutcome> => {
+          // Serialize with supplier-invoice creation, which locks this row before linking it.
+          const current = await supplierOrdersRepo.lockExistingById(idResult.value, tx);
+          if (!current) return { kind: 'not_found' };
 
-        const linkedInvoiceId = await supplierOrdersRepo.findLinkedInvoiceId(idResult.value, tx);
-        if (linkedInvoiceId) {
-          return {
-            kind: 'conflict',
-            message: 'Cannot delete an order once an invoice has been created from it',
-            secondaryLabel: 'invoice_exists',
-          };
-        }
-        if (current.status !== 'draft') {
-          return {
-            kind: 'conflict',
-            message: 'Only draft orders can be deleted',
-            secondaryLabel: 'non_draft_status',
-            fromValue: current.status,
-          };
-        }
+          const linkedInvoiceId = await supplierOrdersRepo.findLinkedInvoiceId(idResult.value, tx);
+          if (linkedInvoiceId) {
+            return {
+              kind: 'conflict',
+              message: 'Cannot delete an order once an invoice has been created from it',
+              secondaryLabel: 'invoice_exists',
+            };
+          }
+          if (current.status !== 'draft') {
+            return {
+              kind: 'conflict',
+              message: 'Only draft orders can be deleted',
+              secondaryLabel: 'non_draft_status',
+              fromValue: current.status,
+            };
+          }
 
-        const deleted = await supplierOrdersRepo.deleteById(idResult.value, tx);
-        return deleted
-          ? { kind: 'success', supplierName: current.supplierName }
-          : { kind: 'not_found' };
-      });
+          await checkVersion(request, tx, idResult.value);
+          await protectLinks(tx, idResult.value, null);
+          const deleted = await supplierOrdersRepo.deleteById(idResult.value, tx);
+          return deleted
+            ? { kind: 'success', supplierName: current.supplierName }
+            : { kind: 'not_found' };
+        },
+        (r) => (r.kind === 'success' ? idResult.value : null),
+        async () => ({ kind: 'success' as const, supplierName: '' }),
+      );
 
       if (result.kind === 'not_found') {
         return replyError(request, reply, {
@@ -1367,16 +1493,17 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await logAudit({
-        request,
-        action: 'supplier_order.deleted',
-        entityType: 'supplier_order',
-        entityId: idResult.value,
-        details: {
-          targetLabel: idResult.value,
-          secondaryLabel: result.supplierName,
-        },
-      });
+      if (!replayed)
+        await logAudit({
+          request,
+          action: 'supplier_order.deleted',
+          entityType: 'supplier_order',
+          entityId: idResult.value,
+          details: {
+            targetLabel: idResult.value,
+            secondaryLabel: result.supplierName,
+          },
+        });
       return reply.code(204).send();
     },
   );
