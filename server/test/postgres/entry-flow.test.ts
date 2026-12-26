@@ -5480,6 +5480,98 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       expect((await callTool(writer, 'praetor_get_current_user')).status).toBe(200);
     });
 
+    for (const timeZone of ['Pacific/Kiritimati', 'Pacific/Honolulu']) {
+      for (const action of ['stop', 'delete_future']) {
+        test(`local recurrence ${action} in ${timeZone} preserves history`, async () => {
+          const grants = [
+            'timesheets.tracker.delete',
+            'projects.tasks.update',
+            'timesheets.tracker.bulk_delete',
+          ];
+          const today = new Intl.DateTimeFormat('sv-SE', { timeZone }).format(new Date());
+          const day = (offset: number) =>
+            new Date(Date.parse(today) + offset * 86400000).toISOString().slice(0, 10);
+          const rows = (
+            [
+              [-1, true, false],
+              [-1, false, false],
+              [0, true, false],
+              [0, false, false],
+              [1, true, true],
+              [1, true, false],
+            ] as const
+          ).map(([offset, isPlaceholder, manuallyEdited]) => ({
+            ...entry,
+            taskId,
+            userId: ownerId,
+            id: randomUUID(),
+            date: day(offset),
+            duration: '2.50',
+            isPlaceholder,
+            manuallyEdited,
+          }));
+          const scope = inArray(
+            timeEntries.id,
+            rows.map((row) => row.id),
+          );
+          const read = () => db.select().from(timeEntries).where(scope).orderBy(timeEntries.id);
+          await db
+            .insert(rolePermissions)
+            .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+          try {
+            await db
+              .update(tasks)
+              .set({ isRecurring: true, recurrencePattern: 'daily', recurrenceStart: day(-1) })
+              .where(eq(tasks.id, taskId));
+            await db.insert(timeEntries).values(rows);
+            const before = await read();
+            const path = '/api/entries/recurring/stop';
+            const preview = await request<{ revision: string }>(
+              path + '/' + taskId + '?timeZone=' + encodeURIComponent(timeZone),
+              { headers: member },
+            );
+            expect(preview.status).toBe(200);
+            const key = randomUUID();
+            const confirm = (zone = timeZone) =>
+              request(path, {
+                method: 'POST',
+                headers: { ...member, 'idempotency-key': key },
+                payload: { taskId, action, timeZone: zone, revision: preview.body.revision },
+              });
+            expect((await confirm('Invalid/Zone')).status).toBe(400);
+            expect((await confirm('UTC')).status).toBe(409);
+            expect(await read()).toEqual(before);
+            expect((await confirm()).status).toBe(204);
+            expect((await confirm()).status).toBe(204);
+            const after = await read();
+            expect(after).toEqual(
+              before.filter(
+                (row) =>
+                  row.date < today ||
+                  (action === 'stop' && (!row.isPlaceholder || row.manuallyEdited)),
+              ),
+            );
+            expect(after.reduce((sum, row) => sum + Number(row.duration), 0)).toBe(
+              action === 'stop' ? 10 : 5,
+            );
+          } finally {
+            await db.delete(timeEntries).where(scope);
+            await db
+              .update(tasks)
+              .set({ isRecurring: false, recurrencePattern: null, recurrenceStart: null })
+              .where(eq(tasks.id, taskId));
+            await db
+              .delete(rolePermissions)
+              .where(
+                and(
+                  eq(rolePermissions.roleId, memberRole),
+                  inArray(rolePermissions.permission, grants),
+                ),
+              );
+          }
+        });
+      }
+    }
     test('recurring intents protect corrected hours across refresh, cleanup and retries', async () => {
       const perms = [
         'timesheets.recurring.create',
@@ -5630,6 +5722,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             })
           ).status,
         ).toBe(200);
+        // Exercise removal of an upcoming placeholder even when the generation fixture is in the past.
+        await db
+          .update(timeEntries)
+          .set({ date: '2099-01-02' })
+          .where(eq(timeEntries.id, selected.id));
         const revision = await preview();
         const stopKey = randomUUID();
         const pair = await Promise.all([
@@ -5637,7 +5734,9 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           stop(revision, stopKey, secondMemberSession),
         ]);
         expect(pair.map((r) => r.status)).toEqual([204, 204]);
-        expect(await read()).toHaveLength(0);
+        expect(
+          await db.select().from(timeEntries).where(eq(timeEntries.id, selected.id)),
+        ).toHaveLength(0);
         expect((await stop(revision, randomUUID())).status).toBe(409);
         await db.update(tasks).set({ isRecurring: true }).where(eq(tasks.id, taskId));
         await create(randomUUID());

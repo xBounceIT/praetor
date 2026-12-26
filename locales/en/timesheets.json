@@ -244,7 +244,7 @@
     "deleteRecurring": "Delete Recurring Task",
     "stopConfirm": "Stop generating entries for this task?",
     "stopOnly": "Only Stop Recurrence",
-    "stopOnlyDesc": "Keeps all existing history. Just stops the task from repeating in the future.",
+    "stopOnlyDesc": "Keeps past entries and logged hours. Removes only unedited placeholders from today onward.",
     "deleteFuture": "Delete Today & Future",
     "deleteFutureDesc": "Stops recurrence and removes entries from today onwards. Past history is saved.",
     "deleteAll": "Delete Everything",

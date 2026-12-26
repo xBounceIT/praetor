@@ -57,6 +57,8 @@ type CreateTimeEntryInput = TimeEntryDraft & { userId?: string };
 type UpdateTimeEntryInput = Partial<Omit<TimeEntry, 'version'>> & Pick<TimeEntry, 'version'>;
 
 const intentHeaders = (key?: string) => (key ? { 'Idempotency-Key': key } : undefined);
+const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 export const entriesApi = {
   listPage: async (
     options: {
@@ -105,11 +107,13 @@ export const entriesApi = {
     }),
 
   prepareStop: (taskId: string, entry?: Pick<TimeEntry, 'id' | 'version'>) => {
-    const query = entry
-      ? '?' + new URLSearchParams({ entryId: entry.id, version: String(entry.version) })
-      : '';
+    const query = new URLSearchParams({ timeZone: browserTimeZone() });
+    if (entry) {
+      query.set('entryId', entry.id);
+      query.set('version', String(entry.version));
+    }
     return fetchApi<{ revision: string }>(
-      '/entries/recurring/stop/' + encodeURIComponent(taskId) + query,
+      '/entries/recurring/stop/' + encodeURIComponent(taskId) + '?' + query,
     );
   },
   stopRecurring: (
@@ -121,7 +125,7 @@ export const entriesApi = {
     fetchApi<void>('/entries/recurring/stop', {
       method: 'POST',
       headers: intentHeaders(key),
-      body: JSON.stringify({ taskId, action, revision }),
+      body: JSON.stringify({ taskId, action, revision, timeZone: browserTimeZone() }),
     }),
 
   bulkDelete: (
@@ -131,7 +135,10 @@ export const entriesApi = {
   ): Promise<void> => {
     const params = new URLSearchParams({ projectId, task });
     if (options?.taskId) params.set('taskId', options.taskId);
-    if (options?.futureOnly) params.append('futureOnly', 'true');
+    if (options?.futureOnly) {
+      params.set('futureOnly', 'true');
+      params.set('timeZone', browserTimeZone());
+    }
     if (options?.placeholderOnly) params.append('placeholderOnly', 'true');
     return fetchApi(`/entries?${params.toString()}`, { method: 'DELETE' });
   },

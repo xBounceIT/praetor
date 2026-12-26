@@ -183,6 +183,14 @@ const recurringGenerateResponseSchema = {
   required: ['generated', 'generatedCount', 'skippedExistingCount', 'range'],
 } as const;
 
+const timeZoneSchema = {
+  type: 'string',
+  minLength: 1,
+  maxLength: 100,
+  description:
+    'IANA time zone for today (defaults to server local time). Use the same zone for preview and confirmation.',
+} as const;
+
 const entriesBulkDeleteQuerySchema = {
   type: 'object',
   properties: {
@@ -192,6 +200,7 @@ const entriesBulkDeleteQuerySchema = {
       type: 'string',
       description: 'Exact task ID within the project. Omit for legacy name matching.',
     },
+    timeZone: timeZoneSchema,
     futureOnly: { type: 'boolean' },
     placeholderOnly: { type: 'boolean' },
   },
@@ -546,6 +555,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         querystring: {
           type: 'object',
           properties: {
+            timeZone: timeZoneSchema,
             entryId: { type: 'string', minLength: 1 },
             version: { type: 'integer', minimum: 1 },
           },
@@ -577,12 +587,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['entries'],
         summary: 'Stop a schedule and remove the confirmed scoped entries atomically',
+        description:
+          'stop removes only unedited placeholders from today onward. delete_future removes all scoped entries from today onward. delete_all includes past entries.',
         headers: { ...mutationHeaders, required: ['idempotency-key'] },
         body: {
           type: 'object',
           properties: {
             taskId: { type: 'string', minLength: 1 },
             revision,
+            timeZone: timeZoneSchema,
             action: { type: 'string', enum: ['stop', 'delete_future', 'delete_all'] },
           },
           required: ['taskId', 'revision', 'action'],
@@ -647,10 +660,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       if (!assertAuthenticated(request, reply)) return;
 
-      const { projectId, task, taskId, futureOnly, placeholderOnly } = request.query as {
+      const { projectId, task, taskId, futureOnly, placeholderOnly, timeZone } = request.query as {
         projectId: string;
         task: string;
         taskId?: string;
+        timeZone?: string;
         futureOnly?: unknown;
         placeholderOnly?: unknown;
       };
@@ -661,6 +675,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             projectId,
             task,
             taskId,
+            timeZone,
             futureOnly,
             placeholderOnly,
           },

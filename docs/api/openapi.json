@@ -23039,6 +23039,17 @@
           },
           {
             "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "timeZone",
+            "required": false,
+            "description": "IANA time zone for today (defaults to server local time). Use the same zone for preview and confirmation."
+          },
+          {
+            "schema": {
               "type": "boolean"
             },
             "in": "query",
@@ -24326,6 +24337,17 @@
           {
             "schema": {
               "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "timeZone",
+            "required": false,
+            "description": "IANA time zone for today (defaults to server local time). Use the same zone for preview and confirmation."
+          },
+          {
+            "schema": {
+              "type": "string",
               "minLength": 1
             },
             "in": "query",
@@ -24526,6 +24548,7 @@
         "tags": [
           "entries"
         ],
+        "description": "stop removes only unedited placeholders from today onward. delete_future removes all scoped entries from today onward. delete_all includes past entries.",
         "requestBody": {
           "required": true,
           "content": {
@@ -24540,6 +24563,12 @@
                   "revision": {
                     "type": "string",
                     "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "timeZone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "description": "IANA time zone for today (defaults to server local time). Use the same zone for preview and confirmation."
                   },
                   "action": {
                     "type": "string",
