@@ -25713,6 +25713,20 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "expectedProfile": {
+                    "type": "object",
+                    "description": "For profile-only edits, send original values of exactly the edited fields. A stale value returns 409 without applying any changes.",
+                    "properties": {
+                      "fullName": {
+                        "type": "string"
+                      },
+                      "email": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "minProperties": 1
+                  },
                   "fullName": {
                     "type": "string"
                   },
