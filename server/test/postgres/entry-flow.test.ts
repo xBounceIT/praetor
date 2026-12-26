@@ -1009,6 +1009,58 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       }
     });
 
+    test('entry intents serialize retries, preserve distinct rows and reject stale deletes', async () => {
+      const key = randomUUID();
+      const create = (session: typeof member, intent = key, duration = 2) =>
+        request<EntryResponse>('/api/entries', {
+          method: 'POST',
+          headers: { ...session, 'idempotency-key': intent },
+          payload: { ...entry, taskId, duration },
+        });
+      const [first, retry, other] = await Promise.all([
+        create(member),
+        create(secondMemberSession),
+        create(member, randomUUID()),
+      ]);
+      expect([first.status, retry.status, other.status]).toEqual([201, 201, 201]);
+      expect(retry.body.id).toBe(first.body.id);
+      expect(other.body.id).not.toBe(first.body.id);
+      expect((await create(member, key, 4)).status).toBe(409);
+      const url = '/api/entries/' + first.body.id;
+      const editKey = randomUUID();
+      const edit = (intent: string) =>
+        request<EntryResponse>(url, {
+          method: 'PUT',
+          headers: { ...secondMemberSession, 'idempotency-key': intent },
+          payload: { version: 1, notes: 'edited' },
+        });
+      expect((await edit(editKey)).body.version).toBe(2);
+      expect((await edit(editKey)).body.version).toBe(2);
+      expect((await edit(randomUUID())).status).toBe(409);
+      expect((await create(member)).body.version).toBe(2);
+      const permission = 'timesheets.tracker.delete';
+      await db.insert(rolePermissions).values({ roleId: memberRole, permission });
+      try {
+        const headers = { ...member, 'idempotency-key': randomUUID() };
+        const remove = (version: number) =>
+          request(url + '?version=' + version, { method: 'DELETE', headers });
+        expect((await remove(1)).status).toBe(409);
+        expect((await remove(2)).status).toBe(204);
+        expect((await remove(2)).status).toBe(204);
+        expect((await create(secondMemberSession)).status).toBe(404);
+        expect(
+          await db.select().from(timeEntries).where(eq(timeEntries.id, first.body.id)),
+        ).toHaveLength(0);
+      } finally {
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, permission)),
+          );
+        await db.delete(timeEntries).where(eq(timeEntries.id, other.body.id));
+      }
+    });
+
     test('entry MCP retries share the REST receipt and keep per-item outcomes', async () => {
       const key = randomUUID();
       const item = { ...entry, taskId, idempotencyKey: key };
@@ -5232,59 +5284,6 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(await lockById(ownerId, writer, 'no key update')).toBe(true);
       });
     });
-  });
-
-  test('entry intents serialize retries, preserve distinct rows and reject stale deletes', async () => {
-    const [a, b] = await Promise.all([signIn(ownerId), signIn(ownerId)]);
-    const key = randomUUID();
-    const create = (session: typeof a, intent = key, duration = 2) =>
-      request<EntryResponse>('/api/entries', {
-        method: 'POST',
-        headers: { ...session, 'idempotency-key': intent },
-        payload: { ...entry, taskId, duration },
-      });
-    const [first, retry, other] = await Promise.all([
-      create(a),
-      create(b),
-      create(a, randomUUID()),
-    ]);
-    expect([first.status, retry.status, other.status]).toEqual([201, 201, 201]);
-    expect(retry.body.id).toBe(first.body.id);
-    expect(other.body.id).not.toBe(first.body.id);
-    expect((await create(a, key, 4)).status).toBe(409);
-    const url = '/api/entries/' + first.body.id;
-    const editKey = randomUUID();
-    const edit = (intent: string) =>
-      request<EntryResponse>(url, {
-        method: 'PUT',
-        headers: { ...b, 'idempotency-key': intent },
-        payload: { version: 1, notes: 'edited' },
-      });
-    expect((await edit(editKey)).body.version).toBe(2);
-    expect((await edit(editKey)).body.version).toBe(2);
-    expect((await edit(randomUUID())).status).toBe(409);
-    expect((await create(a)).body.version).toBe(2);
-    const permission = 'timesheets.tracker.delete';
-    await db.insert(rolePermissions).values({ roleId: memberRole, permission });
-    try {
-      const headers = { ...a, 'idempotency-key': randomUUID() };
-      const remove = (version: number) =>
-        request(url + '?version=' + version, { method: 'DELETE', headers });
-      expect((await remove(1)).status).toBe(409);
-      expect((await remove(2)).status).toBe(204);
-      expect((await remove(2)).status).toBe(204);
-      expect((await create(b)).status).toBe(404);
-      expect(
-        await db.select().from(timeEntries).where(eq(timeEntries.id, first.body.id)),
-      ).toHaveLength(0);
-    } finally {
-      await db
-        .delete(rolePermissions)
-        .where(
-          and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, permission)),
-        );
-      await db.delete(timeEntries).where(eq(timeEntries.id, other.body.id));
-    }
   });
 
   test('rejects a stale edit and keeps the last committed entry version', async () => {
