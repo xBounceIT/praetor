@@ -996,8 +996,8 @@ export interface OrderVersionSnapshot {
   schemaVersion: 1;
   order: Omit<
     ClientsOrder,
-    'items' | 'linkedQuoteId' | 'linkedOfferId' | 'linkedProjectCount' | 'warnings'
-  >;
+    'items' | 'linkedQuoteId' | 'linkedOfferId' | 'linkedProjectCount' | 'warnings' | 'notes'
+  > & { notes?: string | null };
   items: ClientsOrderItem[];
 }
 

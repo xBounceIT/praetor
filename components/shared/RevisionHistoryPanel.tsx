@@ -26,6 +26,7 @@ interface RevisionHistoryPanelProps<TRevision extends RevisionWithSnapshot, TRes
   onClearPreview: () => void;
   onRestored: (restored: TRestored) => void;
   canEditTitle?: boolean;
+  separateCurrent?: boolean;
   confirmWithRestoreLabel?: boolean;
   disabled?: boolean;
   secondaryAction?: {
@@ -48,6 +49,7 @@ export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRe
   onClearPreview,
   onRestored,
   canEditTitle = false,
+  separateCurrent = false,
   confirmWithRestoreLabel = false,
   disabled,
   secondaryAction,
@@ -165,6 +167,7 @@ export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRe
     <>
       <VersionHistoryPanel
         layout="inline"
+        separateCurrent={separateCurrent}
         className={className}
         secondaryAction={secondaryAction}
         rows={rows}

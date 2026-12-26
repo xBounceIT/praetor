@@ -83,6 +83,32 @@ test('add menu opens only the chosen workflow and checks both package permission
   expect(add).toHaveBeenCalledTimes(1);
 });
 
+test('expanding the first package reveals its lines instead of the last package', async () => {
+  const lines = Array.from({ length: 8 }, (_, index) => ({
+    ...items[0],
+    id: String(index),
+    productName: 'Component ' + index,
+    packageGroup: { name: 'Workshop', instanceId: index < 3 ? 'a' : 'b', collapsed: index < 3 },
+  }));
+  const change = mock((_items: typeof lines) => {});
+  const view = (data: typeof lines) => (
+    <PackageLines
+      {...props}
+      items={data}
+      onChange={change}
+      reorderable
+      autoRevealNewRows
+      defaultRowsPerPage={5}
+      columns={[{ header: 'Component', accessorKey: 'productName' }]}
+    />
+  );
+  const { rerender } = render(view(lines));
+  fireEvent.click(screen.getAllByRole('switch')[0]);
+  rerender(view(change.mock.calls[0][0]));
+  await act(settleComponentTasks);
+  expect(screen.queryByText('Component 0')).toBeInTheDocument();
+});
+
 test('moves duplicate products across pages without moving hidden package members', async () => {
   const lines = Array.from({ length: 6 }, (_, index) => ({
     id: 'line-' + index,

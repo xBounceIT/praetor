@@ -3346,6 +3346,23 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           return first.body;
         };
         expect((await send(path, { status: 'sent' }, 'PUT')).status).toBe(200);
+        const firstRevision = await request<{ id: string }[]>(path + '/revisions', {
+          headers: member,
+        });
+        await send(path, { status: 'draft' }, 'PUT');
+        const editedQuote = await send(path, { description: 'Later description' }, 'PUT');
+        expect(editedQuote.body).toMatchObject({ description: 'Later description' });
+        const restoredQuote = await request(
+          path +
+            '/revisions/' +
+            firstRevision.body[0].id +
+            '/restore?expectedUpdatedAt=' +
+            (editedQuote.body as { updatedAt: number }).updatedAt,
+          { method: 'POST', headers: { ...member, 'Idempotency-Key': randomUUID() } },
+        );
+        expect(restoredQuote.status, JSON.stringify(restoredQuote.body)).toBe(200);
+        expect(restoredQuote.body).toMatchObject({ status: 'draft', description: null });
+        expect((await send(path, { status: 'sent' }, 'PUT')).status).toBe(200);
         const sentQuote = (await restoreSent(path, 'Changed quote')) as typeof quote;
         assertLines(sentQuote, true);
         const candidateId = sentQuote.candidates[0].id;
