@@ -375,6 +375,7 @@ const useClientsOrdersController = ({
   const displayedForm = snapshot
     ? {
         ...snapshot.order,
+        notes: snapshot.order.notes ?? '',
         linkedQuoteId: editingOrder?.linkedQuoteId,
         linkedQuoteRevisionCode: editingOrder?.linkedQuoteRevisionCode,
         linkedOfferId: editingOrder?.linkedOfferId,

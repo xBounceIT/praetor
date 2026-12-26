@@ -2,6 +2,7 @@ import { withDbTransaction } from '../db/drizzle.ts';
 import * as clientsRepo from '../repositories/clientsRepo.ts';
 import * as userAssignmentsRepo from '../repositories/userAssignmentsRepo.ts';
 import { formatClientAddress } from '../utils/client-address.ts';
+import { CLIENT_LIMITS, CLIENT_CONTACT_LIMITS } from '../utils/clientLimits.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import {
   optionalEmail,
@@ -62,31 +63,6 @@ type ProfileField = 'sector' | 'numberOfEmployees' | 'revenue' | 'officeCountRan
 export type ClientProfileOptionMaps = Record<ProfileField, ReadonlyMap<string, string>>;
 
 export type NormalizedClientCreate = clientsRepo.NewClient;
-
-export const CLIENT_NAME_MAX_LENGTH = 255;
-
-const MAX_LENGTHS: Partial<Record<BulkClientField | 'vatNumber' | 'taxCode', number>> = {
-  name: CLIENT_NAME_MAX_LENGTH,
-  type: 20,
-  fiscalCode: 50,
-  contactName: 255,
-  contactRole: 255,
-  email: 255,
-  phone: 50,
-  website: 255,
-  addressCountry: 100,
-  addressState: 100,
-  addressCap: 20,
-  addressProvince: 100,
-  addressCivicNumber: 30,
-  atecoCode: 50,
-  sector: 120,
-  numberOfEmployees: 120,
-  revenue: 120,
-  officeCountRange: 120,
-  vatNumber: 50,
-  taxCode: 50,
-};
 
 const resolveFiscalCode = ({
   vatNumber,
@@ -163,6 +139,40 @@ const parseContacts = (
   return { value: contacts };
 };
 
+type LengthValues = Partial<Record<keyof typeof CLIENT_LIMITS, string | null>>;
+
+export const validateClientLengths = (
+  lengthValues: LengthValues,
+  contacts: clientsRepo.ClientContact[],
+  push: (error: ClientCreateValidationError) => void,
+) => {
+  for (const [index, contact] of contacts.entries()) {
+    for (const [field, maxLength] of Object.entries(CLIENT_CONTACT_LIMITS)) {
+      const value = contact[field as keyof typeof CLIENT_CONTACT_LIMITS];
+      if (value && value.length > maxLength) {
+        push({
+          field: 'contacts',
+          code: 'too_long',
+          message: `contacts[${index}].${field} must be at most ${maxLength} characters`,
+        });
+      }
+    }
+  }
+
+  for (const [field, maxLength] of Object.entries(CLIENT_LIMITS) as Array<
+    [keyof typeof CLIENT_LIMITS, number]
+  >) {
+    const value = lengthValues[field];
+    if (value && value.length > maxLength) {
+      push({
+        field,
+        code: 'too_long',
+        message: `${field} must be at most ${maxLength} characters`,
+      });
+    }
+  }
+};
+
 export const validateClientCreateInput = (
   input: Record<string, unknown>,
   options: {
@@ -180,24 +190,6 @@ export const validateClientCreateInput = (
 
   const contactsResult = parseContacts(input.contacts);
   if (contactsResult.error) push(contactsResult.error);
-  for (const [index, contact] of contactsResult.value.entries()) {
-    const values = [
-      ['fullName', contact.fullName, 255],
-      ['role', contact.role, 255],
-      ['email', contact.email, 255],
-      ['phone', contact.phone, 50],
-    ] as const;
-    for (const [field, value, maxLength] of values) {
-      if (value && value.length > maxLength) {
-        push({
-          field: 'contacts',
-          code: 'too_long',
-          message: `contacts[${index}].${field} must be at most ${maxLength} characters`,
-        });
-      }
-    }
-  }
-
   const clientCode = validateClientIdentifier(input.clientCode, 'clientCode');
   if (!clientCode.ok) {
     push({
@@ -319,7 +311,7 @@ export const validateClientCreateInput = (
     ];
   }
 
-  const lengthValues: Partial<Record<BulkClientField | 'vatNumber' | 'taxCode', string | null>> = {
+  const lengthValues: LengthValues = {
     name: name.ok ? name.value : null,
     type,
     fiscalCode: resolvedFiscalCode,
@@ -341,18 +333,7 @@ export const validateClientCreateInput = (
     vatNumber: vatNumber.ok ? vatNumber.value : null,
     taxCode: taxCode.ok ? taxCode.value : null,
   };
-  for (const [field, maxLength] of Object.entries(MAX_LENGTHS) as Array<
-    [keyof typeof MAX_LENGTHS, number]
-  >) {
-    const value = lengthValues[field];
-    if (value && value.length > maxLength) {
-      push({
-        field,
-        code: 'too_long',
-        message: `${field} must be at most ${maxLength} characters`,
-      });
-    }
-  }
+  validateClientLengths(lengthValues, contactsResult.value, push);
 
   if (errors.length > 0 || !name.ok || !clientCode.ok || !resolvedFiscalCode) {
     return { ok: false, errors };
