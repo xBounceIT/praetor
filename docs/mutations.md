@@ -97,13 +97,13 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 
 | Method | Path | Test |
 |---|---|---|
-| POST | `/api/projects/` | Intent |
-| DELETE | `/api/projects/{id}` | CAS |
+| POST | `/api/projects/` | Verified keyed project creation with optional atomic `draftTasks` and assignments. See `project creation commits` in `server/test/postgres/entry-flow.test.ts` and `projectHandlers.test.ts`. A new key creates a distinct project. |
+| DELETE | `/api/projects/{id}` | Send the list/detail `deleteVersion` in the query with a key. See `project deletion compares` in `server/test/postgres/entry-flow.test.ts`. Unversioned legacy deletion remains unconditional. |
 | PUT | `/api/projects/{id}` | Verified for versioned edits — `project edits serialize` in `server/test/postgres/entry-flow.test.ts`, `projectEditPatch.test.ts` and `projectHandlers.test.ts`. Send the opaque project `version` with the UUID. Legacy unversioned edits remain unconditional. |
-| POST | `/api/projects/{id}/users` | Transition |
-| POST | `/api/projects/{projectId}/rules` | Intent |
-| DELETE | `/api/projects/{projectId}/rules/{ruleId}` | CAS |
-| PUT | `/api/projects/{projectId}/rules/{ruleId}` | CAS |
+| POST | `/api/projects/{id}/users` | Send expectedUserIds from GET users and a key. See `adds one task user` in `server/test/postgres/entry-flow.test.ts`. |
+| POST | `/api/projects/{projectId}/rules` | Create with a distinct key per rule. Verified by `rule intents serialize` in `server/test/postgres/entry-flow.test.ts`. |
+| DELETE | `/api/projects/{projectId}/rules/{ruleId}` | Send configVersion in the query with the key. Verified by `rule intents serialize` in `server/test/postgres/entry-flow.test.ts`. |
+| PUT | `/api/projects/{projectId}/rules/{ruleId}` | Send configVersion in the body with the key. Verified by `rule intents serialize` in `server/test/postgres/entry-flow.test.ts`. |
 | POST | `/api/projects/resales/categories` | Verified · resale intents |
 | DELETE | `/api/projects/resales/categories/{id}` | Verified · resale intents |
 | PUT | `/api/projects/resales/categories/{id}` | Verified · resale intents |
@@ -113,11 +113,11 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | POST | `/api/projects/resales/{id}/activities` | Verified · resale intents |
 | DELETE | `/api/projects/resales/{id}/activities/{activityId}` | Verified · resale intents |
 | PUT | `/api/projects/resales/{id}/activities/{activityId}` | Verified · resale intents |
-| POST | `/api/tasks/` | Intent |
-| DELETE | `/api/tasks/{id}` | CAS |
-| PUT | `/api/tasks/{id}` | CAS |
-| POST | `/api/tasks/{id}/users` | Transition |
-| PUT | `/api/tasks/{id}/users/{userId}` | Transition |
+| POST | `/api/tasks/` | Intent verified in `task metadata intents` (PostgreSQL). Keyed retries replay the current task. |
+| DELETE | `/api/tasks/{id}` | CAS verified in the same test. Keyed requests require query `deleteVersion` covering assignments and entry links. |
+| PUT | `/api/tasks/{id}` | CAS verified for metadata. Keyed clients send body `version`. Unkeyed clients retain legacy behavior. Recurrence refresh is separate. |
+| POST | `/api/tasks/{id}/users` | Send expectedUserIds from GET users?excludeAutomatic=true and a key. See `adds one task user` in `server/test/postgres/entry-flow.test.ts`. |
+| PUT | `/api/tasks/{id}/users/{userId}` | Keyed addition acknowledges a replay even after later unassignment. See `adds one task user` in `server/test/postgres/entry-flow.test.ts`. |
 
 **Resale intents** — `server/test/postgres/entry-flow.test.ts` covers all nine writes, two sessions, independent adds, rollback, stale writes, revoked permission and an MCP replay. `test/components/projects/ResalesView.test.ts` covers retry identity. Send one UUID v4 per intent as `Idempotency-Key` or MCP `idempotencyKey`. For keyed PUT/DELETE also send query `expectedUpdatedAt` from that row (0 for null). Each child change advances the parent delete version. Changed siblings keep their own versions. Authorized retries within 24 hours return live data, 404 for a missing resource or 204 for an acknowledged parent/category deletion. Without a key there is no replay protection. No dedicated job, import or webhook writes these records.
 
@@ -141,16 +141,21 @@ Verified² covers HTTP retries in `inventory retries preserve one intent` and th
 
 | Method | Path | Test |
 |---|---|---|
-| DELETE | `/api/entries/` | CAS |
+| DELETE | `/api/entries/` | Keyed cleanup via taskId. See recurring intents in entry-flow.test.ts |
 | POST | `/api/entries/` | Verified in entry intents and entry MCP retries (entry-flow.test.ts), DailyView and WeeklyView |
 | DELETE | `/api/entries/{id}` | Verified in entry intents (entry-flow.test.ts) and WeeklyView. CAS requires version |
 | PUT | `/api/entries/{id}` | Verified in entry intents and entry MCP retries (entry-flow.test.ts) |
-| POST | `/api/entries/recurring/generate` | Batch |
-| POST | `/api/entries/recurring/refresh` | Transition |
-| DELETE | `/api/ril-drafts/{monthKey}` | CAS |
-| PUT | `/api/ril-drafts/{monthKey}` | CAS |
+| POST | `/api/entries/recurring/generate` | Recurring intents in entry-flow.test.ts and entries.test.ts |
+| POST | `/api/entries/recurring/stop` | GET stop/{id} revision plus intent key. Recurring intents in entry-flow.test.ts and desktop manager confirmation |
+| POST | `/api/entries/recurring/refresh` | Recurring intents in entry-flow.test.ts and entries.test.ts |
+| DELETE | `/api/ril-drafts/{monthKey}` | RIL intents (entry-flow.test.ts) and RilView. Keyed PUT requires version in body, DELETE in query. |
+| PUT | `/api/ril-drafts/{monthKey}` | RIL intents (entry-flow.test.ts) and RilView. Keyed PUT requires version in body, DELETE in query. |
 
 ### Catalog
+
+The `product intents` test in `server/test/postgres/entry-flow.test.ts` covers products, types, categories and subcategories. Their lists include an opaque `version` for each row. Use one UUID v4 per action in `Idempotency-Key` (MCP `idempotencyKey` per item). PUT and DELETE with a key require `expectedVersion` in the query (400 if missing, 409 on a changed or missing target). Subcategories retain the type and category scope. Versions include stored identity and fields, excluding derived counts. They compare state, so changing a product and restoring all stored values may restore its version. A product PUT patches the submitted fields and validates changed internal classifications. Replaying a keyed write within 24 hours returns the current authorized row by original ID or 404 after removal. Replayed deletes return 204. Without a key, supplying the version still checks state. Without either parameter writes remain unconditional.
+
+#### Packages
 
 Package tests in `server/test/postgres/entry-flow.test.ts` cover both aliases, session and MCP replay, competing replacements, stale deletion, permissions and document snapshots. The desktop editor uses V2. See `test/components/catalog/InternalListingView.test.tsx` for draft retries and cloning.
 
@@ -164,18 +169,18 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 | POST | `/api/v2/product-packages/` | Verified · package intents |
 | DELETE | `/api/v2/product-packages/{id}` | Verified · package intents |
 | PUT | `/api/v2/product-packages/{id}` | Verified · package intents |
-| POST | `/api/products/` | Intent |
-| DELETE | `/api/products/{id}` | CAS |
-| PUT | `/api/products/{id}` | CAS |
-| POST | `/api/products/internal-categories` | Intent |
-| DELETE | `/api/products/internal-categories/{id}` | CAS |
-| PUT | `/api/products/internal-categories/{id}` | CAS |
-| POST | `/api/products/internal-subcategories` | Intent |
-| DELETE | `/api/products/internal-subcategories/{name}` | CAS |
-| PUT | `/api/products/internal-subcategories/{name}` | CAS |
-| POST | `/api/products/internal-types` | Intent |
-| DELETE | `/api/products/internal-types/{id}` | CAS |
-| PUT | `/api/products/internal-types/{id}` | CAS |
+| POST | `/api/products/` | Verified · product intents |
+| DELETE | `/api/products/{id}` | Verified · product intents |
+| PUT | `/api/products/{id}` | Verified · product intents |
+| POST | `/api/products/internal-categories` | Verified · product intents |
+| DELETE | `/api/products/internal-categories/{id}` | Verified · product intents |
+| PUT | `/api/products/internal-categories/{id}` | Verified · product intents |
+| POST | `/api/products/internal-subcategories` | Verified · product intents |
+| DELETE | `/api/products/internal-subcategories/{name}` | Verified · product intents |
+| PUT | `/api/products/internal-subcategories/{name}` | Verified · product intents |
+| POST | `/api/products/internal-types` | Verified · product intents |
+| DELETE | `/api/products/internal-types/{id}` | Verified · product intents |
+| PUT | `/api/products/internal-types/{id}` | Verified · product intents |
 
 ### Sales
 
@@ -191,14 +196,14 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 | PUT | `/api/sales/client-quotes/{id}` | CAS verified for stale family save and intervening edit (client-quotes.test.ts, desktop QA2-09). Retry pending |
 | POST | `/api/sales/client-quotes/{id}/promote` | Transition |
 | POST | `/api/sales/client-quotes/{id}/promotion/rollback` | Transition |
-| POST | `/api/sales/client-quotes/{id}/versions/{versionId}/restore` | Transition |
+| POST | `/api/sales/client-quotes/{id}/versions/{versionId}/restore` | expectedVersion (displayed updatedAt) required with key. REST + MCP replay, stale conflict and sent snapshot verified on PG18 (entry-flow, desktop). |
 | PATCH | `/api/sales/client-offers/{id}/revisions/{revisionId}` | CAS |
 | POST | `/api/sales/client-offers/{id}/revisions/{revisionId}/restore` | Transition |
 | POST | `/api/sales/client-offers/` | Intent |
 | DELETE | `/api/sales/client-offers/{id}` | CAS |
 | PUT | `/api/sales/client-offers/{id}` | CAS verified for stale acceptance (desktop QA2-10). Retry pending |
 | POST | `/api/sales/client-offers/{id}/revert-to-draft` | Transition |
-| POST | `/api/sales/client-offers/{id}/versions/{versionId}/restore` | Transition |
+| POST | `/api/sales/client-offers/{id}/versions/{versionId}/restore` | expectedVersion (displayed updatedAt) required with key. REST + MCP replay, stale conflict and sent snapshot verified on PG18 (entry-flow, desktop). |
 | POST | `/api/clients-orders/` | Intent • Verified² |
 | DELETE | `/api/clients-orders/{id}` | CAS • Verified² |
 | PUT | `/api/clients-orders/{id}` | CAS • Verified² |
@@ -225,9 +230,11 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 | DELETE | `/api/accounting/supplier-orders/{id}` | CAS |
 | PUT | `/api/accounting/supplier-orders/{id}` | CAS |
 | POST | `/api/accounting/supplier-orders/{id}/versions/{versionId}/restore` | Transition |
-| POST | `/api/accounting/supplier-invoices/` | Intent |
-| DELETE | `/api/accounting/supplier-invoices/{id}` | CAS |
-| PUT | `/api/accounting/supplier-invoices/{id}` | CAS |
+| POST | `/api/accounting/supplier-invoices/` | Verified in `supplier invoice retries` (PostgreSQL HTTP + MCP create replay) |
+| DELETE | `/api/accounting/supplier-invoices/{id}` | Verified in `supplier invoice retries` (PostgreSQL HTTP + MCP create replay) |
+| PUT | `/api/accounting/supplier-invoices/{id}` | Verified in `supplier invoice retries` (PostgreSQL HTTP + MCP create replay) |
+
+For supplier invoices, use one UUID v4 per intent in `Idempotency-Key` or MCP `idempotencyKey`. Keyed PUT and DELETE require query `expectedUpdatedAt` from the invoice. When creating from an order, send `expectedOrderUpdatedAt` in the body to reject stale source data. Missing keys retain legacy execution. Payment is a cumulative amount, never an increment. The server calculates both totals at currency precision from the lines, rejecting contradictory totals and underpaid settlements. During the 24-hour receipt lifetime an authorized retry returns the live invoice at its recorded code and creation timestamp, 404 if missing or replaced, or 204 for a successful deletion. After a later rename, refresh the list. Success audits are best effort after commit.
 
 ### Inbox
 
@@ -268,7 +275,7 @@ Verified¹ for single items — see `single inbox intents` and `distinct delete 
 | `documentCodeTemplates.ts` | update |
 | `email.ts` | updateConfig, sendTestEmail, testConnection |
 | `employees.ts` | create, update, delete |
-| `entries.ts` | create, update, delete, bulkDelete, generateRecurring |
+| `entries.ts` | create, update, delete, bulkDelete, generateRecurring, stopRecurring |
 | `generalSettings.ts` | update |
 | `inventory.ts` | saveAsset, saveSubscription, saveOption, importArchive, deleteType, setFlag |
 | `invoices.ts` | create, update, delete |
@@ -282,7 +289,7 @@ Verified¹ for single items — see `single inbox intents` and `distinct delete 
 | `reports.ts` | createSession, renameSession, chat, chatStream, editMessageStream, archiveSession |
 | `resales.ts` | create, update, delete, createActivity, updateActivity, deleteActivity, createCategory, updateCategory, deleteCategory |
 | `revisionCodeTemplate.ts` | update |
-| `rilDrafts.ts` | save, remove |
+| `rilDrafts.ts` | save, remove. Read version from GET (empty before first write). A reset keeps an empty revision. Use a fresh key per edit, replay unchanged failed operations only. Legacy writers without version can still replace the month. |
 | `roles.ts` | create, rename, updatePermissions, delete |
 | `settings.ts` | update, createMcpToken, revokeMcpToken, renewPersonalAccessToken |
 | `supplierInvoices.ts` | create, update, delete |

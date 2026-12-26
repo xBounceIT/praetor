@@ -345,7 +345,7 @@ beforeEach(async () => {
   filterAssignedClientIdsMock.mockImplementation(
     async (_userId: string, clientIds: string[]) => new Set(clientIds),
   );
-  findOfferClientIdByIdMock.mockResolvedValue(null);
+  findOfferClientIdByIdMock.mockResolvedValue('c-1');
   findClientLinksByIdMock.mockResolvedValue({
     orderId: 'co-existing',
     offerId: null,
@@ -1447,6 +1447,7 @@ describe('POST /api/projects', () => {
 
   test('400: ForeignKeyError mapped to 400', async () => {
     findOrderClientIdByIdMock.mockResolvedValue('c-missing');
+    findOfferClientIdByIdMock.mockResolvedValue('c-missing');
     createMock.mockImplementation(async () => {
       throw new ForeignKeyError('Client');
     });
@@ -1623,6 +1624,9 @@ describe('DELETE /api/projects/:id', () => {
 });
 
 describe('PUT /api/projects/:id', () => {
+  beforeEach(() => {
+    findByIdMock.mockResolvedValue(SAMPLE_PROJECT);
+  });
   test('200: updates project (no client change) → audits project.updated', async () => {
     lockClientIdByIdMock.mockResolvedValue('c-1');
     updateMock.mockResolvedValue({ ...SAMPLE_PROJECT, name: 'Renamed' });
@@ -1742,6 +1746,10 @@ describe('PUT /api/projects/:id', () => {
     findNonTopManagerUserIdsMock.mockResolvedValue(['u2', 'u3']);
     updateMock.mockResolvedValue({ ...SAMPLE_PROJECT, clientId: 'c-new' });
 
+    findByIdMock.mockImplementation(async () => {
+      expect(reassignProjectClientMock).toHaveBeenCalledTimes(1);
+      return { ...SAMPLE_PROJECT, clientId: 'c-new', deleteVersion: 'a'.repeat(32) };
+    });
     const res = await testApp.inject({
       method: 'PUT',
       url: '/api/projects/p-1',
@@ -1750,6 +1758,7 @@ describe('PUT /api/projects/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
+    expect(res.json().deleteVersion).toBe('a'.repeat(32));
     expect(ensureClientCascadeAssignmentsMock).toHaveBeenCalledWith(
       ['u2', 'u3'],
       'c-new',

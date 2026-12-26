@@ -342,7 +342,12 @@ describe('<ClientQuotesView /> candidate version previews', () => {
     });
     const user = userEvent.setup();
     await waitFor(() => {
-      expect(within(versionDialog).getAllByRole('radio')).toHaveLength(2);
+      expect(within(versionDialog).getAllByRole('radio')).toHaveLength(3);
+      expect(
+        within(versionDialog).getByRole('radio', {
+          name: 'clientQuotes.versionHistory.currentBadge',
+        }),
+      ).toBeChecked();
     });
     const historicalRow = versionDialog.querySelector('label[for="history-row-qv-1"]');
     expect(historicalRow).not.toBeNull();

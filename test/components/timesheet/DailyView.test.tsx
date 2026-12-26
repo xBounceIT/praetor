@@ -198,14 +198,16 @@ describe('<DailyView /> RBAC catalog sync', () => {
     expect(projectTrigger).toHaveTextContent('Alpha Project');
   });
 
-  test('calls onAddCustomTask with the locked project when the modal is submitted', async () => {
+  test('retries custom task creation with the locked project and the same intent', async () => {
     const onAdd = mock(() => {});
     const createdTask: ProjectTask = {
       id: 'task-new',
       name: 'Onboarding call',
       projectId: 'project-alpha',
     };
-    const onAddCustomTask = mock(() => Promise.resolve(createdTask));
+    const onAddCustomTask = mock(() => Promise.resolve(createdTask)).mockRejectedValueOnce(
+      new Error('Response lost'),
+    );
 
     render(
       <DailyView
@@ -244,6 +246,14 @@ describe('<DailyView /> RBAC catalog sync', () => {
     const callArgs = (onAddCustomTask as unknown as { mock: { calls: unknown[][] } }).mock.calls[0];
     expect(callArgs[0]).toBe('Onboarding call');
     expect(callArgs[1]).toBe('project-alpha');
+    expect(callArgs[5]).toMatch(/^[0-9a-f-]{36}$/);
+    const retry = screen.getByRole('button', { name: 'tasks.addTask' });
+    await waitFor(() => expect(retry).toBeEnabled());
+    fireEvent.click(retry);
+    await waitFor(() => expect(onAddCustomTask).toHaveBeenCalledTimes(2));
+    const retryArgs = (onAddCustomTask as unknown as { mock: { calls: unknown[][] } }).mock
+      .calls[1];
+    expect(retryArgs[5]).toBe(callArgs[5]);
   });
 
   test('clears stale task name when the selected project has no scoped tasks', async () => {

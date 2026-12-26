@@ -47,6 +47,7 @@ beforeAll(async () => {
 
   mock.module('../../repositories/usersRepo.ts', () => ({
     ...usersRepoSnap,
+    lockById: async () => true,
     findAuthUserById: findAuthUserByIdMock,
   }));
   mock.module('../../repositories/rolesRepo.ts', () => ({
@@ -188,7 +189,12 @@ describe('GET /api/ril-drafts/:monthKey', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ monthKey: '2026-05', rows: {}, updatedAt: null });
+    expect(JSON.parse(res.body)).toEqual({
+      monthKey: '2026-05',
+      rows: {},
+      updatedAt: null,
+      version: 'empty',
+    });
     expect(getForUserMonthMock).toHaveBeenCalledWith('u1', '2026-05');
   });
 
@@ -449,7 +455,7 @@ describe('DELETE /api/ril-drafts/:monthKey', () => {
 
     expect(res.statusCode).toBe(204);
     expect(res.body).toBe('');
-    expect(deleteForUserMonthMock).toHaveBeenCalledWith('u1', '2026-05');
+    expect(deleteForUserMonthMock).toHaveBeenCalledWith('u1', '2026-05', TX_SENTINEL);
     expect(isUserManagedByMock).not.toHaveBeenCalled();
   });
 
@@ -481,7 +487,7 @@ describe('DELETE /api/ril-drafts/:monthKey', () => {
       });
 
       expect(res.statusCode).toBe(204);
-      expect(deleteForUserMonthMock).toHaveBeenCalledWith('u2', '2026-05');
+      expect(deleteForUserMonthMock).toHaveBeenCalledWith('u2', '2026-05', TX_SENTINEL);
       expect(isUserManagedByMock).not.toHaveBeenCalled();
     });
 

@@ -212,7 +212,16 @@ export const findExisting = async (
 export const lockExistingById = async (
   id: string,
   exec: DbExecutor = db,
-): Promise<(ExistingSupplierInvoice & { supplierName: string }) | null> => {
+): Promise<
+  | (ExistingSupplierInvoice & {
+      supplierName: string;
+      supplierId: string;
+      linkedSaleId: string | null;
+      updatedAt: number;
+      subtotal: number;
+    })
+  | null
+> => {
   const rows = await exec
     .select({
       id: supplierInvoices.id,
@@ -222,12 +231,23 @@ export const lockExistingById = async (
       total: supplierInvoices.total,
       amountPaid: supplierInvoices.amountPaid,
       supplierName: supplierInvoices.supplierName,
+      supplierId: supplierInvoices.supplierId,
+      linkedSaleId: supplierInvoices.linkedSaleId,
+      updatedAt: supplierInvoices.updatedAt,
+      subtotal: supplierInvoices.subtotal,
     })
     .from(supplierInvoices)
     .where(eq(supplierInvoices.id, id))
     .for('update');
   return rows[0]
-    ? { ...mapExistingSupplierInvoice(rows[0]), supplierName: rows[0].supplierName }
+    ? {
+        ...mapExistingSupplierInvoice(rows[0]),
+        supplierName: rows[0].supplierName,
+        supplierId: rows[0].supplierId,
+        linkedSaleId: rows[0].linkedSaleId,
+        updatedAt: rows[0].updatedAt?.getTime() ?? 0,
+        subtotal: parseDbNumber(rows[0].subtotal, 0),
+      }
     : null;
 };
 
@@ -351,7 +371,7 @@ export const update = async (
         total: sql`COALESCE(${numericForDb(patch.total) ?? null}::numeric, ${supplierInvoices.total})`,
         amountPaid: sql`COALESCE(${numericForDb(patch.amountPaid) ?? null}::numeric, ${supplierInvoices.amountPaid})`,
         notes: sql`COALESCE(${patch.notes ?? null}, ${supplierInvoices.notes})`,
-        updatedAt: sql`CURRENT_TIMESTAMP`,
+        updatedAt: sql`greatest(clock_timestamp(), updated_at + interval '1 millisecond')`,
       })
       .where(eq(supplierInvoices.id, id))
       .returning();
@@ -374,7 +394,10 @@ export const rename = async (
 
     const [row] = await tx
       .update(supplierInvoices)
-      .set({ id: newId, updatedAt: sql`CURRENT_TIMESTAMP` })
+      .set({
+        id: newId,
+        updatedAt: sql`greatest(clock_timestamp(), updated_at + interval '1 millisecond')`,
+      })
       .where(eq(supplierInvoices.id, currentId))
       .returning();
     return row ? mapInvoice(row) : null;

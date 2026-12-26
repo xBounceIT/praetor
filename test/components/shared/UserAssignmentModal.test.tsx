@@ -91,6 +91,42 @@ describe('<UserAssignmentModal /> dark-mode contrast', () => {
     expect(markup).toContain('border-border');
   });
 
+  test('reuses the assignment intent on response loss with its original membership', async () => {
+    const close = mock(() => {});
+    const save = mock(
+      async (_ids: string[], _expected: string[], _key: string) => {},
+    ).mockRejectedValueOnce(new Error('response lost'));
+    render(
+      <UserAssignmentModal
+        isOpen
+        onClose={close}
+        users={users}
+        roles={roles}
+        loadAssignedUserIds={async () => ['u2']}
+        saveAssignedUserIds={save}
+        entityLabel="Job"
+        entityName="Project"
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /Marco Bianchi/ }));
+    fireEvent.click(screen.getByText('assignment.assignSelected'));
+    const submit = screen.getByRole('button', { name: 'buttons.save' });
+    await act(async () => {
+      fireEvent.click(submit);
+    });
+    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => {
+      fireEvent.click(submit);
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]).toEqual([
+      expect.arrayContaining(['u1', 'u2']),
+      ['u2'],
+      expect.any(String),
+    ]);
+    expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
+  });
+
   test('guards save while an assignment update is pending', async () => {
     let resolveSave: (() => void) | undefined;
     const saveAssignedUserIds = mock(

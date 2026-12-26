@@ -1632,6 +1632,7 @@ const ClientOfferFormModal: React.FC<{ controller: ClientOffersController }> = (
           })}
         >
           <OfferVersionsPanel
+            updatedAt={editingOffer.updatedAt}
             layout="dialog"
             offerId={editingOffer.id}
             selectedVersionId={selectedVersionId}

@@ -459,25 +459,6 @@ export const findLinkedOfferId = async (
   return rows[0]?.id ?? null;
 };
 
-export const findNonDraftLinkedSale = async (
-  quoteId: string,
-  exec: DbExecutor = db,
-): Promise<string | null> => {
-  const rows = await exec
-    .select({ id: sales.id })
-    .from(sales)
-    .where(and(eq(sales.linkedQuoteId, quoteId), ne(sales.status, 'draft')))
-    .limit(1);
-  return rows[0]?.id ?? null;
-};
-
-export const deleteDraftSalesForQuote = async (
-  quoteId: string,
-  exec: DbExecutor = db,
-): Promise<void> => {
-  await exec.delete(sales).where(and(eq(sales.linkedQuoteId, quoteId), eq(sales.status, 'draft')));
-};
-
 export const findAnyLinkedSale = async (
   quoteId: string,
   exec: DbExecutor = db,
