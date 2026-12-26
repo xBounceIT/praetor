@@ -518,16 +518,14 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           };
           await db.insert(quotes).values({ ...fields, clientId: id, clientName: id });
           await db.insert(quoteCandidates).values({ ...fields, name: id, quoteId: id });
-          await db
-            .insert(quoteItems)
-            .values({
-              id,
-              quoteId: id,
-              candidateId: id,
-              productName: id,
-              supplierQuoteId: a.body.id,
-              supplierQuoteItemId: restored.body.items[0].id,
-            });
+          await db.insert(quoteItems).values({
+            id,
+            quoteId: id,
+            candidateId: id,
+            productName: id,
+            supplierQuoteId: a.body.id,
+            supplierQuoteItemId: restored.body.items[0].id,
+          });
           const retry = await send(restore, 'POST', undefined, restoreKey);
           expect(retry.status).toBe(200);
           expect(retry.body).toMatchObject({ linkedClientQuoteId: id, items: restored.body.items });
