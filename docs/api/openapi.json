@@ -10425,6 +10425,13 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "expectedUserIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Original user IDs. Required with Idempotency-Key. For tasks use GET users?excludeAutomatic=true."
                   }
                 },
                 "required": [
@@ -10442,6 +10449,16 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -21528,6 +21545,13 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "expectedUserIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Original user IDs. Required with Idempotency-Key. For tasks use GET users?excludeAutomatic=true."
                   }
                 },
                 "required": [
@@ -21545,6 +21569,16 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -21718,6 +21752,16 @@
             "in": "path",
             "name": "userId",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {

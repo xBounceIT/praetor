@@ -238,7 +238,9 @@ describe('ProjectDetailView wiring', () => {
     );
     expect(source).toContain('onManageMembers={(task) => openTaskAssignments(task.id)}');
     expect(source).toMatch(/tasksApi\.getEditableUsers\(managingTaskId as string,\s*signal\)/);
-    expect(source).toMatch(/tasksApi\.updateUsers\(managingTaskId as string,\s*ids\)/);
+    expect(source).toMatch(
+      /tasksApi\.updateUsers\(managingTaskId as string,\s*ids,\s*expected,\s*key\)/,
+    );
     expect(source).toContain("entityLabel={t('common:labels.task')}");
     expect(source).toContain("entityName={managingTask?.name || ''}");
     expect(source).toContain('isOpen={!!managingTaskId}');

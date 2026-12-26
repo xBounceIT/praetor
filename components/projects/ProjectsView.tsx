@@ -1684,8 +1684,12 @@ const ProjectAssignmentDialog: React.FC<{ controller: ProjectsController }> = ({
     loadAssignedUserIds={(signal) =>
       projectsApi.getUsers(controller.managingProjectId as string, signal)
     }
-    saveAssignedUserIds={(ids) =>
-      projectsApi.updateUsers(controller.managingProjectId as string, ids)
+    conflictReload={{
+      load: () => projectsApi.getUsers(controller.managingProjectId as string),
+      message: controller.t('hr:competenceCenters.assignmentConflict'),
+    }}
+    saveAssignedUserIds={(ids, expected, key) =>
+      projectsApi.updateUsers(controller.managingProjectId as string, ids, expected, key)
     }
     entityLabel={controller.t('projects:projects.entityLabel')}
     entityName={controller.managingProject?.name || ''}

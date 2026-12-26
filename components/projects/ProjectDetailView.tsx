@@ -2875,9 +2875,13 @@ const ProjectDetailModals: React.FC<{ controller: ProjectDetailController }> = (
         users={assignableUsers}
         roles={roles}
         loadAssignedUserIds={(signal) => projectsApi.getUsers(project.id, signal)}
-        saveAssignedUserIds={async (ids) => {
-          await projectsApi.updateUsers(project.id, ids);
-          setAssignedUserIds(ids);
+        conflictReload={{
+          load: () => projectsApi.getUsers(project.id),
+          message: t('hr:competenceCenters.assignmentConflict'),
+        }}
+        saveAssignedUserIds={async (ids, expected, key) => {
+          await projectsApi.updateUsers(project.id, ids, expected, key);
+          setAssignedUserIds(await projectsApi.getUsers(project.id));
         }}
         entityLabel={t('projects:projects.entityLabel')}
         entityName={project.name}
@@ -2891,7 +2895,13 @@ const ProjectDetailModals: React.FC<{ controller: ProjectDetailController }> = (
         loadAssignedUserIds={(signal) =>
           tasksApi.getEditableUsers(managingTaskId as string, signal)
         }
-        saveAssignedUserIds={(ids) => tasksApi.updateUsers(managingTaskId as string, ids)}
+        conflictReload={{
+          load: () => tasksApi.getEditableUsers(managingTaskId as string),
+          message: t('hr:competenceCenters.assignmentConflict'),
+        }}
+        saveAssignedUserIds={(ids, expected, key) =>
+          tasksApi.updateUsers(managingTaskId as string, ids, expected, key)
+        }
         entityLabel={t('common:labels.task')}
         entityName={managingTask?.name || ''}
         disabled={!controller.canManageTaskAssignments}

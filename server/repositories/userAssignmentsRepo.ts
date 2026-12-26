@@ -182,7 +182,8 @@ export const isTaskAssignedToUser = (
   userId: string,
   taskId: string,
   exec: DbExecutor = db,
-): Promise<boolean> => isAssignedToUser(ASSIGNMENT_SPECS.tasks, userId, taskId, exec);
+  lock = false,
+): Promise<boolean> => isAssignedToUser(ASSIGNMENT_SPECS.tasks, userId, taskId, exec, lock);
 
 export const filterAssignedClientIds = (
   userId: string,

@@ -10,13 +10,20 @@ import {
 import * as projectsRepo from '../repositories/projectsRepo.ts';
 import * as tasksRepo from '../repositories/tasksRepo.ts';
 import * as userAssignmentsRepo from '../repositories/userAssignmentsRepo.ts';
-import * as usersRepo from '../repositories/usersRepo.ts';
 import {
   messageResponseSchema,
   standardErrorResponses,
   standardRateLimitedErrorResponses,
 } from '../schemas/common.ts';
-import { findIneligibleTaskAssigneeIds } from '../services/taskAssignmentEligibility.ts';
+import { mutationHeaders } from '../services/mutation.ts';
+import {
+  saveAssignments,
+  userIdsSchema,
+  StaleAssignments,
+  InvalidAssignee,
+} from '../services/projectAssignments.ts';
+import { NotFoundError } from '../utils/http-errors.ts';
+
 import { MAX_DURATION_HOURS } from '../services/timeEntries.ts';
 import { deriveToggleAction, getAuditChangedFields, logAudit } from '../utils/audit.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
@@ -143,14 +150,6 @@ const updateTask = async (id: string, patch: tasksRepo.TaskUpdate) => {
   if (invalidRange()) return 'invalid_dates';
   return tasksRepo.update(id, patch);
 };
-
-const userIdsSchema = {
-  type: 'object',
-  properties: {
-    userIds: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['userIds'],
-} as const;
 
 const canAccessProject = makeAccessChecker(
   (userId, projectId) => userAssignmentsRepo.isProjectAssignedToUser(userId, projectId),
@@ -828,6 +827,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [authenticateToken, requirePermission('projects.assignments.update')],
       schema: {
         tags: ['tasks'],
+        headers: mutationHeaders,
         summary: 'Add one user to a task',
         description:
           'Applies the same task scope and user eligibility as bulk assignment. Repeating an eligible association leaves it and all other assignments unchanged.',
@@ -867,30 +867,25 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           message: 'Task not found',
           action: 'task.assign_users.not_found',
         });
-      const task = await tasksRepo.findNameAndProjectId(taskId.value);
-      if (!task) return taskNotFound();
-
-      let inserted: number | null;
       try {
-        inserted = await withDbTransaction(async (tx) => {
-          // Use the same user lock as Users → Tasks so its expected snapshot sees concurrent additions.
-          if (!(await usersRepo.lockById(userId.value, tx))) return null;
-          const ineligible = await findIneligibleTaskAssigneeIds(request, [userId.value], tx);
-          if (ineligible.length) return null;
-          return tasksRepo.addManualAssignments(taskId.value, [userId.value], tx);
-        });
-      } catch (error) {
-        if (getForeignKeyViolation(error)) return taskNotFound();
-        throw error;
-      }
-      if (inserted === null) return badRequest(reply, 'User is not eligible for task assignment');
-      if (inserted > 0) {
-        await logAudit({
+        const { value } = await saveAssignments(
           request,
-          ...entity,
-          action: 'task.users_assigned',
-          details: { targetLabel: task.name, counts: { users: inserted } },
-        });
+          'task',
+          taskId.value,
+          [userId.value],
+          true,
+        );
+        if (value && value.count > 0)
+          await logAudit({
+            request,
+            ...entity,
+            action: 'task.users_assigned',
+            details: { targetLabel: value.name, counts: { users: value.count } },
+          });
+      } catch (error) {
+        if (error instanceof NotFoundError || getForeignKeyViolation(error)) return taskNotFound();
+        if (error instanceof InvalidAssignee) return badRequest(reply, error.message);
+        throw error;
       }
       return reply.code(204).send();
     },
@@ -908,6 +903,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         description:
           'Requires projects.assignments.update. Task update permissions do not authorize assignment changes. Assignees must be active, eligible users visible to the caller.',
         params: idParamSchema,
+        headers: mutationHeaders,
         body: userIdsSchema,
         response: {
           200: messageResponseSchema,
@@ -935,41 +931,42 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       const userIdsResult = ensureArrayOfStrings(userIds, 'userIds');
       if (!userIdsResult.ok) return badRequest(reply, userIdsResult.message);
-      const validUserIds = userIdsResult.value;
-
-      const taskMeta = await tasksRepo.findNameAndProjectId(idResult.value);
-      if (!taskMeta) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Task not found',
-          action: 'task.assign_users.not_found',
-          entityType: 'task',
-          entityId: idResult.value,
-        });
+      try {
+        const { value } = await saveAssignments(
+          request,
+          'task',
+          idResult.value,
+          userIdsResult.value,
+        );
+        if (value)
+          await logAudit({
+            request,
+            action: 'task.users_assigned',
+            entityType: 'task',
+            entityId: idResult.value,
+            details: { targetLabel: value.name, counts: { users: value.count } },
+          });
+      } catch (err) {
+        if (err instanceof InvalidAssignee) return badRequest(reply, err.message);
+        if (err instanceof StaleAssignments)
+          return replyError(request, reply, {
+            statusCode: 409,
+            message: 'Assignments changed. Reload before saving.',
+            errorCode: 'stale_assignments',
+            action: 'task.assign_users.conflict',
+            entityType: 'task',
+            entityId: idResult.value,
+          });
+        if (err instanceof NotFoundError)
+          return replyError(request, reply, {
+            statusCode: 404,
+            message: err.message,
+            action: 'task.assign_users.not_found',
+            entityType: 'task',
+            entityId: idResult.value,
+          });
+        throw err;
       }
-
-      const ineligibleUserIds = await withDbTransaction(async (tx) => {
-        const invalidIds = await findIneligibleTaskAssigneeIds(request, validUserIds, tx);
-        if (invalidIds.length > 0) return invalidIds;
-
-        await tasksRepo.clearNonTopManagerAssignments(idResult.value, tx);
-        await tasksRepo.addManualAssignments(idResult.value, validUserIds, tx);
-        return [];
-      });
-      if (ineligibleUserIds.length > 0) {
-        return badRequest(reply, 'userIds contains users who are not eligible for task assignment');
-      }
-
-      await logAudit({
-        request,
-        action: 'task.users_assigned',
-        entityType: 'task',
-        entityId: idResult.value,
-        details: {
-          targetLabel: taskMeta.name,
-          counts: { users: validUserIds.length },
-        },
-      });
       return { message: 'Task assignments updated' };
     },
   );

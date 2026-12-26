@@ -761,7 +761,13 @@ const TasksView: React.FC<TasksViewProps> = ({
         loadAssignedUserIds={(signal) =>
           tasksApi.getEditableUsers(managingTaskId as string, signal)
         }
-        saveAssignedUserIds={(ids) => tasksApi.updateUsers(managingTaskId as string, ids)}
+        conflictReload={{
+          load: () => tasksApi.getEditableUsers(managingTaskId as string),
+          message: t('hr:competenceCenters.assignmentConflict'),
+        }}
+        saveAssignedUserIds={(ids, expected, key) =>
+          tasksApi.updateUsers(managingTaskId as string, ids, expected, key)
+        }
         entityLabel={t('common:labels.task')}
         entityName={managingTask?.name || ''}
         disabled={!canManageAssignments}

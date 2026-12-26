@@ -100,7 +100,7 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | POST | `/api/projects/` | Intent |
 | DELETE | `/api/projects/{id}` | CAS |
 | PUT | `/api/projects/{id}` | Verified for versioned edits — `project edits serialize` in `server/test/postgres/entry-flow.test.ts`, `projectEditPatch.test.ts` and `projectHandlers.test.ts`. Send the opaque project `version` with the UUID. Legacy unversioned edits remain unconditional. |
-| POST | `/api/projects/{id}/users` | Transition |
+| POST | `/api/projects/{id}/users` | Send expectedUserIds from GET users and a key. See `adds one task user` in `server/test/postgres/entry-flow.test.ts`. |
 | POST | `/api/projects/{projectId}/rules` | Intent |
 | DELETE | `/api/projects/{projectId}/rules/{ruleId}` | CAS |
 | PUT | `/api/projects/{projectId}/rules/{ruleId}` | CAS |
@@ -116,8 +116,8 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | POST | `/api/tasks/` | Intent |
 | DELETE | `/api/tasks/{id}` | CAS |
 | PUT | `/api/tasks/{id}` | CAS |
-| POST | `/api/tasks/{id}/users` | Transition |
-| PUT | `/api/tasks/{id}/users/{userId}` | Transition |
+| POST | `/api/tasks/{id}/users` | Send expectedUserIds from GET users?excludeAutomatic=true and a key. See `adds one task user` in `server/test/postgres/entry-flow.test.ts`. |
+| PUT | `/api/tasks/{id}/users/{userId}` | Keyed addition acknowledges a replay even after later unassignment. See `adds one task user` in `server/test/postgres/entry-flow.test.ts`. |
 
 ### Inventory
 
