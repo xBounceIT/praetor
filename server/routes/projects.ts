@@ -1164,6 +1164,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             previousClientId,
             tx,
           );
+          // Reassigned entries now have new tuple revisions in the deletion snapshot.
+          const completed = await projectsRepo.findById(
+            idResult.value,
+            tx,
+            scopedTaskReader(request),
+          );
+          if (!completed) throw new NotFoundError('Project');
+          return { value: completed, resourceId: completed.id };
         }
 
         return { value: updated, resourceId: updated.id };
