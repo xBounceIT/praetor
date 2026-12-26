@@ -1261,6 +1261,24 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             .from(auditLogs)
             .where(and(eq(auditLogs.entityId, id), eq(auditLogs.action, 'user.updated'))),
         ).toHaveLength(3);
+        const dateKey = randomUUID();
+        const june = { hireDate: '2025-06-01', expectedHr: { hireDate: null } };
+        expect((await edit(june, dateKey)).status).toBe(200);
+        expect(
+          (
+            await edit({
+              hireDate: '2025-01-01',
+              terminationDate: '2025-03-01',
+              expectedHr: { hireDate: '2025-06-01', terminationDate: null },
+            })
+          ).status,
+        ).toBe(200);
+        const replay = await edit(june, dateKey);
+        expect(replay.status).toBe(200);
+        expect(replay.body).toMatchObject({
+          hireDate: '2025-01-01',
+          terminationDate: '2025-03-01',
+        });
       } finally {
         await db.delete(users).where(eq(users.id, id));
         await db

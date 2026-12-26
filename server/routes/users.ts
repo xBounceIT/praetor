@@ -670,13 +670,14 @@ const getResponsibleUserValidationError = async (
   fields: usersRepo.UserHrFields,
   targetUserId: string,
   currentResponsibleUserId: string | null = null,
+  ...executor: [tx?: import('../db/drizzle.ts').DbExecutor]
 ): Promise<string | null> => {
   if (fields.responsibleUserId === undefined || fields.responsibleUserId === null) return null;
   if (fields.responsibleUserId === targetUserId) {
     return 'responsibleUserId cannot reference the same user';
   }
   if (fields.responsibleUserId === currentResponsibleUserId) return null;
-  if (!(await usersRepo.isActiveAppUser(fields.responsibleUserId))) {
+  if (!(await usersRepo.isActiveAppUser(fields.responsibleUserId, ...executor))) {
     return 'responsibleUserId must reference an active app user';
   }
   return null;
@@ -1403,8 +1404,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const currentRole = targetUser.role;
       const currentName = targetUser.name;
       const currentUsername = targetUser.username;
-      const dateRangeError = getHrDateRangeError(hrDetails, targetUser);
-      if (dateRangeError) return badRequest(reply, dateRangeError);
 
       // Identity fields (display name, first/last name, email) are owned by the directory for
       // externally-managed users and are overwritten on each sync — reject attempts to set them
@@ -1414,6 +1413,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         email !== undefined ||
         hrDetails.firstName !== undefined ||
         hrDetails.lastName !== undefined;
+      const hasAccountFields = isDisabled !== undefined || role !== undefined;
+      const keyedHrEdit =
+        Boolean(request.headers['idempotency-key']) &&
+        !hasAccountFields &&
+        !managesExternalIdentity;
+      // A completed edit must replay even if later edits made the original patch invalid.
+      if (!keyedHrEdit) {
+        const dateRangeError = getHrDateRangeError(hrDetails, targetUser);
+        if (dateRangeError) return badRequest(reply, dateRangeError);
+      }
       if (targetUser.authMethod !== 'local' && managesExternalIdentity) {
         return replyError(request, reply, {
           statusCode: 409,
@@ -1451,7 +1460,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const hasHrUpdatePermission = canUpdateHrDetailsFor(request, targetEmployeeType);
       const hasIdentityFields = name !== undefined || email !== undefined;
       const hasIdentityUpdatePermission = hasStandardUpdatePermission || hasHrUpdatePermission;
-      const hasAccountFields = isDisabled !== undefined || role !== undefined;
 
       if (!isCostOnlyEdit && hasAccountFields && !hasStandardUpdatePermission) {
         return replyError(request, reply, {
@@ -1487,11 +1495,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
 
       if (hasHrDetails) {
-        const responsibleUserError = await getResponsibleUserValidationError(
-          hrDetails,
-          idResult.value,
-          targetUser.responsibleUserId,
-        );
+        const responsibleUserError =
+          !keyedHrEdit &&
+          (await getResponsibleUserValidationError(
+            hrDetails,
+            idResult.value,
+            targetUser.responsibleUserId,
+          ));
         if (responsibleUserError) return badRequest(reply, responsibleUserError);
         Object.assign(fields, hrDetails);
       }
@@ -1527,7 +1537,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (
         body.expectedHr !== undefined ||
         body.expectedHourlyCostPeriods !== undefined ||
-        (request.headers['idempotency-key'] && !hasAccountFields && !managesExternalIdentity)
+        keyedHrEdit
       ) {
         if (!assertAuthenticated(request, reply)) return;
         const key = request.headers['idempotency-key'];
@@ -1601,6 +1611,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
                 JSON.stringify(await userHourlyCostPeriodsRepo.listInputsForUser(target, tx))
             )
               throw stale();
+            const managerError = await getResponsibleUserValidationError(
+              hrDetails,
+              target,
+              current.responsibleUserId,
+              tx,
+            );
+            if (managerError) throw Object.assign(new Error(managerError), { statusCode: 400 });
             if (!(await usersRepo.updateUserDynamic(target, fields, tx))) throw stale();
             if (costPeriodsToApply) {
               await userHourlyCostPeriodsRepo.replaceForUser(target, costPeriodsToApply, tx);
