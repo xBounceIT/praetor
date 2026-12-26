@@ -1376,146 +1376,76 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const versionIdResult = requirePathSegment(versionId, 'versionId');
       if (!versionIdResult.ok) return badRequest(reply, versionIdResult.message);
 
-      const [linkedOrderId, current, version, sourcedByClientDocuments] = await Promise.all([
-        supplierQuotesRepo.findLinkedOrderId(idResult.value),
-        supplierQuotesRepo.findById(idResult.value),
-        supplierQuoteVersionsRepo.findById(idResult.value, versionIdResult.value),
-        // Restore always rewrites items with fresh ids (replaceItems below), so the soft-ref
-        // stranding check is always relevant here — run it alongside the other lookups.
-        supplierQuotesRepo.isSourcedByClientDocuments(idResult.value),
-      ]);
-
-      if (linkedOrderId && !request.headers['idempotency-key']) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'Quotes become read-only once an order exists',
-          action: 'supplier_quote.restore.conflict',
-          entityType: 'supplier_quote',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'order_exists' },
-        });
-      }
-      if (!current) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Supplier quote not found',
-          action: 'supplier_quote.restore.not_found',
-          entityType: 'supplier_quote',
-          entityId: idResult.value,
-        });
-      }
-      if (!version) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Version not found',
-          action: 'supplier_quote.restore.not_found',
-          entityType: 'supplier_quote',
-          entityId: idResult.value,
-          details: { secondaryLabel: versionIdResult.value },
-        });
-      }
-      // A linked supplier quote's content and stored status are driven by its client quote
-      // (synced/read-only, issue #779); a restore would silently rewrite the stored lifecycle
-      // underneath the sync and surface the moment the link is cleared.
-      if (current.linkedClientQuoteId) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'This supplier quote’s status is synced from its client quote and read-only',
-          action: 'supplier_quote.restore.conflict',
-          entityType: 'supplier_quote',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'status_synced_read_only' },
-        });
-      }
-      // The status-sync guard above only catches quotes sourced by a client QUOTE. Restore
-      // regenerates every supplier_quote_item id (generatePrefixedId below) and rewrites them via
-      // replaceItems, so restoring a quote sourced by ANY client document — including order/offer
-      // lines that never surface as linkedClientQuoteId — would strand those lines' soft
-      // supplierQuoteItemId references. The PUT and DELETE paths refuse a sourced quote for the
-      // same reason; restore must too.
-      if (sourcedByClientDocuments && !request.headers['idempotency-key']) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message:
-            'Cannot restore a supplier quote whose items are used by client quotes, offers or orders',
-          action: 'supplier_quote.restore.conflict',
-          entityType: 'supplier_quote',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'sourced_by_client_documents' },
-        });
-      }
-      const missingSnapshotReference = await findMissingSnapshotReference(version.snapshot);
-      if (missingSnapshotReference) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: missingSnapshotReference,
-          action: 'supplier_quote.restore.conflict',
-          entityType: 'supplier_quote',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'snapshot_reference_missing' },
-        });
-      }
-      const snapshotExpirationDate = version.snapshot.quote.expirationDate;
-      if (!snapshotExpirationDate) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'Snapshot expiration date is missing',
-          action: 'supplier_quote.restore.conflict',
-          entityType: 'supplier_quote',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'snapshot_expiration_missing' },
-        });
-      }
-
-      // Migration 0116 uses this durable marker to distinguish an old scale-2 formula result from
-      // an explicit client-authored cost with the same numeric value. Scope the marker to the
-      // version timestamp so a later client sync cannot change an older snapshot's provenance.
-      const hasClientSyncMarker = await supplierQuotesRepo.hasClientSyncedCosts(
-        idResult.value,
-        version.createdAt,
-      );
-
-      const snapshotItems: supplierQuotesRepo.NewSupplierQuoteItem[] = version.snapshot.items.map(
-        ({ quoteId: _q, ...rest }) => {
-          // Snapshots taken before list price / discount existed lack those keys, so seed list price
-          // from the net unit price (no discount). The shared preview/restore helper upgrades a
-          // legacy scale-2 formula result unless the client-sync marker makes it authoritative.
-          const pricing = normalizeSupplierQuoteSnapshotPricing(rest, hasClientSyncMarker);
-          return {
-            ...pricing,
-            id: generatePrefixedId(ITEM_ID_PREFIXES.supplierQuoteItem),
-            productId: rest.productId || null,
-            unitType: rest.unitType ?? 'unit',
-            note: rest.note ?? null,
-            // Snapshots taken before duration existed (issue #776) lack both keys; default to a
-            // single month so the restored line keeps its pre-duration total.
-            durationMonths: rest.durationMonths ?? 1,
-            durationUnit: rest.durationUnit ?? 'months',
-          };
-        },
-      );
-
+      const rejectRestore = (
+        message: string,
+        secondaryLabel: string,
+        statusCode: 404 | 409 = 409,
+      ) => ({
+        quote: null,
+        items: [] as supplierQuotesRepo.SupplierQuoteItem[],
+        failure: { message, secondaryLabel, statusCode },
+      });
       const { value: restored, replayed } = await supplierMutation(
         request,
         'supplier_quote.restore',
         async (tx) => {
-          const locked = await supplierQuotesRepo.lockEffectiveStatusById(idResult.value, tx);
-          if (!locked) return { quote: null, items: [] as supplierQuotesRepo.SupplierQuoteItem[] };
-          await checkVersion(request, tx, idResult.value);
-          if (await supplierQuotesRepo.findLinkedOrderId(idResult.value, tx)) {
-            return {
-              quote: null,
-              items: [] as supplierQuotesRepo.SupplierQuoteItem[],
-              orderConflict: true,
-            };
-          }
-          if (await supplierQuotesRepo.isSourcedByClientDocuments(idResult.value, tx)) {
-            return {
-              quote: null,
-              items: [] as supplierQuotesRepo.SupplierQuoteItem[],
-              sourcedConflict: true,
-            };
-          }
+          // Only a fresh restore can replace lines. A committed retry may now be sourced.
+          const id = idResult.value;
+          const locked = await supplierQuotesRepo.lockEffectiveStatusById(id, tx);
+          const current = locked ? await supplierQuotesRepo.findById(id, tx) : null;
+          if (!current) return { quote: null, items: [] as supplierQuotesRepo.SupplierQuoteItem[] };
+          checkSupplierVersion(request, current.updatedAt);
+          if (await supplierQuotesRepo.findLinkedOrderId(id, tx))
+            return rejectRestore('Quotes become read-only once an order exists', 'order_exists');
+          const version = await supplierQuoteVersionsRepo.findById(id, versionIdResult.value, tx);
+          if (!version) return rejectRestore('Version not found', versionIdResult.value, 404);
+          if (current.linkedClientQuoteId)
+            return rejectRestore(
+              'This supplier quote’s status is synced from its client quote and read-only',
+              'status_synced_read_only',
+            );
+          // Restoring regenerates item IDs. Protect soft references from all client documents.
+          if (await supplierQuotesRepo.isSourcedByClientDocuments(id, tx))
+            return rejectRestore(
+              'Cannot restore a supplier quote whose items are used by client quotes, offers or orders',
+              'sourced_by_client_documents',
+            );
+          const missing = await findMissingSnapshotReference(version.snapshot, tx);
+          if (missing) return rejectRestore(missing, 'snapshot_reference_missing');
+          const snapshotExpirationDate = version.snapshot.quote.expirationDate;
+          if (!snapshotExpirationDate)
+            return rejectRestore(
+              'Snapshot expiration date is missing',
+              'snapshot_expiration_missing',
+            );
+          // Migration 0116 uses this durable marker to distinguish an old scale-2 formula result from
+          // an explicit client-authored cost with the same numeric value. Scope the marker to the
+          // version timestamp so a later client sync cannot change an older snapshot's provenance.
+          const hasClientSyncMarker = await supplierQuotesRepo.hasClientSyncedCosts(
+            idResult.value,
+            version.createdAt,
+            tx,
+          );
+
+          const snapshotItems: supplierQuotesRepo.NewSupplierQuoteItem[] =
+            version.snapshot.items.map(({ quoteId: _q, ...rest }) => {
+              // Snapshots taken before list price / discount existed lack those keys, so seed list price
+              // from the net unit price (no discount). The shared preview/restore helper upgrades a
+              // legacy scale-2 formula result unless the client-sync marker makes it authoritative.
+              const pricing = normalizeSupplierQuoteSnapshotPricing(rest, hasClientSyncMarker);
+              return {
+                ...pricing,
+                id: generatePrefixedId(ITEM_ID_PREFIXES.supplierQuoteItem),
+                productId: rest.productId || null,
+                unitType: rest.unitType ?? 'unit',
+                note: rest.note ?? null,
+                // Snapshots taken before duration existed (issue #776) lack both keys; default to a
+                // single month so the restored line keeps its pre-duration total.
+                durationMonths: rest.durationMonths ?? 1,
+                durationUnit: rest.durationUnit ?? 'months',
+              };
+            });
+
           // Snapshot current with reason='restore' so the just-replaced data stays recoverable.
           await snapshotPreState(idResult.value, 'restore', request, tx);
           const snapshotCommunicationChannelId =
@@ -1526,14 +1456,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           const restoreCommunicationChannel = snapshotCommunicationChannelId
             ? await quoteCommunicationChannelsRepo.findById(snapshotCommunicationChannelId, tx)
             : await quoteCommunicationChannelsRepo.findDefault(tx);
-          if (!restoreCommunicationChannel) {
-            return {
-              quote: null,
-              items: [] as supplierQuotesRepo.SupplierQuoteItem[],
-              missingChannel: true,
-            };
-          }
-
+          if (!restoreCommunicationChannel)
+            return rejectRestore(
+              'No communication channel is available for restore',
+              'communication_channel_missing',
+            );
           const quote = await supplierQuotesRepo.restoreSnapshotQuote(
             idResult.value,
             {
@@ -1563,40 +1490,20 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         (tx, id) => replayQuote(request, tx, id),
       );
 
-      if ('orderConflict' in restored && restored.orderConflict) {
+      if ('failure' in restored && restored.failure) {
+        const { statusCode, message, secondaryLabel } = restored.failure;
         return replyError(request, reply, {
-          statusCode: 409,
-          message: 'Quotes become read-only once an order exists',
-          action: 'supplier_quote.restore.conflict',
+          statusCode,
+          message,
+          action:
+            statusCode === 404
+              ? 'supplier_quote.restore.not_found'
+              : 'supplier_quote.restore.conflict',
           entityType: 'supplier_quote',
           entityId: idResult.value,
-          details: { secondaryLabel: 'order_exists' },
+          details: { secondaryLabel },
         });
       }
-
-      if ('sourcedConflict' in restored && restored.sourcedConflict) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message:
-            'Cannot restore a supplier quote whose items are used by client quotes, offers or orders',
-          action: 'supplier_quote.restore.conflict',
-          entityType: 'supplier_quote',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'sourced_by_client_documents' },
-        });
-      }
-
-      if ('missingChannel' in restored && restored.missingChannel) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'No communication channel is available for restore',
-          action: 'supplier_quote.restore.conflict',
-          entityType: 'supplier_quote',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'communication_channel_missing' },
-        });
-      }
-
       if (!restored.quote) {
         return replyError(request, reply, {
           statusCode: 404,

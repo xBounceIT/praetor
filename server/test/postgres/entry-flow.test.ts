@@ -18,6 +18,8 @@ import {
   productPackages,
   productPackageItems,
   quotes,
+  quoteCandidates,
+  quoteItems,
   quoteCommunicationChannels,
   customerOffers,
   internalAssets,
@@ -463,7 +465,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const grants = ['create', 'delete', 'history', 'restore'].map(
         (op) => 'sales.supplier_quotes.' + op,
       );
-      type Quote = { id: string; updatedAt: number };
+      type Quote = { id: string; updatedAt: number; items: { id: string }[] };
       const send = (
         url: string,
         method: 'POST' | 'PUT' | 'DELETE',
@@ -506,6 +508,37 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(restored.status).toBe(200);
         expect((await send(restore, 'POST', undefined, restoreKey)).body).toEqual(restored.body);
         expect((await history()).body).toHaveLength(2);
+        // A client can source the newly restored line before the browser retries.
+        await db.insert(clients).values({ id, name: id });
+        try {
+          const fields = {
+            id,
+            expirationDate: create.expirationDate,
+            communicationChannelId: create.communicationChannelId,
+          };
+          await db.insert(quotes).values({ ...fields, clientId: id, clientName: id });
+          await db.insert(quoteCandidates).values({ ...fields, name: id, quoteId: id });
+          await db
+            .insert(quoteItems)
+            .values({
+              id,
+              quoteId: id,
+              candidateId: id,
+              productName: id,
+              supplierQuoteId: a.body.id,
+              supplierQuoteItemId: restored.body.items[0].id,
+            });
+          const retry = await send(restore, 'POST', undefined, restoreKey);
+          expect(retry.status).toBe(200);
+          expect(retry.body).toMatchObject({ linkedClientQuoteId: id, items: restored.body.items });
+          expect((await send(restore.split('?')[0] + version(retry.body), 'POST')).status).toBe(
+            409,
+          );
+          expect((await history()).body).toHaveLength(2);
+        } finally {
+          await db.delete(quotes).where(eq(quotes.id, id));
+          await db.delete(clients).where(eq(clients.id, id));
+        }
         const args = {
           quoteId: a.body.id,
           expectedUpdatedAt: restored.body.updatedAt,
