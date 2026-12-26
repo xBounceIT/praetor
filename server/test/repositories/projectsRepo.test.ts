@@ -239,11 +239,11 @@ describe('lockNameAndClientById', () => {
 
 describe('findClientLinksById', () => {
   test('returns an internal project with no commercial links', async () => {
-    exec.enqueue({ rows: [makeRow([null, null, 'interno'])] });
+    exec.enqueue({ rows: [{ orderId: null, offerId: null, tipo: 'interno', version: 'rev' }] });
 
     const result = await projectsRepo.findClientLinksById('p-1', testDb);
 
-    expect(result).toEqual({ orderId: null, offerId: null, tipo: 'interno' });
+    expect(result).toEqual({ orderId: null, offerId: null, tipo: 'interno', version: 'rev' });
   });
 
   test('returns null when the project is missing', async () => {

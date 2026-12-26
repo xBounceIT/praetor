@@ -1142,7 +1142,7 @@ const useProjectsController = ({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onUpdateProject(row.id, { isDisabled: false });
+                          onUpdateProject(row.id, { version: row.version, isDisabled: false });
                         }}
                         aria-label={t('projects:projects.enableProject')}
                         className="p-2 text-praetor hover:bg-zinc-100 rounded-lg transition-colors"
@@ -1161,7 +1161,7 @@ const useProjectsController = ({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onUpdateProject(row.id, { isDisabled: true });
+                          onUpdateProject(row.id, { version: row.version, isDisabled: true });
                         }}
                         aria-label={t('projects:projects.disableProject')}
                         className="p-2 text-amber-700 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
