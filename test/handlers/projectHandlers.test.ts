@@ -10,7 +10,9 @@ const apiMocks = {
   projectsUpdate: mock((id: string, updates: unknown, _key?: string): Promise<unknown> =>
     Promise.resolve({ id, ...(updates as object) }),
   ),
-  projectsDelete: mock((_id: string): Promise<void> => Promise.resolve()),
+  projectsDelete: mock((_id: string, _version: string, _key: string): Promise<void> =>
+    Promise.resolve(),
+  ),
   tasksCreate: mock((..._args: unknown[]): Promise<unknown> =>
     Promise.resolve({ id: 'task-new', name: 'task' }),
   ),
@@ -30,7 +32,8 @@ mock.module('../../services/api', () => ({
       create: (data: unknown) => apiMocks.projectsCreate(data),
       update: (id: string, updates: unknown, key?: string) =>
         apiMocks.projectsUpdate(id, updates, key),
-      delete: (id: string) => apiMocks.projectsDelete(id),
+      delete: (id: string, version: string, key: string) =>
+        apiMocks.projectsDelete(id, version, key),
     },
     tasks: {
       create: (...args: unknown[]) => apiMocks.tasksCreate(...args),
@@ -406,7 +409,14 @@ describe('makeProjectHandlers', () => {
       setEntries: entries.setter,
     });
 
-    await handlers.delete('p1');
+    apiMocks.projectsDelete.mockRejectedValueOnce(new Error('lost'));
+    expect(await handlers.delete('p1', 'snapshot', 'intent')).toBe(false);
+    expect(entries.get()).toHaveLength(2);
+    expect(await handlers.delete('p1', 'snapshot', 'intent')).toBe(true);
+    expect(apiMocks.projectsDelete.mock.calls).toEqual([
+      ['p1', 'snapshot', 'intent'],
+      ['p1', 'snapshot', 'intent'],
+    ]);
 
     expect(projects.get()).toEqual([{ id: 'p2', clientId: 'c1' }]);
     expect(tasks.get()).toEqual([{ id: 't2', projectId: 'p2' }]);
