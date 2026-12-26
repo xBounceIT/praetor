@@ -1155,13 +1155,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const child = activities + '/' + original.id;
         const stale = child + version(original);
         expect((await write(stale, 'PUT', { cost: '10000000000000,00' })).status).toBe(400);
-        const invalid = await callTool(writer, 'praetor_mutate', {
-          path: activities,
-          method: 'POST',
-          body: overflow,
-          idempotencyKey: randomUUID(),
-        });
-        expect(invalid.body.result.structuredContent.status).toBe(400);
+        expect((await write(activities, 'POST', overflow)).status).toBe(400);
         const changes = await Promise.all([
           write(stale, 'PUT', { released: true }),
           write(stale, 'PUT', { cost: 22 }),
