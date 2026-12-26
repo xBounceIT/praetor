@@ -25,6 +25,7 @@ const userHasRoleMock = mock();
 const getRolePermissionsMock = mock();
 const isSupplierOrderLinkedToClientOrderMock = mock();
 const existsByOrderPairMock = mock();
+const updateMock = mock();
 const createMock = mock();
 const createActivityMock = mock();
 const findByIdMock = mock();
@@ -125,9 +126,11 @@ beforeAll(async () => {
     ...resalesRepoSnap,
     isSupplierOrderLinkedToClientOrder: isSupplierOrderLinkedToClientOrderMock,
     existsByOrderPair: existsByOrderPairMock,
+    update: updateMock,
     create: createMock,
     createActivity: createActivityMock,
     findById: findByIdMock,
+    findForUpdate: findByIdMock,
     existsCategoryByName: existsCategoryByNameMock,
     createCategory: createCategoryMock,
     updateCategory: updateCategoryMock,
@@ -158,6 +161,7 @@ beforeEach(async () => {
     getRolePermissionsMock,
     isSupplierOrderLinkedToClientOrderMock,
     existsByOrderPairMock,
+    updateMock,
     createMock,
     createActivityMock,
     findByIdMock,
@@ -174,12 +178,14 @@ beforeEach(async () => {
     'projects.economics.view',
     'projects.economics.edit',
     'projects.resales.create',
+    'projects.resales.update',
   ];
   findAuthUserByIdMock.mockResolvedValue(USER);
   userHasRoleMock.mockResolvedValue(true);
   getRolePermissionsMock.mockImplementation(async () => currentPermissions);
   isSupplierOrderLinkedToClientOrderMock.mockResolvedValue(true);
   existsByOrderPairMock.mockResolvedValue(false);
+  updateMock.mockResolvedValue(SAMPLE_RESALE);
   createMock.mockResolvedValue(SAMPLE_RESALE);
   createActivityMock.mockResolvedValue(SAMPLE_ACTIVITY);
   findByIdMock.mockResolvedValue(SAMPLE_RESALE);
@@ -265,6 +271,62 @@ describe('resale routes', () => {
 
     expect(res.statusCode).toBe(400);
     expect(createMock).not.toHaveBeenCalled();
+  });
+
+  test('POST rejects a reversed resale period before creating the resale or activities', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/projects/resales',
+      headers: authHeaders(),
+      payload: {
+        clientOrderId: 'ord-1',
+        supplierOrderId: 'so-1',
+        startDate: '2026-12-01',
+        dueDate: '2026-01-01',
+        activities: [SAMPLE_ACTIVITY_INPUT],
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toContain('dueDate');
+    expect(createMock).not.toHaveBeenCalled();
+    expect(createActivityMock).not.toHaveBeenCalled();
+  });
+
+  const putResale = (payload: Record<string, unknown>) => {
+    return app.inject({
+      method: 'PUT',
+      url: '/api/projects/resales/rv-1',
+      headers: authHeaders(),
+      payload,
+    });
+  };
+
+  test.each([
+    { startDate: '2026-07-01' },
+    { dueDate: '2026-05-31' },
+    { startDate: '2026-12-01', dueDate: '2026-02-01' },
+  ])('PUT rejects a reversed effective period %j', async (patch) => {
+    const res = await putResale({ ...patch, notes: 'must not persist' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toContain('dueDate');
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  test('PUT permits equal dates and distinguishes cleared dates from omitted dates', async () => {
+    expect((await putResale({ dueDate: SAMPLE_RESALE.startDate })).statusCode).toBe(200);
+    expect((await putResale({ startDate: null, dueDate: '2026-01-01' })).statusCode).toBe(200);
+    expect(updateMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('PUT allows unrelated legacy edits and correction, but rejects another invalid period', async () => {
+    const dates = { startDate: SAMPLE_RESALE.startDate, dueDate: '2026-01-01' };
+    findByIdMock.mockResolvedValue({ ...SAMPLE_RESALE, ...dates });
+    expect((await putResale({ notes: 'legacy' })).statusCode).toBe(200);
+    expect((await putResale({ ...dates, notes: 'same dates' })).statusCode).toBe(200);
+    expect((await putResale({ dueDate: '2026-02-01' })).statusCode).toBe(400);
+    expect(updateMock).toHaveBeenCalledWith('rv-1', { notes: 'legacy' }, txExecutor);
+    expect((await putResale({ dueDate: '2026-07-01' })).statusCode).toBe(200);
+    expect(updateMock).toHaveBeenCalledTimes(3);
   });
 
   test('POST requires at least one initial activity', async () => {

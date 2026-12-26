@@ -543,6 +543,7 @@
       "supplierOrder": "L'ordine fornitore è obbligatorio",
       "startDate": "La data inizio è obbligatoria",
       "dueDate": "La scadenza rivendita è obbligatoria",
+      "dateOrder": "La scadenza non può precedere la data di inizio.",
       "activityName": "Il nome attività è obbligatorio",
       "activitiesRequired": "Aggiungi almeno un'attività alla rivendita",
       "activityRows": "Completa nome, categoria, costo e ricavo di ogni attività",

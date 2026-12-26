@@ -20,6 +20,7 @@ import {
   requireNonEmptyString,
 } from '../utils/validation.ts';
 
+const DATE_ORDER_ERROR = 'dueDate must be on or after startDate';
 const RESALE_CATEGORY_NAME_UNIQUE_INDEX = 'idx_resale_categories_name_unique';
 const RESALE_CATEGORY_NAME_CONFLICT_MESSAGE = 'Category name must be unique';
 
@@ -276,12 +277,6 @@ const validateActivityInput = (
   };
 };
 
-const ensureValidOrderPair = async (
-  clientOrderId: string,
-  supplierOrderId: string,
-): Promise<boolean> =>
-  resalesRepo.isSupplierOrderLinkedToClientOrder(clientOrderId, supplierOrderId);
-
 export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.addHook('onRequest', authenticateToken);
   fastify.addHook('onRequest', requirePermission('projects.economics.view'));
@@ -501,6 +496,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['resales'],
         summary: 'Create resale',
+        description: DATE_ORDER_ERROR,
         body: resaleCreateBodySchema,
         response: {
           201: resaleSchema,
@@ -525,6 +521,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!startDateResult.ok) return badRequest(reply, startDateResult.message);
       const dueDateResult = parseDateString(body.dueDate, 'dueDate');
       if (!dueDateResult.ok) return badRequest(reply, dueDateResult.message);
+      if (dueDateResult.value < startDateResult.value) return badRequest(reply, DATE_ORDER_ERROR);
       const notesResult = optionalNonEmptyString(body.notes, 'notes');
       if (!notesResult.ok) return badRequest(reply, notesResult.message);
       if (!Array.isArray(body.activities) || body.activities.length === 0) {
@@ -545,7 +542,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         activities.push(activityInput.value);
       }
 
-      const validOrderPair = await ensureValidOrderPair(
+      const validOrderPair = await resalesRepo.isSupplierOrderLinkedToClientOrder(
         clientOrderIdResult.value,
         supplierOrderIdResult.value,
       );
@@ -616,6 +613,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['resales'],
         summary: 'Update resale',
+        description: 'When changing dates, dueDate must be on or after startDate if both are set.',
         params: idParamSchema,
         body: resaleUpdateBodySchema,
         response: {
@@ -629,17 +627,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const body = request.body as Record<string, unknown>;
       const idResult = requireNonEmptyString(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
-
-      const current = await resalesRepo.findById(idResult.value);
-      if (!current) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Resale not found',
-          action: 'resale.update.not_found',
-          entityType: 'resale',
-          entityId: idResult.value,
-        });
-      }
 
       const patch: resalesRepo.ResaleUpdate = {};
       if (Object.hasOwn(body, 'clientOrderId')) {
@@ -668,15 +655,43 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         patch.notes = result.value;
       }
 
-      const nextClientOrderId = patch.clientOrderId ?? current.clientOrderId;
-      const nextSupplierOrderId = patch.supplierOrderId ?? current.supplierOrderId;
-      const validOrderPair = await ensureValidOrderPair(nextClientOrderId, nextSupplierOrderId);
-      if (!validOrderPair) {
+      const updated = await withDbTransaction(async (tx) => {
+        const current = await resalesRepo.findForUpdate(idResult.value, tx);
+        if (!current) return null;
+
+        // An unchanged legacy period must not prevent unrelated edits.
+        const { startDate = current.startDate, dueDate = current.dueDate } = patch;
+        if (
+          (startDate !== current.startDate || dueDate !== current.dueDate) &&
+          startDate &&
+          dueDate &&
+          dueDate < startDate
+        ) {
+          return 'invalid_dates';
+        }
+        const clientOrderId = patch.clientOrderId ?? current.clientOrderId;
+        const supplierOrderId = patch.supplierOrderId ?? current.supplierOrderId;
+        if (
+          !(await resalesRepo.isSupplierOrderLinkedToClientOrder(
+            clientOrderId,
+            supplierOrderId,
+            tx,
+          ))
+        ) {
+          return 'invalid_pair';
+        }
+        if (
+          await resalesRepo.existsByOrderPair(clientOrderId, supplierOrderId, idResult.value, tx)
+        ) {
+          return 'duplicate_pair';
+        }
+        return resalesRepo.update(idResult.value, patch, tx);
+      });
+      if (updated === 'invalid_dates') return badRequest(reply, DATE_ORDER_ERROR);
+      if (updated === 'invalid_pair') {
         return badRequest(reply, 'supplierOrderId must belong to the selected clientOrderId');
       }
-      if (
-        await resalesRepo.existsByOrderPair(nextClientOrderId, nextSupplierOrderId, idResult.value)
-      ) {
+      if (updated === 'duplicate_pair') {
         return replyError(request, reply, {
           statusCode: 409,
           message: 'A resale already exists for this client/supplier order pair',
@@ -687,7 +702,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      const updated = await resalesRepo.update(idResult.value, patch);
       if (!updated) {
         return replyError(request, reply, {
           statusCode: 404,
