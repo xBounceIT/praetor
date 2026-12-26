@@ -8497,6 +8497,10 @@
                         "type": "string",
                         "pattern": "^[a-f0-9]{32}$"
                       },
+                      "deleteVersion": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{32}$"
+                      },
                       "id": {
                         "type": "string"
                       },
@@ -8761,7 +8765,57 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
+                  "draftTasks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "maxLength": 255,
+                          "pattern": "\\S"
+                        },
+                        "notes": {
+                          "type": "string"
+                        },
+                        "monthlyEffort": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 99999999.99
+                        },
+                        "duration": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 99999999.99
+                        },
+                        "revenue": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 9999999999999.99
+                        },
+                        "billingType": {
+                          "type": "string",
+                          "enum": [
+                            "retainer",
+                            "time_and_materials"
+                          ]
+                        },
+                        "billingFrequency": {
+                          "type": "string",
+                          "enum": [
+                            "monthly",
+                            "one_time"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  },
                   "name": {
                     "type": "string"
                   },
@@ -8836,6 +8890,18 @@
             }
           }
         },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
+          }
+        ],
         "responses": {
           "201": {
             "description": "Default Response",
@@ -8845,6 +8911,10 @@
                   "type": "object",
                   "properties": {
                     "version": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
+                    "deleteVersion": {
                       "type": "string",
                       "pattern": "^[a-f0-9]{32}$"
                     },
@@ -9503,6 +9573,10 @@
                       "type": "string",
                       "pattern": "^[a-f0-9]{32}$"
                     },
+                    "deleteVersion": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -9759,11 +9833,31 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "in": "query",
+            "name": "deleteVersion",
+            "required": false,
+            "description": "Cascade revision from list or detail, required with Idempotency-Key."
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -10016,6 +10110,10 @@
                   "type": "object",
                   "properties": {
                     "version": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
+                    "deleteVersion": {
                       "type": "string",
                       "pattern": "^[a-f0-9]{32}$"
                     },
@@ -10425,6 +10523,13 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "expectedUserIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Original user IDs. Required with Idempotency-Key. For tasks use GET users?excludeAutomatic=true."
                   }
                 },
                 "required": [
@@ -10442,6 +10547,16 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -10907,6 +11022,11 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "configVersion": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value."
+                      },
                       "id": {
                         "type": "string"
                       },
@@ -11455,6 +11575,16 @@
             "in": "path",
             "name": "projectId",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -11465,6 +11595,11 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "configVersion": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value."
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -11995,6 +12130,11 @@
                   },
                   "isEnabled": {
                     "type": "boolean"
+                  },
+                  "configVersion": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value."
                   }
                 },
                 "additionalProperties": false
@@ -12018,6 +12158,16 @@
             "in": "path",
             "name": "ruleId",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -12028,6 +12178,11 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "configVersion": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value."
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -12388,6 +12543,16 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "in": "query",
+            "name": "configVersion",
+            "required": false,
+            "description": "Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value."
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
@@ -12401,6 +12566,16 @@
             "in": "path",
             "name": "ruleId",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -20208,6 +20383,14 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "version": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{32}$"
+                      },
+                      "deleteVersion": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{32}$"
+                      },
                       "id": {
                         "type": "string"
                       },
@@ -20453,6 +20636,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                   "name": {
                     "type": "string"
@@ -20511,6 +20695,18 @@
             }
           }
         },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
+          }
+        ],
         "responses": {
           "201": {
             "description": "Default Response",
@@ -20519,6 +20715,14 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "version": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
+                    "deleteVersion": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -21067,7 +21271,12 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
+                  "version": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
                   "name": {
                     "type": "string"
                   },
@@ -21134,6 +21343,16 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -21144,6 +21363,14 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "version": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
+                    "deleteVersion": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -21363,11 +21590,30 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "in": "query",
+            "name": "deleteVersion",
+            "required": false
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -21688,6 +21934,13 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "expectedUserIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Original user IDs. Required with Idempotency-Key. For tasks use GET users?excludeAutomatic=true."
                   }
                 },
                 "required": [
@@ -21705,6 +21958,16 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -21878,6 +22141,16 @@
             "in": "path",
             "name": "userId",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -24441,6 +24714,10 @@
                         "additionalProperties": false
                       }
                     },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^(empty|[0-9a-f]{32})$"
+                    },
                     "updatedAt": {
                       "type": "string",
                       "nullable": true
@@ -24616,6 +24893,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "version": {
+                    "type": "string",
+                    "pattern": "^(empty|[0-9a-f]{32})$"
+                  },
                   "rows": {
                     "type": "object",
                     "maxProperties": 31,
@@ -24689,6 +24970,16 @@
             "in": "path",
             "name": "monthKey",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -24737,6 +25028,10 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^(empty|[0-9a-f]{32})$"
                     },
                     "updatedAt": {
                       "type": "string",
@@ -24898,11 +25193,30 @@
           {
             "schema": {
               "type": "string",
+              "pattern": "^(empty|[0-9a-f]{32})$"
+            },
+            "in": "query",
+            "name": "version",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
               "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
             },
             "in": "path",
             "name": "monthKey",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -30445,6 +30759,9 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "version": {
+                        "type": "string"
+                      },
                       "id": {
                         "type": "string"
                       },
@@ -30726,6 +31043,18 @@
             }
           }
         },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
+          }
+        ],
         "responses": {
           "201": {
             "description": "Default Response",
@@ -30734,6 +31063,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "version": {
+                      "type": "string"
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -30994,11 +31326,31 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "in": "query",
+            "name": "expectedVersion",
+            "required": false,
+            "description": "Required with Idempotency-Key. Send version from the catalog row."
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -31009,6 +31361,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "version": {
+                      "type": "string"
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -31212,11 +31567,31 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "in": "query",
+            "name": "expectedVersion",
+            "required": false,
+            "description": "Required with Idempotency-Key. Send version from the catalog row."
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -31378,6 +31753,9 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "version": {
+                        "type": "string"
+                      },
                       "id": {
                         "type": "string"
                       },
@@ -31577,6 +31955,18 @@
             }
           }
         },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
+          }
+        ],
         "responses": {
           "201": {
             "description": "Default Response",
@@ -31585,6 +31975,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "version": {
+                      "type": "string"
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -31780,11 +32173,31 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "in": "query",
+            "name": "expectedVersion",
+            "required": false,
+            "description": "Required with Idempotency-Key. Send version from the catalog row."
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -31795,6 +32208,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "version": {
+                      "type": "string"
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -31972,11 +32388,31 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "in": "query",
+            "name": "expectedVersion",
+            "required": false,
+            "description": "Required with Idempotency-Key. Send version from the catalog row."
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -32146,6 +32582,9 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "version": {
+                        "type": "string"
+                      },
                       "name": {
                         "type": "string"
                       },
@@ -32328,6 +32767,18 @@
             }
           }
         },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
+          }
+        ],
         "responses": {
           "201": {
             "description": "Default Response",
@@ -32336,6 +32787,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "version": {
+                      "type": "string"
+                    },
                     "name": {
                       "type": "string"
                     },
@@ -32522,11 +32976,31 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "in": "query",
+            "name": "expectedVersion",
+            "required": false,
+            "description": "Required with Idempotency-Key. Send version from the catalog row."
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
             "name": "name",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -32537,6 +33011,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "version": {
+                      "type": "string"
+                    },
                     "name": {
                       "type": "string"
                     },
@@ -32692,6 +33169,16 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "in": "query",
+            "name": "expectedVersion",
+            "required": false,
+            "description": "Required with Idempotency-Key. Send version from the catalog row."
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "query",
@@ -32713,6 +33200,16 @@
             "in": "path",
             "name": "name",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -32864,6 +33361,9 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "version": {
+                        "type": "string"
+                      },
                       "id": {
                         "type": "string"
                       },
@@ -33062,6 +33562,18 @@
             }
           }
         },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
+          }
+        ],
         "responses": {
           "201": {
             "description": "Default Response",
@@ -33070,6 +33582,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "version": {
+                      "type": "string"
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -33268,11 +33783,31 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "in": "query",
+            "name": "expectedVersion",
+            "required": false,
+            "description": "Required with Idempotency-Key. Send version from the catalog row."
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -33283,6 +33818,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "version": {
+                      "type": "string"
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -33455,11 +33993,31 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "in": "query",
+            "name": "expectedVersion",
+            "required": false,
+            "description": "Required with Idempotency-Key. Send version from the catalog row."
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -59716,6 +60274,10 @@
                   "linkedSaleId": {
                     "type": "string"
                   },
+                  "expectedOrderUpdatedAt": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
                   "supplierId": {
                     "type": "string"
                   },
@@ -59815,6 +60377,18 @@
             }
           }
         },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
+          }
+        ],
         "responses": {
           "201": {
             "description": "Default Response",
@@ -60195,11 +60769,30 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "in": "query",
+            "name": "expectedUpdatedAt",
+            "required": false
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -60477,11 +61070,30 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "in": "query",
+            "name": "expectedUpdatedAt",
+            "required": false
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {

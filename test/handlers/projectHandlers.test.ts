@@ -4,13 +4,15 @@ import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 import { toastMock } from '../helpers/toastMock';
 
 const apiMocks = {
-  projectsCreate: mock((data: unknown): Promise<unknown> =>
+  projectsCreate: mock((data: unknown, _key?: string): Promise<unknown> =>
     Promise.resolve({ id: 'proj-new', ...(data as object) }),
   ),
   projectsUpdate: mock((id: string, updates: unknown, _key?: string): Promise<unknown> =>
     Promise.resolve({ id, ...(updates as object) }),
   ),
-  projectsDelete: mock((_id: string): Promise<void> => Promise.resolve()),
+  projectsDelete: mock((_id: string, _version: string, _key: string): Promise<void> =>
+    Promise.resolve(),
+  ),
   tasksCreate: mock((..._args: unknown[]): Promise<unknown> =>
     Promise.resolve({ id: 'task-new', name: 'task' }),
   ),
@@ -27,12 +29,18 @@ mock.module('../../utils/toast', () =>
 mock.module('../../services/api', () => ({
   default: {
     projects: {
-      create: (data: unknown) => apiMocks.projectsCreate(data),
+      create: (data: unknown, key?: string) => apiMocks.projectsCreate(data, key),
       update: (id: string, updates: unknown, key?: string) =>
         apiMocks.projectsUpdate(id, updates, key),
-      delete: (id: string) => apiMocks.projectsDelete(id),
+      delete: (id: string, version: string, key: string) =>
+        apiMocks.projectsDelete(id, version, key),
     },
     tasks: {
+      list: async () => [
+        { id: 'a', projectId: 'proj-new' },
+        { id: 'b', projectId: 'proj-new' },
+        { id: 'c', projectId: 'another' },
+      ],
       create: (...args: unknown[]) => apiMocks.tasksCreate(...args),
     },
   },
@@ -191,12 +199,34 @@ describe('makeProjectHandlers', () => {
     expect(callArg.status).toBe('in_pausa');
   });
 
+  test('one draft retries an uncertain submit and a new draft uses a new key', async () => {
+    const projects = makeStubSetter<ProjectLike>([]);
+    const handlers = makeProjectHandlers({
+      setProjects: projects.setter,
+      setProjectTasks: makeStubSetter<TaskLike>([]).setter,
+      setEntries: makeStubSetter<EntryLike>([]).setter,
+    });
+    apiMocks.projectsCreate
+      .mockRejectedValueOnce(new Error('lost'))
+      .mockResolvedValueOnce({ id: 'p1' })
+      .mockResolvedValueOnce({ id: 'p2' });
+    const input = { name: 'repeat', tipo: 'interno', status: 'da_fare', draft: Symbol() } as const;
+    await Promise.all([handlers.add(input), handlers.add(input)]);
+    expect(projects.get()).toHaveLength(0);
+    await handlers.add(input);
+    await handlers.add({ ...input, draft: Symbol() });
+    const keys = apiMocks.projectsCreate.mock.calls.map((c) => c[1]);
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toBeString();
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(projects.get()).toHaveLength(2);
+  });
+
   test('add with draftTasks creates tasks too', async () => {
     apiMocks.projectsCreate.mockImplementation(() =>
       Promise.resolve({ id: 'proj-new', clientId: 'c1' }),
     );
-    apiMocks.tasksCreate.mockImplementation(((name: string) =>
-      Promise.resolve({ id: `task-${name}`, projectId: 'proj-new', name })) as never);
     const projects = makeStubSetter<ProjectLike>([]);
     const tasks = makeStubSetter<TaskLike>([]);
     const handlers = makeProjectHandlers({
@@ -218,9 +248,13 @@ describe('makeProjectHandlers', () => {
       ] as never,
     });
 
-    expect(apiMocks.tasksCreate).toHaveBeenCalledTimes(2);
-    expect(apiMocks.tasksCreate.mock.calls[0]?.[10]).toBe(3);
-    expect(apiMocks.tasksCreate.mock.calls[1]?.[10]).toBe(1);
+    expect(apiMocks.tasksCreate).not.toHaveBeenCalled();
+    expect(apiMocks.projectsCreate.mock.calls[0][0]).toMatchObject({
+      draftTasks: [
+        { name: 'task-A', duration: 3 },
+        { name: 'task-B', duration: 1 },
+      ],
+    });
     expect(tasks.get()).toHaveLength(2);
   });
 
@@ -406,7 +440,14 @@ describe('makeProjectHandlers', () => {
       setEntries: entries.setter,
     });
 
-    await handlers.delete('p1');
+    apiMocks.projectsDelete.mockRejectedValueOnce(new Error('lost'));
+    expect(await handlers.delete('p1', 'snapshot', 'intent')).toBe(false);
+    expect(entries.get()).toHaveLength(2);
+    expect(await handlers.delete('p1', 'snapshot', 'intent')).toBe(true);
+    expect(apiMocks.projectsDelete.mock.calls).toEqual([
+      ['p1', 'snapshot', 'intent'],
+      ['p1', 'snapshot', 'intent'],
+    ]);
 
     expect(projects.get()).toEqual([{ id: 'p2', clientId: 'c1' }]);
     expect(tasks.get()).toEqual([{ id: 't2', projectId: 'p2' }]);

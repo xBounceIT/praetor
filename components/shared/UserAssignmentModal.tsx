@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ApiError } from '../../services/api/client';
 import type { Role, User } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { TOP_MANAGER_ROLE_ID } from '../../utils/permissions';
 import { toastError } from '../../utils/toast';
 import Modal from './Modal';
@@ -173,7 +174,7 @@ export interface UserAssignmentModalProps {
   users: AssignmentUser[];
   roles?: Role[];
   loadAssignedUserIds: (signal?: AbortSignal) => Promise<string[]>;
-  saveAssignedUserIds: (userIds: string[], loadedUserIds: string[]) => Promise<void>;
+  saveAssignedUserIds: (userIds: string[], loadedUserIds: string[], key: string) => Promise<void>;
   conflictReload?: { load: () => Promise<string[]>; message: string };
   entityLabel: string;
   entityName: string;
@@ -417,6 +418,7 @@ const UserAssignmentModal: React.FC<UserAssignmentModalProps> = ({
     isSaving,
   } = state;
   const initializedRef = useRef(false);
+  const intent = useRef<{ signature: string; key: string } | null>(null);
   const loadAbortControllerRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
@@ -455,6 +457,7 @@ const UserAssignmentModal: React.FC<UserAssignmentModalProps> = ({
 
     if (!initializedRef.current) return;
     initializedRef.current = false;
+    intent.current = null;
     loadAbortControllerRef.current?.abort();
     loadAbortControllerRef.current = null;
     if (isSaving) dispatch({ type: 'saveDone' });
@@ -487,12 +490,17 @@ const UserAssignmentModal: React.FC<UserAssignmentModalProps> = ({
     if (disabled || isSaving || loadState !== 'ready') return;
     dispatch({ type: 'saveStart' });
     try {
-      await saveAssignedUserIds(assignedUserIds, state.loadedUserIds);
+      const signature = JSON.stringify([state.loadedUserIds, assignedUserIds]);
+      if (intent.current?.signature !== signature)
+        intent.current = { signature, key: createBrowserUuid() };
+      await saveAssignedUserIds(assignedUserIds, state.loadedUserIds, intent.current.key);
+      intent.current = null;
       forceClose();
     } catch (err) {
       if (conflictReload && err instanceof ApiError && err.errorCode === 'stale_assignments') {
         try {
           const userIds = await conflictReload.load();
+          intent.current = null;
           dispatch({ type: 'rebase', userIds });
           toastError(conflictReload.message);
           return;

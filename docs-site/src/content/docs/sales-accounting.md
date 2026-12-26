@@ -19,6 +19,8 @@ In **Catalogo → Listino Interno**, fai clic destro sulla riga in **Prodotti** 
 
 Il modulo propone un nome distinto e un nuovo codice con suffisso `-COPY`. Puoi cambiarli prima di salvare. Se manca un codice valido, inseriscilo. Per un pacchetto, controlla i prodotti collegati e sostituisci o rimuovi i prodotti non disponibili. La copia usa gli stessi prodotti del listino. Il salvataggio crea una nuova voce e lascia invariato l’originale. Con **Annulla** scarti la copia.
 
+Se un altro utente modifica un prodotto, una tipologia, una categoria o una sottocategoria, il sistema blocca il salvataggio o l’eliminazione della versione precedente. Annota le modifiche e ricarica il listino. Se manca solo la conferma, riprova nella stessa finestra con gli stessi valori.
+
 ## Pacchetti del listino
 
 Se un altro utente ha modificato il pacchetto dopo che lo hai aperto, il sistema blocca il salvataggio o l’eliminazione. Annota le modifiche, ricarica il listino e controlla i collegamenti prima di riprovare. Se manca solo la conferma di salvataggio, riprova nella stessa finestra senza cambiare la bozza.
@@ -180,6 +182,8 @@ Quando una fattura esce dallo stato bozza diventa in sola lettura: non può esse
 L'importo pagato non può superare il totale della fattura. Quando una fattura viene impostata su **pagata**, l'importo pagato deve coprire almeno l'intero totale; in caso contrario Praetor respinge il salvataggio per mantenere coerenti scadenziari, saldi e report.
 
 Sia le **fatture clienti sia quelle fornitori** riportano la colonna **Durata** sulle righe, con lo stesso selettore **Mesi** / **Anni** / **N/D**, e moltiplicano il totale per il numero visualizzato senza conversioni dell'unità. Quando crei una **fattura fornitore** da un ordine fornitore la durata viene riportata così il totale della fattura coincide con quello dell'ordine; altrimenti è modificabile riga per riga finché la fattura è in bozza. Selezionando **N/D** il moltiplicatore resta 1.
+
+Il server calcola il totale della fattura fornitore dalle righe e rifiuta importi incoerenti. Per segnare la fattura come pagata, il pagato cumulativo deve coincidere con il totale. Se la fattura è cambiata durante la modifica, ricaricala prima di riprovare.
 
 Praetor arrotonda imponibili, IVA, costi e totali alla precisione monetaria di due decimali usando l'arrotondamento commerciale sui mezzi centesimi: valori come 1,005 diventano 1,01. Tutti i numeri decimali mostrati o inseriti nell'interfaccia usano la virgola come separatore decimale e il punto esclusivamente per le migliaia (per esempio `1.234,56`), anche quando l'interfaccia è in inglese.
 

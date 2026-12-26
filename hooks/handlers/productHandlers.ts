@@ -1,5 +1,6 @@
 import type React from 'react';
 import api from '../../services/api';
+import type { CatalogIntent } from '../../services/api/products';
 import type { Product } from '../../types';
 
 export type ProductHandlersDeps = {
@@ -9,19 +10,19 @@ export type ProductHandlersDeps = {
 export const makeProductHandlers = (deps: ProductHandlersDeps) => {
   const { setProducts } = deps;
 
-  const add = async (productData: Partial<Product>) => {
+  const add = async (productData: Partial<Product>, intent?: CatalogIntent) => {
     try {
-      const product = await api.products.create(productData);
-      setProducts((prev) => [...prev, product]);
+      const product = await api.products.create(productData, ...(intent ? [intent] : []));
+      setProducts((prev) => (prev.some((p) => p.id === product.id) ? prev : [...prev, product]));
     } catch (err) {
       console.error('Failed to add product:', err);
       throw err;
     }
   };
 
-  const update = async (id: string, updates: Partial<Product>) => {
+  const update = async (id: string, updates: Partial<Product>, intent?: CatalogIntent) => {
     try {
-      const updated = await api.products.update(id, updates);
+      const updated = await api.products.update(id, updates, ...(intent ? [intent] : []));
       setProducts((prev) => prev.map((p) => (p.id === id ? updated : p)));
     } catch (err) {
       console.error('Failed to update product:', err);
@@ -29,9 +30,9 @@ export const makeProductHandlers = (deps: ProductHandlersDeps) => {
     }
   };
 
-  const remove = async (id: string) => {
+  const remove = async (id: string, intent?: CatalogIntent) => {
     try {
-      await api.products.delete(id);
+      await api.products.delete(id, ...(intent ? [intent] : []));
       setProducts((prev) => prev.filter((p) => p.id !== id));
     } catch (err) {
       console.error('Failed to delete product:', err);
@@ -39,18 +40,25 @@ export const makeProductHandlers = (deps: ProductHandlersDeps) => {
     }
   };
 
-  const createInternalCategory = async (categoryData: { name: string; type: string }) => {
+  const createInternalCategory = async (
+    categoryData: { name: string; type: string },
+    intent?: CatalogIntent,
+  ) => {
     try {
-      await api.products.createInternalCategory(categoryData);
+      await api.products.createInternalCategory(categoryData, ...(intent ? [intent] : []));
     } catch (err) {
       console.error('Failed to create internal category:', err);
       throw err;
     }
   };
 
-  const updateInternalCategory = async (id: string, updates: Partial<{ name: string }>) => {
+  const updateInternalCategory = async (
+    id: string,
+    updates: Partial<{ name: string }>,
+    intent?: CatalogIntent,
+  ) => {
     try {
-      await api.products.updateInternalCategory(id, updates);
+      await api.products.updateInternalCategory(id, updates, ...(intent ? [intent] : []));
       const updatedProducts = await api.products.list();
       setProducts(updatedProducts);
     } catch (err) {
@@ -59,9 +67,9 @@ export const makeProductHandlers = (deps: ProductHandlersDeps) => {
     }
   };
 
-  const deleteInternalCategory = async (id: string) => {
+  const deleteInternalCategory = async (id: string, intent?: CatalogIntent) => {
     try {
-      await api.products.deleteInternalCategory(id);
+      await api.products.deleteInternalCategory(id, ...(intent ? [intent] : []));
       const updatedProducts = await api.products.list();
       setProducts(updatedProducts);
     } catch (err) {
@@ -70,13 +78,16 @@ export const makeProductHandlers = (deps: ProductHandlersDeps) => {
     }
   };
 
-  const createInternalSubcategory = async (subcategoryData: {
-    name: string;
-    type: string;
-    category: string;
-  }) => {
+  const createInternalSubcategory = async (
+    subcategoryData: {
+      name: string;
+      type: string;
+      category: string;
+    },
+    intent?: CatalogIntent,
+  ) => {
     try {
-      await api.products.createInternalSubcategory(subcategoryData);
+      await api.products.createInternalSubcategory(subcategoryData, ...(intent ? [intent] : []));
     } catch (err) {
       console.error('Failed to create internal subcategory:', err);
       throw err;
@@ -88,9 +99,16 @@ export const makeProductHandlers = (deps: ProductHandlersDeps) => {
     newName: string,
     type: string,
     category: string,
+    intent?: CatalogIntent,
   ) => {
     try {
-      await api.products.renameInternalSubcategory(oldName, newName, type, category);
+      await api.products.renameInternalSubcategory(
+        oldName,
+        newName,
+        type,
+        category,
+        ...(intent ? [intent] : []),
+      );
       const updatedProducts = await api.products.list();
       setProducts(updatedProducts);
     } catch (err) {
@@ -99,9 +117,19 @@ export const makeProductHandlers = (deps: ProductHandlersDeps) => {
     }
   };
 
-  const deleteInternalSubcategory = async (name: string, type: string, category: string) => {
+  const deleteInternalSubcategory = async (
+    name: string,
+    type: string,
+    category: string,
+    intent?: CatalogIntent,
+  ) => {
     try {
-      await api.products.deleteInternalSubcategory(name, type, category);
+      await api.products.deleteInternalSubcategory(
+        name,
+        type,
+        category,
+        ...(intent ? [intent] : []),
+      );
       const updatedProducts = await api.products.list();
       setProducts(updatedProducts);
     } catch (err) {
@@ -110,9 +138,12 @@ export const makeProductHandlers = (deps: ProductHandlersDeps) => {
     }
   };
 
-  const createProductType = async (typeData: { name: string; costUnit: Product['costUnit'] }) => {
+  const createProductType = async (
+    typeData: { name: string; costUnit: Product['costUnit'] },
+    intent?: CatalogIntent,
+  ) => {
     try {
-      await api.products.createProductType(typeData);
+      await api.products.createProductType(typeData, ...(intent ? [intent] : []));
     } catch (err) {
       console.error('Failed to create product type:', err);
       throw err;
@@ -122,9 +153,10 @@ export const makeProductHandlers = (deps: ProductHandlersDeps) => {
   const updateProductType = async (
     id: string,
     updates: Partial<{ name: string; costUnit: Product['costUnit'] }>,
+    intent?: CatalogIntent,
   ) => {
     try {
-      await api.products.updateProductType(id, updates);
+      await api.products.updateProductType(id, updates, ...(intent ? [intent] : []));
       const updatedProducts = await api.products.list();
       setProducts(updatedProducts);
     } catch (err) {
@@ -133,9 +165,9 @@ export const makeProductHandlers = (deps: ProductHandlersDeps) => {
     }
   };
 
-  const deleteProductType = async (id: string) => {
+  const deleteProductType = async (id: string, intent?: CatalogIntent) => {
     try {
-      await api.products.deleteProductType(id);
+      await api.products.deleteProductType(id, ...(intent ? [intent] : []));
     } catch (err) {
       console.error('Failed to delete product type:', err);
       throw err;

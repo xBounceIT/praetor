@@ -23,6 +23,7 @@ export interface RecurringManagerProps {
     startDate?: string,
     endDate?: string,
     duration?: number,
+    editingVersion?: string,
   ) => Promise<boolean>;
 }
 
@@ -207,7 +208,16 @@ const RecurringManager: React.FC<RecurringManagerProps> = ({
         onClose={() => setEditingTask(null)}
         onSave={async (pattern, startDate, endDate, duration) => {
           if (!editingTask) return;
-          if (!(await onUpdate(editingTask.id, pattern, startDate, endDate, duration))) {
+          if (
+            !(await onUpdate(
+              editingTask.id,
+              pattern,
+              startDate,
+              endDate,
+              duration,
+              editingTask.version,
+            ))
+          ) {
             toastError(t('entry.recurrenceIncomplete'));
             return;
           }
