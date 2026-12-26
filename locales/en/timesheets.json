@@ -123,7 +123,7 @@
     "projectRequired": "Project is required",
     "taskRequired": "Task is required",
     "notesRequired": "Notes are required for every time entry",
-    "endDateAfterStart": "End date must be after start date",
+    "endDateAfterStart": "The end date cannot precede the start date",
     "recurrencePatterns": {
       "daily": "Daily",
       "weekly": "Weekly",
@@ -269,7 +269,7 @@
     "editSubtitle": "Adjust the schedule for this task.",
     "deleteConfirmTitle": "Stop recurring task?",
     "deleteConfirmDescription": "This will remove '{{name}}' from recurring tasks. Logged time entries are preserved.",
-    "endDateBeforeStart": "Stop date must be after start date.",
+    "endDateBeforeStart": "The end date cannot precede the start date.",
     "hoursSuffix": "h",
     "setPattern": "Set Pattern",
     "cancel": "Cancel",

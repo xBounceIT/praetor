@@ -123,7 +123,7 @@
     "projectRequired": "Il progetto è obbligatorio",
     "taskRequired": "L'attività è obbligatoria",
     "notesRequired": "Le note sono obbligatorie per ogni voce timesheet",
-    "endDateAfterStart": "La data di fine deve essere successiva alla data di inizio",
+    "endDateAfterStart": "La data di fine non può precedere la data di inizio",
     "recurrencePatterns": {
       "daily": "Giornaliero",
       "weekly": "Settimanale",
@@ -269,7 +269,7 @@
     "editSubtitle": "Modifica la pianificazione di questa attività.",
     "deleteConfirmTitle": "Interrompere l'attività ricorrente?",
     "deleteConfirmDescription": "Rimuoverà '{{name}}' dalle attività ricorrenti. Le voci timesheet già registrate vengono conservate.",
-    "endDateBeforeStart": "La data di fine deve essere successiva alla data di inizio.",
+    "endDateBeforeStart": "La data di fine non può precedere la data di inizio.",
     "hoursSuffix": "h",
     "setPattern": "Imposta Pattern",
     "cancel": "Annulla",
