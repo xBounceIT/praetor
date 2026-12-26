@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { tasksApi } from '@/services/api/tasks';
 import type { User } from '@/types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 
 type UserOption = { id: string; name: string };
 
@@ -25,7 +26,7 @@ function AddUserDialog({
   onRestoreFocus,
 }: {
   options: UserOption[];
-  onAdd: (userId: string) => Promise<void>;
+  onAdd: (userId: string, key: string) => Promise<void>;
   onClose: () => void;
   onRestoreFocus: () => void;
 }) {
@@ -35,6 +36,7 @@ function AddUserDialog({
   const [userId, setUserId] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [failed, setFailed] = useState(false);
+  const intent = useRef<{ userId: string; key: string } | null>(null);
   const canSubmit = options.some((option) => option.id === userId);
 
   const addUser = async () => {
@@ -42,7 +44,8 @@ function AddUserDialog({
     setIsSaving(true);
     setFailed(false);
     try {
-      await onAdd(userId);
+      if (intent.current?.userId !== userId) intent.current = { userId, key: createBrowserUuid() };
+      await onAdd(userId, intent.current.key);
       onClose();
     } catch {
       setFailed(true);
@@ -205,11 +208,9 @@ export default function TaskUsersPanel({
             .map((user) => ({ id: user.id, name: userLabel(user) }))}
           onClose={() => setIsAdding(false)}
           onRestoreFocus={() => addButton.current?.focus()}
-          onAdd={async (userId) => {
-            await tasksApi.addUser(taskId, userId);
-            setAssignedIds((current) =>
-              current && !current.includes(userId) ? [...current, userId] : current,
-            );
+          onAdd={async (userId, key) => {
+            await tasksApi.addUser(taskId, userId, key);
+            setRetry((count) => count + 1);
           }}
         />
       )}

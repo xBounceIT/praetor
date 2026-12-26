@@ -15,7 +15,7 @@ const addTaskUser = mock(async (_taskId: string, _userId: string) => {});
 mock.module('../../../services/api/tasks', () => ({
   tasksApi: {
     getHoursForProjects: () => Promise.resolve({}),
-    getUsers: () => Promise.resolve([]),
+    getUsers: () => Promise.resolve(addTaskUser.mock.calls.length ? ['u-2'] : []),
     addUser: addTaskUser,
     updateUsers: () => Promise.resolve(),
   },
@@ -167,7 +167,9 @@ test('the Users picker distinguishes people with the same name and adds the sele
   await user.click(await screen.findByRole('option', { name: 'Andrea Rossi (andrea.rossi2)' }));
   await user.click(screen.getByRole('button', { name: 'common:buttons.confirm' }));
 
-  await waitFor(() => expect(addTaskUser).toHaveBeenCalledWith(TASK.id, people[1].id));
+  await waitFor(() =>
+    expect(addTaskUser).toHaveBeenCalledWith(TASK.id, people[1].id, expect.any(String)),
+  );
   expect(await screen.findByText('Andrea Rossi (andrea.rossi2)')).toBeInTheDocument();
 });
 

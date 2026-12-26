@@ -118,14 +118,21 @@ export const tasksApi = {
   getEditableUsers: (id: string, signal?: AbortSignal): Promise<string[]> =>
     fetchApi(`/tasks/${encodeURIComponent(id)}/users?excludeAutomatic=true`, { signal }),
 
-  addUser: (taskId: string, userId: string): Promise<void> =>
+  addUser: (taskId: string, userId: string, key: string): Promise<void> =>
     fetchApi(`/tasks/${encodeURIComponent(taskId)}/users/${encodeURIComponent(userId)}`, {
       method: 'PUT',
+      headers: { 'Idempotency-Key': key },
     }),
 
-  updateUsers: (id: string, userIds: string[]): Promise<void> =>
+  updateUsers: (
+    id: string,
+    userIds: string[],
+    expectedUserIds: string[],
+    key: string,
+  ): Promise<void> =>
     fetchApi(`/tasks/${id}/users`, {
       method: 'POST',
-      body: JSON.stringify({ userIds }),
+      headers: { 'Idempotency-Key': key },
+      body: JSON.stringify({ userIds, expectedUserIds }),
     }),
 };

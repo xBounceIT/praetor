@@ -284,11 +284,13 @@ export const findAssignedUserIds = async (
 export const findNameAndProjectId = async (
   taskId: string,
   exec: DbExecutor = db,
+  lock = false,
 ): Promise<{ name: string; projectId: string } | null> => {
-  const rows = await exec
+  const query = exec
     .select({ name: tasks.name, projectId: tasks.projectId })
     .from(tasks)
     .where(eq(tasks.id, taskId));
+  const rows = await (lock ? query.for('update') : query);
   return rows[0] ?? null;
 };
 

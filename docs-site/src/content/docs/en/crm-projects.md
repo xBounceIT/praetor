@@ -77,6 +77,8 @@ Use estimated monthly effort to plan recurring load and task duration as a gener
 
 Creating a task in an assigned job requires both **Tasks - Create** (`projects.tasks.create`) and assignment to that job. The global **All tasks - Create** permission (`projects.tasks_all.create`) allows task creation in any job. Global job-view permissions alone do not authorize task creation and do not extend the user's assignments. From the task archive, choose a customer to narrow the jobs available. Starting from a job detail page keeps that job and its customer selected.
 
+When someone changes job or task membership while your dialog is open, Praetor refreshes the list and reapplies your additions and removals. Review the result and save again.
+
 The **Add Job** action opens a focused creation dialog. **Type** appears first: Active and Passive jobs include the client, client order, name, dates, optional offer, status, billing, optional revenue, and draft tasks; Internal jobs hide order and offer, automatically use the company name configured in Praetor as their client, and make both dates optional. After submission, users with advanced-data access are taken to the job detail page; other roles remain in the archive.
 
 The job and its draft tasks are saved together. If a task cannot be created, the dialog stays open and no job is saved. If the response is lost, retry from the same dialog with unchanged values within 24 hours. Closing and reopening the dialog starts a new creation.

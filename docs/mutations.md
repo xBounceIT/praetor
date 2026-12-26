@@ -100,7 +100,7 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | POST | `/api/projects/` | Verified keyed project creation with optional atomic `draftTasks` and assignments. See `project creation commits` in `server/test/postgres/entry-flow.test.ts` and `projectHandlers.test.ts`. A new key creates a distinct project. |
 | DELETE | `/api/projects/{id}` | CAS |
 | PUT | `/api/projects/{id}` | Verified for versioned edits — `project edits serialize` in `server/test/postgres/entry-flow.test.ts`, `projectEditPatch.test.ts` and `projectHandlers.test.ts`. Send the opaque project `version` with the UUID. Legacy unversioned edits remain unconditional. |
-| POST | `/api/projects/{id}/users` | Transition |
+| POST | `/api/projects/{id}/users` | Send expectedUserIds from GET users and a key. See `adds one task user` in `server/test/postgres/entry-flow.test.ts`. |
 | POST | `/api/projects/{projectId}/rules` | Create with a distinct key per rule. Verified by `rule intents serialize` in `server/test/postgres/entry-flow.test.ts`. |
 | DELETE | `/api/projects/{projectId}/rules/{ruleId}` | Send configVersion in the query with the key. Verified by `rule intents serialize` in `server/test/postgres/entry-flow.test.ts`. |
 | PUT | `/api/projects/{projectId}/rules/{ruleId}` | Send configVersion in the body with the key. Verified by `rule intents serialize` in `server/test/postgres/entry-flow.test.ts`. |
@@ -116,8 +116,8 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | POST | `/api/tasks/` | Intent |
 | DELETE | `/api/tasks/{id}` | CAS |
 | PUT | `/api/tasks/{id}` | CAS |
-| POST | `/api/tasks/{id}/users` | Transition |
-| PUT | `/api/tasks/{id}/users/{userId}` | Transition |
+| POST | `/api/tasks/{id}/users` | Send expectedUserIds from GET users?excludeAutomatic=true and a key. See `adds one task user` in `server/test/postgres/entry-flow.test.ts`. |
+| PUT | `/api/tasks/{id}/users/{userId}` | Keyed addition acknowledges a replay even after later unassignment. See `adds one task user` in `server/test/postgres/entry-flow.test.ts`. |
 
 **Resale intents** — `server/test/postgres/entry-flow.test.ts` covers all nine writes, two sessions, independent adds, rollback, stale writes, revoked permission and an MCP replay. `test/components/projects/ResalesView.test.ts` covers retry identity. Send one UUID v4 per intent as `Idempotency-Key` or MCP `idempotencyKey`. For keyed PUT/DELETE also send query `expectedUpdatedAt` from that row (0 for null). Each child change advances the parent delete version. Changed siblings keep their own versions. Authorized retries within 24 hours return live data, 404 for a missing resource or 204 for an acknowledged parent/category deletion. Without a key there is no replay protection. No dedicated job, import or webhook writes these records.
 
