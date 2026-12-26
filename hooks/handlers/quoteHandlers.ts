@@ -149,10 +149,10 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
     }
   };
 
-  const addQuote = async (quoteData: QuoteMutation) => {
+  const addQuote = async (quoteData: QuoteMutation, intent?: CustomerIntent) => {
     try {
-      const quote = await api.quotes.create(quoteData);
-      setQuotes((prev) => [quote, ...prev]);
+      const quote = await api.quotes.create(quoteData, intent);
+      setQuotes((prev) => prependById(prev, quote));
       if (sourcesSupplierQuote(quote)) {
         await refreshLinkedSupplierQuotes();
       }
@@ -162,7 +162,7 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
     }
   };
 
-  const updateQuote = async (id: string, updates: QuoteMutation) => {
+  const updateQuote = async (id: string, updates: QuoteMutation, intent?: CustomerIntent) => {
     try {
       // Captured before the await: the response reflects the post-save lines, but a quote that
       // STOPPED sourcing a supplier quote also needs a refresh (the now-unsourced supplier quote
@@ -173,7 +173,7 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
         : undefined;
       const wasSourcing =
         sourcesSupplierQuote(previousQuote) || sourcesSupplierQuote(previousLinkedOffer);
-      const updated = await api.quotes.update(id, updates);
+      const updated = await api.quotes.update(id, updates, intent);
       // Re-read the filter via the getter so we observe the latest value, not
       // the one captured when this handler was created. Navigation effects in
       // App.tsx can clear the filter while the API call is in flight.
@@ -261,14 +261,18 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
     }
   };
 
-  const updateClientOffer = async (id: string, updates: Partial<ClientOffer>) => {
+  const updateClientOffer = async (
+    id: string,
+    updates: Partial<ClientOffer>,
+    intent?: CustomerIntent,
+  ) => {
     try {
       // Read BEFORE the await: an update can REMOVE an offer-only sourced line (one not present
       // on the linked quote), in which case neither `updated` nor the source quote reports the
       // link anymore — but the supplier quote's derived status/sourceability just changed
       // (#812 round 29).
       const wasSourcing = sourcesSupplierQuote(getClientOffers().find((o) => o.id === id));
-      const updated = await api.clientOffers.update(id, updates);
+      const updated = await api.clientOffers.update(id, updates, intent);
       // Same reasoning as in updateQuote: read the filter freshly so a
       // mid-flight navigation/clear is respected.
       if (getClientOfferFilterId() === id) {
@@ -300,9 +304,9 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
     }
   };
 
-  const revertClientOfferToDraft = async (id: string, reason?: string) => {
+  const revertClientOfferToDraft = async (id: string, reason?: string, intent?: CustomerIntent) => {
     try {
-      const updated = await api.clientOffers.revertToDraft(id, reason);
+      const updated = await api.clientOffers.revertToDraft(id, reason, intent);
       if (getClientOfferFilterId() === id) {
         setClientOfferFilterId(updated.id);
       }
@@ -348,7 +352,7 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
     }
   };
 
-  const createClientOfferFromLegacyQuote = async (quote: Quote) => {
+  const createClientOfferFromLegacyQuote = async (quote: Quote, intent?: CustomerIntent) => {
     try {
       // Accepted legacy quotes can predate candidate promotion and therefore have no generated
       // offer. Keep their one-time conversion path until all such records have been migrated.
@@ -356,25 +360,28 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
         !quote.expirationDate || isDateOnlyBeforeToday(quote.expirationDate)
           ? addMonthsToDateOnly(getLocalDateString(), 1)
           : quote.expirationDate;
-      const offer = await api.clientOffers.create({
-        linkedQuoteId: quote.id,
-        clientId: quote.clientId,
-        clientName: quote.clientName,
-        paymentTerms: quote.paymentTerms,
-        discount: quote.discount,
-        discountType: quote.discountType,
-        status: 'draft',
-        expirationDate,
-        notes: quote.notes,
-        items: quote.items.map((item) => ({
-          ...item,
-          // The API generates the offer-item id; keep the quote-item id in the request so the
-          // server can retain each source line's pricing semantics.
-          id: item.id,
-          offerId: '',
-        })),
-      });
-      setClientOffers((prev) => [offer, ...prev]);
+      const offer = await api.clientOffers.create(
+        {
+          linkedQuoteId: quote.id,
+          clientId: quote.clientId,
+          clientName: quote.clientName,
+          paymentTerms: quote.paymentTerms,
+          discount: quote.discount,
+          discountType: quote.discountType,
+          status: 'draft',
+          expirationDate,
+          notes: quote.notes,
+          items: quote.items.map((item) => ({
+            ...item,
+            // The API generates the offer-item id; keep the quote-item id in the request so the
+            // server can retain each source line's pricing semantics.
+            id: item.id,
+            offerId: '',
+          })),
+        },
+        intent,
+      );
+      setClientOffers((prev) => prependById(prev, offer));
       setQuotes((prev) =>
         prev.map((entry) =>
           entry.id === quote.id ? { ...entry, linkedOfferId: offer.id } : entry,
@@ -387,6 +394,7 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
       }
     } catch (err) {
       console.error('Failed to create offer from legacy quote:', err);
+      if (intent) throw err;
       toastError((err as Error).message || 'Failed to create offer from legacy quote');
     }
   };

@@ -499,8 +499,8 @@ export type ExistingQuoteItemSnapshot = ProductCostSnapshot & {
 export const findItemSnapshotsForQuote = (quoteId: string, exec: DbExecutor = db) =>
   findItemSnapshots(eq(quoteItems.quoteId, quoteId), exec);
 
-export const findCopiedItemSnapshots = (ids: string[]) =>
-  findItemSnapshots(inArray(quoteItems.id, ids), db);
+export const findCopiedItemSnapshots = (ids: string[], exec: DbExecutor = db) =>
+  findItemSnapshots(inArray(quoteItems.id, ids), exec);
 
 const findItemSnapshots = async (
   filter: SQL,

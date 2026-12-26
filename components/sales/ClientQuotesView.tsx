@@ -170,11 +170,15 @@ export interface ClientQuotesViewProps {
   onUpdateCommunicationChannel?: ChannelActions['onUpdate'];
   onDeleteCommunicationChannel?: ChannelActions['onDelete'];
 
-  onAddQuote: (quoteData: QuoteMutation) => void | Promise<void>;
-  onUpdateQuote: (id: string, updates: QuoteMutation) => void | Promise<Quote | void>;
+  onAddQuote: (quoteData: QuoteMutation, intent?: CustomerIntent) => void | Promise<void>;
+  onUpdateQuote: (
+    id: string,
+    updates: QuoteMutation,
+    intent?: CustomerIntent,
+  ) => void | Promise<Quote | void>;
   onQuoteRestored?: (quote: Quote) => void;
   onDeleteQuote: (id: string, intent?: CustomerIntent) => void | Promise<void>;
-  onCreateOfferFromLegacyQuote?: (quote: Quote) => void;
+  onCreateOfferFromLegacyQuote?: (quote: Quote, intent?: CustomerIntent) => void | Promise<void>;
   onPromoteCandidate?: (
     quoteId: string,
     candidateId: string,
@@ -612,6 +616,11 @@ const useClientQuotesController = ({
   );
 
   const [formData, setFormData] = useState<Partial<Quote>>(() => getDefaultFormData());
+  const [submitEdit] = useState(customerActions<Quote>);
+  const saveEdit = (owner: object, id: string, updates: QuoteMutation) =>
+    submitEdit(owner, JSON.stringify(['update', id, updates]), undefined, (intent) =>
+      onUpdateQuote(id, updates, intent),
+    );
   const [candidateDrafts, setCandidateDrafts] = useState<QuoteCandidate[]>([]);
   const [activeCandidateId, setActiveCandidateId] = useState<string | null>(null);
   const [duplicatePrimaryCandidateId, setDuplicatePrimaryCandidateId] = useState<string | null>(
@@ -900,12 +909,12 @@ const useClientQuotesController = ({
     );
   };
 
-  const [submitPromotion] = useState(customerActions);
+  const [submitQuoteAction] = useState(customerActions);
   const promoteCandidate = async (quote: Quote, candidateId: string) => {
     if (!onPromoteCandidate || isPromoting) return;
     setIsPromoting(true);
     try {
-      await submitPromotion(quote, candidateId, String(quote.updatedAt), async (intent) => {
+      await submitQuoteAction(quote, candidateId, String(quote.updatedAt), async (intent) => {
         await onPromoteCandidate(quote.id, candidateId, intent);
       });
       setPromotionQuote(null);
@@ -960,7 +969,7 @@ const useClientQuotesController = ({
       } = quote;
       if (!offerId || !candidateId || offerVersion == null)
         throw new Error(t('sales:clientQuotes.failedToUpdateStatus'));
-      await submitPromotion(quote, 'rollback', String(quote.updatedAt), async (intent) => {
+      await submitQuoteAction(quote, 'rollback', String(quote.updatedAt), async (intent) => {
         const saved = await onRollbackPromotion(quoteId, {
           ...intent,
           offerId,
@@ -1047,7 +1056,7 @@ const useClientQuotesController = ({
       }
       dispatch({ type: 'setIsSubmitting', value: true });
       try {
-        await onUpdateQuote(editingQuote.id, {
+        await saveEdit(formData, editingQuote.id, {
           updatedAt: editingQuote.updatedAt,
           expirationDate: formData.expirationDate,
         });
@@ -1214,7 +1223,7 @@ const useClientQuotesController = ({
         const { status: _status, ...updates } = payload;
         const originalItems =
           editingQuote.candidates?.flatMap((candidate) => candidate.items) ?? editingQuote.items;
-        await onUpdateQuote(editingQuote.id, {
+        await saveEdit(formData, editingQuote.id, {
           ...updates,
           updatedAt: editingQuote.updatedAt,
           ...packageRemovalPatch(
@@ -1223,7 +1232,12 @@ const useClientQuotesController = ({
           ),
         });
       } else {
-        await onAddQuote(payload);
+        await submitQuoteAction(
+          formData,
+          JSON.stringify(['create', payload]),
+          undefined,
+          (intent) => onAddQuote(payload, intent),
+        );
       }
     } catch (err) {
       if (isQuoteCodeConflictError(err)) {
@@ -1251,7 +1265,7 @@ const useClientQuotesController = ({
     const { id, updatedAt } = quote;
     try {
       if (updates.status === 'sent' && quote.candidates?.length) {
-        await onUpdateQuote(id, {
+        await saveEdit(quote, id, {
           id: quote.id,
           description: quote.description,
           clientId: quote.clientId,
@@ -1268,7 +1282,7 @@ const useClientQuotesController = ({
           notes: quote.candidates[0].notes,
         });
       } else {
-        const saved = await onUpdateQuote(id, { ...updates, updatedAt });
+        const saved = await saveEdit(quote, id, { ...updates, updatedAt });
         if (editingQuote?.id === id && updates.status === 'draft')
           applyQuoteDraftLocally(saved || editingQuote);
       }
@@ -2158,7 +2172,14 @@ const useClientQuotesController = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onCreateOfferFromLegacyQuote(row);
+                        void submitQuoteAction(
+                          row,
+                          'legacy-offer',
+                          String(row.updatedAt),
+                          (intent) => onCreateOfferFromLegacyQuote(row, intent),
+                        ).catch((err: Error) =>
+                          toastError(err.message || t('sales:clientQuotes.failedToSave')),
+                        );
                       }}
                       aria-label={t('sales:clientQuotes.convertToOffer', {
                         defaultValue: 'Convert to offer',

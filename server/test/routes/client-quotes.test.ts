@@ -786,7 +786,7 @@ describe('PUT /api/sales/client-quotes/:id status rules (issue #779)', () => {
     const res = await putStatus({ status: 'sent' });
     expect(res.statusCode).toBe(409);
     expect(JSON.parse(res.body).error).toContain('expired');
-    expect(sqFindEarliestExpirationByIdsMock).toHaveBeenCalledWith(['sq-9']);
+    expect(sqFindEarliestExpirationByIdsMock).toHaveBeenCalledWith(['sq-9'], undefined);
     expect(cqUpdateMock).not.toHaveBeenCalled();
   });
 
@@ -804,7 +804,7 @@ describe('PUT /api/sales/client-quotes/:id status rules (issue #779)', () => {
 
     const res = await putStatus({ status: 'sent' });
     expect(res.statusCode).toBe(200);
-    expect(sqFindEarliestExpirationByIdsMock).toHaveBeenCalledWith(['sq-9']);
+    expect(sqFindEarliestExpirationByIdsMock).toHaveBeenCalledWith(['sq-9'], undefined);
   });
 
   test('409 blocks progression when the REWRITTEN lines source an expired supplier quote', async () => {
@@ -2216,7 +2216,7 @@ describe('client quote candidate-family create and update', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(cqFindCurrentMock).toHaveBeenCalledWith(legacyId);
+    expect(cqFindCurrentMock).toHaveBeenCalledWith(legacyId, undefined);
     expect(cqRenameMock).not.toHaveBeenCalled();
   });
 
@@ -2663,7 +2663,7 @@ describe('client quote candidate-family create and update', () => {
 
     expect(res.statusCode).toBe(409);
     expect(JSON.parse(res.body).error).toContain('expired');
-    expect(sqFindEarliestExpirationByIdsMock).toHaveBeenCalledWith(['sq-9']);
+    expect(sqFindEarliestExpirationByIdsMock).toHaveBeenCalledWith(['sq-9'], undefined);
     expect(cqUpdateMock).not.toHaveBeenCalled();
   });
 
@@ -3795,7 +3795,7 @@ describe('sourced-id resolution for legacy item-only lines (#812 round 20)', () 
     expect(res.statusCode).toBe(409);
     expect(JSON.parse(res.body).error).toContain('expired');
     expect(sqGetQuoteItemSnapshotsMock).toHaveBeenCalledWith(['sqi-9'], undefined);
-    expect(sqFindEarliestExpirationByIdsMock).toHaveBeenCalledWith(['sq-9']);
+    expect(sqFindEarliestExpirationByIdsMock).toHaveBeenCalledWith(['sq-9'], undefined);
     expect(cqUpdateMock).not.toHaveBeenCalled();
   });
 });

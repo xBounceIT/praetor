@@ -3,7 +3,7 @@ import type { DbExecutor } from '../db/drizzle.ts';
 import { deferReplyErrors, DeferredReplyError, replyError } from '../utils/replyError.ts';
 import { mutationHeaders, runMutation } from './mutation.ts';
 
-export const salesDeleteSchema = {
+export const salesVersionedSchema = {
   headers: mutationHeaders,
   querystring: {
     type: 'object',

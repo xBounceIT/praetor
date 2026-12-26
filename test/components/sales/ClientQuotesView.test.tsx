@@ -1926,10 +1926,14 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
 
     await user.click(restore);
     await waitFor(() =>
-      expect(onUpdateQuote).toHaveBeenCalledWith('Q-SENT-RESTORE', {
-        updatedAt: quotes[0].updatedAt,
-        status: 'draft',
-      }),
+      expect(onUpdateQuote).toHaveBeenCalledWith(
+        'Q-SENT-RESTORE',
+        {
+          updatedAt: quotes[0].updatedAt,
+          status: 'draft',
+        },
+        expect.objectContaining({ key: expect.any(String) }),
+      ),
     );
     await waitFor(() => {
       expect(within(dialog).queryByTestId('client-quote-modal-restore-draft')).toBeNull();

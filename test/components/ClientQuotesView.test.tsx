@@ -258,6 +258,7 @@ describe('<ClientQuotesView /> revision creation', () => {
         expect.objectContaining({
           status: 'sent',
         }),
+        expect.objectContaining({ key: expect.any(String) }),
       ),
     );
     expect(
