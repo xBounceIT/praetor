@@ -144,6 +144,14 @@ type ClientsOrdersViewState = {
 };
 
 type ClientsOrdersViewAction =
+  | { type: 'saved'; draft: Partial<ClientsOrder> }
+  | { type: 'deleted'; order: ClientsOrder }
+  | {
+      type: 'restored';
+      draft: Partial<ClientsOrder>;
+      order: ClientsOrder;
+      form: Partial<ClientsOrder>;
+    }
   | { type: 'setIsModalOpen'; value: React.SetStateAction<boolean> }
   | { type: 'setEditingOrder'; value: React.SetStateAction<ClientsOrder | null> }
   | { type: 'setIsDeleteConfirmOpen'; value: React.SetStateAction<boolean> }
@@ -182,6 +190,21 @@ const clientsOrdersViewReducer = (
   action: ClientsOrdersViewAction,
 ): ClientsOrdersViewState => {
   switch (action.type) {
+    case 'saved':
+      if (state.formData !== action.draft) return state;
+      return { ...state, isModalOpen: false, previewVersion: null, productRowToDelete: null };
+    case 'deleted':
+      if (state.orderToDelete !== action.order) return state;
+      return { ...state, isDeleteConfirmOpen: false, orderToDelete: null };
+    case 'restored':
+      if (state.formData !== action.draft) return state;
+      return {
+        ...state,
+        editingOrder: action.order,
+        formData: action.form,
+        previewVersion: null,
+        errors: {},
+      };
     case 'setIsModalOpen':
       return { ...state, isModalOpen: resolveStateAction(action.value, state.isModalOpen) };
     case 'setEditingOrder':
@@ -364,13 +387,15 @@ const useClientsOrdersController = ({
 
   const handleVersionRestored = useCallback(
     (updated: ClientsOrder) => {
-      setErrors({});
-      setEditingOrder(updated);
-      setFormData(orderToFormData(updated));
-      setPreviewVersion(null);
+      dispatchViewState({
+        type: 'restored',
+        draft: formData,
+        order: updated,
+        form: orderToFormData(updated),
+      });
       onOrderRestored?.(updated);
     },
-    [onOrderRestored, orderToFormData, setErrors, setEditingOrder, setFormData, setPreviewVersion],
+    [formData, onOrderRestored, orderToFormData],
   );
 
   const submit = useMemo(customerActions, []);
@@ -421,7 +446,7 @@ const useClientsOrdersController = ({
       await submit(formData, 'save', editingOrder.version, (intent) =>
         onUpdateClientsOrder(editingOrder.id, payload, intent),
       );
-      closeEditModal();
+      dispatchViewState({ type: 'saved', draft: formData });
     } catch (err) {
       toastError((err as Error).message || t('accounting:clientsOrders.failedToSave'));
     }
@@ -441,8 +466,7 @@ const useClientsOrdersController = ({
       await submit(orderToDelete, 'delete', orderToDelete.version, (intent) =>
         onDeleteClientsOrder(orderToDelete.id, intent),
       );
-      setIsDeleteConfirmOpen(false);
-      setOrderToDelete(null);
+      dispatchViewState({ type: 'deleted', order: orderToDelete });
     } catch (err) {
       toastError((err as Error).message || t('accounting:clientsOrders.failedToDelete'));
     }

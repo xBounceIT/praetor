@@ -131,9 +131,9 @@ type StateUpdate<T> = T | ((prev: T) => T);
 type ClientsInvoicesAction =
   | { type: 'openAdd'; formData: Partial<Invoice> }
   | { type: 'openEdit'; invoice: Invoice; formData: Partial<Invoice> }
-  | { type: 'closeModal' }
+  | { type: 'closeModal'; saved?: Partial<Invoice> }
   | { type: 'requestDelete'; invoice: Invoice }
-  | { type: 'closeDeleteConfirm' }
+  | { type: 'closeDeleteConfirm'; deleted?: Invoice }
   | { type: 'setProductRowToDelete'; update: StateUpdate<number | null> }
   | { type: 'setFormData'; update: StateUpdate<Partial<Invoice>> }
   | { type: 'setErrors'; update: StateUpdate<Record<string, string>> };
@@ -163,10 +163,12 @@ const clientsInvoicesReducer = (
         errors: {},
       };
     case 'closeModal':
+      if (action.saved && action.saved !== state.formData) return state;
       return { ...state, isModalOpen: false, productRowToDelete: null };
     case 'requestDelete':
       return { ...state, isDeleteConfirmOpen: true, invoiceToDelete: action.invoice };
     case 'closeDeleteConfirm':
+      if (action.deleted && action.deleted !== state.invoiceToDelete) return state;
       return { ...state, isDeleteConfirmOpen: false, invoiceToDelete: null };
     case 'setProductRowToDelete':
       return {
@@ -511,7 +513,7 @@ const useClientsInvoicesController = ({
           await onAddInvoice(payload, intent);
         }
       });
-      closeModal();
+      dispatchInvoiceState({ type: 'closeModal', saved: formData });
     } catch (error) {
       toastError((error as Error).message);
     }
@@ -527,7 +529,7 @@ const useClientsInvoicesController = ({
         await submit(invoiceToDelete, 'delete', invoiceToDelete.version, (intent) =>
           onDeleteInvoice(invoiceToDelete.id, intent),
         );
-        closeDeleteConfirm();
+        dispatchInvoiceState({ type: 'closeDeleteConfirm', deleted: invoiceToDelete });
       } catch (error) {
         toastError((error as Error).message);
       }
