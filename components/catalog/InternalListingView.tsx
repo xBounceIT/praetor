@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
 import { usePageTab } from '@/contexts/PageHeaderOutletContext';
+import { PRODUCT_TYPE_MAX_LENGTH, PRODUCT_CATEGORY_MAX_LENGTH } from '@/server/utils/catalogLimits';
 import { copyName, copyCatalogCode } from '@/utils/catalogCopy';
 import { useLatestRef } from '../../hooks/useLatestRef';
 import api from '../../services/api';
@@ -559,12 +560,21 @@ const useInternalListingController = ({
     });
   };
 
+  const classificationError = (name: string, max: number, required: string) => {
+    if (!name) return required;
+    // Match JSON Schema and PostgreSQL character counts, including supplementary code points.
+    return Array.from(name).length > max ? t('common:validation.maxLength', { max }) : null;
+  };
+
   const handleSaveCategory = async () => {
-    if (!newCategoryName.trim()) {
-      dispatch({
-        type: 'merge',
-        patch: { categoryError: t('crm:internalListing.categoryNameRequired') },
-      });
+    const name = newCategoryName.trim();
+    const error = classificationError(
+      name,
+      PRODUCT_CATEGORY_MAX_LENGTH,
+      t('crm:internalListing.categoryNameRequired'),
+    );
+    if (error) {
+      dispatch({ type: 'merge', patch: { categoryError: error } });
       return;
     }
 
@@ -579,11 +589,11 @@ const useInternalListingController = ({
     try {
       if (editingCategory) {
         await onUpdateInternalCategory(editingCategory.id, {
-          name: newCategoryName.trim(),
+          name,
         });
       } else {
         await onCreateInternalCategory({
-          name: newCategoryName.trim(),
+          name,
           type: selectedType,
         });
       }
@@ -597,9 +607,8 @@ const useInternalListingController = ({
         formData.category === editingCategory.name &&
         formData.type === editingCategory.type
       ) {
-        const categoryName = newCategoryName.trim();
-        dispatch({ type: 'patchForm', patch: { category: categoryName } });
-        void loadSubcategories(selectedType, categoryName);
+        dispatch({ type: 'patchForm', patch: { category: name } });
+        void loadSubcategories(selectedType, name);
       }
 
       // Reset form
@@ -675,8 +684,14 @@ const useInternalListingController = ({
   };
 
   const handleSaveType = async () => {
-    if (!newTypeName.trim()) {
-      dispatch({ type: 'merge', patch: { typeError: t('crm:internalListing.typeNameRequired') } });
+    const name = newTypeName.trim();
+    const error = classificationError(
+      name,
+      PRODUCT_TYPE_MAX_LENGTH,
+      t('crm:internalListing.typeNameRequired'),
+    );
+    if (error) {
+      dispatch({ type: 'merge', patch: { typeError: error } });
       return;
     }
 
@@ -685,12 +700,12 @@ const useInternalListingController = ({
     try {
       if (editingType) {
         await onUpdateProductType(editingType.id, {
-          name: newTypeName.trim(),
+          name,
           costUnit: newTypeCostUnit,
         });
       } else {
         await onCreateProductType({
-          name: newTypeName.trim(),
+          name,
           costUnit: newTypeCostUnit,
         });
       }
@@ -701,13 +716,12 @@ const useInternalListingController = ({
 
       // If the renamed type was selected, update formData
       if (editingType && formDataRef.current.type === editingType.name) {
-        const type = newTypeName.trim();
         dispatch({
           type: 'patchForm',
-          patch: { type, costUnit: newTypeCostUnit },
+          patch: { type: name, costUnit: newTypeCostUnit },
         });
-        void loadCategories(type);
-        void loadSubcategories(type, formDataRef.current.category || '');
+        void loadCategories(name);
+        void loadSubcategories(name, formDataRef.current.category || '');
       }
 
       // Reset form
@@ -807,11 +821,14 @@ const useInternalListingController = ({
   };
 
   const handleSaveSubcategory = async () => {
-    if (!newSubcategoryName.trim()) {
-      dispatch({
-        type: 'merge',
-        patch: { subcategoryError: t('crm:internalListing.subcategoryNameRequired') },
-      });
+    const name = newSubcategoryName.trim();
+    const error = classificationError(
+      name,
+      PRODUCT_CATEGORY_MAX_LENGTH,
+      t('crm:internalListing.subcategoryNameRequired'),
+    );
+    if (error) {
+      dispatch({ type: 'merge', patch: { subcategoryError: error } });
       return;
     }
 
@@ -827,13 +844,13 @@ const useInternalListingController = ({
       if (editingSubcategory) {
         await onRenameInternalSubcategory(
           editingSubcategory.name,
-          newSubcategoryName.trim(),
+          name,
           selectedType,
           formData.category || '',
         );
       } else {
         await onCreateInternalSubcategory({
-          name: newSubcategoryName.trim(),
+          name,
           type: selectedType,
           category: formData.category || '',
         });
@@ -844,7 +861,7 @@ const useInternalListingController = ({
 
       // If the renamed subcategory was selected, update formData
       if (editingSubcategory && formData.subcategory === editingSubcategory.name) {
-        dispatch({ type: 'patchForm', patch: { subcategory: newSubcategoryName.trim() } });
+        dispatch({ type: 'patchForm', patch: { subcategory: name } });
       }
 
       // Reset form

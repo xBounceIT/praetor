@@ -1,5 +1,7 @@
-import { expect, mock } from 'bun:test';
+import { expect, mock, spyOn } from 'bun:test';
 import { act, fireEvent, screen, within } from '@testing-library/react';
+import { productPackagesApi } from '../../../services/api/productPackages';
+import { productsApi } from '../../../services/api/products';
 import { installI18nMock } from '../../helpers/i18n';
 import { reactTest as test, settleComponentTasks } from '../../helpers/reactTest';
 import { render, renderWithActions } from '../../helpers/render';
@@ -187,4 +189,53 @@ test('customer preview shows a signed adjustment only for unreconciled amounts',
   expect(dialog.getAllByText(/90[.,]05 EUR/)).toHaveLength(3);
   expect(dialog.getByText(/crm:packages.total.*270[.,]14 EUR/)).toBeTruthy();
   expect(dialog.getByText(/crm:packages.rounding.*-0[.,]01 EUR/)).toBeTruthy();
+});
+
+test('identifies long package names and filters by code, including legacy entries without a code', async () => {
+  const name = 'Support '.repeat(15);
+  const entries = ['Nord', 'Sud', undefined].map((suffix, index) => ({
+    id: String(index),
+    name: name + (suffix ?? 'Legacy'),
+    packageCode: suffix && 'ASS-' + suffix,
+    items: [{ productId: 'a' }],
+  }));
+  const packages = spyOn(productPackagesApi, 'list').mockResolvedValue(entries);
+  const products = spyOn(productsApi, 'list').mockResolvedValue([
+    {
+      id: 'a',
+      name: 'Product',
+      productCode: 'A',
+      costo: 8,
+      molPercentage: 20,
+      costUnit: 'unit',
+      type: 'goods',
+    },
+  ]);
+  try {
+    renderWithActions(
+      'catalog.internal_listing.view_packages',
+      'catalog.internal_listing.view',
+    )(
+      <AddLineMenu
+        disabled={false}
+        canViewInternalListing
+        onAddPackage={() => {}}
+        onAddItem={() => {}}
+      />,
+    );
+    fireEvent.keyDown(screen.getByText('common:buttons.add'), { key: 'Enter' });
+    fireEvent.click(await screen.findByText('crm:packages.add'));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('ASS-Nord')).toBeVisible();
+    expect(dialog.getByRole('button', { name: /common:buttons.add.*Legacy/ })).toBeEnabled();
+    fireEvent.change(dialog.getByRole('searchbox'), { target: { value: ' ass-SUD ' } });
+    expect(dialog.queryByText('ASS-Nord')).toBeNull();
+    expect(dialog.getByText(entries[1].name)).toBeVisible();
+    expect(
+      dialog.getByRole('button', { name: /common:buttons.add.*ASS-Sud.*Support.*Sud/ }),
+    ).toBeEnabled();
+  } finally {
+    packages.mockRestore();
+    products.mockRestore();
+  }
 });

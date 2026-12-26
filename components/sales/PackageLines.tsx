@@ -96,8 +96,11 @@ export function AddLineMenu({
     };
   }, [open, canAddPackage, t]);
   const close = () => setOpen(false);
-  const visible = data?.entries.filter((entry) =>
-    entry.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+  const query = search.trim().toLocaleLowerCase();
+  const visible = data?.entries.filter(
+    (entry) =>
+      entry.name.toLocaleLowerCase().includes(query) ||
+      entry.packageCode?.toLocaleLowerCase().includes(query),
   );
   return (
     <>
@@ -140,8 +143,8 @@ export function AddLineMenu({
                 type="search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder={t('crm:packages.name')}
-                aria-label={t('crm:packages.name')}
+                placeholder={t('crm:packages.search')}
+                aria-label={t('crm:packages.search')}
               />
               {!data && <p>{t('crm:packages.loading')}</p>}
               {visible?.length === 0 && (
@@ -155,8 +158,11 @@ export function AddLineMenu({
                       key={entry.id}
                       className="flex items-center justify-between gap-4 rounded-md border p-4"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate font-medium">{entry.name}</p>
+                      <div className="min-w-0 wrap-anywhere">
+                        {entry.packageCode && (
+                          <p className="text-sm text-muted-foreground">{entry.packageCode}</p>
+                        )}
+                        <p className="font-medium">{entry.name}</p>
                         <p className="text-sm text-muted-foreground">
                           {entry.items
                             .map(
@@ -169,6 +175,9 @@ export function AddLineMenu({
                       <Button
                         type="button"
                         size="sm"
+                        aria-label={[t('common:buttons.add'), entry.packageCode, entry.name]
+                          .filter(Boolean)
+                          .join(' ')}
                         disabled={!available}
                         onClick={() => {
                           const lines = expandPackage(entry, data.products, version);

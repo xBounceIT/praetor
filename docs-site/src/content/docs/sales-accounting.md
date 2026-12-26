@@ -11,6 +11,8 @@ In un preventivo, un’offerta o un ordine cliente, passa il puntatore sul campo
 
 Se il prodotto è disabilitato, la scheda lo segnala. Se manca il collegamento al listino, resta il nome della riga. Per i pacchetti in modalità **Voce unica**, espandi le righe per consultare i singoli prodotti. La consultazione lascia invariati i prezzi del documento.
 
+Nel **Listino Interno**, quando crei o rinomini un tipo di prodotto puoi usare fino a 50 caratteri. Per categorie e sottocategorie il limite è di 100 caratteri.
+
 ## Clonare un prodotto o un pacchetto
 
 In **Catalogo → Listino Interno**, fai clic destro sulla riga in **Prodotti** o **Pacchetti** e scegli **Clona**. Puoi usare anche il menu con i tre puntini. L’azione è disponibile se puoi vedere e creare elementi di quel tipo.
@@ -25,7 +27,7 @@ Premi **Aggiungi prodotto**. Cerca il prodotto per nome e selezionalo. Ripeti pe
 
 Tra il codice e la tabella dei prodotti, il campo **Note** è facoltativo e accetta fino a 2.000 caratteri. Per cancellare le note, svuota il campo e salva. **Clona** le copia nella nuova bozza, dove puoi modificarle senza cambiare l’originale. Le note restano nel listino interno e non compaiono nei documenti o nei prospetti per il cliente.
 
-Nei preventivi, nelle offerte e negli ordini clienti modificabili, **Aggiungi pacchetto** inserisce una riga per prodotto con quantità iniziale 1 e prezzo di listino. Ogni inserimento ha il suo interruttore **Voce unica**. Inizialmente vedi le singole righe. Attiva l’interruttore per mostrare il nome e la somma degli importi netti del gruppo. Disattivalo per modificare quantità, durata, prezzi e sconti o per rimuovere una riga. Eliminando l’ultima riga elimini il gruppo dal documento. Lo sconto globale continua ad applicarsi sul documento intero.
+Nei preventivi, nelle offerte e negli ordini clienti modificabili, **Aggiungi pacchetto** inserisce una riga per prodotto con quantità iniziale 1 e prezzo di listino. Cerca il pacchetto per nome o codice e verifica il nome completo prima di aggiungerlo. Ogni inserimento ha il suo interruttore **Voce unica**. Inizialmente vedi le singole righe. Attiva l’interruttore per mostrare il nome e la somma degli importi netti del gruppo. Disattivalo per modificare quantità, durata, prezzi e sconti o per rimuovere una riga. Eliminando l’ultima riga elimini il gruppo dal documento. Lo sconto globale continua ad applicarsi sul documento intero.
 
 La variante scelta trasferisce le righe e la modalità di visualizzazione all’offerta e poi all’ordine. Le modifiche successive restano nel rispettivo documento. Le revisioni inviate e i documenti già salvati mantengono i propri dati anche se il pacchetto cambia o viene eliminato dal listino.
 

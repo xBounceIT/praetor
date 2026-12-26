@@ -6,6 +6,7 @@ import * as productsRepo from '../repositories/productsRepo.ts';
 import * as suppliersRepo from '../repositories/suppliersRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import { logAudit } from '../utils/audit.ts';
+import { PRODUCT_TYPE_MAX_LENGTH, PRODUCT_CATEGORY_MAX_LENGTH } from '../utils/catalogLimits.ts';
 import { COST_UNITS, type CostUnit } from '../utils/cost-unit.ts';
 import { getUniqueViolation, getForeignKeyViolation } from '../utils/db-errors.ts';
 import { roundCurrency } from '../utils/invoice-math.ts';
@@ -62,8 +63,11 @@ const productSchema = {
   required: ['id', 'name', 'productCode', 'costo', 'molPercentage', 'costUnit', 'type'],
 } as const;
 
+const typeNameSchema = { type: 'string', maxLength: PRODUCT_TYPE_MAX_LENGTH } as const;
+const categoryNameSchema = { type: 'string', maxLength: PRODUCT_CATEGORY_MAX_LENGTH } as const;
+
 const catalogCategorySchema = {
-  type: 'string',
+  ...categoryNameSchema,
   description:
     'For internal products, a nonempty category must be registered for the product type.',
 } as const;
@@ -97,8 +101,8 @@ const productCreateBodySchema = {
     costo: { type: 'number' },
     molPercentage: catalogMolSchema,
     category: catalogCategorySchema,
-    subcategory: { type: 'string' },
-    type: { type: 'string' },
+    subcategory: categoryNameSchema,
+    type: typeNameSchema,
     supplierId: { type: 'string' },
     costUnit: { type: 'string', enum: COST_UNITS },
   },
@@ -114,8 +118,8 @@ const productUpdateBodySchema = {
     costo: { type: 'number' },
     molPercentage: catalogMolSchema,
     category: catalogCategorySchema,
-    subcategory: { type: 'string' },
-    type: { type: 'string' },
+    subcategory: categoryNameSchema,
+    type: typeNameSchema,
     supplierId: { type: 'string' },
     costUnit: { type: 'string', enum: COST_UNITS },
     isDisabled: { type: 'boolean' },
@@ -612,8 +616,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         body: {
           type: 'object',
           properties: {
-            name: { type: 'string' },
-            type: { type: 'string' },
+            name: categoryNameSchema,
+            type: typeNameSchema,
           },
           required: ['name', 'type'],
         },
@@ -689,7 +693,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         body: {
           type: 'object',
           properties: {
-            name: { type: 'string' },
+            name: categoryNameSchema,
           },
         },
         response: {
@@ -983,9 +987,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         body: {
           type: 'object',
           properties: {
-            name: { type: 'string' },
-            type: { type: 'string' },
-            category: { type: 'string' },
+            name: categoryNameSchema,
+            type: typeNameSchema,
+            category: categoryNameSchema,
           },
           required: ['name', 'type', 'category'],
         },
@@ -1076,9 +1080,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         body: {
           type: 'object',
           properties: {
-            newName: { type: 'string' },
-            type: { type: 'string' },
-            category: { type: 'string' },
+            newName: categoryNameSchema,
+            type: typeNameSchema,
+            category: categoryNameSchema,
           },
           required: ['newName', 'type', 'category'],
         },
@@ -1389,7 +1393,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         body: {
           type: 'object',
           properties: {
-            name: { type: 'string' },
+            name: typeNameSchema,
             costUnit: { type: 'string', enum: COST_UNITS },
           },
           required: ['name', 'costUnit'],
@@ -1455,7 +1459,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         body: {
           type: 'object',
           properties: {
-            name: { type: 'string' },
+            name: typeNameSchema,
             costUnit: { type: 'string', enum: COST_UNITS },
           },
         },

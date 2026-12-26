@@ -1,0 +1,2 @@
+export const PRODUCT_TYPE_MAX_LENGTH = 50;
+export const PRODUCT_CATEGORY_MAX_LENGTH = 100;
