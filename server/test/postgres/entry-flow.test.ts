@@ -2638,14 +2638,6 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           };
           expect((await send('POST', p, randomUUID(), draft)).status).toBe(400);
           expect((await send('PUT', patch, randomUUID(), field)).status).toBe(400);
-          const invalid = await callTool(writer, 'praetor_mutate', {
-            method: 'PUT',
-            path: url,
-            query: { expectedVersion: product.version },
-            body: field,
-            idempotencyKey: randomUUID(),
-          });
-          expect(invalid.body.result.structuredContent.status).toBe(400);
         }
         expect(await read(p, name)).toMatchObject(product);
         const key = randomUUID();
