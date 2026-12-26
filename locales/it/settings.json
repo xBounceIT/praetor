@@ -18,6 +18,7 @@
     }
   },
   "userProfile": {
+    "conflict": "Lo stesso campo del profilo è stato modificato altrove. Copia le modifiche e ricarica la pagina prima di riprovare.",
     "title": "Profilo",
     "description": "Aggiorna nome e indirizzo email.",
     "fullName": "Nome Completo",

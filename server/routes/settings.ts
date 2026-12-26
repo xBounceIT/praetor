@@ -99,6 +99,14 @@ const settingsSchema = {
 const settingsUpdateBodySchema = {
   type: 'object',
   properties: {
+    expectedProfile: {
+      type: 'object',
+      description:
+        'For profile-only edits, send original values of exactly the edited fields. A stale value returns 409 without applying any changes.',
+      properties: { fullName: { type: 'string' }, email: { type: 'string' } },
+      additionalProperties: false,
+      minProperties: 1,
+    },
     fullName: { type: 'string' },
     email: { type: 'string' },
     language: { type: 'string', enum: [...settingsRepo.LANGUAGES] },
@@ -230,14 +238,21 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       if (!assertAuthenticated(request, reply)) return;
 
-      const { fullName, email, language, rilWeekdayTransferDefaults, defaultTableRowsPerPage } =
-        request.body as {
-          fullName?: string;
-          email?: string;
-          language?: string;
-          rilWeekdayTransferDefaults?: unknown;
-          defaultTableRowsPerPage?: TablePageSize | null;
-        };
+      const {
+        expectedProfile,
+        fullName,
+        email,
+        language,
+        rilWeekdayTransferDefaults,
+        defaultTableRowsPerPage,
+      } = request.body as {
+        expectedProfile?: settingsRepo.ProfileFields;
+        fullName?: string;
+        email?: string;
+        language?: string;
+        rilWeekdayTransferDefaults?: unknown;
+        defaultTableRowsPerPage?: TablePageSize | null;
+      };
       const fullNameResult = optionalNonEmptyString(fullName, 'fullName');
       if (!fullNameResult.ok) return badRequest(reply, fullNameResult.message);
 
@@ -257,6 +272,39 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         if (userCore && userCore.authMethod !== 'local') {
           return forbidden(reply, 'Profile is managed by the identity provider');
         }
+      }
+
+      if (expectedProfile !== undefined) {
+        if (
+          language !== undefined ||
+          rilWeekdayTransferDefaults !== undefined ||
+          defaultTableRowsPerPage !== undefined ||
+          (expectedProfile.fullName !== undefined) !== (fullNameResult.value !== null) ||
+          (expectedProfile.email !== undefined) !== (emailResult.value !== null) ||
+          (fullNameResult.value === null && emailResult.value === null)
+        ) {
+          return badRequest(
+            reply,
+            'Expected original values for exactly the edited profile fields',
+          );
+        }
+        const updated = await settingsRepo.updateProfileForUser(
+          request.user.id,
+          {
+            ...(fullNameResult.value !== null && { fullName: fullNameResult.value }),
+            ...(emailResult.value !== null && { email: emailResult.value }),
+          },
+          expectedProfile,
+        );
+        if (!updated) {
+          return replyError(request, reply, {
+            statusCode: 409,
+            message: 'Profile changed. Reload before saving.',
+            action: 'settings.update.conflict',
+            entityType: 'settings',
+          });
+        }
+        return updated;
       }
 
       return settingsRepo.upsertForUser(request.user.id, {

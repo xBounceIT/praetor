@@ -75,6 +75,7 @@ import type {
   RilWeekday,
   RilWeekdayTransferDefaults,
   Settings,
+  SettingsUpdate,
 } from '../services/api';
 import type { UserAuthMethod } from '../types';
 import { applyLanguagePreference } from '../utils/language';
@@ -92,7 +93,7 @@ export interface UserSettingsProps {
   rilTransferOptions?: string[];
   selectedTab?: UserSettingsTab;
   onSelectedTabChange?: (tab: UserSettingsTab) => void;
-  onUpdate: (updates: Partial<Settings>) => void | Promise<void>;
+  onUpdate: (updates: SettingsUpdate) => void | Promise<void>;
   onUpdatePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onListMcpTokens: () => Promise<McpToken[]>;
   onCreateMcpToken: (name: string, scope: McpTokenScope) => Promise<CreatedMcpToken>;
@@ -613,20 +614,32 @@ const useUserSettingsController = ({
     applyTheme(theme);
   };
 
+  const normalizedName = fullName.trim();
+  const nameChanged = normalizedName !== settings.fullName.trim();
+  const emailChanged = email !== settings.email;
+  const hasChanges = normalizedName.length > 0 && (nameChanged || emailChanged);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     // Profile fields are mastered by the identity provider for non-local users.
     if (!isLocalAuth) return;
     // Prevent double-submission when the user mashes Enter / clicks Save twice
     // in quick succession — `onUpdate` is async and a second call would race.
-    if (isSaving) return;
+    if (isSaving || !hasChanges) return;
     setIsSaving(true);
     try {
-      await onUpdate({
-        fullName,
-        email,
-        language,
-      });
+      const expectedProfile: SettingsUpdate['expectedProfile'] = {};
+      const updates: SettingsUpdate = { expectedProfile };
+      if (nameChanged) {
+        updates.fullName = normalizedName;
+        expectedProfile.fullName = settings.fullName;
+      }
+      if (emailChanged) {
+        updates.email = email;
+        expectedProfile.email = settings.email;
+      }
+      await onUpdate(updates);
+      setFullName((current) => (current === fullName ? normalizedName : current));
       setIsSaved(true);
       setTimeout(() => setIsSaved(false), 3000);
     } catch (err) {
@@ -833,11 +846,6 @@ const useUserSettingsController = ({
   const tokenDisplayValue = personalAccessToken
     ? (personalAccessToken.token ?? `${personalAccessToken.tokenPrefix}********`)
     : '';
-
-  const hasChanges =
-    fullName !== settings.fullName ||
-    email !== settings.email ||
-    language !== (settings.language || 'auto');
 
   return {
     activeTab,
@@ -1198,7 +1206,7 @@ const LockedSettingsBanner: React.FC<{ icon: React.ReactNode; message: string }>
 const ProfileSaveButton: React.FC<{ controller: UserSettingsController }> = ({ controller }) => {
   const state = controller.isSaving
     ? { Icon: Loader2, iconClass: 'animate-spin', label: controller.t('general.saving') }
-    : controller.isSaved
+    : controller.isSaved && !controller.hasChanges
       ? { Icon: Check, iconClass: undefined, label: controller.t('general.changesSaved') }
       : { Icon: Save, iconClass: undefined, label: controller.t('general.saveChanges') };
   return (

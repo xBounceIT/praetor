@@ -18,6 +18,7 @@
     }
   },
   "userProfile": {
+    "conflict": "The same profile field changed elsewhere. Copy your edits and reload the page before trying again.",
     "title": "Profile",
     "description": "Update your name and email address.",
     "fullName": "Full Name",

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import api, { ApiError, type Settings } from '../services/api';
+import api, { ApiError, type Settings, type SettingsUpdate } from '../services/api';
 import { clearSessionExpiry } from '../services/api/client';
 import type { LogoutNotice, SessionEndReason, User } from '../types';
 import { applyLanguagePreference } from '../utils/language';
@@ -66,14 +66,16 @@ export function useAuth(opts: UseAuthOptions = {}) {
     setLoadingSettingsSession(null);
   }, []);
 
-  const updateUserSettings = useCallback(async (updates: Partial<Settings>) => {
+  const updateUserSettings = useCallback(async (updates: SettingsUpdate) => {
     const session = settingsSessionRef.current;
     const updated = await api.settings.update(updates);
     if (session === settingsSessionRef.current) {
       // Use only the requested fields so overlapping saves of different preferences
       // cannot restore stale values from each other's response snapshots.
       const savedFields = Object.fromEntries(
-        Object.keys(updates).map((key) => [key, updated[key as keyof Settings]]),
+        Object.keys(updates)
+          .filter((key) => key !== 'expectedProfile')
+          .map((key) => [key, updated[key as keyof Settings]]),
       );
       setUserSettings((prev) => ({ ...prev, ...savedFields }));
     }

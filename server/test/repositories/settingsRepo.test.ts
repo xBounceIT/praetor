@@ -200,3 +200,47 @@ describe('upsertForUser', () => {
     expect(exec.calls[0].params).not.toContain(JSON.stringify({ monday: 'Telelavoro' }));
   });
 });
+
+describe('updateProfileForUser', () => {
+  test('name-only save preserves independent email and language changes', async () => {
+    exec.enqueue({ rows: [['Alice Smith', 'new@example.com', 'it', {}, null]] });
+    const updated = await settingsRepo.updateProfileForUser(
+      'user-1',
+      { fullName: 'Alice Smith' },
+      { fullName: 'Alice' },
+      testDb,
+    );
+    expect(updated).toMatchObject({
+      fullName: 'Alice Smith',
+      email: 'new@example.com',
+      language: 'it',
+    });
+    const [write] = exec.calls[0].sql.split(' returning ');
+    expect(write).not.toContain('"email"');
+    expect(write).not.toContain('"language"');
+    expect(write).toContain('"full_name"');
+    expect(exec.calls[0].params).toEqual(['Alice Smith', 'user-1', 'Alice']);
+  });
+
+  test('a stale field rejects the entire edit in a single conditional update', async () => {
+    exec.enqueue({ rows: [] });
+    const updated = await settingsRepo.updateProfileForUser(
+      'user-1',
+      { fullName: 'Alice Smith', email: 'new@example.com' },
+      { fullName: 'Alice', email: 'alice@example.com' },
+      testDb,
+    );
+    expect(updated).toBeUndefined();
+    expect(exec.calls).toHaveLength(1);
+    const predicate = exec.calls[0].sql.split(' where ')[1].split(' returning ')[0];
+    expect(predicate).toContain('"full_name"');
+    expect(predicate).toContain('"email"');
+    expect(exec.calls[0].params).toEqual([
+      'Alice Smith',
+      'new@example.com',
+      'user-1',
+      'Alice',
+      'alice@example.com',
+    ]);
+  });
+});

@@ -18,6 +18,7 @@ export type {
   RilWeekday,
   RilWeekdayTransferDefaults,
   Settings,
+  SettingsUpdate,
 } from './api/contracts';
 export { documentCodeTemplatesApi } from './api/documentCodeTemplates';
 export { emailApi } from './api/email';
