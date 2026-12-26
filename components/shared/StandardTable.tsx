@@ -2779,13 +2779,33 @@ const useStandardTableController = <T extends object>({
     });
     setViewBusy(true);
     try {
-      if (editingId) {
-        const dto = await viewsApi.update(editingId, { name, config });
+      if (editingId && editingView) {
+        // Compare against the normalized snapshot that opened the modal. A rename
+        // must not submit its stale layout, sort or filters to the shared view.
+        const previousHidden = new Set(editingView.hiddenColIds);
+        const layoutChanged =
+          (allowColumnHiding &&
+            (hidden.length !== previousHidden.size ||
+              hidden.some((id) => !previousHidden.has(id)))) ||
+          savedColumnOrder.length !== editingView.columnOrder.length ||
+          savedColumnOrder.some((id, index) => id !== editingView.columnOrder[index]);
+        if (!layoutChanged && name === editingView.name) {
+          setModalState(null);
+          return;
+        }
+        const dto = await viewsApi.update(editingId, {
+          ...(name !== editingView.name && { name }),
+          ...(layoutChanged && { config }),
+        });
         const updated = serverViewToCustomView(dto);
         updateCustomViews((prev) => prev.map((v) => (v.id === editingId ? updated : v)));
         rememberServerViewMeta(dto);
         if (activeViewId === editingId) {
-          applySavedColumnLayout();
+          const current = getViewApplicationForColumns(updated, columns);
+          if (allowColumnHiding)
+            dispatchTableView({ type: 'set-hidden-columns', hiddenColIds: current.hiddenColIds });
+          dispatchTableView({ type: 'set-column-order', columnOrder: current.columnOrder });
+          clearSaveColumnLayoutTip();
         }
       } else {
         const dto = await viewsApi.create({ kind: 'table', scopeKey: viewKey, name, config });

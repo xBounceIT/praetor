@@ -524,7 +524,7 @@ describe('<StandardTable /> server-backed sharing', () => {
     expect(screen.getByLabelText('views.duplicateView')).toBeInTheDocument();
   });
 
-  test('editing a view changes its saved order while keeping sort/filter', async () => {
+  const openRenamedView = async () => {
     const sortedView: SavedViewDto = {
       ...OWNED_VIEW,
       id: 'sv-sorted',
@@ -545,12 +545,23 @@ describe('<StandardTable /> server-backed sharing', () => {
     await openCustomViews();
     await screen.findByText('Sorted View');
 
-    // Open the edit modal while the live table remains in its own state, then change the saved order.
     act(() => fireEvent.click(screen.getByLabelText('table.renameView')));
     const nameInput = (await screen.findByPlaceholderText(
       'table.viewNamePlaceholder',
     )) as HTMLInputElement;
     act(() => fireEvent.change(nameInput, { target: { value: 'Renamed' } }));
+    return sortedView;
+  };
+
+  test('renaming sends no stale config from the opening snapshot', async () => {
+    const sortedView = await openRenamedView();
+    act(() => fireEvent.click(screen.getByText('table.save')));
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    expect(updateMock.mock.calls.at(-1)?.slice(0, 2)).toEqual([sortedView.id, { name: 'Renamed' }]);
+  });
+
+  test('editing a view changes its saved order while keeping sort/filter', async () => {
+    await openRenamedView();
     const nameHandle = document.querySelector<HTMLElement>(
       '[data-custom-view-column-drag-handle="name"]',
     );
