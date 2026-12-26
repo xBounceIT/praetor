@@ -246,3 +246,7 @@ Note di sicurezza:
 - Conserva i token MCP come password o chiavi API.
 - Revoca i token quando un agente viene dismesso, un dispositivo viene perso o l'accesso non serve più.
 - Gli strumenti per consuntivi, notifiche e il gateway di mutazione possono modificare dati; controlla prompt e automazioni dell'agente prima di abilitarne l'uso non presidiato.
+
+### Ripetere un aggiornamento delle notifiche
+
+Per `praetor_mark_all_notifications_read` o la richiesta equivalente con `praetor_mutate`, usa un nuovo UUID v4 come `idempotencyKey` per ogni azione. In `praetor_bulk_mutate` indica la chiave per singolo elemento. REST accetta `Idempotency-Key` su `PUT /api/notifications/read-all`. Entro 24 ore ripeti con la stessa chiave per lasciare intatte le nuove notifiche, anche da un’altra sessione autorizzata dello stesso account. Senza chiave ogni richiesta segna come lette tutte le notifiche presenti. Per le altre operazioni verifica il supporto nella documentazione API. La campanella riusa la chiave in caso di esito incerto nella pagina aperta e aggiorna l’elenco.

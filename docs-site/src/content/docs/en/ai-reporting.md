@@ -246,3 +246,7 @@ Security notes:
 - Store MCP tokens like passwords or API keys.
 - Revoke tokens when an agent is retired, a device is lost, or access is no longer needed.
 - Time-entry, notification, and mutation-gateway tools can write data; review agent prompts and automation rules before enabling unattended use.
+
+### Retrying an inbox update
+
+For `praetor_mark_all_notifications_read` or the corresponding `praetor_mutate` request, send a fresh UUID v4 as `idempotencyKey` per action. In `praetor_bulk_mutate`, set it per item. REST accepts `Idempotency-Key` on `PUT /api/notifications/read-all`. Retry with the same key within 24 hours to preserve later deliveries, even from another authorized session of the same account. Without a key each request marks the current inbox. Other routes need explicit support in their API documentation. The bell retries an uncertain action in the open page and refreshes the inbox.

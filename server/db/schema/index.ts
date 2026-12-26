@@ -11,6 +11,7 @@ export * from './generalSettings.ts';
 export * from './inventory.ts';
 export * from './invoices.ts';
 export * from './mcpTokens.ts';
+export * from './mutationReceipts.ts';
 export * from './notifications.ts';
 export * from './offerVersions.ts';
 export * from './orderVersions.ts';

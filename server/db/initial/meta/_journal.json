@@ -127,6 +127,13 @@
       "when": 1798120082815,
       "tag": "0017_table_view_defaults",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798285190804,
+      "tag": "0018_mutation_receipts",
+      "breakpoints": true
     }
   ]
 }
