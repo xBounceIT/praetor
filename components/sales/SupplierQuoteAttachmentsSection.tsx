@@ -1,10 +1,11 @@
 import type React from 'react';
-import { useCallback, useEffect, useReducer, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLatestRef } from '../../hooks/useLatestRef';
 import { useSupplierIntent } from '../../hooks/useSupplierIntent';
 import { supplierQuotesApi } from '../../services/api/supplierQuotes';
 import type { SupplierQuoteAttachment } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { formatInsertDateTime } from '../../utils/date';
 import { downloadBlob } from '../../utils/download';
 import {
@@ -105,8 +106,10 @@ const SupplierQuoteAttachmentsSection: React.FC<SupplierQuoteAttachmentsSectionP
     reload();
   }, [reload]);
 
-  const upload = useSupplierIntent(),
-    detach = useSupplierIntent();
+  const detach = useSupplierIntent();
+  // A retry can be a newly selected File with a different lastModified value.
+  // Keep at most one pending payload (10 MiB limit), only until confirmation or unmount.
+  const pendingUpload = useRef<{ signature: string; bytes: Uint8Array; key: string } | null>(null);
   const handleUpload = useCallback(
     async (file: File) => {
       const code = validateAttachmentFile(file);
@@ -117,15 +120,20 @@ const SupplierQuoteAttachmentsSection: React.FC<SupplierQuoteAttachmentsSectionP
       }
       setIsUploading(true);
       try {
-        const created = await supplierQuotesApi.uploadAttachment(
-          quoteId,
-          file,
-          upload.forInput(
-            [quoteId, file.name, file.type, file.size, file.lastModified],
-            expectedUpdatedAt,
-          ),
-        );
-        upload.reset();
+        const signature = JSON.stringify([quoteId, expectedUpdatedAt, file.name, file.type]);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const pending = pendingUpload.current;
+        const same =
+          pending?.signature === signature &&
+          pending.bytes.length === bytes.length &&
+          pending.bytes.every((byte, i) => byte === bytes[i]);
+        const key = same ? pending.key : createBrowserUuid();
+        pendingUpload.current = { signature, bytes, key };
+        const created = await supplierQuotesApi.uploadAttachment(quoteId, file, {
+          key,
+          expectedUpdatedAt,
+        });
+        if (pendingUpload.current?.key === key) pendingUpload.current = null;
         dispatchAttachments({ type: 'prepend', attachment: created });
       } catch (e) {
         dispatchAttachments({
@@ -141,7 +149,7 @@ const SupplierQuoteAttachmentsSection: React.FC<SupplierQuoteAttachmentsSectionP
         setIsUploading(false);
       }
     },
-    [quoteId, t, upload, expectedUpdatedAt],
+    [quoteId, t, expectedUpdatedAt],
   );
 
   const handleDownload = useCallback(

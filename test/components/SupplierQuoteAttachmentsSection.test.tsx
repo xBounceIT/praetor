@@ -205,6 +205,39 @@ describe('<SupplierQuoteAttachmentsSection />', () => {
     await waitFor(() => expect(screen.getByText('new.xlsx')).toBeInTheDocument());
   });
 
+  test('reuses a lost upload intent for identical bytes and renews it after success', async () => {
+    const keys: string[] = [];
+    uploadAttachmentMock.mockImplementation(async (_id, file, intent) => {
+      if (!intent) throw new Error('Missing upload key');
+      keys.push(intent.key);
+      if (keys.length === 1) throw new Error('response lost');
+      return { ...ATTACHMENT_A, id: 'sqa-' + keys.length, fileName: file.name };
+    });
+    render(
+      <SupplierQuoteAttachmentsSection
+        quoteId="sq-1"
+        isReadOnly={false}
+        readOnlyStatus="Editable"
+        statusLabel="Status:"
+      />,
+    );
+    await waitFor(() => expect(listAttachmentsMock).toHaveBeenCalled());
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const pick = (lastModified: number) =>
+      fireEvent.change(input, {
+        target: {
+          files: [new File(['test'], 'again.pdf', { type: 'application/pdf', lastModified })],
+        },
+      });
+    pick(1);
+    await waitFor(() => expect(screen.getByText('response lost')).toBeInTheDocument());
+    pick(2);
+    await waitFor(() => expect(screen.getByText('again.pdf')).toBeInTheDocument());
+    pick(3);
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[1]).not.toBe(keys[2]);
+  });
   test('rejects disallowed file types client-side without calling the API', async () => {
     render(
       <SupplierQuoteAttachmentsSection
