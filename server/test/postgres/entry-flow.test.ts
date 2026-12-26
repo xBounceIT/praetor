@@ -64,9 +64,11 @@ import {
 } from '../../db/schema/index.ts';
 import { findSsoUser } from '../../repositories/authRepo.ts';
 import * as clientOrders from '../../repositories/clientsOrdersRepo.ts';
+import { findAssets } from '../../repositories/inventoryRepo.ts';
 import * as taskWrites from '../../repositories/tasksRepo.ts';
 import { lockById, lockAssignmentUsers } from '../../repositories/usersRepo.ts';
 import { runMutation } from '../../services/mutation.ts';
+import { getUserVisibilityScope } from '../../services/userVisibility.ts';
 import { formatLocalDateOnly } from '../../utils/date.ts';
 import { SupplierOrderReferenceConflict } from '../../utils/db-errors.ts';
 import { getPostgresTestConfig } from '../helpers/postgresTestConfig.ts';
@@ -4925,13 +4927,23 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           },
           200,
         );
-        expect((await list('praetor_list_assets', { search: names[3] })).items).toMatchObject([
-          { id, recipientName: names[3], destination: names[2] },
-        ]);
-        expect((await list('praetor_list_assets', { search: names[2] })).items).toEqual([]);
+        const searchAssets = (search: string) =>
+          findAssets(
+            { viewerId: ownerId, ...getUserVisibilityScope({ user: { permissions: grants } }) },
+            { search, offset: 0, limit: 25 },
+          );
+        expect(await searchAssets(names[3])).toMatchObject([{ id, recipientName: names[3] }]);
+        expect(await searchAssets(names[2])).toEqual([]);
         const detail = await callTool(reader, 'praetor_get_asset', { id });
         expect(detail.body.result.structuredContent).toMatchObject({
-          asset: { id, version: 6, amount: 812.54, model: 'Studio', destination: names[2] },
+          asset: {
+            id,
+            version: 6,
+            amount: 812.54,
+            model: 'Studio',
+            recipientName: names[3],
+            destination: names[2],
+          },
         });
         const history = await list('praetor_asset_history', { id });
         expect(history.items).toHaveLength(5);
