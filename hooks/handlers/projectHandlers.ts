@@ -19,49 +19,59 @@ export type AddProjectInput = AddProjectFormInput;
 export const makeProjectHandlers = (deps: ProjectHandlersDeps) => {
   const { setProjects, setProjectTasks, setEntries } = deps;
 
+  let pendingCreate: { draft?: symbol; key: string; busy: boolean } | undefined;
+  let generation = 0;
   const add = async (input: AddProjectInput): Promise<Project | null> => {
+    const actor = generation;
+    if (pendingCreate?.busy && pendingCreate.draft === input.draft) return null;
+    // A lost response may mean the project already exists. Keep its key until
+    // this dialog closes, even if a changed draft would now conflict.
+    const intent =
+      pendingCreate && pendingCreate.draft === input.draft
+        ? pendingCreate
+        : { draft: input.draft, key: createBrowserUuid(), busy: false };
+    pendingCreate = intent;
+    intent.busy = true;
     try {
       if (input.tipo !== 'interno' && !input.clientId) throw new Error('Client is required');
       if (input.tipo !== 'interno' && !input.orderId) throw new Error('Order is required');
 
-      const project = await api.projects.create({
-        name: input.name,
-        clientId: input.clientId,
-        description: input.description,
-        orderId: input.tipo === 'interno' ? null : input.orderId,
-        offerId: input.tipo === 'interno' ? null : input.offerId || null,
-        startDate: input.startDate ?? null,
-        endDate: input.endDate ?? null,
-        revenue: input.revenue,
-        billingType: input.billingType,
-        billingFrequency: input.billingFrequency,
-        tipo: input.tipo,
-        status: input.status,
-      });
-      setProjects((prev) => [...prev, project]);
-
-      if (input.draftTasks && input.draftTasks.length > 0) {
-        const createdTasks = await Promise.all(
-          input.draftTasks.map((t) =>
-            api.tasks.create(
-              t.name,
-              project.id,
-              undefined,
-              false,
-              undefined,
-              t.revenue,
-              t.notes,
-              t.monthlyEffort,
-              t.billingType,
-              t.billingFrequency,
-              t.duration,
-            ),
-          ),
-        );
-        setProjectTasks((prev) => [...prev, ...createdTasks]);
+      const project = await api.projects.create(
+        {
+          name: input.name,
+          clientId: input.clientId,
+          description: input.description,
+          orderId: input.tipo === 'interno' ? null : input.orderId,
+          offerId: input.tipo === 'interno' ? null : input.offerId || null,
+          startDate: input.startDate ?? null,
+          endDate: input.endDate ?? null,
+          revenue: input.revenue,
+          billingType: input.billingType,
+          billingFrequency: input.billingFrequency,
+          tipo: input.tipo,
+          status: input.status,
+          draftTasks: input.draftTasks,
+        },
+        intent.key,
+      );
+      if (actor !== generation) return null;
+      setProjects((prev) => [...prev.filter((p) => p.id !== project.id), project]);
+      if (input.draftTasks?.length) {
+        try {
+          const created = (await api.tasks.list()).filter((t) => t.projectId === project.id);
+          if (actor !== generation) return null;
+          const ids = new Set(created.map((task) => task.id));
+          setProjectTasks((prev) => [...prev.filter((t) => !ids.has(t.id)), ...created]);
+        } catch (error) {
+          // The project and drafts have already committed. Never retry creation for a read failure.
+          console.error('Failed to refresh project tasks:', error);
+        }
       }
-      return project;
+      if (pendingCreate === intent) pendingCreate = undefined;
+      return actor === generation ? project : null;
     } catch (err) {
+      if (actor !== generation) return null;
+      intent.busy = false;
       console.error('Failed to add project:', err);
       toastError(`Failed to add project: ${getErrorMessage(err)}`);
       return null;
@@ -105,7 +115,11 @@ export const makeProjectHandlers = (deps: ProjectHandlersDeps) => {
     string,
     { signature: string; key: string; busy: boolean; draft?: symbol }
   >();
-  const clearPendingEdits = () => pendingEdits.clear();
+  const clearPendingEdits = () => {
+    generation++;
+    pendingCreate = undefined;
+    pendingEdits.clear();
+  };
   const update = async (
     id: string,
     updates: Partial<Project>,

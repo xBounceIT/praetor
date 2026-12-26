@@ -255,7 +255,8 @@ export const findClientIdById = async (
   const rows = await exec
     .select({ clientId: customerOffers.clientId })
     .from(customerOffers)
-    .where(eq(customerOffers.id, id));
+    .where(eq(customerOffers.id, id))
+    .for('share');
   return rows[0]?.clientId ?? null;
 };
 
