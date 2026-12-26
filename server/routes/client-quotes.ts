@@ -852,6 +852,12 @@ const quoteUpdateBodySchema = {
   properties: {
     removedPackageGroupIds: removedPackageGroupIdsSchema,
     id: manualQuoteCodeUpdateSchema,
+    updatedAt: {
+      type: 'integer',
+      minimum: 0,
+      description:
+        'Pass the updatedAt in milliseconds from the displayed quote. A stale version returns 409.',
+    },
     description: { type: ['string', 'null'] },
     clientId: { type: 'string' },
     clientName: { type: 'string' },
@@ -1356,11 +1362,18 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   };
 
   const loadFamilyResponse = async (quoteId: string, exec?: DbExecutor) => {
-    const [quote, candidates, familyItems] = await Promise.all([
-      clientQuotesRepo.findById(quoteId, exec),
-      quoteCandidatesRepo.listForQuote(quoteId, exec),
-      clientQuotesRepo.findItemsForQuote(quoteId, exec),
-    ]);
+    const readFamily = (exec: DbExecutor) =>
+      Promise.all([
+        clientQuotesRepo.findById(quoteId, exec),
+        quoteCandidatesRepo.listForQuote(quoteId, exec),
+        clientQuotesRepo.findItemsForQuote(quoteId, exec),
+      ]);
+    const [quote, candidates, familyItems] = exec
+      ? await readFamily(exec)
+      : await withDbTransaction(readFamily, {
+          isolationLevel: 'repeatable read',
+          accessMode: 'read only',
+        });
     if (!quote) return null;
     const itemsByCandidate = new Map<string, clientQuotesRepo.ClientQuoteItem[]>();
     for (const item of familyItems) {
@@ -1515,11 +1528,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       },
     },
     async (_request: FastifyRequest, _reply: FastifyReply) => {
-      const [quotes, items, candidates] = await Promise.all([
-        clientQuotesRepo.listAll(),
-        clientQuotesRepo.listAllItems(),
-        quoteCandidatesRepo.listAll(),
-      ]);
+      const [quotes, items, candidates] = await withDbTransaction(
+        (tx) =>
+          Promise.all([
+            clientQuotesRepo.listAll(tx),
+            clientQuotesRepo.listAllItems(tx),
+            quoteCandidatesRepo.listAll(tx),
+          ]),
+        { isolationLevel: 'repeatable read', accessMode: 'read only' },
+      );
 
       const itemsByQuote = new Map<string, clientQuotesRepo.ClientQuoteItem[]>();
       for (const item of items) {
@@ -1916,6 +1933,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           entityId: idResult.value,
         });
       }
+      const expected = (request.body as { updatedAt?: number }).updatedAt;
+      if (expected !== undefined && expected !== current.updatedAt)
+        return replyError(request, reply, {
+          statusCode: 409,
+          message: 'The quote changed. Reload before saving.',
+          errorCode: 'stale_quote',
+          action: 'client_quote.update.conflict',
+          entityType: 'client_quote',
+          entityId: idResult.value,
+        });
       const currentStatus = current.status;
       const currentEffective = effectiveQuoteStatusFromDate(current.status, current.expirationDate);
       const existingDiscount = current.discount;
@@ -2085,6 +2112,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             // Serialize family edits with promotion/restore, which lock the same parent first.
             const lockedCurrent = await clientQuotesRepo.lockCurrentById(idResult.value, tx);
             if (!lockedCurrent) return { kind: 'not_found' as const };
+            if (lockedCurrent.updatedAt !== current.updatedAt)
+              return {
+                kind: 'conflict' as const,
+                message: 'The quote changed. Reload before saving.',
+                secondaryLabel: 'concurrent_update',
+              };
             const lockedLinkedOfferId = await clientQuotesRepo.findLinkedOfferId(
               idResult.value,
               tx,
@@ -2359,6 +2392,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           return replyError(request, reply, {
             statusCode: 409,
             message: familyResult.message,
+            errorCode:
+              familyResult.secondaryLabel === 'concurrent_update' ? 'stale_quote' : undefined,
             action: 'client_quote.update.conflict',
             entityType: 'client_quote',
             entityId: idResult.value,
@@ -2713,6 +2748,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           const lockedLinkedOfferId = await clientQuotesRepo.findLinkedOfferId(idResult.value, tx);
           if (
             normalizeQuoteStatus(lockedQuote.status) !== normalizeQuoteStatus(current.status) ||
+            lockedQuote.updatedAt !== current.updatedAt ||
             lockedQuote.expirationDate !== current.expirationDate ||
             lockedLinkedOfferId !== linkedOfferId
           ) {
@@ -2905,6 +2941,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         return replyError(request, reply, {
           statusCode: 409,
           message: 'The quote changed while it was being saved',
+          errorCode: 'stale_quote',
           action: 'client_quote.update.conflict',
           entityType: 'client_quote',
           entityId: idResult.value,

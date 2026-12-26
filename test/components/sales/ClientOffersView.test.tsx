@@ -331,6 +331,7 @@ describe('<ClientOffersView /> revision creation', () => {
 
     await waitFor(() =>
       expect(onUpdateOffer).toHaveBeenCalledWith('O-TITLE', {
+        updatedAt: acmeDraft.updatedAt,
         status: 'sent',
       }),
     );
@@ -418,7 +419,10 @@ describe('<ClientOffersView /> sent status revert action', () => {
     );
 
     await waitFor(() =>
-      expect(onUpdateOffer).toHaveBeenCalledWith('O-GLOBEX-SENT', { status: 'draft' }),
+      expect(onUpdateOffer).toHaveBeenCalledWith('O-GLOBEX-SENT', {
+        updatedAt: globexSent.updatedAt,
+        status: 'draft',
+      }),
     );
   });
 });
@@ -1102,7 +1106,7 @@ describe('<ClientOffersView /> expired-offer handling (issue #779)', () => {
     expect(id).toBe('O-EXPIRED');
     // Only the expiration date is sent — the form is otherwise read-only and the server
     // rejects content edits on an expired offer.
-    expect(Object.keys(payload as object)).toEqual(['expirationDate']);
+    expect(Object.keys(payload as object)).toEqual(['updatedAt', 'expirationDate']);
   });
 
   test('submitting with a still-past expiration date is rejected client-side', async () => {
@@ -1226,7 +1230,12 @@ describe('<ClientOffersView /> expired-offer handling (issue #779)', () => {
     );
 
     await user.click(restore);
-    await waitFor(() => expect(onUpdateOffer).toHaveBeenCalledWith('O-SENT', { status: 'draft' }));
+    await waitFor(() =>
+      expect(onUpdateOffer).toHaveBeenCalledWith('O-SENT', {
+        updatedAt: globexSent.updatedAt,
+        status: 'draft',
+      }),
+    );
     await waitFor(() => {
       expect(within(dialog).queryByTestId('client-offer-modal-restore-draft')).toBeNull();
       expect(within(dialog).queryByText('sales:clientOffers.readOnlyStatus')).toBeNull();

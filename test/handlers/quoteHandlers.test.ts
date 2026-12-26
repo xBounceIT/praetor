@@ -453,7 +453,7 @@ describe('makeQuoteHandlers', () => {
     try {
       await expect(
         ctx.handlers.updateQuote('q1', { status: 'offer' } as never),
-      ).resolves.toBeUndefined();
+      ).resolves.toMatchObject({ id: 'q1', linkedOfferId: 'q1-OF' });
       expect(ctx.notifyClientOfferCreated).toHaveBeenCalledWith({
         id: 'q1-OF',
         revisionCode: 'REV2',

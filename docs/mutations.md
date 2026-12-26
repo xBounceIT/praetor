@@ -99,7 +99,7 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 |---|---|---|
 | POST | `/api/projects/` | Intent |
 | DELETE | `/api/projects/{id}` | CAS |
-| PUT | `/api/projects/{id}` | CAS |
+| PUT | `/api/projects/{id}` | Verified for versioned edits — `project edits serialize` in `server/test/postgres/entry-flow.test.ts`, `projectEditPatch.test.ts` and `projectHandlers.test.ts`. Send the opaque project `version` with the UUID. Legacy unversioned edits remain unconditional. |
 | POST | `/api/projects/{id}/users` | Transition |
 | POST | `/api/projects/{projectId}/rules` | Intent |
 | DELETE | `/api/projects/{projectId}/rules/{ruleId}` | CAS |
@@ -180,7 +180,7 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | POST | `/api/sales/client-quotes/{id}/revisions/{revisionId}/restore` | Transition |
 | POST | `/api/sales/client-quotes/` | Intent |
 | DELETE | `/api/sales/client-quotes/{id}` | CAS |
-| PUT | `/api/sales/client-quotes/{id}` | CAS |
+| PUT | `/api/sales/client-quotes/{id}` | CAS verified for stale family save and intervening edit (client-quotes.test.ts, desktop QA2-09). Retry pending |
 | POST | `/api/sales/client-quotes/{id}/promote` | Transition |
 | POST | `/api/sales/client-quotes/{id}/promotion/rollback` | Transition |
 | POST | `/api/sales/client-quotes/{id}/versions/{versionId}/restore` | Transition |
@@ -188,7 +188,7 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | POST | `/api/sales/client-offers/{id}/revisions/{revisionId}/restore` | Transition |
 | POST | `/api/sales/client-offers/` | Intent |
 | DELETE | `/api/sales/client-offers/{id}` | CAS |
-| PUT | `/api/sales/client-offers/{id}` | CAS |
+| PUT | `/api/sales/client-offers/{id}` | CAS verified for stale acceptance (desktop QA2-10). Retry pending |
 | POST | `/api/sales/client-offers/{id}/revert-to-draft` | Transition |
 | POST | `/api/sales/client-offers/{id}/versions/{versionId}/restore` | Transition |
 | POST | `/api/clients-orders/` | Intent |
