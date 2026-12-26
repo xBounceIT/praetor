@@ -7,7 +7,7 @@ import { supplierQuotes } from '../db/schema/supplierQuotes.ts';
 import { supplierSaleItems, supplierSales } from '../db/schema/supplierSales.ts';
 import { readProductCostSnapshot } from '../utils/client-line-pricing.ts';
 import type { ProductCostSnapshot } from '../utils/cost-unit.ts';
-import { isLockUnavailable } from '../utils/db-errors.ts';
+import { isLockUnavailable, SupplierOrderReferenceConflict } from '../utils/db-errors.ts';
 import { type DurationUnit, normalizeDurationUnit } from '../utils/duration-unit.ts';
 import type { PackageGroup } from '../utils/packageGroup.ts';
 import { numericForDb, parseDbNumber, parseNullableDbNumber } from '../utils/parse.ts';
@@ -555,8 +555,6 @@ async function lockSupplierOrders(items: NewClientOrderItem[], tx: DbExecutor, r
     ...new Set(items.flatMap((i) => (i.supplierSaleItemId ? [i.supplierSaleItemId] : []))),
   ];
   if (!ids.length && !lines.length) return;
-  const conflict = () =>
-    Object.assign(new Error('Supplier order references have changed'), { statusCode: 409 });
   const parents = await tx
     .select({ id: supplierSales.id })
     .from(supplierSales)
@@ -566,7 +564,7 @@ async function lockSupplierOrders(items: NewClientOrderItem[], tx: DbExecutor, r
     // triggers a customer version update, so waiting here could deadlock.
     .for('share', { noWait: true })
     .catch((error) => {
-      if (isLockUnavailable(error)) throw conflict();
+      if (isLockUnavailable(error)) throw new SupplierOrderReferenceConflict();
       throw error;
     });
   const present = new Set(parents.map((row) => row.id));
@@ -582,7 +580,7 @@ async function lockSupplierOrders(items: NewClientOrderItem[], tx: DbExecutor, r
         (!i.supplierSaleId || owners.get(i.supplierSaleItemId) !== i.supplierSaleId)),
   );
   if (!invalid.length) return;
-  if (!replacing) throw conflict();
+  if (!replacing) throw new SupplierOrderReferenceConflict();
   // Historical item replacement could leave a dangling link. Preserve only existing
   // occurrences on this document. Never guess a replacement by product or position.
   const old = await tx
@@ -600,7 +598,7 @@ async function lockSupplierOrders(items: NewClientOrderItem[], tx: DbExecutor, r
   for (const row of invalid) {
     const key = pair(row),
       count = counts.get(key) ?? 0;
-    if (!count) throw conflict();
+    if (!count) throw new SupplierOrderReferenceConflict();
     counts.set(key, count - 1);
   }
 }

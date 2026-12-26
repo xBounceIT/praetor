@@ -66,6 +66,7 @@ import * as taskWrites from '../../repositories/tasksRepo.ts';
 import { lockById, lockAssignmentUsers } from '../../repositories/usersRepo.ts';
 import { runMutation } from '../../services/mutation.ts';
 import { formatLocalDateOnly } from '../../utils/date.ts';
+import { SupplierOrderReferenceConflict } from '../../utils/db-errors.ts';
 import { getPostgresTestConfig } from '../helpers/postgresTestConfig.ts';
 
 type EntryResponse = { id: string; version: number };
@@ -524,7 +525,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             orderIds[0],
             preserved.map((row) => ({ ...row, supplierSaleItemId: 'another-orphan' })),
           ),
-        ).rejects.toMatchObject({ statusCode: 409 });
+        ).rejects.toBeInstanceOf(SupplierOrderReferenceConflict);
         await db.update(saleItems).set({ supplierSaleItemId: id }).where(eq(saleItems.id, id));
         const current = path + '/' + next + version(a.body);
         expect((await send(current, 'PUT', { items: [{ ...line, id: 'new' }] })).status).toBe(409);
