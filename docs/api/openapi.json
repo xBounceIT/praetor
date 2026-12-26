@@ -17279,7 +17279,9 @@
                     "type": "string"
                   },
                   "recurrenceEnd": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Send null to remove the end date. Omit to keep the current date.",
+                    "nullable": true
                   },
                   "recurrenceDuration": {
                     "type": "number",

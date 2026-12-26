@@ -166,18 +166,24 @@ const getLocale = (language: string | undefined) => (language?.startsWith('it') 
 const draftSaveKey = (userId: string, monthKey: string) => `${userId}::${monthKey}`;
 
 type RilValidationError = {
-  key: 'ril.missingTimes' | 'ril.missingTransfer';
+  key: 'ril.missingTimes' | 'ril.invalidTimes' | 'ril.missingTransfer';
   days: string;
 };
 
 const validateRilExport = (rows: RilRow[]): RilValidationError | null => {
   const missingTimes: number[] = [];
+  const invalidTimes: number[] = [];
   const missingTransfer: number[] = [];
   for (const row of rows) {
-    if (!isRequiredRilWorkday(row) || isRilAbsenceRow(row)) continue;
-    if (!row.entrance.trim() || !row.exit.trim()) missingTimes.push(row.day);
+    if (!row.date || isRilAbsenceRow(row)) continue;
+    const entrance = row.entrance.trim();
+    const exit = row.exit.trim();
+    if (!isRequiredRilWorkday(row) && !entrance && !exit) continue;
+    if (!entrance || !exit) missingTimes.push(row.day);
+    else if (exit <= entrance || row.hoursDecimal <= 0) invalidTimes.push(row.day);
     if (!row.transfer.trim()) missingTransfer.push(row.day);
   }
+  if (invalidTimes.length) return { key: 'ril.invalidTimes', days: invalidTimes.join(', ') };
   if (missingTimes.length) return { key: 'ril.missingTimes', days: missingTimes.join(', ') };
   if (missingTransfer.length) {
     return { key: 'ril.missingTransfer', days: missingTransfer.join(', ') };

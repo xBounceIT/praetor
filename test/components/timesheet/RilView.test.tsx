@@ -468,6 +468,37 @@ describe('<RilView />', () => {
     );
   });
 
+  test('blocks reversed or equal RIL times including P2 and weekends until corrected', async () => {
+    api.entries.listPage.mockResolvedValue({
+      entries: entriesForAllMay2026ValidWeekdays(),
+      nextCursor: null,
+    });
+    renderRilView();
+    fireEvent.click(await screen.findByLabelText('ril.columns.notes 4'));
+    fireEvent.click(screen.getByRole('option', { name: 'P2 - Permesso' }));
+    const button = screen.getByRole('button', { name: /ril.exportExcel/ });
+    const setTime = (field: string, value: string) =>
+      fireEvent.change(screen.getByLabelText('ril.columns.' + field), { target: { value } });
+    for (const exit of ['08:45', '09:00']) {
+      setTime('exit 4', exit);
+      fireEvent.click(button);
+      expect(screen.getByText('ril.invalidTimes')).toBeInTheDocument();
+    }
+    setTime('exit 4', '13:00');
+    setTime('entrance 9', '09:00');
+    setTime('exit 9', '08:00');
+    fireEvent.click(button);
+    expect(screen.getByText('ril.invalidTimes')).toBeInTheDocument();
+    expect(downloadRilWorkbookMock).not.toHaveBeenCalled();
+    setTime('entrance 9', '');
+    setTime('exit 9', '');
+    fireEvent.click(button);
+    await waitFor(() => expect(downloadRilWorkbookMock).toHaveBeenCalledTimes(1));
+    expect(
+      downloadRilWorkbookMock.mock.calls[0][0].rows.find((row) => row.day === 4),
+    ).toMatchObject({ hoursDecimal: 4, picap: 4 });
+  });
+
   test('requires entrance and exit values on every valid day before export', async () => {
     api.entries.listPage.mockResolvedValue({
       entries: [entry({ date: '2026-05-04', duration: 8 })],

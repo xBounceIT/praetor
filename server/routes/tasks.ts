@@ -108,7 +108,10 @@ const taskUpdateBodySchema = {
     isRecurring: { type: 'boolean' },
     recurrencePattern: { type: 'string' },
     recurrenceStart: { type: 'string' },
-    recurrenceEnd: { type: 'string' },
+    recurrenceEnd: {
+      type: ['string', 'null'],
+      description: 'Send null to remove the end date. Omit to keep the current date.',
+    },
     recurrenceDuration: { type: 'number', maximum: MAX_DURATION_HOURS },
     monthlyEffort: { type: 'number' },
     duration: { type: 'number' },
@@ -543,7 +546,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         isRecurring?: boolean;
         recurrencePattern?: string;
         recurrenceStart?: string;
-        recurrenceEnd?: string;
+        recurrenceEnd?: string | null;
         isDisabled?: boolean;
         recurrenceDuration?: number;
         monthlyEffort?: number;
@@ -633,7 +636,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         isRecurring: isRecurringValue,
         recurrencePattern: recurrencePattern || undefined,
         recurrenceStart: recurrenceStart || undefined,
-        recurrenceEnd: recurrenceEnd || undefined,
+        recurrenceEnd: recurrenceEnd === '' ? undefined : recurrenceEnd,
         // optionalLocalizedNonNegativeNumber returns null when the body field is omitted; the
         // dynamic-SET in tasksRepo.update would interpret null as "set to NULL" and clobber the
         // existing recurrence_duration. Forward undefined instead so the column is left alone.

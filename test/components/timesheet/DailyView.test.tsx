@@ -51,6 +51,39 @@ const defaultModalProps = {
   currency: '$',
 };
 
+test('the daily heading uses the selected local day even across DST changes', () => {
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = 'America/New_York';
+    for (const date of ['2026-03-08', '2026-11-01', '2026-12-22']) {
+      const { unmount } = render(
+        <DailyView
+          {...defaultModalProps}
+          {...alphaCatalog}
+          onAdd={() => {}}
+          selectedDate={date}
+          permissions={[]}
+          dailyGoal={8}
+          currentDayTotal={0}
+        />,
+      );
+      const local = new Date(date + 'T12:00:00');
+      expect(
+        screen.getByText(local.toLocaleDateString(undefined, { weekday: 'long' })),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          local.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
+        ),
+      ).toBeInTheDocument();
+      unmount();
+    }
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});
+
 test('names the location selector independently of the selected location', () => {
   render(
     <DailyView
