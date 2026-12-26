@@ -141,6 +141,7 @@ const formatDraftNumber = (value: number, minimumFractionDigits = 0) =>
   });
 
 export type AddProjectFormInput = {
+  draft?: symbol;
   name: string;
   clientId?: string;
   orderId?: string | null;
@@ -498,7 +499,9 @@ const useProjectsController = ({
     dispatch({ type: 'openAddModal' });
   };
 
+  const creationDraft = useRef(Symbol());
   const closeModal = () => {
+    creationDraft.current = Symbol();
     dispatch({ type: 'closeModal' });
     onClearInitialOrder?.();
   };
@@ -552,7 +555,9 @@ const useProjectsController = ({
         notes: task.notes.trim() || undefined,
       });
     }
+    const draft = creationDraft.current;
     const result = await onAddProject({
+      draft,
       name,
       clientId: isInternalProject ? undefined : clientId,
       orderId: isInternalProject ? null : orderId,
@@ -568,8 +573,9 @@ const useProjectsController = ({
       tipo: tipo as ProjectTipo,
       status,
     });
+    if (!result || creationDraft.current !== draft) return;
     closeModal();
-    if (result && onNavigateToProject) {
+    if (onNavigateToProject) {
       onNavigateToProject(result.id);
     }
   };
