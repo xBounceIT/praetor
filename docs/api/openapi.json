@@ -45220,6 +45220,16 @@
                       "isDisabled": {
                         "type": "boolean"
                       },
+                      "detailsVersion": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$",
+                        "description": "Snapshot of name, description and disabled state for PUT."
+                      },
+                      "version": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$",
+                        "description": "Includes manager and member sets for DELETE."
+                      },
                       "userCount": {
                         "type": "number"
                       }
@@ -45419,6 +45429,18 @@
             }
           }
         },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
+          }
+        ],
         "responses": {
           "201": {
             "description": "Default Response",
@@ -45475,6 +45497,16 @@
                     },
                     "isDisabled": {
                       "type": "boolean"
+                    },
+                    "detailsVersion": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Snapshot of name, description and disabled state for PUT."
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Includes manager and member sets for DELETE."
                     },
                     "userCount": {
                       "type": "number"
@@ -45647,7 +45679,7 @@
         "tags": [
           "work-units"
         ],
-        "description": "Without hr.work_units_all.update, the caller must manage the target work unit and, when changing managers, must remain a manager and assign only users in their managed HR scope.",
+        "description": "Without hr.work_units_all.update, the caller must manage the target work unit and, when changing managers, must remain a manager and assign only users in their managed HR scope. Keyed changes to managers require both expectedManagerIds and expectedUserIds.",
         "requestBody": {
           "required": true,
           "content": {
@@ -45670,6 +45702,11 @@
                   },
                   "isDisabled": {
                     "type": "boolean"
+                  },
+                  "expectedDetailsVersion": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$",
+                    "description": "Send detailsVersion from the original read. Required for keyed name, description or disabled-state changes. A mismatch returns 409 stale_work_unit."
                   },
                   "expectedManagerIds": {
                     "type": "array",
@@ -45698,6 +45735,16 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -45756,6 +45803,16 @@
                     },
                     "isDisabled": {
                       "type": "boolean"
+                    },
+                    "detailsVersion": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Snapshot of name, description and disabled state for PUT."
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Includes manager and member sets for DELETE."
                     },
                     "userCount": {
                       "type": "number"
@@ -45930,11 +45987,31 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "in": "query",
+            "name": "expectedVersion",
+            "required": false,
+            "description": "Send version from the original read, including both rosters. Required with Idempotency-Key. A mismatch returns 409 stale_work_unit."
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -46275,7 +46352,7 @@
         "tags": [
           "work-units"
         ],
-        "description": "Without hr.work_units_all.update, the caller must manage the target work unit.",
+        "description": "Without hr.work_units_all.update, the caller must manage the target work unit. Keyed changes require expectedUserIds.",
         "requestBody": {
           "required": true,
           "content": {
@@ -46312,6 +46389,16 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {

@@ -131,6 +131,42 @@ describe('<WorkUnitsView /> double-submit guards', () => {
     expect(addMock).toHaveBeenCalledTimes(1);
   });
 
+  test('an uncertain save keeps the original snapshot and key until the draft changes or closes', async () => {
+    const onUpdate = mock(async (_id: string, _payload: unknown, _key: string) => {
+      throw new Error('Lost response');
+    });
+    renderWorkUnitsView({ onUpdate, workUnits: [{ ...UNIT, detailsVersion: 'snapshot' }] });
+    const open = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'common:buttons.edit: Engineering' }));
+    const submit = async () => {
+      const form = findFormByHeading('hr:competenceCenters.editCompetenceCenter');
+      await act(async () => {
+        fireEvent.submit(form);
+      });
+    };
+    open();
+    await submit();
+    await submit();
+    const key = onUpdate.mock.calls[0][2];
+    expect(key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(onUpdate.mock.calls[1]).toEqual([
+      'wu-1',
+      { name: 'Engineering', description: 'eng', expectedDetailsVersion: 'snapshot' },
+      key,
+    ]);
+    const description = document.getElementById('work-unit-edit-description');
+    if (!description) throw new Error('missing description');
+    fireEvent.change(description, {
+      target: { value: 'edited' },
+    });
+    await submit();
+    expect(onUpdate.mock.calls[2][2]).not.toBe(key);
+    fireEvent.click(screen.getByRole('button', { name: 'common:buttons.cancel' }));
+    open();
+    await submit();
+    expect(onUpdate.mock.calls[3][2]).not.toBe(key);
+  });
+
   test('handleUpdate: rapid submits call onUpdateWorkUnit only once', async () => {
     let resolveUpdate: (() => void) | undefined;
     const onUpdate = mock(

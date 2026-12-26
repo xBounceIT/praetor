@@ -1,4 +1,5 @@
 import type { FastifyRequest } from 'fastify';
+import type { DbExecutor } from '../db/drizzle.ts';
 import type { AuditLogDetails } from '../db/schema/auditLogs.ts';
 import * as auditLogsRepo from '../repositories/auditLogsRepo.ts';
 import siemService from '../services/siem.ts';
@@ -166,32 +167,33 @@ const normalizeAuditDetails = (details?: AuditLogDetails): AuditLogDetails | nul
   return Object.values(normalized).some((value) => value !== undefined) ? normalized : null;
 };
 
-export async function logAudit({
-  request,
-  action,
-  entityType,
-  entityId,
-  details,
-  userId,
-}: AuditLogParams): Promise<void> {
+// A transaction owner must await the returned SIEM callback only after commit.
+// Database failures propagate so a mutation receipt cannot outlive its audit row.
+export async function writeAudit(
+  { request, action, entityType, entityId, details, userId }: AuditLogParams,
+  tx?: DbExecutor,
+) {
   const effectiveUserId = userId ?? request.user?.id;
   if (!effectiveUserId) {
     logger.warn({ action }, 'Audit log skipped: no user ID available');
-    return;
+    return undefined;
   }
 
-  try {
-    const normalizedDetails = normalizeAuditDetails(details);
-    // PostgreSQL varchar(100) counts Unicode code points, including supplementary characters.
-    const normalizedEntityId = entityId?.match(/^.{0,100}/su)?.[0] ?? null;
-    await auditLogsRepo.create({
+  const normalizedDetails = normalizeAuditDetails(details);
+  // PostgreSQL varchar(100) counts Unicode code points, including supplementary characters.
+  const normalizedEntityId = entityId?.match(/^.{0,100}/su)?.[0] ?? null;
+  await auditLogsRepo.create(
+    {
       userId: effectiveUserId,
       action,
       entityType: entityType ?? null,
       entityId: normalizedEntityId,
       ipAddress: request.ip || 'unknown',
       details: normalizedDetails,
-    });
+    },
+    tx,
+  );
+  return async () => {
     try {
       await siemService.captureAudit({
         action,
@@ -208,6 +210,15 @@ export async function logAudit({
         'SIEM audit enqueue failed',
       );
     }
+  };
+}
+
+export async function logAudit(params: AuditLogParams): Promise<void> {
+  const { action, userId, request } = params;
+  const effectiveUserId = userId ?? request.user?.id;
+  try {
+    const forward = await writeAudit(params);
+    await forward?.();
   } catch (err) {
     logger.error(
       { err: serializeError(err), userId: effectiveUserId, action },

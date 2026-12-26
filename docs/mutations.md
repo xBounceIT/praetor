@@ -34,10 +34,10 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | POST | `/api/settings/mcp-tokens` | Credential |
 | DELETE | `/api/settings/mcp-tokens/{id}` | Credential |
 | POST | `/api/settings/personal-access-token/renew` | Credential |
-| POST | `/api/work-units/` | Intent |
-| DELETE | `/api/work-units/{id}` | CAS |
-| PUT | `/api/work-units/{id}` | CAS |
-| POST | `/api/work-units/{id}/users` | Transition |
+| POST | `/api/work-units/` | Create by UUID, replay current visible center · `competence center intents` in entry-flow.test.ts |
+| DELETE | `/api/work-units/{id}` | expectedVersion query, 204 replay · `competence center intents` in entry-flow.test.ts |
+| PUT | `/api/work-units/{id}` | expectedDetailsVersion for details, both expected ID lists for managers · `competence center intents` in entry-flow.test.ts |
+| POST | `/api/work-units/{id}/users` | expectedUserIds, replay acknowledgment · `competence center intents` in entry-flow.test.ts |
 | POST | `/api/roles/` | Intent |
 | DELETE | `/api/roles/{id}` | CAS |
 | PUT | `/api/roles/{id}` | CAS |

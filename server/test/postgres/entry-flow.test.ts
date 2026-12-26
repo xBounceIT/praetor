@@ -49,6 +49,7 @@ import {
   userRoles,
   users,
   userTasks,
+  workUnits,
 } from '../../db/schema/index.ts';
 import { findSsoUser } from '../../repositories/authRepo.ts';
 import { runMutation } from '../../services/mutation.ts';
@@ -439,6 +440,151 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       else process.env.ENCRYPTION_KEY = originalEncryptionKey;
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
     });
+
+    test('competence center intents, independent edits, stale rosters and deletion across HTTP and MCP', async () => {
+      const grants = [
+        'hr.work_units_all.view',
+        'hr.work_units_all.create',
+        'hr.work_units_all.update',
+        'hr.work_units_all.delete',
+        'hr.work_units.assign',
+        'hr.work_units.update',
+      ];
+      const root = '/api/work-units';
+      const payload = { name: prefix, managerIds: [ownerId] };
+      type Center = {
+        id: string;
+        name: string;
+        detailsVersion: string;
+        version: string;
+        members: { id: string }[];
+      };
+      const headers = (key: string = randomUUID()) => ({ ...member, 'idempotency-key': key });
+      const create = (key: string) =>
+        request<Center>(root, { method: 'POST', headers: headers(key), payload });
+      await db
+        .insert(rolePermissions)
+        .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+      try {
+        const key = randomUUID();
+        const [first, copy] = await Promise.all([create(key), create(key)]);
+        expect([first.status, copy.status]).toEqual([201, 201]);
+        const original = first.body;
+        expect(copy.body.id).toBe(original.id);
+        const other = await create(randomUUID());
+        expect(other.status).toBe(201);
+        expect(other.body.id).not.toBe(original.id);
+        const distinct = await Promise.all(
+          ['one', 'two'].map((description) =>
+            request(root + '/' + other.body.id, {
+              method: 'PUT',
+              headers: headers(),
+              payload: { description, expectedDetailsVersion: other.body.detailsVersion },
+            }),
+          ),
+        );
+        expect(distinct.map((r) => r.status).sort()).toEqual([200, 409]);
+        const path = root + '/' + original.id;
+        const put = (body: object, k: string = randomUUID()) =>
+          request<Center>(path, { method: 'PUT', headers: headers(k), payload: body });
+        const rename = {
+          name: prefix + ' edited',
+          expectedDetailsVersion: original.detailsVersion,
+        };
+        expect((await put({ name: prefix })).status).toBe(400);
+        expect((await put(rename, key)).status).toBe(409);
+        const editKey = randomUUID();
+        const renamed = await put(rename, editKey);
+        expect(renamed.status).toBe(200);
+        expect((await put({ ...rename, name: prefix, description: 'late' })).status).toBe(409);
+        const usersPath = path + '/users';
+        const roster = { expectedUserIds: [ownerId], userIds: [] };
+        const rosterKey = randomUUID();
+        const members = (body: object, k: string = randomUUID()) =>
+          request(usersPath, { method: 'POST', headers: headers(k), payload: body });
+        const race = await Promise.all([members(roster, rosterKey), members(roster, rosterKey)]);
+        expect(race.map((r) => r.status)).toEqual([200, 200]);
+        expect((await members(roster)).status).toBe(409);
+        expect(
+          (
+            await put({
+              managerIds: [ownerId, reviewerId],
+              expectedManagerIds: [ownerId],
+              expectedUserIds: [ownerId],
+            })
+          ).status,
+        ).toBe(409);
+        const managers = await put({
+          managerIds: [ownerId, reviewerId],
+          expectedManagerIds: [ownerId],
+          expectedUserIds: [],
+        });
+        expect(managers.body.members.map((m) => m.id)).toEqual([reviewerId]);
+        const badKey = randomUUID();
+        expect(
+          (await members({ userIds: ['missing'], expectedUserIds: [reviewerId] }, badKey)).status,
+        ).toBe(400);
+        expect(
+          await db.select().from(mutationReceipts).where(eq(mutationReceipts.key, badKey)),
+        ).toHaveLength(0);
+        const latest = await put({
+          description: 'note',
+          expectedDetailsVersion: renamed.body.detailsVersion,
+        });
+        expect(latest.body.members.map((m) => m.id)).toEqual([reviewerId]);
+        const mcp = await callTool<{ status: number; body: Center }>(writer, 'praetor_mutate', {
+          method: 'PUT',
+          path,
+          body: rename,
+          idempotencyKey: editKey,
+        });
+        expect(mcp.body.result.structuredContent.status).toBe(200);
+        expect(mcp.body.result.structuredContent.body.version).toBe(latest.body.version);
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              eq(rolePermissions.permission, 'hr.work_units_all.view'),
+            ),
+          );
+        expect((await put(rename, editKey)).status).toBe(403);
+        const remove = (version: string, k: string = randomUUID()) =>
+          request(path + '?expectedVersion=' + version, { method: 'DELETE', headers: headers(k) });
+        expect((await remove(renamed.body.version)).status).toBe(409);
+        const deleteKey = randomUUID();
+        expect((await remove(latest.body.version, deleteKey)).status).toBe(204);
+        expect((await remove(latest.body.version, deleteKey)).status).toBe(204);
+        expect((await create(key)).status).toBe(404);
+        const events = await db.select().from(auditLogs).where(eq(auditLogs.entityId, original.id));
+        for (const action of [
+          'work_unit.created',
+          'work_unit.users_updated',
+          'work_unit.deleted',
+        ]) {
+          expect(events.filter((e) => e.action === action)).toHaveLength(1);
+        }
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              eq(rolePermissions.permission, 'hr.work_units_all.delete'),
+            ),
+          );
+        expect((await remove(latest.body.version, deleteKey)).status).toBe(403);
+      } finally {
+        await db.delete(workUnits).where(inArray(workUnits.name, [prefix, prefix + ' edited']));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    }, 30_000);
 
     test('read-all retries across sessions and MCP preserve later deliveries', async () => {
       const path = '/api/notifications/read-all';

@@ -58,6 +58,8 @@ Without the matching HR permissions, HR fields are omitted from user API respons
 
 ## Competence centers
 
+If you lose the response, retry in the same dialog without changing the draft. Praetor recognizes the retry for 24 hours. If someone else changed the name, description or status, the save stops. Copy any edits you want to keep, close the dialog and reopen it to review the latest details. Changes to managers or members also stop a pending deletion.
+
 If someone else changes assignments while you edit, the dialog reloads the list and reapplies your additions and removals. Review the draft and save again to confirm.
 
 Competence centers connect people, costs, and assignments. Keep competence-center memberships current because they feed the **Department** field shown in HR profiles, as well as cost, availability, and project team composition analysis.

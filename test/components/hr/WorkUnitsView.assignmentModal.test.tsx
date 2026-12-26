@@ -111,11 +111,15 @@ describe('<WorkUnitsView /> member assignments', () => {
     await user.click(screen.getByRole('button', { name: 'hr:competenceCenters.saveManagers' }));
 
     await waitFor(() =>
-      expect(onUpdate).toHaveBeenCalledWith('wu-1', {
-        managerIds: ['u1', 'u2'],
-        expectedManagerIds: ['u1'],
-        expectedUserIds: undefined,
-      }),
+      expect(onUpdate).toHaveBeenCalledWith(
+        'wu-1',
+        {
+          managerIds: ['u1', 'u2'],
+          expectedManagerIds: ['u1'],
+          expectedUserIds: undefined,
+        },
+        expect.any(String),
+      ),
     );
     expect(getUsersMock).not.toHaveBeenCalled();
     expect(updateUsersMock).not.toHaveBeenCalled();
@@ -171,7 +175,9 @@ describe('<WorkUnitsView /> member assignments', () => {
     expect(updateUsersMock).toHaveBeenCalledTimes(2);
     expect(dialog.getByText('assignment.assignedUsers')).toHaveTextContent('(1)');
     fireEvent.click(save);
-    await waitFor(() => expect(updateUsersMock).toHaveBeenLastCalledWith('wu-1', ['u2'], []));
+    await waitFor(() =>
+      expect(updateUsersMock).toHaveBeenLastCalledWith('wu-1', ['u2'], [], expect.any(String)),
+    );
   });
 
   test('renders the manage-members action as a native shadcn outline button', () => {
@@ -205,7 +211,14 @@ describe('<WorkUnitsView /> member assignments', () => {
     fireEvent.click(screen.getByRole('button', { name: /assignment.assignSelected/ }));
     fireEvent.click(screen.getByRole('button', { name: 'hr:competenceCenters.saveAssignments' }));
 
-    await waitFor(() => expect(updateUsersMock).toHaveBeenCalledWith('wu-1', ['u1', 'u2'], ['u1']));
+    await waitFor(() =>
+      expect(updateUsersMock).toHaveBeenCalledWith(
+        'wu-1',
+        ['u1', 'u2'],
+        ['u1'],
+        expect.any(String),
+      ),
+    );
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 });
