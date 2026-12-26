@@ -4698,8 +4698,8 @@ const ProjectDetailRoute: React.FC<{ controller: AuthenticatedAppContentControll
   }, [selectedProjectId, setActiveView, t]);
 
   const updateLoadedProject = useCallback(
-    async (id: string, updates: Partial<Project>) => {
-      const updated = await handleUpdateProject(id, updates);
+    async (id: string, updates: Partial<Project>, draft?: symbol) => {
+      const updated = await handleUpdateProject(id, updates, draft);
       if (updated) {
         setLoadedProject((current) =>
           current?.projectId === id ? { projectId: id, project: updated } : current,

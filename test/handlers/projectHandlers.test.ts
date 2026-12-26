@@ -337,6 +337,21 @@ describe('makeProjectHandlers', () => {
     expect(newIntent).not.toBe(first);
   });
 
+  test('discarding an uncertain edit starts a new intent for the same patch', async () => {
+    const handlers = makeProjectHandlers({
+      setProjects: makeStubSetter<ProjectLike>([]).setter,
+      setProjectTasks: makeStubSetter<TaskLike>([]).setter,
+      setEntries: makeStubSetter<EntryLike>([]).setter,
+    });
+    apiMocks.projectsUpdate.mockRejectedValueOnce(new Error('response lost'));
+    const patch = { version: 'original', name: 'green' };
+    await handlers.update('p1', patch, Symbol());
+    await handlers.update('p1', patch, Symbol());
+    expect(apiMocks.projectsUpdate.mock.calls[1][2]).not.toBe(
+      apiMocks.projectsUpdate.mock.calls[0][2],
+    );
+  });
+
   test('a late response after account change cannot update the project list', async () => {
     const projects = makeStubSetter<ProjectLike>([{ id: 'p1', clientId: 'c1', name: 'original' }]);
     const handlers = makeProjectHandlers({

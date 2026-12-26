@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LinkedRecordBanner } from '@/components/shared/LinkedRecordBanner';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -197,7 +197,11 @@ export interface ProjectDetailViewProps {
   currency: string;
   tasks: ProjectTask[];
   onBack: () => void;
-  onUpdateProject: (id: string, updates: Partial<Project>) => Promise<Project | null>;
+  onUpdateProject: (
+    id: string,
+    updates: Partial<Project>,
+    draft?: symbol,
+  ) => Promise<Project | null>;
   onDeleteProject: (id: string) => void;
   onAddTask: (
     name: string,
@@ -985,7 +989,9 @@ const useProjectDetailController = ({
     setIsInternalConversionOpen(false);
   };
 
+  const editDraft = useRef(Symbol());
   const handleDiscard = () => {
+    editDraft.current = Symbol();
     setProject(loadedProject);
     dispatchForm({ type: 'reset', project: loadedProject });
     setOrderId(loadedProject.orderId ?? '');
@@ -1072,7 +1078,11 @@ const useProjectDetailController = ({
     // failure (mirroring `add`), so we branch on the result rather than try/catch.
     setSaving(true);
     try {
-      const result = await onUpdateProject(project.id, projectEditPatch(project, updates));
+      const result = await onUpdateProject(
+        project.id,
+        projectEditPatch(project, updates),
+        editDraft.current,
+      );
       if (!result) return;
       // Replays return today's authorized representation, possibly newer than
       // our original success. Never promote a stale draft to this new version.

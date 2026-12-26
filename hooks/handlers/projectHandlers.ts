@@ -101,16 +101,23 @@ export const makeProjectHandlers = (deps: ProjectHandlersDeps) => {
     }
   };
 
-  const pendingEdits = new Map<string, { signature: string; key: string; busy: boolean }>();
+  const pendingEdits = new Map<
+    string,
+    { signature: string; key: string; busy: boolean; draft?: symbol }
+  >();
   const clearPendingEdits = () => pendingEdits.clear();
-  const update = async (id: string, updates: Partial<Project>): Promise<Project | null> => {
+  const update = async (
+    id: string,
+    updates: Partial<Project>,
+    draft?: symbol,
+  ): Promise<Project | null> => {
     const previous = pendingEdits.get(id);
     if (previous?.busy) return null;
     const signature = JSON.stringify(updates);
     const intent =
-      previous?.signature === signature
+      previous?.signature === signature && previous.draft === draft
         ? previous
-        : { signature, key: createBrowserUuid(), busy: false };
+        : { signature, draft, key: createBrowserUuid(), busy: false };
     pendingEdits.set(id, intent);
     intent.busy = true;
     try {
