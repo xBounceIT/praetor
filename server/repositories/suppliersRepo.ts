@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { type DbExecutor, db, runAtomically } from '../db/drizzle.ts';
 import { suppliers } from '../db/schema/suppliers.ts';
@@ -276,7 +277,7 @@ export const update = async (
 
 export type SupplierCodeUpdateResult =
   | { ok: true; supplier: Supplier }
-  | { ok: false; reason: 'not_found' | 'duplicate_code' };
+  | { ok: false; reason: 'not_found' | 'duplicate_code' | 'stale' };
 
 export const updateIfCodeAvailable = async (
   id: string,
@@ -307,6 +308,25 @@ export const updateIfCodeAvailable = async (
     }
   });
 };
+
+export const updateIfUnchanged = (
+  id: string,
+  patch: SupplierUpdate,
+  expected: SupplierUpdate,
+): Promise<SupplierCodeUpdateResult> =>
+  runAtomically(db, async (tx) => {
+    const [row] = await tx.select().from(suppliers).where(eq(suppliers.id, id)).for('update');
+    if (!row) return { ok: false, reason: 'not_found' };
+    const current = mapRow(row);
+    for (const field of Object.keys(patch) as (keyof SupplierUpdate)[]) {
+      const previous =
+        field === 'contacts' ? parseContactsFromDb(expected.contacts) : expected[field];
+      if (!Object.hasOwn(expected, field) || !isDeepStrictEqual(current[field], previous)) {
+        return { ok: false, reason: 'stale' };
+      }
+    }
+    return updateIfCodeAvailable(id, patch, tx);
+  });
 
 export const deleteById = async (
   id: string,

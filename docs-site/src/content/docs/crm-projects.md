@@ -7,6 +7,8 @@ sidebar:
 
 ## Clienti e fornitori
 
+Quando modifichi un fornitore, Praetor salva solo i campi cambiati. Se nel frattempo qualcuno ha modificato gli stessi campi, il modulo rimane aperto e Praetor non salva alcuna modifica. Copia le tue modifiche, ricarica la pagina e confrontale con i dati aggiornati. I contatti vengono confrontati come un unico elenco.
+
 Le anagrafiche CRM raccolgono i dati usati nei flussi commerciali e contabili. Mantieni nomi, contatti, indirizzi e dati fiscali aggiornati prima di creare offerte, ordini o fatture.
 
 Evita duplicati: prima di creare una nuova anagrafica, cerca se il cliente o fornitore esiste già.

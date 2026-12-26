@@ -509,6 +509,7 @@
     },
     "editSupplier": "Modifica Fornitore",
     "deleteSupplier": "Eliminare Fornitore?",
+    "staleEdit": "Alcuni campi modificati sono cambiati nel frattempo. Copia le modifiche e ricarica la pagina prima di riprovare.",
     "failedToSave": "Impossibile salvare il fornitore. Riprova.",
     "failedToDelete": "Impossibile eliminare il fornitore. Riprova.",
     "failedToUpdateStatus": "Impossibile aggiornare lo stato del fornitore. Riprova.",
