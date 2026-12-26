@@ -244,7 +244,7 @@
     "deleteRecurring": "Elimina Attività Ricorrente",
     "stopConfirm": "Interrompere la generazione di voci per questa attività?",
     "stopOnly": "Solo Interrompi Ricorrenza",
-    "stopOnlyDesc": "Mantiene tutto lo storico esistente. Smette semplicemente di ripetere l'attività in futuro.",
+    "stopOnlyDesc": "Conserva lo storico e le ore registrate. Rimuove solo i segnaposto non modificati da oggi in avanti.",
     "deleteFuture": "Elimina Oggi & Futuro",
     "deleteFutureDesc": "Interrompe la ricorrenza e rimuove le voci da oggi in poi. Lo storico passato viene salvato.",
     "deleteAll": "Elimina Tutto",

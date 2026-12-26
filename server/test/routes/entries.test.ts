@@ -3071,6 +3071,23 @@ describe('DELETE /api/entries (bulk)', () => {
     expect(callArgs.fromDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  for (const timeZone of ['Pacific/Kiritimati', 'Pacific/Honolulu']) {
+    test(`futureOnly includes the current calendar day in ${timeZone}`, async () => {
+      entriesBulkDeleteMock.mockResolvedValue(1);
+      const res = await testApp.inject({
+        method: 'DELETE',
+        url:
+          '/api/entries?projectId=p1&task=Dev&futureOnly=true&timeZone=' +
+          encodeURIComponent(timeZone),
+        headers: authHeader(),
+      });
+      expect(res.statusCode).toBe(204);
+      expect(entriesBulkDeleteMock.mock.calls[0][0].fromDate).toBe(
+        new Intl.DateTimeFormat('sv-SE', { timeZone }).format(new Date()),
+      );
+    });
+  }
+
   test('204 futureOnly=false leaves fromDate unset', async () => {
     entriesBulkDeleteMock.mockResolvedValue(1);
 

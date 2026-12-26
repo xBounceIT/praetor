@@ -10,7 +10,12 @@ import * as userAssignmentsRepo from '../repositories/userAssignmentsRepo.ts';
 import * as userHourlyCostPeriodsRepo from '../repositories/userHourlyCostPeriodsRepo.ts';
 import * as usersRepo from '../repositories/usersRepo.ts';
 import * as workUnitsRepo from '../repositories/workUnitsRepo.ts';
-import { formatLocalDateOnly, parseLocalDateOnly, todayLocalDateOnly } from '../utils/date.ts';
+import {
+  isoDateInTimeZone,
+  formatLocalDateOnly,
+  parseLocalDateOnly,
+  todayLocalDateOnly,
+} from '../utils/date.ts';
 import { isItalianHoliday } from '../utils/holidays.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import { hasScopedActionPermission } from '../utils/permissions.ts';
@@ -1024,12 +1029,24 @@ export const generateRecurringEntries = async (
   return result.value;
 };
 
+const recurrenceToday = (timeZone?: string) => {
+  if (timeZone === undefined) return todayLocalDateOnly();
+  try {
+    const zone = new Intl.DateTimeFormat('en', { timeZone }).resolvedOptions().timeZone;
+    return isoDateInTimeZone(new Date(), zone);
+  } catch (error) {
+    if (error instanceof RangeError) return badRequest('Invalid timeZone');
+    throw error;
+  }
+};
+
 export const bulkDeleteTimeEntries = async (
   actor: AuthenticatedActor,
   input: {
     projectId?: unknown;
     task?: unknown;
     taskId?: unknown;
+    timeZone?: string;
     futureOnly?: unknown;
     placeholderOnly?: unknown;
   },
@@ -1065,6 +1082,7 @@ export const bulkDeleteTimeEntries = async (
       projectId,
       task,
       taskId: taskId ?? null,
+      ...(input.timeZone ? { timeZone: input.timeZone } : {}),
       futureOnlyValue,
       placeholderOnlyValue,
       restrictToManagerScopeOf: restrictToManagerScopeOf ?? null,
@@ -1077,7 +1095,7 @@ export const bulkDeleteTimeEntries = async (
           task,
           taskId,
           restrictToManagerScopeOf,
-          fromDate: futureOnlyValue ? todayLocalDateOnly() : undefined,
+          fromDate: futureOnlyValue ? recurrenceToday(input.timeZone) : undefined,
           placeholderOnly: placeholderOnlyValue,
         },
         tx,
@@ -1090,6 +1108,7 @@ export const bulkDeleteTimeEntries = async (
 };
 
 type StopRequest = {
+  timeZone?: string;
   taskId: string;
   action: 'stop' | 'delete_future' | 'delete_all';
   revision: string;
@@ -1103,15 +1122,22 @@ const checkStopAccess = async (actor: AuthenticatedActor, taskId: string, tx: Db
     fail(403, 'Task unavailable');
 };
 
-const readStopSnapshot = async (actor: AuthenticatedActor, taskId: string, tx: DbExecutor) => {
+const readStopSnapshot = async (
+  actor: AuthenticatedActor,
+  taskId: string,
+  tx: DbExecutor,
+  timeZone?: string,
+) => {
   await checkStopAccess(actor, taskId, tx);
   const global = hasPermission(actor, 'timesheets.tracker_all.delete');
   const snapshot = await entriesRepo.stopSnapshot(tx, taskId, actor.id, global);
   await checkStopAccess(actor, taskId, tx);
   if (!snapshot?.task.active) return fail(409, 'Schedule changed');
-  const today = todayLocalDateOnly();
+  const today = recurrenceToday(timeZone);
   const revision = createHash('sha256')
-    .update(JSON.stringify([actor.id, taskId, global, today, snapshot]))
+    .update(
+      JSON.stringify([actor.id, taskId, global, today, snapshot, ...(timeZone ? [timeZone] : [])]),
+    )
     .digest('hex');
   return { ...snapshot, revision, today };
 };
@@ -1119,11 +1145,11 @@ const readStopSnapshot = async (actor: AuthenticatedActor, taskId: string, tx: D
 export const prepareRecurringStop = async (
   actor: AuthenticatedActor,
   taskId: string,
-  source: { entryId?: string; version?: number },
+  source: { entryId?: string; version?: number; timeZone?: string },
 ) =>
   retryWrite(() =>
     withDbTransaction(async (tx) => {
-      const { revision, rows } = await readStopSnapshot(actor, taskId, tx);
+      const { revision, rows } = await readStopSnapshot(actor, taskId, tx, source.timeZone);
       if (
         (source.entryId !== undefined || source.version !== undefined) &&
         !rows.some((row) => row.id === source.entryId && row.version === source.version)
@@ -1147,15 +1173,15 @@ export const stopRecurring = async (
       userId: actor.id,
       action: 'entries.stop',
       key,
-      input: { taskId, action, revision },
+      input: { taskId, action, revision, ...(input.timeZone ? { timeZone: input.timeZone } : {}) },
       execute: async (tx) => {
-        const current = await readStopSnapshot(actor, taskId, tx);
+        const current = await readStopSnapshot(actor, taskId, tx, input.timeZone);
         if (current.revision !== revision) return fail(409, 'Schedule or entries changed');
         const ids = current.rows
-          .filter((row) =>
-            action === 'stop'
-              ? row.disposable
-              : action === 'delete_all' || row.date >= current.today,
+          .filter(
+            (row) =>
+              action === 'delete_all' ||
+              (row.date >= current.today && (action === 'delete_future' || row.disposable)),
           )
           .map((row) => row.id);
         await tasksRepo.update(taskId, { isRecurring: false }, tx);
