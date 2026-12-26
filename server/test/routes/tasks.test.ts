@@ -915,6 +915,20 @@ describe('PUT /api/tasks/:id', () => {
     expect(logAuditMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'task.updated' }));
   });
 
+  test('200: clears an explicit null recurrence end and preserves an omitted one', async () => {
+    updateMock.mockResolvedValue(SAMPLE_TASK);
+    for (const recurrenceEnd of [null, undefined]) {
+      const res = await testApp.inject({
+        method: 'PUT',
+        url: '/api/tasks/t-1',
+        headers: authHeader(),
+        payload: { recurrenceDuration: 2, recurrenceEnd },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(updateMock.mock.calls.at(-1)?.[1]?.recurrenceEnd).toBe(recurrenceEnd);
+    }
+  });
+
   test('200: setting recurring + recurrenceStart/end passes through', async () => {
     updateMock.mockResolvedValue({ ...SAMPLE_TASK, isRecurring: true });
 

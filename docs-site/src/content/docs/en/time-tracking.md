@@ -66,7 +66,7 @@ In the statement, **Notes** and **Location** use the option lists configured by 
 
 For partial leave, select `P2` under **Notes** and enter your actual working hours and **Location**. For example, working from **09:00** to **13:00** adds one worked day and four hours to the summary and Excel export. The draft keeps those details when you reopen the month.
 
-Before exporting, fill in **Start**, **End**, and **Location** for each regular weekday, including days with `P2`, and for any weekend or holiday you worked. On a regular weekday, full-day absence notes such as `P` (vacation) or `M` (sick leave) clear and disable these fields until you change the note.
+Before exporting, fill in **Start**, **End**, and **Location** for each regular weekday, including days with `P2`, and for any weekend or holiday you worked. On a regular weekday, full-day absence notes such as `P` (vacation) or `M` (sick leave) clear and disable these fields until you change the note. End time must follow start time on the same day, with some working time left after the break. Correct the listed days before exporting.
 
 The **Export Excel** button creates a one-sheet `.xlsx` workbook named **Prospetto Presenze** with the RIL columns: Giorno, Entrata, Uscita, Ore, PICAP, Reperib. Telef., Note, Trasferta, Cod, and Commessa. The sheet shows **Dipendente** (employee), **Società** (company), and **MESE** (month) at the top, followed by the day grid and, at the bottom, the code legend (P, P2, M, F, TR, SD) and the monthly totals: **Giorni Lavorati**, **Ore Extra**, **Totale Ore**, **Totale PICAP**, and **Pausa Pranzo**.
 
@@ -78,7 +78,7 @@ In the recurring-task archive, filtering by client narrows the available project
 
 Recurring tasks generate repeated entries, such as weekly meetings or periodic administrative work.
 
-When configuring a recurrence, check frequency, start date, optional end date, and description. If a recurrence is no longer needed, disable it instead of creating duplicate manual entries.
+When configuring a recurrence, check frequency, start date, optional end date, and description. If a recurrence is no longer needed, disable it instead of creating duplicate manual entries. To remove the end date, select **Edit**, clear **End Date** and select **Update**. Clearing only the end date keeps existing placeholders.
 
 ### Template model
 
@@ -118,4 +118,4 @@ Bulk cleanup of recurring entries uses `DELETE /api/entries` with `projectId`, `
 
 To limit cleanup to one of several tasks with the same name, include `taskId` in the request.
 
-After a schedule edit, the tracker uses `POST /api/entries/recurring/refresh` with `taskId`, `fromDate` and `toDate`. Cleanup and regeneration share a transaction. If refresh is denied or fails, the saved schedule remains in place and existing placeholders are preserved. Editors with `projects.tasks_all.update` can refresh unassigned tasks within their deletion scope. Only assignees receive generated placeholders. For entries without a task ID, cleanup and generation use the lowest matching task ID for that project and name, just like reports.
+When you only clear the end date, the tracker uses `POST /api/entries/recurring/generate` to fill missing dates. For other schedule edits it uses `POST /api/entries/recurring/refresh` with `taskId`, `fromDate` and `toDate`. Cleanup and regeneration share a transaction. If refresh is denied or fails, the saved schedule remains in place and existing placeholders are preserved. Editors with `projects.tasks_all.update` can refresh unassigned tasks within their deletion scope. Only assignees receive generated placeholders. For entries without a task ID, cleanup and generation use the lowest matching task ID for that project and name, just like reports.

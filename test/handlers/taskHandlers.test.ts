@@ -242,6 +242,34 @@ describe('makeTaskHandlers.update', () => {
 });
 
 describe('makeTaskHandlers.makeRecurring', () => {
+  test('clearing only the end extends the schedule without replacing existing placeholders', async () => {
+    const task = {
+      id: 't1',
+      name: 'task-A',
+      projectId: 'p1',
+      isRecurring: true,
+      recurrencePattern: 'daily',
+      recurrenceStart: '2026-12-28',
+      recurrenceEnd: '2026-12-30',
+      recurrenceDuration: 2,
+    };
+    apiMocks.tasksUpdate.mockResolvedValueOnce({ ...task, recurrenceEnd: undefined });
+    const generate = mock(async (_taskId?: string) => true);
+    const handlers = makeTaskHandlers({
+      projectTasks: [task] as never,
+      setProjectTasks: makeStubSetter<TaskLike>([task]).setter,
+      setEntries: makeStubSetter<EntryLike>([]).setter,
+      generateRecurringEntries: generate,
+      taskUpdateQueueState: createTaskUpdateQueueState(),
+    });
+    expect(await handlers.makeRecurring('t1', 'daily', '2026-12-28', undefined, 2)).toBe(true);
+    expect(apiMocks.tasksUpdate).toHaveBeenCalledWith(
+      't1',
+      expect.objectContaining({ recurrenceEnd: null }),
+    );
+    expect(generate).toHaveBeenCalledWith(undefined);
+  });
+
   test('first-time recurring: skips placeholder cleanup, updates task, regenerates', async () => {
     apiMocks.tasksUpdate.mockImplementation((id: string, updates: unknown) =>
       Promise.resolve({ id, name: 'task-A', projectId: 'p1', ...(updates as object) }),
@@ -382,6 +410,7 @@ describe('makeTaskHandlers.makeRecurring', () => {
         projectId: 'p1',
         isRecurring: true,
         recurrencePattern: 'weekly',
+        recurrenceEnd: '2026-12-30',
       },
     ]);
     const generate = mock(async (_taskId?: string) => false);
@@ -395,6 +424,10 @@ describe('makeTaskHandlers.makeRecurring', () => {
 
     expect(await handlers.makeRecurring('t1', 'monthly', '2026-05-01', undefined, 4)).toBe(false);
     expect(apiMocks.entriesBulkDelete).not.toHaveBeenCalled();
+    expect(apiMocks.tasksUpdate).toHaveBeenCalledWith(
+      't1',
+      expect.objectContaining({ recurrenceEnd: null }),
+    );
     expect(generate).toHaveBeenCalledWith('t1');
     expect(tasks.get()[0].recurrencePattern).toBe('monthly');
   });

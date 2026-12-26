@@ -87,20 +87,26 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
     duration?: number,
   ) => {
     try {
+      const previous = projectTasks.find((task) => task.id === taskId);
       const updated = await api.tasks.update(taskId, {
         isRecurring: true,
         recurrencePattern: pattern,
         recurrenceStart: startDate || getLocalDateString(),
-        recurrenceEnd: endDate,
+        recurrenceEnd: endDate ?? (previous?.recurrenceEnd ? null : undefined),
         recurrenceDuration: duration,
       });
       // Functional updater so a concurrent task edit/add during the awaited
       // api.tasks.update above is not clobbered by a stale snapshot.
       setProjectTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
-      // Refresh combines cleanup and generation in one authorized transaction.
-      const refreshTaskId = projectTasks.find((t) => t.id === taskId)?.isRecurring
-        ? taskId
-        : undefined;
+      // Removing only the end date leaves existing placeholders valid, including
+      // those outside the generation window. Other edits need an atomic refresh.
+      const onlyRemovedEnd =
+        previous?.recurrenceEnd &&
+        !updated.recurrenceEnd &&
+        previous.recurrencePattern === updated.recurrencePattern &&
+        previous.recurrenceStart === updated.recurrenceStart &&
+        previous.recurrenceDuration === updated.recurrenceDuration;
+      const refreshTaskId = previous?.isRecurring && !onlyRemovedEnd ? taskId : undefined;
       return (await generateRecurringEntries(refreshTaskId)) !== false;
     } catch (err) {
       console.error('Failed to make task recurring:', err);

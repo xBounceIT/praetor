@@ -53,7 +53,10 @@ export const tasksApi = {
       }),
     }).then(normalizeTask),
 
-  update: (id: string, updates: Partial<ProjectTask>): Promise<ProjectTask> =>
+  update: (
+    id: string,
+    updates: Partial<Omit<ProjectTask, 'recurrenceEnd'>> & { recurrenceEnd?: string | null },
+  ): Promise<ProjectTask> =>
     fetchApi<ProjectTask>(`/tasks/${id}`, {
       method: 'PUT',
       body: JSON.stringify(updates),

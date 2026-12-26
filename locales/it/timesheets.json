@@ -30,6 +30,7 @@
     "loading": "Caricamento RIL…",
     "loadFailed": "Impossibile caricare i dati RIL",
     "exportFailed": "Impossibile esportare il file RIL",
+    "invalidTimes": "L’uscita deve essere successiva all’entrata e le ore lavorate devono essere positive. Correggi i giorni {{days}} prima di esportare.",
     "missingTimes": "Aggiungi entrata e uscita per i giorni validi prima di esportare: {{days}}",
     "missingTransfer": "Seleziona un valore trasferta per i giorni validi prima di esportare: {{days}}",
     "entriesLoaded": "{{count}} voci caricate",

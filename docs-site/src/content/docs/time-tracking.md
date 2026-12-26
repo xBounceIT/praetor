@@ -66,7 +66,7 @@ Nel prospetto, **Note** e **Trasferta** usano le opzioni configurate dagli ammin
 
 Per un permesso parziale, seleziona `P2` in **Note** e indica gli orari effettivi e la **Trasferta**. Ad esempio, dalle **09:00** alle **13:00** il riepilogo e il file Excel contano un giorno lavorato e quattro ore. La bozza conserva questi dati anche quando riapri il mese.
 
-Prima di esportare, compila **Entrata**, **Uscita** e **Trasferta** per ogni feriale lavorativo, inclusi i giorni con `P2`, e per le ore lavorate nel weekend o nei festivi. Su un feriale, le note di assenza per l'intera giornata, come `P` (ferie) o `M` (malattia), svuotano e disabilitano questi campi finché non cambi la nota.
+Prima di esportare, compila **Entrata**, **Uscita** e **Trasferta** per ogni feriale lavorativo, inclusi i giorni con `P2`, e per le ore lavorate nel weekend o nei festivi. Su un feriale, le note di assenza per l'intera giornata, come `P` (ferie) o `M` (malattia), svuotano e disabilitano questi campi finché non cambi la nota. L’uscita deve seguire l’entrata nello stesso giorno e deve restare tempo lavorato dopo la pausa. Se gli orari sono incoerenti, correggi i giorni indicati per abilitare l’esportazione.
 
 Il pulsante **Esporta Excel** crea un file `.xlsx` con un solo foglio, **Prospetto Presenze**, e colonne compatibili con il modello RIL: Giorno, Entrata, Uscita, Ore, PICAP, Reperib. Telef., Note, Trasferta, Cod e Commessa. Il foglio riporta in alto **Dipendente**, **Società** e **MESE**, seguiti dalla griglia dei giorni e, in fondo, dalla legenda dei codici (P, P2, M, F, TR, SD) e dai totali del mese: **Giorni Lavorati**, **Ore Extra**, **Totale Ore**, **Totale PICAP** e **Pausa Pranzo**.
 
@@ -78,7 +78,7 @@ Nell’archivio delle ricorrenze, il filtro Cliente restringe le commesse dispon
 
 Le attività ricorrenti permettono di generare registrazioni ripetitive, per esempio riunioni settimanali o attività amministrative periodiche.
 
-Quando configuri una ricorrenza, controlla frequenza, data di inizio, eventuale data di fine e descrizione. Se una ricorrenza non serve più, disattivala invece di creare registrazioni manuali duplicate.
+Quando configuri una ricorrenza, controlla frequenza, data di inizio, eventuale data di fine e descrizione. Se una ricorrenza non serve più, disattivala invece di creare registrazioni manuali duplicate. Per rimuovere la scadenza, apri **Modifica**, cancella la **Data Fine** e premi **Aggiorna**. Se elimini solo la scadenza, i segnaposto esistenti restano invariati.
 
 ### Modello del template
 
@@ -118,4 +118,4 @@ La pulizia massiva delle registrazioni ricorrenti usa `DELETE /api/entries` con 
 
 Per limitare la pulizia a una singola attività omonima, aggiungi `taskId` alla richiesta.
 
-Dopo una modifica il tracker usa `POST /api/entries/recurring/refresh` con `taskId`, `fromDate` e `toDate`. Pulizia e rigenerazione avvengono nella stessa transazione. Se l’aggiornamento dei segnaposto viene negato o fallisce, la pianificazione salvata resta valida e i segnaposto esistenti vengono conservati. Chi ha `projects.tasks_all.update` può aggiornare anche attività non assegnate entro il proprio ambito di cancellazione. Solo gli assegnatari ricevono segnaposto. Per le voci senza ID, pulizia e generazione usano l’ID più basso tra le attività con la stessa commessa e lo stesso nome, come nei report.
+Se rimuovi solo la data di fine, il tracker usa `POST /api/entries/recurring/generate` per aggiungere le date mancanti. Per le altre modifiche alla pianificazione usa `POST /api/entries/recurring/refresh` con `taskId`, `fromDate` e `toDate`. Pulizia e rigenerazione avvengono nella stessa transazione. Se l’aggiornamento dei segnaposto viene negato o fallisce, la pianificazione salvata resta valida e i segnaposto esistenti vengono conservati. Chi ha `projects.tasks_all.update` può aggiornare anche attività non assegnate entro il proprio ambito di cancellazione. Solo gli assegnatari ricevono segnaposto. Per le voci senza ID, pulizia e generazione usano l’ID più basso tra le attività con la stessa commessa e lo stesso nome, come nei report.

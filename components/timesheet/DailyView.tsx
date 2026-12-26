@@ -3,7 +3,7 @@ import type React from 'react';
 import { useMemo, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Client, Project, ProjectTask, TimeEntryDraft, TimeEntryLocation } from '../../types';
-import { getLocalDateString } from '../../utils/date';
+import { formatDateOnlyForLocale, getLocalDateString } from '../../utils/date';
 import { hasScopedActionPermission } from '../../utils/permissions';
 import { formatRecurrencePattern } from '../../utils/recurrence';
 import { toastWarning } from '../../utils/toast';
@@ -158,10 +158,10 @@ const DailyEntryHeader: React.FC<{
           </span>
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 leading-none">
             <span className="text-base sm:text-lg font-black text-praetor uppercase">
-              {new Date(date).toLocaleDateString(undefined, { weekday: 'long' })}
+              {formatDateOnlyForLocale(date, undefined, { weekday: 'long' })}
             </span>
             <span className="text-sm sm:text-base font-medium text-muted-foreground">
-              {new Date(date).toLocaleDateString(undefined, {
+              {formatDateOnlyForLocale(date, undefined, {
                 month: 'short',
                 day: 'numeric',
                 year: 'numeric',

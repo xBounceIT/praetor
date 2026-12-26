@@ -30,6 +30,7 @@
     "loading": "Loading RIL…",
     "loadFailed": "Failed to load RIL data",
     "exportFailed": "Failed to export RIL workbook",
+    "invalidTimes": "End time must follow start time and worked hours must be positive. Correct days {{days}} before exporting.",
     "missingTimes": "Add entrance and exit times for valid days before exporting: {{days}}",
     "missingTransfer": "Select a location value for valid days before exporting: {{days}}",
     "entriesLoaded": "{{count}} entries loaded",
