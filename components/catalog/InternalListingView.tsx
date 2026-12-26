@@ -13,7 +13,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
 import { usePageTab } from '@/contexts/PageHeaderOutletContext';
-import { PRODUCT_TYPE_MAX_LENGTH, PRODUCT_CATEGORY_MAX_LENGTH } from '@/server/utils/catalogLimits';
+import {
+  PRODUCT_NAME_MAX_LENGTH,
+  PRODUCT_CODE_MAX_LENGTH,
+  PRODUCT_COST_MAX,
+  PRODUCT_TYPE_MAX_LENGTH,
+  PRODUCT_CATEGORY_MAX_LENGTH,
+} from '@/server/utils/catalogLimits';
 import { createBrowserUuid } from '@/utils/browserUuid';
 import { copyName, copyCatalogCode } from '@/utils/catalogCopy';
 import { useLatestRef } from '../../hooks/useLatestRef';
@@ -28,6 +34,7 @@ import type { Product } from '../../types';
 import { formatInsertDate } from '../../utils/date';
 import {
   calcProductSalePrice,
+  catalogDisplayMargin,
   formatDecimal,
   formatMolPercentage,
   MOL_PERCENTAGE_DECIMALS,
@@ -110,7 +117,7 @@ export interface InternalListingViewProps {
 }
 
 const calcMargine = (costo: number, molPercentage: number) =>
-  calcProductSalePrice(costo, molPercentage) - costo;
+  catalogDisplayMargin(calcProductSalePrice(costo, molPercentage), costo);
 
 const getDisplayTypeName = (typeName: string) =>
   typeName.charAt(0).toUpperCase() + typeName.slice(1);
@@ -540,6 +547,8 @@ const useInternalListingController = ({
     }
 
     if (costo === undefined) newErrors.costo = t('common:validation.costRequired');
+    else if (costo > PRODUCT_COST_MAX)
+      newErrors.costo = t('common:validation.maxValue', { max: formatDecimal(PRODUCT_COST_MAX) });
     if (molPercentage === undefined) {
       newErrors.molPercentage = t('common:validation.molPercentageRequired');
     } else if (!validMol) {
@@ -1879,7 +1888,7 @@ const InternalListingProductDetailsSection: React.FC<{ controller: InternalListi
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       <InternalListingTextField
         label={controller.t('crm:internalListing.productName')}
-        maxLength={255}
+        maxLength={PRODUCT_NAME_MAX_LENGTH}
         value={controller.formData.name || ''}
         error={controller.errors.name}
         placeholder={controller.t('crm:internalListing.productNamePlaceholder')}
@@ -1892,7 +1901,7 @@ const InternalListingProductDetailsSection: React.FC<{ controller: InternalListi
       />
       <InternalListingTextField
         label={controller.t('crm:internalListing.productCode')}
-        maxLength={50}
+        maxLength={PRODUCT_CODE_MAX_LENGTH}
         value={controller.formData.productCode || ''}
         error={controller.errors.productCode}
         hint={controller.t('crm:internalListing.productCodeHint')}

@@ -64,6 +64,15 @@ test('focus distinguishes package line and current catalog, including the comple
   expect(props.onProductChange).not.toHaveBeenCalled();
 });
 
+test('shows the same rounded catalog margin in the product details', async () => {
+  const catalog = new Map([[product.id, { ...product, costo: 25.02 }]]);
+  render(<ProductSelectOrFallback {...props} catalog={catalog} />);
+  fireEvent.focus(screen.getByRole('button'));
+  const tip = await screen.findByRole('tooltip');
+  expect(tip.textContent).toContain('31,28 €');
+  expect(tip.textContent).toContain('6,26 €');
+});
+
 test('without catalog access the read-only line exposes only its snapshot', async () => {
   renderWithActions(
     'sales.client_quotes.view',

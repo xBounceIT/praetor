@@ -57,7 +57,7 @@ Non è possibile eliminare un cliente o un fornitore se sono presenti documenti 
 
 Il catalogo contiene prodotti, categorie, unità di misura e logiche di prezzo. Le informazioni del catalogo alimentano preventivi, offerte e documenti contabili. Nella tabella del catalogo, il filtro Tipo restringe categorie e sottocategorie. Negli archivi Commesse e Attività, selezionando un cliente si restringono le opzioni delle commesse.
 
-Il listino arrotonda costo e MOL a due decimali prima di calcolare il prezzo di vendita e il margine. Dopo l’arrotondamento il MOL deve essere compreso tra 0,01% e 99,99%. Se qualcuno rinomina la categoria mentre modifichi solo la descrizione, il prodotto conserva la nuova categoria.
+Il listino arrotonda costo e MOL a due decimali prima di calcolare il prezzo di vendita e il margine. Il margine visualizzato è la differenza tra prezzo di vendita e costo mostrati al centesimo. Il nome accetta fino a 255 caratteri, il codice fino a 50 e il costo fino a 9.999.999.999.999,99. Dopo l’arrotondamento il MOL deve essere compreso tra 0,01% e 99,99%. Se qualcuno rinomina la categoria mentre modifichi solo la descrizione, il prodotto conserva la nuova categoria.
 
 Nel modulo di creazione o modifica di un prodotto, il pulsante **Gestisci** sopra i campi **Tipo**, **Categoria** e **Sottocategoria** apre l'elenco delle relative voci. Da qui puoi aggiungere o rinominare una voce e, quando non è protetta da collegamenti esistenti, eliminarla. I nomi di tipo e di categoria devono essere univoci senza distinzione tra maiuscole e minuscole.
 

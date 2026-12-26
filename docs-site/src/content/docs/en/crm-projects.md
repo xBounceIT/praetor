@@ -57,7 +57,7 @@ A customer or supplier cannot be deleted while any related financial document (q
 
 The catalog contains products, categories, units, and pricing logic. Catalog data feeds quotes, offers, and accounting documents. The catalog table narrows categories and subcategories after you filter by type. In the job and task archives, selecting a customer narrows the job options.
 
-The catalog rounds cost and MOL to two decimals before calculating the sale price and margin. The rounded MOL must be between 0.01% and 99.99%. If someone renames the category while you edit only the description, the product keeps the renamed category.
+The catalog rounds cost and MOL to two decimals before calculating the sale price and margin. The displayed margin is the difference between the sale price and cost shown to the cent. Product names can contain up to 255 characters and codes up to 50. The maximum cost is 9,999,999,999,999.99. The rounded MOL must be between 0.01% and 99.99%. If someone renames the category while you edit only the description, the product keeps the renamed category.
 
 In the create or edit product form, the **Manage** button above the **Type**, **Category**, and **Subcategory** fields opens the corresponding list of values. From there you can add or rename a value and delete it when existing links do not protect it. Type and category names must be unique case-insensitively.
 

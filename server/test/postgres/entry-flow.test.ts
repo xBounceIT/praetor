@@ -2615,6 +2615,39 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(product.costo).toBe(1.01);
         const url = p + '/' + product.id;
         const patch = url + '?expectedVersion=' + product.version;
+        const boundary = {
+          name: name.padEnd(255, 'N'),
+          productCode: name.padEnd(50, 'C'),
+          costo: 9_999_999_999_999.99,
+        };
+        const largest = await create(p, { type, molPercentage: 20, ...boundary });
+        expect(largest).toMatchObject(boundary);
+        await remove(p + '/' + largest.id, largest);
+        for (const field of [
+          { costo: 1e13 },
+          { name: 'N'.repeat(256) },
+          { productCode: 'C'.repeat(51) },
+        ]) {
+          const draft = {
+            type,
+            name: name + '-new',
+            productCode: name + '-new',
+            costo: 25.02,
+            molPercentage: 20,
+            ...field,
+          };
+          expect((await send('POST', p, randomUUID(), draft)).status).toBe(400);
+          expect((await send('PUT', patch, randomUUID(), field)).status).toBe(400);
+          const invalid = await callTool(writer, 'praetor_mutate', {
+            method: 'PUT',
+            path: url,
+            query: { expectedVersion: product.version },
+            body: field,
+            idempotencyKey: randomUUID(),
+          });
+          expect(invalid.body.result.structuredContent.status).toBe(400);
+        }
+        expect(await read(p, name)).toMatchObject(product);
         const key = randomUUID();
         expect((await send('PUT', url, key, { costo: 20 })).status).toBe(400);
         // Post-image validation fails after UPDATE. Both cost and receipt roll back.

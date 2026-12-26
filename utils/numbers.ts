@@ -53,6 +53,10 @@ export const MAX_MOL_PERCENTAGE = MAX_CLIENT_LINE_MOL_PERCENTAGE;
  */
 export const MIN_MOL_PERCENTAGE = MIN_CLIENT_LINE_MOL_PERCENTAGE;
 
+// Compare the cents shown in the catalog without changing the exact document price.
+export const catalogDisplayMargin = (salePrice: number, cost: number) =>
+  roundCurrency(roundCurrency(salePrice) - cost);
+
 export const NUMBER_LOCALE = 'it-IT';
 
 const MONTHS_PER_YEAR = 12;
