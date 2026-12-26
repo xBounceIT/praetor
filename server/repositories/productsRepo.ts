@@ -6,7 +6,7 @@ import { productSubcategories } from '../db/schema/productSubcategories.ts';
 import { productTypes } from '../db/schema/productTypes.ts';
 import { suppliers } from '../db/schema/suppliers.ts';
 import type { CostUnit } from '../utils/cost-unit.ts';
-import { ForeignKeyError } from '../utils/http-errors.ts';
+import { ConflictError, ForeignKeyError } from '../utils/http-errors.ts';
 import { numericForDb, parseDbNumber, parseNullableDbNumber } from '../utils/parse.ts';
 
 // Accepts whatever pg returns for a timestamp column. Drizzle's typed `.select()` paths
@@ -26,6 +26,15 @@ const lockProductTypeReference = async (typeName: string, exec: DbExecutor): Pro
     .where(eq(productTypes.name, typeName))
     .for('share');
   if (!rows[0]) throw new ForeignKeyError(`Product type "${typeName}"`);
+};
+
+// Hold the category through commit so a concurrent rename must also propagate to this product.
+const lockInternalCategoryReference = async (name: string, type: string, exec: DbExecutor) => {
+  const id = await findCategoryIdByNameAndType(name, type, exec, true);
+  if (!id)
+    throw new ConflictError(
+      'Product category no longer available for this type. Reload the catalog.',
+    );
 };
 
 // Transaction-item tables holding a `product_id` foreign key.
@@ -242,6 +251,8 @@ export const insertProduct = async (
 ): Promise<ProductRow> =>
   runAtomically(exec, async (tx) => {
     await lockProductTypeReference(product.type, tx);
+    if (product.category && !product.supplierId)
+      await lockInternalCategoryReference(product.category, product.type, tx);
     const rows = await tx
       .insert(products)
       .values({
@@ -284,10 +295,15 @@ export const updateProductDynamic = async (
 
   const update = async (tx: DbExecutor): Promise<ProductRow | null> => {
     if (fields.type !== undefined) await lockProductTypeReference(fields.type, tx);
-    const rows = await tx.update(products).set(setClause).where(eq(products.id, id)).returning();
-    return rows[0] ? mapProductRow(rows[0]) : null;
+    const [row] = await tx.update(products).set(setClause).where(eq(products.id, id)).returning();
+    // Rename and deletion lock products before categories. Follow that order and
+    // validate against the actual type before commit, rolling back stale edits.
+    if (fields.category && row?.category && !row.supplierId) {
+      await lockInternalCategoryReference(row.category, row.type, tx);
+    }
+    return row ? mapProductRow(row) : null;
   };
-  return fields.type === undefined ? update(exec) : runAtomically(exec, update);
+  return fields.type === undefined && !fields.category ? update(exec) : runAtomically(exec, update);
 };
 
 export const deleteProductById = async (
@@ -612,11 +628,13 @@ export const findCategoryIdByNameAndType = async (
   name: string,
   type: string,
   exec: DbExecutor = db,
+  lock = false,
 ): Promise<string | null> => {
-  const rows = await exec
+  const query = exec
     .select({ id: productCategories.id })
     .from(productCategories)
     .where(and(eq(productCategories.name, name), eq(productCategories.type, type)));
+  const rows = await (lock ? query.for('share') : query);
   return rows[0]?.id ?? null;
 };
 

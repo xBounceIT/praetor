@@ -494,6 +494,32 @@ describe('POST /api/products', () => {
     expect(res.statusCode).toBe(400);
   });
 
+  for (const molPercentage of [0.001, 99.995, 99.999, Number.MAX_VALUE]) {
+    test(`rejects MOL ${molPercentage} that rounds outside the stored range`, async () => {
+      insertProductMock.mockResolvedValue(SAMPLE_PRODUCT);
+      updateProductDynamicMock.mockResolvedValue(SAMPLE_PRODUCT);
+      findProductCoreByIdMock.mockResolvedValue(SAMPLE_PRODUCT);
+      for (const method of ['POST', 'PUT'] as const) {
+        const res = await testApp.inject({
+          method,
+          url: method === 'POST' ? '/api/products' : '/api/products/p-1',
+          headers: authHeader(),
+          payload: {
+            name: 'Widget',
+            productCode: 'WGT-1',
+            costo: 10,
+            molPercentage,
+            type: 'goods',
+          },
+        });
+        expect(res.statusCode).toBe(400);
+        expect(res.json().error).toContain('molPercentage');
+      }
+      expect(insertProductMock).not.toHaveBeenCalled();
+      expect(updateProductDynamicMock).not.toHaveBeenCalled();
+    });
+  }
+
   test('400 molPercentage out of range', async () => {
     const res = await testApp.inject({
       method: 'POST',
@@ -532,6 +558,27 @@ describe('POST /api/products', () => {
 });
 
 describe('PUT /api/products/:id', () => {
+  test('normalizes both price inputs when also updating a category', async () => {
+    findProductCoreByIdMock.mockResolvedValue(SAMPLE_PRODUCT);
+    getCostUnitForTypeMock.mockResolvedValue('unit');
+    updateProductDynamicMock.mockResolvedValue(SAMPLE_PRODUCT);
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/products/p-1',
+      headers: authHeader(),
+      payload: { category: 'Electronics', costo: 25.135, molPercentage: 0.005 },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(updateProductDynamicMock).toHaveBeenCalledWith(
+      'p-1',
+      expect.objectContaining({
+        category: 'Electronics',
+        costo: 25.14,
+        molPercentage: 0.01,
+      }),
+    );
+  });
+
   test('200 simple update', async () => {
     updateProductDynamicMock.mockResolvedValue({ ...SAMPLE_PRODUCT, name: 'Renamed' });
 

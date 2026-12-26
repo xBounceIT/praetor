@@ -29,6 +29,8 @@ import {
   formatMolPercentage,
   MOL_PERCENTAGE_DECIMALS,
   parseNumberInputValue,
+  isFiniteNumber,
+  roundCurrency,
 } from '../../utils/numbers';
 import { includeSelectedOption } from '../../utils/options';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
@@ -442,6 +444,13 @@ const useInternalListingController = ({
     }
   };
 
+  const costo = isFiniteNumber(formData.costo) ? roundCurrency(formData.costo) : undefined;
+  const molPercentage = isFiniteNumber(formData.molPercentage)
+    ? roundCurrency(formData.molPercentage)
+    : undefined;
+  const validMol = molPercentage !== undefined && molPercentage > 0 && molPercentage < 100;
+  const pricing = costo !== undefined && validMol ? { cost: costo, mol: molPercentage } : null;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSaveProduct) return;
@@ -458,25 +467,11 @@ const useInternalListingController = ({
       newErrors.productCode = t('common:validation.productCodeInvalid');
     }
 
-    if (formData.costo === undefined || formData.costo === null || Number.isNaN(formData.costo)) {
-      newErrors.costo = t('common:validation.costRequired');
-    }
-    if (
-      formData.molPercentage === undefined ||
-      formData.molPercentage === null ||
-      Number.isNaN(formData.molPercentage)
-    ) {
+    if (costo === undefined) newErrors.costo = t('common:validation.costRequired');
+    if (molPercentage === undefined) {
       newErrors.molPercentage = t('common:validation.molPercentageRequired');
-    }
-    if (
-      !newErrors.molPercentage &&
-      formData.molPercentage !== undefined &&
-      formData.molPercentage !== null &&
-      !Number.isNaN(formData.molPercentage)
-    ) {
-      if (formData.molPercentage <= 0 || formData.molPercentage >= 100) {
-        newErrors.molPercentage = t('common:validation.molPercentageRange');
-      }
+    } else if (!validMol) {
+      newErrors.molPercentage = t('common:validation.molPercentageRange');
     }
     const typeValue = formData.type;
     const isKnownType = productTypes.some((type) => type.name === typeValue);
@@ -491,9 +486,15 @@ const useInternalListingController = ({
 
     setSavingProduct(true);
     try {
-      const { costUnit: _costUnit, ...productPayload } = formData;
+      const { costUnit: _costUnit, ...productPayload } = { ...formData, costo, molPercentage };
       if (editingProduct) {
-        await onUpdateProduct(editingProduct.id, productPayload);
+        // Do not resubmit unchanged fields from a potentially stale dialog.
+        const changes = Object.fromEntries(
+          Object.entries(productPayload).filter(
+            ([key, value]) => value !== (editingProduct[key as keyof Product] ?? ''),
+          ),
+        );
+        await onUpdateProduct(editingProduct.id, changes);
       } else {
         await onAddProduct(productPayload);
       }
@@ -967,17 +968,6 @@ const useInternalListingController = ({
       }
     });
   };
-
-  const hasPricing =
-    formData.costo !== undefined &&
-    formData.costo !== null &&
-    !Number.isNaN(formData.costo) &&
-    formData.molPercentage !== undefined &&
-    formData.molPercentage !== null &&
-    !Number.isNaN(formData.molPercentage);
-  const pricing = hasPricing
-    ? { cost: Number(formData.costo), mol: Number(formData.molPercentage) }
-    : null;
 
   return {
     canClassify,
