@@ -10,6 +10,7 @@ import { useBillingFrequencyOptions, useBillingTypeOptions } from '../../hooks/u
 import { canEditEconomics, canReadEconomics } from '../../server/utils/actionCatalog';
 import { tasksApi } from '../../services/api/tasks';
 import type { BillingFrequency, Client, Project, ProjectTask, Role, User } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { formatInsertDate } from '../../utils/date';
 import { formatNumber } from '../../utils/numbers';
 import { canEditTaskAssignments, hasScopedActionPermission } from '../../utils/permissions';
@@ -121,9 +122,15 @@ export interface TasksViewProps {
       ProjectTask,
       'monthlyEffort' | 'duration' | 'revenue' | 'notes' | 'billingType' | 'billingFrequency'
     >,
+    key?: string,
   ) => Promise<ProjectTask>;
-  onUpdateTask: (id: string, updates: Partial<ProjectTask>) => void | Promise<void>;
-  onDeleteTask: (id: string) => void | Promise<void>;
+  onUpdateTask: (id: string, updates: Partial<ProjectTask>, key?: string) => void | Promise<void>;
+  onTaskAssignmentsSaved?: (id: string) => Promise<void>;
+  onDeleteTask: (
+    id: string,
+    deleteVersion: string | undefined,
+    key: string,
+  ) => void | Promise<boolean | void>;
   onViewOrder?: (orderId: string) => void;
 }
 
@@ -137,7 +144,7 @@ type TaskColumnsInput = {
   currency: string;
   taskHours: Record<string, Record<string, number>> | null;
   hoursLoadState: TaskHoursLoadState;
-  onUpdateTask: (id: string, updates: Partial<ProjectTask>) => void | Promise<void>;
+  onUpdateTask: (id: string, updates: Partial<ProjectTask>, key?: string) => void | Promise<void>;
   onOpenAssignments: (taskId: string) => void;
   onOpenEdit: (task: ProjectTask) => void;
   onConfirmDelete: (task?: ProjectTask) => void;
@@ -498,7 +505,10 @@ const useTaskColumns = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onUpdateTask(row.id, { isDisabled: !isTaskDisabled });
+                              onUpdateTask(row.id, {
+                                version: row.version,
+                                isDisabled: !isTaskDisabled,
+                              });
                             }}
                             aria-label={
                               isTaskDisabled ? t('tasks.enableTask') : t('tasks.disableTask')
@@ -577,6 +587,7 @@ const TasksView: React.FC<TasksViewProps> = ({
   currency,
   onAddTask,
   onUpdateTask,
+  onTaskAssignmentsSaved,
   onDeleteTask,
   onViewOrder,
   actionOutlet,
@@ -661,12 +672,17 @@ const TasksView: React.FC<TasksViewProps> = ({
     [canUpdateTasks, canViewAssignments],
   );
 
+  const deleteKey = useRef('');
   const confirmDelete = useCallback(
     (task?: ProjectTask) => {
       if (!canDeleteTasks) return;
-      dispatch({ type: 'confirmDelete', task });
+      deleteKey.current = createBrowserUuid();
+      const current =
+        task ??
+        tasks.find((row) => row.id === editingTask?.id && row.version === editingTask?.version);
+      dispatch({ type: 'confirmDelete', task: current });
     },
-    [canDeleteTasks],
+    [canDeleteTasks, tasks, editingTask],
   );
 
   const openAssignments = useCallback(
@@ -715,7 +731,10 @@ const TasksView: React.FC<TasksViewProps> = ({
     if (!editingTask) return;
     dispatch({ type: 'deleteStart' });
     try {
-      await onDeleteTask(editingTask.id);
+      if (
+        (await onDeleteTask(editingTask.id, editingTask.deleteVersion, deleteKey.current)) === false
+      )
+        return;
       closeModal();
     } finally {
       dispatch({ type: 'deleteDone' });
@@ -761,7 +780,11 @@ const TasksView: React.FC<TasksViewProps> = ({
         loadAssignedUserIds={(signal) =>
           tasksApi.getEditableUsers(managingTaskId as string, signal)
         }
-        saveAssignedUserIds={(ids) => tasksApi.updateUsers(managingTaskId as string, ids)}
+        saveAssignedUserIds={async (ids) => {
+          if (!managingTaskId) return;
+          await tasksApi.updateUsers(managingTaskId, ids);
+          await onTaskAssignmentsSaved?.(managingTaskId);
+        }}
         entityLabel={t('common:labels.task')}
         entityName={managingTask?.name || ''}
         disabled={!canManageAssignments}
@@ -791,6 +814,7 @@ const TasksView: React.FC<TasksViewProps> = ({
           canViewAssignments && (
             <TaskUsersPanel
               taskId={editingTask.id}
+              onAssignmentsSaved={onTaskAssignmentsSaved}
               directory={users}
               assignableUsers={assignableUsers}
               canAdd={canManageAssignments}

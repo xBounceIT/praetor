@@ -3,7 +3,8 @@ import { ApiErrorStub } from '../helpers/apiErrorStub';
 import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 
 const apiMocks = {
-  tasksUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+  tasksList: mock(async (): Promise<unknown[]> => []),
+  tasksUpdate: mock((id: string, updates: unknown, _key?: string): Promise<unknown> =>
     Promise.resolve({ id, name: 'task', projectId: 'p1', ...(updates as object) }),
   ),
   entriesBulkDelete: mock((..._args: unknown[]): Promise<void> => Promise.resolve()),
@@ -12,7 +13,8 @@ const apiMocks = {
 mock.module('../../services/api', () => ({
   default: {
     tasks: {
-      update: (id: string, updates: unknown) => apiMocks.tasksUpdate(id, updates),
+      list: () => apiMocks.tasksList(),
+      update: (...args: Parameters<typeof apiMocks.tasksUpdate>) => apiMocks.tasksUpdate(...args),
     },
     entries: {
       bulkDelete: (...args: unknown[]) => apiMocks.entriesBulkDelete(...args),
@@ -81,6 +83,34 @@ afterEach(() => {
 });
 
 describe('makeTaskHandlers.update', () => {
+  test('chains confirmed inline edits, coalesces repeats and preserves the form snapshot', async () => {
+    const tasks = makeStubSetter([{ id: 't1', name: 'A', projectId: 'p1', version: 'v1' }]);
+    const handlers = makeTaskHandlers({
+      projectTasks: tasks.get() as never,
+      setProjectTasks: tasks.setter,
+      setEntries: makeStubSetter<EntryLike>([]).setter,
+      generateRecurringEntries: () => {},
+      taskUpdateQueueState: createTaskUpdateQueueState(),
+    });
+    let seq = 1;
+    apiMocks.tasksUpdate.mockImplementation(async () => ({
+      ...tasks.get()[0],
+      version: 'v' + ++seq,
+    }));
+    await Promise.all([
+      handlers.update('t1', { name: 'B' }),
+      handlers.update('t1', { name: 'B' }),
+      handlers.update('t1', { revenue: 1 }),
+      handlers.update('t1', { description: 'C', version: 'v1' }, 'form'),
+    ]);
+    expect(apiMocks.tasksUpdate.mock.calls.map(([, patch]) => patch)).toEqual([
+      { name: 'B', version: 'v1' },
+      { revenue: 1, version: 'v2' },
+      { description: 'C', version: 'v1' },
+    ]);
+    expect(new Set(apiMocks.tasksUpdate.mock.calls.map((call) => call[2])).size).toBe(3);
+  });
+
   test('serializes same-task revenue edits so the latest value wins locally and on the server', async () => {
     const requests: Array<{
       id: string;
@@ -481,4 +511,101 @@ test('stopping a schedule reconciles legacy entries with the server and preserve
   });
   expect(entries.get().map((entry) => entry.id)).toEqual(['legacy', 'sibling']);
   expect(reconcileLegacyEntries).toHaveBeenCalledTimes(1);
+});
+
+test('inline queue follows its intermediate render but never rebases an unrelated revision', async () => {
+  const tasks = makeStubSetter([{ id: 't1', name: 'A', projectId: 'p1', version: 'v1' }]);
+  const queue = createTaskUpdateQueueState();
+  const render = () =>
+    makeTaskHandlers({
+      projectTasks: tasks.get() as never,
+      setProjectTasks: tasks.setter,
+      setEntries: makeStubSetter<EntryLike>([]).setter,
+      generateRecurringEntries: () => {},
+      taskUpdateQueueState: queue,
+    });
+  const deferred = deferValue<unknown>();
+  const task = tasks.get()[0];
+  let seq = 1;
+  apiMocks.tasksUpdate.mockImplementation(async () =>
+    ++seq === 3 ? deferred.promise : { ...task, version: 'v' + seq },
+  );
+  const handlers = render();
+  const one = handlers.update('t1', { name: 'B' });
+  const two = handlers.update('t1', { duration: 2 });
+  await one;
+  expect(tasks.get()[0].version).toBe('v2');
+  const three = render().update('t1', { monthlyEffort: 1 });
+  const stale = render().update('t1', { version: 'unrelated', revenue: 100 });
+  deferred.resolve({ ...task, version: 'v3' });
+  await Promise.all([two, three, stale]);
+  expect(
+    apiMocks.tasksUpdate.mock.calls.map(([, patch]) => (patch as { version: string }).version),
+  ).toEqual(['v1', 'v2', 'v3', 'unrelated']);
+});
+
+test('stopping a schedule refreshes task revisions after clearing placeholders', async () => {
+  const task = {
+    id: 't1',
+    name: 'A',
+    projectId: 'p1',
+    version: 'v1',
+    deleteVersion: 'd1',
+    isRecurring: true,
+  };
+  const tasks = makeStubSetter([task]);
+  const updated = { ...task, version: 'v2', deleteVersion: 'd2', isRecurring: false };
+  apiMocks.tasksUpdate.mockImplementation(async () => updated);
+  apiMocks.tasksList.mockImplementation(async () => [{ ...updated, deleteVersion: 'd3' }]);
+  const handlers = makeTaskHandlers({
+    projectTasks: tasks.get() as never,
+    setProjectTasks: tasks.setter,
+    setEntries: makeStubSetter<EntryLike>([]).setter,
+    generateRecurringEntries: () => {},
+    taskUpdateQueueState: createTaskUpdateQueueState(),
+  });
+  await handlers.recurringAction('t1', 'stop');
+  expect(tasks.get()[0]).toMatchObject({ version: 'v2', deleteVersion: 'd3', isRecurring: false });
+});
+
+test('a draft opened during a completed request advances only across locally confirmed unrelated edits', async () => {
+  const task = { id: 't1', name: 'A', projectId: 'p1', version: 'v1', deleteVersion: 'd1' };
+  const tasks = makeStubSetter([task]);
+  const queue = createTaskUpdateQueueState();
+  const render = () =>
+    makeTaskHandlers({
+      projectTasks: tasks.get() as never,
+      setProjectTasks: tasks.setter,
+      setEntries: makeStubSetter<EntryLike>([]).setter,
+      generateRecurringEntries: () => {},
+      taskUpdateQueueState: queue,
+    });
+  let seq = 1;
+  apiMocks.tasksUpdate.mockImplementation(async () => ({ ...task, version: 'v' + ++seq }));
+  await render().update('t1', { name: 'new name', version: 'v1' });
+  await render().update('t1', { notes: 'note', version: 'v1' });
+  await render().update('t1', { name: 'stale', version: 'v1' });
+  expect(
+    apiMocks.tasksUpdate.mock.calls.map(([, patch]) => (patch as { version: string }).version),
+  ).toEqual(['v1', 'v2', 'v1']);
+});
+
+test('assignment refresh updates only the deletion snapshot on the original task revision', async () => {
+  const task = { id: 't1', name: 'A', projectId: 'p1', version: 'v1', deleteVersion: 'd1' };
+  const tasks = makeStubSetter([task]);
+  const handlers = makeTaskHandlers({
+    projectTasks: tasks.get() as never,
+    setProjectTasks: tasks.setter,
+    setEntries: makeStubSetter<EntryLike>([]).setter,
+    generateRecurringEntries: () => {},
+    taskUpdateQueueState: createTaskUpdateQueueState(),
+  });
+  apiMocks.tasksList.mockImplementation(async () => [{ ...task, deleteVersion: 'd2' }]);
+  await handlers.refreshAssignments('t1');
+  expect(tasks.get()[0].deleteVersion).toBe('d2');
+  apiMocks.tasksList.mockImplementation(async () => [
+    { ...task, version: 'v3', deleteVersion: 'd3' },
+  ]);
+  await handlers.refreshAssignments('t1');
+  expect(tasks.get()[0].deleteVersion).toBe('d2');
 });

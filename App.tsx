@@ -1022,6 +1022,7 @@ const TrackerView: React.FC<{
       ProjectTask,
       'monthlyEffort' | 'duration' | 'revenue' | 'notes' | 'billingType' | 'billingFrequency'
     >,
+    key?: string,
   ) => Promise<ProjectTask>;
   currency: string;
 }> = ({
@@ -3200,6 +3201,17 @@ const useAppContentController = () => {
     [clients, projects, projectTasks, currentUser, viewingUserId, viewingUserCatalogState],
   );
 
+  useLayoutEffect(
+    () => () => {
+      taskUpdateQueueState.generation++;
+      taskUpdateQueueState.queuedTaskUpdates.clear();
+      taskUpdateQueueState.latestTaskUpdateSeqByField.clear();
+      taskUpdateQueueState.pending.clear();
+      taskUpdateQueueState.confirmed.clear();
+      taskUpdateQueueState.queuedSignatures.clear();
+    },
+    [taskUpdateQueueState, currentUser?.id, currentUser?.role],
+  );
   const taskHandlers = useMemo(
     () =>
       makeTaskHandlers({
@@ -3225,31 +3237,38 @@ const useAppContentController = () => {
   const handleDeleteEntry = entryHandlers.delete;
   const handleUpdateEntry = entryHandlers.update;
 
+  const handleTaskAssignmentsSaved = taskHandlers.refreshAssignments;
   const handleUpdateTask = taskHandlers.update;
   const handleMakeRecurring = taskHandlers.makeRecurring;
   const handleRecurringAction = taskHandlers.recurringAction;
   const handleDeleteProjectTask = useCallback(
-    async (id: string) => {
+    async (id: string, deleteVersion: string | undefined, key: string) => {
+      if (!deleteVersion) {
+        toastError(tApp('projects:tasks.conflict'));
+        return false;
+      }
+      const actor = taskUpdateQueueState.generation;
       try {
-        await api.tasks.delete(id);
+        await api.tasks.delete(id, deleteVersion, key);
+        if (actor !== taskUpdateQueueState.generation) return false;
+        taskUpdateQueueState.confirmed.delete(id);
+        taskUpdateQueueState.pending.delete(id);
         setProjectTasks((prev) => prev.filter((task) => task.id !== id));
+        setEntries((prev) =>
+          prev.map((entry) => (entry.taskId === id ? { ...entry, taskId: null } : entry)),
+        );
+        return true;
       } catch (err) {
-        console.error('Failed to delete task:', err);
+        if (actor === taskUpdateQueueState.generation)
+          toastError(
+            err instanceof ApiError && err.status === 409
+              ? tApp('projects:tasks.conflict')
+              : 'Failed to delete task',
+          );
+        return false;
       }
     },
-    [setProjectTasks],
-  );
-  const handleDeleteProjectTaskWithToast = useCallback(
-    async (id: string) => {
-      try {
-        await api.tasks.delete(id);
-        setProjectTasks((prev) => prev.filter((task) => task.id !== id));
-      } catch (err) {
-        console.error('Failed to delete task:', err);
-        toastError('Failed to delete task');
-      }
-    },
-    [setProjectTasks],
+    [setProjectTasks, setEntries, tApp, taskUpdateQueueState],
   );
 
   const addClient = clientHandlers.add;
@@ -3566,11 +3585,11 @@ const useAppContentController = () => {
     handleAddBulkEntries,
     handleDeleteEntry,
     handleUpdateEntry,
+    handleTaskAssignmentsSaved,
     handleUpdateTask,
     handleMakeRecurring,
     handleRecurringAction,
     handleDeleteProjectTask,
-    handleDeleteProjectTaskWithToast,
     addClient,
     addClientsBulk,
     handleUpdateClient,
@@ -4591,8 +4610,9 @@ const ProjectsListRoute: React.FC<{
     currentUser,
     generalSettings,
     handleDeleteProject,
-    handleDeleteProjectTaskWithToast,
+    handleDeleteProjectTask,
     handleUpdateProject,
+    handleTaskAssignmentsSaved,
     handleUpdateTask,
     initialProjectOrder,
     projectTasks,
@@ -4624,8 +4644,9 @@ const ProjectsListRoute: React.FC<{
       onUpdateProject={handleUpdateProject}
       onDeleteProject={handleDeleteProject}
       onAddTask={addProjectTask}
+      onTaskAssignmentsSaved={handleTaskAssignmentsSaved}
       onUpdateTask={handleUpdateTask}
-      onDeleteTask={handleDeleteProjectTaskWithToast}
+      onDeleteTask={handleDeleteProjectTask}
       activeTab={activeTab}
       onTabChange={setProjectsViewTab}
       onViewOrder={(orderId) => {
@@ -4660,6 +4681,7 @@ const ProjectDetailRoute: React.FC<{ controller: AuthenticatedAppContentControll
     handleDeleteProject,
     handleDeleteProjectTask,
     handleUpdateProject,
+    handleTaskAssignmentsSaved,
     handleUpdateTask,
     projectTasks,
     roles,
@@ -4732,6 +4754,7 @@ const ProjectDetailRoute: React.FC<{ controller: AuthenticatedAppContentControll
         onUpdateProject={updateLoadedProject}
         onDeleteProject={handleDeleteProject}
         onAddTask={addProjectTask}
+        onTaskAssignmentsSaved={handleTaskAssignmentsSaved}
         onUpdateTask={handleUpdateTask}
         onDeleteTask={handleDeleteProjectTask}
         onViewOrder={(orderId) => {

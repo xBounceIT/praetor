@@ -90,6 +90,7 @@ beforeAll(async () => {
     listAll: listAllMock,
     listForUser: listForUserMock,
     create: createMock,
+    findById: async (id: string) => (id === 't-1' ? SAMPLE_TASK : null),
     update: updateMock,
     deleteById: deleteByIdMock,
     findAssignedUserIds: findAssignedUserIdsMock,
@@ -911,6 +912,7 @@ describe('PUT /api/tasks/:id', () => {
         billingType: 'retainer',
         billingFrequency: 'one_time',
       }),
+      TX_SENTINEL,
     );
     expect(logAuditMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'task.updated' }));
   });
@@ -955,6 +957,7 @@ describe('PUT /api/tasks/:id', () => {
         recurrenceEnd: '2025-12-31',
         recurrenceDuration: 2,
       }),
+      TX_SENTINEL,
     );
   });
 
@@ -1077,6 +1080,7 @@ describe('PUT /api/tasks/:id', () => {
     expect(updateMock).toHaveBeenCalledWith(
       't-1',
       expect.objectContaining({ recurrenceDuration: 24 }),
+      TX_SENTINEL,
     );
   });
 

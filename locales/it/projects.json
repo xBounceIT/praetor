@@ -554,6 +554,7 @@
     }
   },
   "tasks": {
+    "conflict": "L’attività è cambiata. Ricarica e verifica i dati prima di riprovare.",
     "title": "Attività",
     "subtitle": "Gestisci attività e assegnazioni",
     "users": {

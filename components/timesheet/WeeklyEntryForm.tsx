@@ -40,6 +40,7 @@ export interface WeeklyEntryFormProps {
     recurringConfig?: RecurringConfig,
     description?: string,
     details?: TaskFormDetails,
+    key?: string,
   ) => Promise<ProjectTask>;
   defaultLocation?: TimeEntryLocation;
   onSubmit: () => void;
@@ -76,8 +77,16 @@ const WeeklyEntryForm: React.FC<WeeklyEntryFormProps> = ({
     _recurringConfig: RecurringConfig | undefined,
     description: string,
     details: TaskFormDetails,
+    key?: string,
   ): Promise<ProjectTask> => {
-    const created = await onAddCustomTask(taskName, taskProjectId, undefined, description, details);
+    const created = await onAddCustomTask(
+      taskName,
+      taskProjectId,
+      undefined,
+      description,
+      details,
+      key,
+    );
     selection.setTask(created.id, created.name);
     onClearError('task');
     return created;

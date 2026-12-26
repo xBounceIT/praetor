@@ -181,9 +181,15 @@ export interface ProjectsViewProps {
       ProjectTask,
       'monthlyEffort' | 'duration' | 'revenue' | 'notes' | 'billingType' | 'billingFrequency'
     >,
+    key?: string,
   ) => Promise<ProjectTask>;
-  onUpdateTask: (id: string, updates: Partial<ProjectTask>) => void | Promise<void>;
-  onDeleteTask: (id: string) => void | Promise<void>;
+  onUpdateTask: (id: string, updates: Partial<ProjectTask>, key?: string) => void | Promise<void>;
+  onTaskAssignmentsSaved?: (id: string) => Promise<void>;
+  onDeleteTask: (
+    id: string,
+    deleteVersion: string | undefined,
+    key: string,
+  ) => void | Promise<boolean | void>;
   onViewOrder?: (orderId: string) => void;
   initialOrder?: Pick<ClientsOrder, 'id' | 'clientId' | 'clientName'> | null;
   onClearInitialOrder?: () => void;
@@ -346,6 +352,7 @@ const useProjectsController = ({
   onDeleteProject,
   onAddTask,
   onUpdateTask,
+  onTaskAssignmentsSaved,
   onDeleteTask,
   onViewOrder,
   initialOrder,
@@ -1232,6 +1239,7 @@ const useProjectsController = ({
     offerId,
     offerOptions,
     onAddTask,
+    onTaskAssignmentsSaved,
     onDeleteTask,
     onNavigateToProject,
     onUpdateTask,
@@ -1773,6 +1781,7 @@ const ProjectsTasksTab: React.FC<{
       actionOutlet={actionOutlet}
       onAddTask={controller.onAddTask}
       onUpdateTask={controller.onUpdateTask}
+      onTaskAssignmentsSaved={controller.onTaskAssignmentsSaved}
       onDeleteTask={controller.onDeleteTask}
       onViewOrder={controller.onViewOrder}
     />

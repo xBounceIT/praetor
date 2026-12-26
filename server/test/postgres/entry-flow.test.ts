@@ -614,6 +614,127 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       }
     });
 
+    test('task metadata intents guard creation, concurrent changes and deletion across REST and MCP', async () => {
+      const grants = [
+        'projects.tasks.create',
+        'projects.tasks.update',
+        'projects.tasks.delete',
+        'projects.tasks.view',
+      ];
+      const key = randomUUID();
+      const payload = { projectId, name: prefix + '-task-intent', duration: 1.5 };
+      type Task = {
+        id: string;
+        version: string;
+        deleteVersion: string;
+        name: string;
+        isDisabled: boolean;
+        duration: number;
+      };
+      const write = (
+        method: 'POST' | 'PUT' | 'DELETE',
+        path: string,
+        body?: object,
+        intent: string = randomUUID(),
+      ) =>
+        request<Task>('/api/tasks/' + path, {
+          method,
+          headers: { ...member, 'Idempotency-Key': intent },
+          payload: body,
+        });
+      const create = (k: string = key) => write('POST', '', payload, k);
+      await db
+        .insert(rolePermissions)
+        .values(grants.map((permission) => ({ permission, roleId: memberRole })));
+      const ids: string[] = [];
+      try {
+        const [a, b] = await Promise.all([create(), create()]);
+        expect(a.status, JSON.stringify(a.body)).toBe(201);
+        const { id, version } = a.body;
+        ids.push(id, b.body.id);
+        expect(b.body.id).toBe(id);
+        expect(version).toMatch(/^[a-f0-9]{32}$/);
+        expect(b.body.deleteVersion).toBe(a.body.deleteVersion);
+        const distinct = await create(randomUUID());
+        ids.push(distinct.body.id);
+        expect(distinct.body.id).not.toBe(id);
+        const toggleKey = randomUUID();
+        const body = { version, isDisabled: true };
+        const toggle = () => write('PUT', id, body, toggleKey);
+        const [x, y] = await Promise.all([toggle(), toggle()]);
+        expect([x.status, y.status]).toEqual([200, 200]);
+        expect(x.body.version).toBe(y.body.version);
+        expect((await write('PUT', id, { version, name: 'stale', isDisabled: false })).status).toBe(
+          409,
+        );
+        const race = await Promise.all(
+          [2.25, 3].map((duration) => write('PUT', id, { version: x.body.version, duration })),
+        );
+        expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
+        const latest = race[0].status === 200 ? race[0].body : race[1].body;
+        expect(latest.isDisabled).toBe(true);
+        expect((await create()).body.version).toBe(latest.version);
+        const replay = await callTool<{ status: number; body: Task }>(writer, 'praetor_mutate', {
+          method: 'PUT',
+          path: '/api/tasks/' + id,
+          body,
+          idempotencyKey: toggleKey,
+        });
+        expect(replay.body.result.structuredContent.body.version).toBe(latest.version);
+        const del = (v: string, k: string = randomUUID()) =>
+          write('DELETE', id + '?deleteVersion=' + v, undefined, k);
+        expect((await del(a.body.deleteVersion)).status).toBe(409);
+        const entryId = prefix + '-task-history';
+        await db.insert(timeEntries).values({
+          id: entryId,
+          projectId,
+          taskId: id,
+          userId: ownerId,
+          clientId,
+          date: '2026-01-01',
+          duration: '1',
+          clientName: 'Client',
+          projectName: 'Job',
+          task: payload.name,
+        });
+        expect((await del(latest.deleteVersion)).status).toBe(409);
+        const current = (await create()).body;
+        const deleteKey = randomUUID();
+        expect(
+          (
+            await Promise.all([
+              del(current.deleteVersion, deleteKey),
+              del(current.deleteVersion, deleteKey),
+            ])
+          ).map((r) => r.status),
+        ).toEqual([204, 204]);
+        expect(
+          (await db.select().from(timeEntries).where(eq(timeEntries.id, entryId)))[0],
+        ).toMatchObject({ taskId: null, task: payload.name, duration: '1.00' });
+        expect((await create()).status).toBe(404);
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              eq(rolePermissions.permission, 'projects.tasks.delete'),
+            ),
+          );
+        expect((await del(current.deleteVersion, deleteKey)).status).toBe(403);
+      } finally {
+        await db.delete(timeEntries).where(eq(timeEntries.id, prefix + '-task-history'));
+        if (ids.length) await db.delete(tasks).where(inArray(tasks.id, ids));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
+
     test('project edits serialize retries and reject stale transitions across HTTP and MCP', async () => {
       const id = prefix + '-linked-assigned';
       const path = '/api/projects/' + id;

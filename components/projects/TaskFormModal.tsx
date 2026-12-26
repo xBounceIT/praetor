@@ -21,6 +21,7 @@ import type {
   ProjectTask,
   StoredBillingType,
 } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { formatNumber } from '../../utils/numbers';
 import Modal from '../shared/Modal';
 import {
@@ -72,8 +73,9 @@ export interface TaskFormModalProps {
     recurringConfig: RecurringConfig | undefined,
     description: string,
     details: TaskFormDetails,
+    key?: string,
   ) => Promise<ProjectTask>;
-  onUpdate: (id: string, updates: Partial<ProjectTask>) => Promise<void> | void;
+  onUpdate: (id: string, updates: Partial<ProjectTask>, key?: string) => Promise<void> | void;
   onDelete?: () => void;
   onViewOrder?: (orderId: string) => void;
   initialProjectId?: string;
@@ -507,6 +509,8 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
     onClose();
   }, [isSubmitting, onClose]);
 
+  const [originalVersion] = useState(editingTask?.version);
+  const [intentKey] = useState(createBrowserUuid);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting || !showDetails) return;
@@ -524,16 +528,23 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
     dispatch({ type: 'setSubmitting', isSubmitting: true });
     try {
       if (isEditing && editingTask) {
-        await onUpdate(editingTask.id, {
-          name,
-          description,
-          isDisabled: tempIsDisabled,
-          ...details,
-        });
+        await onUpdate(
+          editingTask.id,
+          {
+            version: originalVersion,
+            name,
+            description,
+            isDisabled: tempIsDisabled,
+            ...details,
+          },
+          intentKey,
+        );
       } else {
-        await onAdd(name, projectId, undefined, description, details);
+        await onAdd(name, projectId, undefined, description, details, intentKey);
       }
       onClose();
+    } catch {
+      // Keep the draft and key until the user cancels or a save succeeds.
     } finally {
       dispatch({ type: 'setSubmitting', isSubmitting: false });
     }

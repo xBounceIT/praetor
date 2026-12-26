@@ -300,11 +300,16 @@ export const listNamesByIds = async (
     ]),
   );
 };
-export const findClientId = async (id: string, exec: DbExecutor = db): Promise<string | null> => {
-  const rows = await exec
+export const findClientId = async (
+  id: string,
+  exec: DbExecutor = db,
+  lock = false,
+): Promise<string | null> => {
+  const query = exec
     .select({ clientId: projects.clientId })
     .from(projects)
     .where(eq(projects.id, id));
+  const rows = await (lock ? query.for('share') : query);
   return rows[0]?.clientId ?? null;
 };
 
