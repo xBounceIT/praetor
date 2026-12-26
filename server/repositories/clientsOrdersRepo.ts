@@ -206,7 +206,8 @@ export const findProjectLinkById = async (
   const rows = await exec
     .select({ clientId: sales.clientId, status: sales.status })
     .from(sales)
-    .where(eq(sales.id, id));
+    .where(eq(sales.id, id))
+    .for('share');
   return rows[0] ?? null;
 };
 

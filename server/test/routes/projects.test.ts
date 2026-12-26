@@ -345,7 +345,7 @@ beforeEach(async () => {
   filterAssignedClientIdsMock.mockImplementation(
     async (_userId: string, clientIds: string[]) => new Set(clientIds),
   );
-  findOfferClientIdByIdMock.mockResolvedValue(null);
+  findOfferClientIdByIdMock.mockResolvedValue('c-1');
   findClientLinksByIdMock.mockResolvedValue({
     orderId: 'co-existing',
     offerId: null,
@@ -1447,6 +1447,7 @@ describe('POST /api/projects', () => {
 
   test('400: ForeignKeyError mapped to 400', async () => {
     findOrderClientIdByIdMock.mockResolvedValue('c-missing');
+    findOfferClientIdByIdMock.mockResolvedValue('c-missing');
     createMock.mockImplementation(async () => {
       throw new ForeignKeyError('Client');
     });

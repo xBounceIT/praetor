@@ -79,6 +79,8 @@ Creating a task in an assigned job requires both **Tasks - Create** (`projects.t
 
 The **Add Job** action opens a focused creation dialog. **Type** appears first: Active and Passive jobs include the client, client order, name, dates, optional offer, status, billing, optional revenue, and draft tasks; Internal jobs hide order and offer, automatically use the company name configured in Praetor as their client, and make both dates optional. After submission, users with advanced-data access are taken to the job detail page; other roles remain in the archive.
 
+The job and its draft tasks are saved together. If a task cannot be created, the dialog stays open and no job is saved. If the response is lost, retry from the same dialog with unchanged values within 24 hours. Closing and reopening the dialog starts a new creation.
+
 The jobs archive remains available through the **Projects** permission (`projects.manage.view`). Opening the **job detail page** by clicking a row or using **Row actions → Job Details** on the keyboard additionally requires **Advanced project data** (`projects.details.view`), granted to Managers and Top Managers by default. Without it, the table keeps all operational columns but rows are not interactive, and the linked order, offer, revenue, and internal detail fields are withheld from API responses. The detail page replaces the legacy edit dialog and is laid out in two areas:
 
 - The top section lays out the job fields horizontally (type, client, name, description, dates, status, billing, revenue, disabled toggle, plus order and offer for commercial jobs) next to the inline-editable job tasks table.
