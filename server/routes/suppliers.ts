@@ -715,13 +715,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (Object.hasOwn(body, 'paymentTerms')) patch.paymentTerms = paymentTermsResult.value;
       if (Object.hasOwn(body, 'notes')) patch.notes = notesResult.value;
 
-      const updateResult = body.expected
-        ? await suppliersRepo.updateIfUnchanged(
-            idResult.value,
-            patch,
-            body.expected as suppliersRepo.SupplierUpdate,
-          )
-        : await suppliersRepo.updateIfCodeAvailable(idResult.value, patch);
+      const updateResult = await suppliersRepo.updateIfCodeAvailable(
+        idResult.value,
+        patch,
+        undefined,
+        body.expected as suppliersRepo.SupplierUpdate | undefined,
+      );
       if (!updateResult.ok) {
         if (updateResult.reason === 'stale') {
           return replyError(request, reply, {

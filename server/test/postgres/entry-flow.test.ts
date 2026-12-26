@@ -6296,6 +6296,13 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect((await save({ paymentTerms: '60', expected: { paymentTerms: '30' } })).status).toBe(
           200,
         );
+        const code = { supplierCode: prefix };
+        const [legacy, guarded] = await Promise.all([
+          save(code),
+          save({ ...code, expected: { supplierCode: null } }, secondMemberSession),
+        ]);
+        expect(legacy.status).toBe(200);
+        expect([200, 409]).toContain(guarded.status);
         const edit = (notes: string) => ({ notes, expected: { notes: null } });
         const results = await Promise.all([save(edit('A')), save(edit('B'), secondMemberSession)]);
         expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
@@ -6319,7 +6326,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         });
         expect(stale.body.result.structuredContent.status).toBe(409);
         const [row] = await db.select().from(suppliers).where(eq(suppliers.id, id));
-        expect(row).toMatchObject({ notes: winner, paymentTerms: '60', address: null });
+        expect(row).toMatchObject({ ...code, notes: winner, paymentTerms: '60', address: null });
         expect((await save({ notes: '', expected: { notes: winner } })).status).toBe(200);
       } finally {
         await db.delete(suppliers).where(eq(suppliers.id, id));
