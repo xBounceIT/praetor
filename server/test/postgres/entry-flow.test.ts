@@ -9,7 +9,7 @@ import { buildApp } from '../../app.ts';
 import { authConfiguration, getAuth, provisionAuthUser } from '../../auth/betterAuth.ts';
 import { bindPendingOidcUser, pendingOidcSubject } from '../../auth/oidcBinding.ts';
 import { ensureBootstrapAdmin } from '../../db/bootstrapAdmin.ts';
-import { db, withDbTransaction } from '../../db/drizzle.ts';
+import { type DbExecutor, db, withDbTransaction } from '../../db/drizzle.ts';
 import pool from '../../db/index.ts';
 import {
   products,
@@ -32,6 +32,7 @@ import {
   clientClassifications,
   clients,
   invoices,
+  mutationReceipts,
   notifications,
   projects,
   rolePermissions,
@@ -50,6 +51,7 @@ import {
   userTasks,
 } from '../../db/schema/index.ts';
 import { findSsoUser } from '../../repositories/authRepo.ts';
+import { runMutation } from '../../services/mutation.ts';
 import { formatLocalDateOnly } from '../../utils/date.ts';
 import { getPostgresTestConfig } from '../helpers/postgresTestConfig.ts';
 
@@ -323,6 +325,64 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     return cookie(response.cookies);
   }
 
+  test('receipts serialize one intent, isolate users and roll back failed work', async () => {
+    const key = randomUUID();
+    const action = 'test.deliver';
+    const input = { target: 'inbox', version: 1 };
+    const options = {
+      userId: ownerId,
+      key,
+      action,
+      input,
+      execute: async (tx: DbExecutor) => {
+        const id = randomUUID();
+        await tx.insert(notifications).values({ id, userId: ownerId, type: 'test', title: key });
+        return { value: id, resourceId: id };
+      },
+      replay: async (_tx: DbExecutor, id: string | null) => id,
+    };
+    const deliveries = () => db.select().from(notifications).where(eq(notifications.title, key));
+    await expect(
+      runMutation({
+        ...options,
+        execute: async (tx) => {
+          await options.execute(tx);
+          throw new Error('forced rollback');
+        },
+      }),
+    ).rejects.toThrow('forced rollback');
+    expect(await deliveries()).toHaveLength(0);
+    const results = await Promise.all([
+      runMutation(options),
+      runMutation({ ...options, key: key.toUpperCase(), input: { version: 1, target: 'inbox' } }),
+    ]);
+    expect(results.filter((r) => r.replayed)).toHaveLength(1);
+    expect(results[0].value).toBe(results[1].value);
+    expect(await deliveries()).toHaveLength(1);
+    await expect(
+      runMutation({ ...options, input: { ...input, version: 2 } }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+    await expect(runMutation({ ...options, action: 'other' })).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    const distinct = await Promise.all([
+      runMutation({ ...options, key: randomUUID() }),
+      runMutation({ ...options, userId: reviewerId }),
+    ]);
+    expect(distinct.every((r) => !r.replayed)).toBe(true);
+    expect(await deliveries()).toHaveLength(3);
+    await db
+      .update(mutationReceipts)
+      .set({ expiresAt: new Date(0) })
+      .where(eq(mutationReceipts.key, key));
+    expect((await runMutation(options)).replayed).toBe(false);
+    expect(
+      await db.select().from(mutationReceipts).where(eq(mutationReceipts.key, key)),
+    ).toHaveLength(1);
+    expect(await deliveries()).toHaveLength(4);
+    await db.delete(notifications).where(eq(notifications.title, key));
+  });
+
   describe('MCP domain contracts', () => {
     async function mcpToken(session: Record<string, string>, scope: 'full' | 'read_only') {
       const issued = await request<{ rawToken: string }>('/api/settings/mcp-tokens', {
@@ -378,6 +438,66 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       if (originalEncryptionKey === undefined) delete process.env.ENCRYPTION_KEY;
       else process.env.ENCRYPTION_KEY = originalEncryptionKey;
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
+    });
+
+    test('read-all retries across sessions and MCP preserve later deliveries', async () => {
+      const path = '/api/notifications/read-all';
+      const key = randomUUID();
+      const session = await signIn(ownerId);
+      const put = (headers: Record<string, string>, id: string = key) =>
+        request(path, {
+          method: 'PUT',
+          headers: { ...headers, 'idempotency-key': id },
+        });
+      const deliver = (id: string) =>
+        db.insert(notifications).values({ id, userId: ownerId, type: 'test', title: 'test' });
+      const unread = async (id: string) =>
+        (await db.select().from(notifications).where(eq(notifications.id, id)))[0]?.isRead ===
+        false;
+      const first = randomUUID();
+      const later = randomUUID();
+      try {
+        await deliver(first);
+        const responses = await Promise.all([put(member), put(session)]);
+        expect(responses.map((r) => r.status)).toEqual([200, 200]);
+        expect(await unread(first)).toBe(false);
+        await deliver(later);
+        expect((await put(session)).status).toBe(200);
+        expect(await unread(later)).toBe(true);
+        const args = { idempotencyKey: key };
+        const tool = 'praetor_mark_all_notifications_read';
+        expect((await callTool(writer, tool, args)).body.result.structuredContent.status).toBe(200);
+        expect(
+          (await callTool(writer, 'praetor_mutate', { ...args, path, method: 'PUT' })).body.result
+            .structuredContent.status,
+        ).toBe(200);
+        expect(
+          (
+            await callTool(writer, 'praetor_bulk_mutate', {
+              requests: [{ ...args, path, method: 'PUT' }],
+            })
+          ).body.result.structuredContent,
+        ).toMatchObject({ summary: { succeeded: 1, failed: 0 } });
+        expect((await callTool(reader, tool, args)).body.result.isError).toBe(true);
+        expect((await put(member, 'invalid')).status).toBe(400);
+        expect(await unread(later)).toBe(true);
+        expect((await put(member, randomUUID())).status).toBe(200);
+        expect(await unread(later)).toBe(false);
+      } finally {
+        await db.delete(notifications).where(inArray(notifications.id, [first, later]));
+      }
+      await db
+        .delete(userRoles)
+        .where(and(eq(userRoles.userId, ownerId), eq(userRoles.roleId, memberRole)));
+      try {
+        expect((await put(session)).status).toBe(403);
+        expect(
+          (await callTool(writer, 'praetor_mark_all_notifications_read', { idempotencyKey: key }))
+            .status,
+        ).toBe(403);
+      } finally {
+        await db.insert(userRoles).values({ userId: ownerId, roleId: memberRole });
+      }
     });
 
     test('a full MCP token with user administration cannot read or replace another user’s assignments', async () => {

@@ -53,10 +53,13 @@ describe('notificationsApi', () => {
   test('markAllAsRead() PUTs to /notifications/read-all', async () => {
     fetchMock.mockImplementation(async () => respondWith({ success: true }));
 
-    const result = await notificationsApi.markAllAsRead();
+    const result = await notificationsApi.markAllAsRead('32bfcd14-77c1-490c-88a7-d6af80772273');
 
     const call = fetchMock.mock.calls[0];
     expect(String(call[0])).toContain('/notifications/read-all');
+    expect(call[1]).toMatchObject({
+      headers: { 'Idempotency-Key': '32bfcd14-77c1-490c-88a7-d6af80772273' },
+    });
     expect((call[1] as { method: string }).method).toBe('PUT');
     expect(result).toEqual({ success: true } as never);
   });
@@ -79,7 +82,9 @@ describe('notificationsApi', () => {
 
     await expect(notificationsApi.list()).rejects.toThrow('network down');
     await expect(notificationsApi.markAsRead('1')).rejects.toThrow('network down');
-    await expect(notificationsApi.markAllAsRead()).rejects.toThrow('network down');
+    await expect(
+      notificationsApi.markAllAsRead('32bfcd14-77c1-490c-88a7-d6af80772273'),
+    ).rejects.toThrow('network down');
     await expect(notificationsApi.delete('1')).rejects.toThrow('network down');
   });
 

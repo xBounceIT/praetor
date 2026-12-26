@@ -21,6 +21,7 @@ import * as tasksRepo from '../repositories/tasksRepo.ts';
 import * as userHourlyCostPeriodsRepo from '../repositories/userHourlyCostPeriodsRepo.ts';
 import * as usersRepo from '../repositories/usersRepo.ts';
 import * as workUnitsRepo from '../repositories/workUnitsRepo.ts';
+import { mutationKeyPattern } from '../services/mutation.ts';
 import {
   createTimeEntry,
   deleteTimeEntry,
@@ -205,9 +206,15 @@ const documentRouteMessage = 'documentId requires a commercial document path wit
 const retrieveRequestSchema = z
   .object(requestFields)
   .refine(validDocumentRoute, documentRouteMessage);
+const idempotencyKey = z
+  .string()
+  .regex(new RegExp(mutationKeyPattern))
+  .describe('Retry UUID v4. Effective only on operations documenting Idempotency-Key.')
+  .optional();
 const mutationRequestSchema = z
   .object({
     ...requestFields,
+    idempotencyKey,
     method: z.enum(['POST', 'PUT', 'PATCH', 'DELETE']),
     body: z.unknown().optional(),
   })
@@ -216,6 +223,7 @@ const mutationRequestSchema = z
 type RetrieveRequest = z.infer<typeof retrieveRequestSchema>;
 type MutationRequest = z.infer<typeof mutationRequestSchema>;
 type ApiGatewayRequest = RetrieveRequest & {
+  idempotencyKey?: string;
   method: 'GET' | MutationRequest['method'];
   body?: unknown;
 };
@@ -384,6 +392,7 @@ const injectApi = (
   method: ApiGatewayRequest['method'],
   url: string,
   content?: { contentType: string; payload: string | Buffer },
+  key?: string,
 ) =>
   fastify.inject({
     method,
@@ -392,6 +401,7 @@ const injectApi = (
     headers: {
       authorization: `Bearer ${rawToken}`,
       accept: 'application/json, text/plain, */*',
+      ...(key && { 'idempotency-key': key }),
       ...(content && { 'content-type': content.contentType }),
     },
     ...(content && { payload: content.payload }),
@@ -473,6 +483,7 @@ const runApiRequest = async (
       request.body === undefined
         ? undefined
         : { contentType: 'application/json', payload: JSON.stringify(request.body) },
+      request.idempotencyKey,
     ),
   );
 
@@ -906,10 +917,13 @@ const buildServer = (fastify: FastifyInstance) => {
   server.registerTool(
     'praetor_mark_all_notifications_read',
     {
-      description: 'Mark all notifications in my own inbox as read.',
-      annotations: { destructiveHint: false, idempotentHint: true },
+      description:
+        'Mark all notifications in my own inbox as read. Reuse idempotencyKey on retries within 24 hours.',
+      inputSchema: z.object({ idempotencyKey }),
+      annotations: { destructiveHint: false, idempotentHint: false },
     },
-    async (ctx) => callApi(ctx, { method: 'PUT', path: '/api/notifications/read-all' }),
+    async (args, ctx) =>
+      callApi(ctx, { ...args, method: 'PUT', path: '/api/notifications/read-all' }),
   );
 
   registerInventoryTools(server, {

@@ -8,8 +8,8 @@ export const notificationsApi = {
   markAsRead: (id: string): Promise<{ success: boolean }> =>
     fetchApi(`/notifications/${id}/read`, { method: 'PUT' }),
 
-  markAllAsRead: (): Promise<{ success: boolean }> =>
-    fetchApi('/notifications/read-all', { method: 'PUT' }),
+  markAllAsRead: (key: string): Promise<{ success: boolean }> =>
+    fetchApi('/notifications/read-all', { method: 'PUT', headers: { 'Idempotency-Key': key } }),
 
   delete: (id: string): Promise<void> => fetchApi(`/notifications/${id}`, { method: 'DELETE' }),
 };

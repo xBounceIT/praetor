@@ -6,6 +6,7 @@ import {
   standardRateLimitedErrorResponses,
   successResponseSchema,
 } from '../schemas/common.ts';
+import { mutationHeaders, runMutation } from '../services/mutation.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
 import { requirePathSegment } from '../utils/path-segments.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
@@ -125,6 +126,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['notifications'],
         summary: 'Mark all notifications as read',
+        headers: mutationHeaders,
         response: {
           200: successResponseSchema,
           ...standardErrorResponses,
@@ -134,7 +136,23 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       if (!assertAuthenticated(request, reply)) return;
 
-      await notificationsRepo.markAllReadForUser(request.user.id);
+      const userId = request.user.id;
+      const key = request.headers['idempotency-key'];
+      if (typeof key === 'string') {
+        await runMutation({
+          userId,
+          key,
+          action: 'notifications.read-all',
+          input: null,
+          execute: async (tx) => {
+            await notificationsRepo.markAllReadForUser(userId, tx);
+            return { value: true };
+          },
+          replay: async () => true,
+        });
+      } else {
+        await notificationsRepo.markAllReadForUser(userId);
+      }
 
       return { success: true };
     },

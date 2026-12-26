@@ -1,0 +1,313 @@
+# Mutation ownership at a16f143
+
+167 HTTP operations from `docs/api/openapi.json` (all POST, PUT, PATCH and DELETE). Includes both package aliases and non-writing POSTs. Ownership is proposed by domain. Every row except Verified¹ is pending domain verification. The last column names the primary test to add, even where partial controls already exist.
+
+- Intent — retry the same UUID after response loss, then create identical data under another UUID.
+- CAS — change a record, attempt stale edit and delete, repeat with an unrelated record changed.
+- Transition — race two allowed moves from the same version. Assert one legal transition and one set of side effects.
+- Batch — replay partially successful imports per stable item or retry an atomic batch as one intent. Preserve distinct duplicate-looking rows.
+- Credential — enforce native rotation, one-time consumption, session and account boundaries. Never replay secrets.
+- External — exercise failure and compensation with local fakes only.
+- Read — verify no domain write. Keep rate limits, auth and audit.
+- Verified¹ — see `read-all retries` and `receipts serialize` in `server/test/postgres/entry-flow.test.ts` and `test/services/notifications.test.ts`.
+
+## REST and UI
+
+Route evidence is the generated OpenAPI method and path, registered in `server/app.ts`. UI evidence below lists client write calls from `services/api/*.ts`, including multiple callers of the same route. UI imports use these same boundaries. Check delegated helpers and direct auth calls as well.
+
+### Identity
+
+| Method | Path | Test |
+|---|---|---|
+| POST | `/api/auth/activity` | Credential |
+| POST | `/api/auth/switch-role` | Credential |
+| POST | `/api/auth/sign-in/email` | Credential |
+| POST | `/api/auth/sign-out` | Credential |
+| POST | `/api/auth/change-password` | Credential |
+| POST | `/api/auth/sign-in/sso` | Credential |
+| POST | `/api/auth/sso/saml2/sp/acs/{providerId}` | Credential |
+| POST | `/api/users/` | Intent |
+| DELETE | `/api/users/{id}` | CAS |
+| PUT | `/api/users/{id}` | CAS |
+| PUT | `/api/users/{id}/roles` | CAS |
+| POST | `/api/users/{id}/assignments` | Transition |
+| POST | `/api/settings/mcp-tokens` | Credential |
+| DELETE | `/api/settings/mcp-tokens/{id}` | Credential |
+| POST | `/api/settings/personal-access-token/renew` | Credential |
+| POST | `/api/work-units/` | Intent |
+| DELETE | `/api/work-units/{id}` | CAS |
+| PUT | `/api/work-units/{id}` | CAS |
+| POST | `/api/work-units/{id}/users` | Transition |
+| POST | `/api/roles/` | Intent |
+| DELETE | `/api/roles/{id}` | CAS |
+| PUT | `/api/roles/{id}` | CAS |
+| PUT | `/api/roles/{id}/permissions` | CAS |
+
+### Reporting
+
+| Method | Path | Test |
+|---|---|---|
+| POST | `/api/ai/validate-model` | External |
+| POST | `/api/reports/ai-reporting/sessions` | Intent |
+| PATCH | `/api/reports/ai-reporting/sessions/{id}` | CAS |
+| POST | `/api/reports/ai-reporting/sessions/{id}/archive` | Transition |
+| POST | `/api/reports/ai-reporting/chat/stream` | External |
+| POST | `/api/reports/ai-reporting/chat/edit-stream` | External |
+| POST | `/api/reports/ai-reporting/chat` | External |
+| POST | `/api/reports/time-report/generate` | Read |
+| POST | `/api/reports/time-report/export.csv` | Read |
+
+### Preferences
+
+| Method | Path | Test |
+|---|---|---|
+| POST | `/api/views/` | Intent |
+| PUT | `/api/views/{id}/default` | CAS |
+| DELETE | `/api/views/{id}` | CAS |
+| PUT | `/api/views/{id}` | CAS |
+| PUT | `/api/views/{id}/shares` | CAS |
+| PUT | `/api/settings/` | CAS |
+| PUT | `/api/general-settings/` | CAS |
+| PUT | `/api/document-code-templates/` | CAS |
+| PUT | `/api/revision-code-template/` | CAS |
+| PUT | `/api/branding/` | CAS |
+| DELETE | `/api/branding/logo` | External |
+| POST | `/api/branding/logo` | External |
+
+### CRM
+
+| Method | Path | Test |
+|---|---|---|
+| POST | `/api/clients/classifications` | Intent |
+| DELETE | `/api/clients/classifications/{id}` | CAS |
+| PUT | `/api/clients/classifications/{id}` | CAS |
+| POST | `/api/clients/` | Intent |
+| POST | `/api/clients/bulk` | Batch |
+| DELETE | `/api/clients/{id}` | CAS |
+| PUT | `/api/clients/{id}` | CAS |
+| POST | `/api/clients/profile-options/{category}` | Intent |
+| DELETE | `/api/clients/profile-options/{category}/{id}` | CAS |
+| PUT | `/api/clients/profile-options/{category}/{id}` | CAS |
+| POST | `/api/suppliers/` | Intent |
+| POST | `/api/suppliers/bulk` | Batch |
+| DELETE | `/api/suppliers/{id}` | CAS |
+| PUT | `/api/suppliers/{id}` | CAS |
+
+### Projects
+
+| Method | Path | Test |
+|---|---|---|
+| POST | `/api/projects/` | Intent |
+| DELETE | `/api/projects/{id}` | CAS |
+| PUT | `/api/projects/{id}` | CAS |
+| POST | `/api/projects/{id}/users` | Transition |
+| POST | `/api/projects/{projectId}/rules` | Intent |
+| DELETE | `/api/projects/{projectId}/rules/{ruleId}` | CAS |
+| PUT | `/api/projects/{projectId}/rules/{ruleId}` | CAS |
+| POST | `/api/projects/resales/categories` | Intent |
+| DELETE | `/api/projects/resales/categories/{id}` | CAS |
+| PUT | `/api/projects/resales/categories/{id}` | CAS |
+| POST | `/api/projects/resales/` | Intent |
+| DELETE | `/api/projects/resales/{id}` | CAS |
+| PUT | `/api/projects/resales/{id}` | CAS |
+| POST | `/api/projects/resales/{id}/activities` | Intent |
+| DELETE | `/api/projects/resales/{id}/activities/{activityId}` | CAS |
+| PUT | `/api/projects/resales/{id}/activities/{activityId}` | CAS |
+| POST | `/api/tasks/` | Intent |
+| DELETE | `/api/tasks/{id}` | CAS |
+| PUT | `/api/tasks/{id}` | CAS |
+| POST | `/api/tasks/{id}/users` | Transition |
+| PUT | `/api/tasks/{id}/users/{userId}` | Transition |
+
+### Inventory
+
+| Method | Path | Test |
+|---|---|---|
+| POST | `/api/inventory/archive` | Batch |
+| POST | `/api/inventory/assets` | Intent |
+| DELETE | `/api/inventory/options/{id}` | CAS |
+| PUT | `/api/inventory/options/{id}` | CAS |
+| POST | `/api/inventory/subscriptions` | Intent |
+| POST | `/api/inventory/options` | Intent |
+| PUT | `/api/inventory/assets/{id}` | CAS |
+| PUT | `/api/inventory/subscriptions/{id}` | CAS |
+| PUT | `/api/inventory/people/{userId}/flags/{flagId}` | CAS |
+
+### Time
+
+| Method | Path | Test |
+|---|---|---|
+| DELETE | `/api/entries/` | CAS |
+| POST | `/api/entries/` | Intent |
+| DELETE | `/api/entries/{id}` | CAS |
+| PUT | `/api/entries/{id}` | CAS |
+| POST | `/api/entries/recurring/generate` | Batch |
+| POST | `/api/entries/recurring/refresh` | Transition |
+| DELETE | `/api/ril-drafts/{monthKey}` | CAS |
+| PUT | `/api/ril-drafts/{monthKey}` | CAS |
+
+### Catalog
+
+| Method | Path | Test |
+|---|---|---|
+| POST | `/api/product-packages/` | Intent |
+| DELETE | `/api/product-packages/{id}` | CAS |
+| PUT | `/api/product-packages/{id}` | CAS |
+| POST | `/api/v2/product-packages/` | Intent |
+| DELETE | `/api/v2/product-packages/{id}` | CAS |
+| PUT | `/api/v2/product-packages/{id}` | CAS |
+| POST | `/api/products/` | Intent |
+| DELETE | `/api/products/{id}` | CAS |
+| PUT | `/api/products/{id}` | CAS |
+| POST | `/api/products/internal-categories` | Intent |
+| DELETE | `/api/products/internal-categories/{id}` | CAS |
+| PUT | `/api/products/internal-categories/{id}` | CAS |
+| POST | `/api/products/internal-subcategories` | Intent |
+| DELETE | `/api/products/internal-subcategories/{name}` | CAS |
+| PUT | `/api/products/internal-subcategories/{name}` | CAS |
+| POST | `/api/products/internal-types` | Intent |
+| DELETE | `/api/products/internal-types/{id}` | CAS |
+| PUT | `/api/products/internal-types/{id}` | CAS |
+
+### Sales
+
+| Method | Path | Test |
+|---|---|---|
+| POST | `/api/sales/quote-communication-channels/` | Intent |
+| DELETE | `/api/sales/quote-communication-channels/{id}` | CAS |
+| PUT | `/api/sales/quote-communication-channels/{id}` | CAS |
+| PATCH | `/api/sales/client-quotes/{id}/revisions/{revisionId}` | CAS |
+| POST | `/api/sales/client-quotes/{id}/revisions/{revisionId}/restore` | Transition |
+| POST | `/api/sales/client-quotes/` | Intent |
+| DELETE | `/api/sales/client-quotes/{id}` | CAS |
+| PUT | `/api/sales/client-quotes/{id}` | CAS |
+| POST | `/api/sales/client-quotes/{id}/promote` | Transition |
+| POST | `/api/sales/client-quotes/{id}/promotion/rollback` | Transition |
+| POST | `/api/sales/client-quotes/{id}/versions/{versionId}/restore` | Transition |
+| PATCH | `/api/sales/client-offers/{id}/revisions/{revisionId}` | CAS |
+| POST | `/api/sales/client-offers/{id}/revisions/{revisionId}/restore` | Transition |
+| POST | `/api/sales/client-offers/` | Intent |
+| DELETE | `/api/sales/client-offers/{id}` | CAS |
+| PUT | `/api/sales/client-offers/{id}` | CAS |
+| POST | `/api/sales/client-offers/{id}/revert-to-draft` | Transition |
+| POST | `/api/sales/client-offers/{id}/versions/{versionId}/restore` | Transition |
+| POST | `/api/clients-orders/` | Intent |
+| DELETE | `/api/clients-orders/{id}` | CAS |
+| PUT | `/api/clients-orders/{id}` | CAS |
+| POST | `/api/clients-orders/{id}/versions/{versionId}/restore` | Transition |
+| POST | `/api/invoices/` | Intent |
+| DELETE | `/api/invoices/{id}` | CAS |
+| PUT | `/api/invoices/{id}` | CAS |
+
+### Purchases
+
+| Method | Path | Test |
+|---|---|---|
+| PATCH | `/api/sales/supplier-quotes/{id}/revisions/{revisionId}` | CAS |
+| POST | `/api/sales/supplier-quotes/{id}/revisions/{revisionId}/restore` | Transition |
+| POST | `/api/sales/supplier-quotes/` | Intent |
+| DELETE | `/api/sales/supplier-quotes/{id}` | CAS |
+| PUT | `/api/sales/supplier-quotes/{id}` | CAS |
+| POST | `/api/sales/supplier-quotes/{id}/versions/{versionId}/restore` | Transition |
+| POST | `/api/sales/supplier-quotes/{id}/attachments` | External |
+| DELETE | `/api/sales/supplier-quotes/{id}/attachments/{attachmentId}` | External |
+| POST | `/api/accounting/supplier-orders/` | Intent |
+| DELETE | `/api/accounting/supplier-orders/{id}` | CAS |
+| PUT | `/api/accounting/supplier-orders/{id}` | CAS |
+| POST | `/api/accounting/supplier-orders/{id}/versions/{versionId}/restore` | Transition |
+| POST | `/api/accounting/supplier-invoices/` | Intent |
+| DELETE | `/api/accounting/supplier-invoices/{id}` | CAS |
+| PUT | `/api/accounting/supplier-invoices/{id}` | CAS |
+
+### Inbox
+
+| Method | Path | Test |
+|---|---|---|
+| PUT | `/api/notifications/{id}/read` | CAS |
+| PUT | `/api/notifications/read-all` | Verified¹ |
+| DELETE | `/api/notifications/{id}` | CAS |
+
+### Integrations
+
+| Method | Path | Test |
+|---|---|---|
+| PUT | `/api/email/config` | CAS |
+| POST | `/api/email/test` | External |
+| POST | `/api/email/test-connection` | External |
+| PUT | `/api/logs/siem/config` | CAS |
+| POST | `/api/logs/siem/test` | External |
+| POST | `/api/logs/siem/enable` | Transition |
+| POST | `/api/logs/siem/disable` | Transition |
+| POST | `/api/webhooks/` | Intent |
+| DELETE | `/api/webhooks/{id}` | CAS |
+| PUT | `/api/webhooks/{id}` | CAS |
+
+## Client call sites
+
+| File in services/api | Functions containing write calls |
+|---|---|
+| `ai.ts` | validateModel |
+| `auth.ts` | login, signInWithSso, updatePassword, logout, recordActivity, switchRole |
+| `branding.ts` | updateName, uploadLogo, deleteLogo |
+| `clientOffers.ts` | create, update, revertToDraft, delete, restoreVersion, updateRevisionTitle, restoreRevision |
+| `clientQuotes.ts` | create, update, promote, rollbackPromotion, delete, restoreVersion, updateRevisionTitle, restoreRevision |
+| `clients.ts` | saveClassification, deleteClassification, create, createBulk, update, delete, createProfileOption, updateProfileOption, deleteProfileOption |
+| `clientsOrders.ts` | create, update, delete, restoreVersion |
+| `documentCodeTemplates.ts` | update |
+| `email.ts` | updateConfig, sendTestEmail, testConnection |
+| `employees.ts` | create, update, delete |
+| `entries.ts` | create, update, delete, bulkDelete, generateRecurring |
+| `generalSettings.ts` | update |
+| `inventory.ts` | saveAsset, saveSubscription, saveOption, importArchive, deleteType, setFlag |
+| `invoices.ts` | create, update, delete |
+| `logs.ts` | updateSiemConfig, testSiem, enableSiem, disableSiem |
+| `notifications.ts` | markAsRead, markAllAsRead, delete |
+| `productPackages.ts` | save, delete |
+| `products.ts` | create, update, delete, createProductType, updateProductType, deleteProductType, createInternalCategory, updateInternalCategory, deleteInternalCategory, createInternalSubcategory, renameInternalSubcategory, deleteInternalSubcategory |
+| `projectRules.ts` | create, update, delete |
+| `projects.ts` | create, update, delete, updateUsers |
+| `quoteCommunicationChannels.ts` | create, update, delete |
+| `reports.ts` | createSession, renameSession, chat, chatStream, editMessageStream, archiveSession |
+| `resales.ts` | create, update, delete, createActivity, updateActivity, deleteActivity, createCategory, updateCategory, deleteCategory |
+| `revisionCodeTemplate.ts` | update |
+| `rilDrafts.ts` | save, remove |
+| `roles.ts` | create, rename, updatePermissions, delete |
+| `settings.ts` | update, createMcpToken, revokeMcpToken, renewPersonalAccessToken |
+| `supplierInvoices.ts` | create, update, delete |
+| `supplierOrders.ts` | create, update, delete, restoreVersion |
+| `supplierQuotes.ts` | create, update, delete, restoreVersion, updateRevisionTitle, restoreRevision, uploadAttachment, deleteAttachment |
+| `suppliers.ts` | create, createBulk, update, delete |
+| `tasks.ts` | create, update, delete, addUser, updateUsers |
+| `timeReports.ts` | generate, exportCsv |
+| `users.ts` | create, delete, updateAssignments, update, updateRoles |
+| `views.ts` | setDefault, create, update, remove, replaceShares |
+| `webhooks.ts` | create, update, delete |
+| `workUnits.ts` | create, update, delete, updateUsers |
+
+## MCP
+
+Hidden transport `POST /api/mcp` in `server/routes/mcp.ts`. GET and DELETE return 405. Every name below has the `praetor_` prefix. Gateway authorization and direct service authorization must stay equivalent. Except for read-all, verification belongs to the domain owning the underlying operation.
+
+| Domain | Tools and boundary |
+|---|---|
+| Infrastructure | `mutate`, `bulk_mutate` inject REST per item. Batch order is preserved, individual commits are independent. Keys only work on opted-in targets. |
+| CRM | `save_crm_record`, `delete_crm_record`, `import_crm` delegate to clients or suppliers including bulk. |
+| Inventory | `import_asset_archive`, `save_asset`, `move_asset`, `save_subscription`, `save_inventory_option`, `delete_asset_type`, `set_user_flag` in `inventory-mcp.ts`. |
+| Time | `create_time_entry`, `update_time_entry`, `delete_time_entry`, `bulk_create_time_entries`, `bulk_update_time_entries`, `bulk_delete_time_entries` call services directly. |
+| Purchases and preferences | `upload_supplier_quote_attachment`, `upload_branding_logo` use multipart injection. |
+| Inbox | `mark_notification_read`, `delete_notification`, `mark_all_notifications_read` inject REST. Only the last accepts a key here. |
+
+## Other writers and handoffs
+
+| Domain | Entry point and existing control | Remaining verification |
+|---|---|---|
+| Identity | Better Auth GET SSO callback, session retrieval and middleware activity, first-login provisioning, role switch, password/account and token rotation | Race one-time callbacks, expiry and revocation. Never cache tokens or credential responses. |
+| CRM | Client and supplier code advisory locks in the corresponding repositories | Code uniqueness does not identify a retry. Preserve per-row bulk outcomes and intentional creates. |
+| Sales and purchases | Document code allocation, line replacement, revision history, version restores, promotion and rollback | Hold aggregate locks through dependent writes. Check transitions and concurrent renames against immutable identity. |
+| Projects | `projectRulesScheduler.ts` → `projectRulesEvaluator.ts` uses config version and transactional notification writes. `webhooks.ts` dispatches after commit. | Race overlapping periods and edited rules. Delivery can fail after commit. Use a durable event ID and outbox only if reliable delivery is required. |
+| Time | Task edits trigger recurring refresh. `timeEntries.ts`, hourly cost updates, `overtimeNotifications.ts` and overtime event records | Race refresh with manual edits, version changes and threshold crossings. |
+| Integrations | `siem.ts` staging, queue flush, worker, cleanup and config refresh. Audit writes span all routes. Email tests call SMTP. | Separate attempts from business effects. Mock receivers, check leases, retries and expiry. No provider guarantee. |
+| Reporting and files | AI stream creation, cancellation, edit and conversation writes. Logo and attachment storage can outlive SQL rollback. | Use local fakes, account scope, cleanup and recovery tests. |
+| Infrastructure | Startup migration lock, readiness, legacy key/header encryption, bootstrap, demo refresh and manual seed script | Reboot on populated snapshots. Never discard production data or reset receipts on restart. |
+
+No HTTP operation lacks a proposed domain. Ownership of cross-domain changes to `App.tsx`, `services/api/client.ts`, MCP dispatch, schema exports, migration numbering, generated OpenAPI and the shared HTTP fixture needs coordination. Regenerate OpenAPI and compare all method/path pairs when adding routes. New mutation tests must state whether a retry, a second intent, or a stale write is expected.

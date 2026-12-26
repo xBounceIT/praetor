@@ -92,7 +92,12 @@ import { makeUserHandlers } from './hooks/handlers/userHandlers';
 import { useAuth } from './hooks/useAuth';
 import { useLatestRef } from './hooks/useLatestRef';
 import { listRequest, useModuleLoader } from './hooks/useModuleLoader';
-import api, { type McpTokenScope, type PersonalAccessToken, type Settings } from './services/api';
+import api, {
+  ApiError,
+  type McpTokenScope,
+  type PersonalAccessToken,
+  type Settings,
+} from './services/api';
 import type {
   QuoteCommunicationChannel,
   QuoteCommunicationChannelIcon,
@@ -128,6 +133,7 @@ import type {
   WorkUnit,
 } from './types';
 import { bindAuthScopedSetter, clearAuthScopedState } from './utils/authScopedState';
+import { createBrowserUuid } from './utils/browserUuid';
 import { ensureClientOfferAvailable } from './utils/clientOfferNavigation';
 import { formatDateOnlyForLocale, getLocalDateString } from './utils/date';
 import { getTechnicalDocsViewFromPathname } from './utils/docsRoutes';
@@ -3044,6 +3050,14 @@ const useAppContentController = () => {
     }
   }, [currentUser, setViewingUserId]);
 
+  const readAllIntent = useRef<{ key: string; busy: boolean; started: number } | null>(null);
+  const inboxRevision = useRef(0);
+  // Profile refreshes for the same account must preserve an uncertain intent.
+  useEffect(() => {
+    readAllIntent.current = null;
+    inboxRevision.current++;
+  }, [currentUser?.id]);
+
   // Load notifications for permitted users
   useEffect(() => {
     if (
@@ -3057,9 +3071,10 @@ const useAppContentController = () => {
     let isCancelled = false;
 
     const loadNotifications = async () => {
+      const revision = ++inboxRevision.current;
       try {
         const data = await api.notifications.list();
-        if (isCancelled) return;
+        if (isCancelled || revision !== inboxRevision.current) return;
         setNotificationsState({ items: data.notifications, unreadCount: data.unreadCount });
       } catch (err) {
         if (isCancelled) return;
@@ -3081,6 +3096,7 @@ const useAppContentController = () => {
     async (id: string) => {
       try {
         await api.notifications.markAsRead(id);
+        inboxRevision.current++;
         setNotificationsState((prev) => {
           const target = prev.items.find((n) => n.id === id);
           const wasUnread = !!target && !target.isRead;
@@ -3097,14 +3113,36 @@ const useAppContentController = () => {
   );
 
   const handleMarkAllNotificationsAsRead = useCallback(async () => {
+    const previous = readAllIntent.current;
+    if (previous?.busy) return;
+    const intent = previous ?? { key: createBrowserUuid(), busy: false, started: Date.now() };
+    readAllIntent.current = intent;
+    intent.busy = true;
     try {
-      await api.notifications.markAllAsRead();
-      setNotificationsState((prev) => ({
-        items: prev.items.map((n) => ({ ...n, isRead: true })),
-        unreadCount: 0,
-      }));
+      if (Date.now() - intent.started < 24 * 60 * 60 * 1000) {
+        await api.notifications.markAllAsRead(intent.key);
+      }
+      if (readAllIntent.current !== intent) return;
+      // A replay acknowledges the original set. Later deliveries may still be unread.
+      const revision = ++inboxRevision.current;
+      const data = await api.notifications.list();
+      if (revision === inboxRevision.current) {
+        setNotificationsState({ items: data.notifications, unreadCount: data.unreadCount });
+      }
+      if (readAllIntent.current === intent) readAllIntent.current = null;
     } catch (err) {
+      if (
+        readAllIntent.current === intent &&
+        err instanceof ApiError &&
+        err.status >= 400 &&
+        err.status < 500 &&
+        err.status !== 408 &&
+        err.status !== 429
+      )
+        readAllIntent.current = null;
       console.error('Failed to mark all notifications as read:', err);
+    } finally {
+      intent.busy = false;
     }
   }, [setNotificationsState]);
 
@@ -3112,6 +3150,7 @@ const useAppContentController = () => {
     async (id: string) => {
       try {
         await api.notifications.delete(id);
+        inboxRevision.current++;
         setNotificationsState((prev) => {
           const target = prev.items.find((n) => n.id === id);
           const wasUnread = !!target && !target.isRead;

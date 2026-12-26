@@ -104,6 +104,28 @@ for (const [version, previous, encoding] of releaseServers) {
             const permissions = () =>
               rows("SELECT * FROM role_permissions WHERE role_id='custom' ORDER BY permission");
             const before = await permissions();
+            if (baseline.length === 18) {
+              await client.query('BEGIN; LOCK TABLE users IN ACCESS EXCLUSIVE MODE');
+              try {
+                start(candidate, true);
+              } finally {
+                await client.query('ROLLBACK');
+              }
+              expect(await ledger()).toEqual(baseline);
+              start(candidate);
+              await client.query(`INSERT INTO mutation_receipts(user_id,key,fingerprint,expires_at)
+                VALUES ('u1',gen_random_uuid(),'fixture',now()+interval '24 hours')`);
+              start(candidate);
+              expect(await rows('SELECT fingerprint FROM mutation_receipts')).toEqual([
+                { fingerprint: 'fixture' },
+              ]);
+              expect(await supplier()).toEqual([original]);
+              expect(await permissions()).toEqual(before);
+              expect((await ledger()).map((r) => r.hash)).toEqual(
+                readMigrations().map((m) => m.hash),
+              );
+              return;
+            }
             if (baseline.length === 17) {
               await client.query(`
                 INSERT INTO users(id,name,username,role,avatar_initials)
