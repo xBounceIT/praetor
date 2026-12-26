@@ -7,6 +7,7 @@ import { Input } from '../ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
 import { Textarea } from '../ui/textarea';
 import { InventoryDialog } from './InventoryDialogs';
+import { useInventoryIntent } from './useInventoryIntent';
 
 export default function ArchiveDialog({
   close,
@@ -22,6 +23,7 @@ export default function ArchiveDialog({
   const [page, setPage] = useState<{ items: ArchivedAsset[]; nextOffset: number | null }>();
   const [result, setResult] = useState<{ inserted: number; duplicates: number }>();
   const [error, setError] = useState<string | InvalidCell>('');
+  const intent = useInventoryIntent();
   const [busy, setBusy] = useState(false);
   const editing = draft !== null;
   useEffect(() => {
@@ -43,6 +45,7 @@ export default function ArchiveDialog({
     };
   }, [search, offset, editing]);
   function reset() {
+    intent.reset();
     setError('');
     setPage(undefined);
     setOffset(0);
@@ -55,7 +58,7 @@ export default function ArchiveDialog({
     if (!Array.isArray(rows)) return setError(rows);
     setBusy(true);
     try {
-      const counts = await inventoryApi.importArchive(rows);
+      const counts = await inventoryApi.importArchive(rows, intent.key(rows));
       reset();
       setResult(counts);
       setDraft(null);

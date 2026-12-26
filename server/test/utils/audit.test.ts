@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { FastifyRequest } from 'fastify';
 import * as realAuditLogsRepo from '../../repositories/auditLogsRepo.ts';
+import { TX_SENTINEL } from '../helpers/txSentinel.ts';
 
 // Snapshot real exports BEFORE registering mocks (mock.module inside beforeAll is not hoisted).
 const auditRepoSnapshot = { ...realAuditLogsRepo };
@@ -24,7 +25,7 @@ beforeEach(() => {
 });
 
 // Import after the module mock has been registered so the audit module sees the mocked repo.
-const { getAuditChangedFields, deriveToggleAction, getAuditCounts, logAudit } =
+const { getAuditChangedFields, deriveToggleAction, getAuditCounts, logAudit, stageAudit } =
   await import('../../utils/audit.ts');
 
 const buildRequest = (overrides: Partial<FastifyRequest> = {}): FastifyRequest =>
@@ -332,6 +333,17 @@ describe('logAudit', () => {
     const request = buildRequest();
     await logAudit({ request, action: 'user.login' });
     expect(createMock.mock.calls[0][0]?.details).toBeNull();
+  });
+
+  test('staging writes to the supplied transaction and propagates audit failures', async () => {
+    createMock.mockRejectedValueOnce(new Error('db down'));
+    await expect(
+      stageAudit(TX_SENTINEL, { request: buildRequest(), action: 'product_package.updated' }),
+    ).rejects.toThrow('db down');
+    expect(createMock).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'product_package.updated' }),
+      TX_SENTINEL,
+    );
   });
 
   test('swallows repo errors so the calling handler is not affected', async () => {

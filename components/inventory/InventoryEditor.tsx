@@ -24,6 +24,7 @@ import { Input } from '../ui/input';
 import { Switch } from '../ui/switch';
 import { Textarea } from '../ui/textarea';
 import { InventoryDialog } from './InventoryDialogs';
+import { useInventoryIntent } from './useInventoryIntent';
 
 type Item = Asset | Subscription;
 export default function InventoryEditor({
@@ -49,6 +50,7 @@ export default function InventoryEditor({
 
   const [amount, setAmount] = useState(initial.amount?.toString() ?? '');
   const [error, setError] = useState('');
+  const intent = useInventoryIntent();
   const [busy, setBusy] = useState(false);
   const register =
     'code' in draft ? (draft.placement === 'personal' ? 'personal' : 'internal') : null;
@@ -205,12 +207,13 @@ export default function InventoryEditor({
     }
     setBusy(true);
     try {
+      const key = intent.key([draft, value]);
       let message = t('saved');
       if ('code' in draft) {
-        await inventoryApi.saveAsset({ ...draft, amount: value });
+        await inventoryApi.saveAsset({ ...draft, amount: value }, key);
         const page = draft.placement === 'personal' ? 'personal' : 'internal';
         if (view !== 'inventory/' + page) message = t('moved', { view: t(page) });
-      } else await inventoryApi.saveSubscription({ ...draft, amount: value });
+      } else await inventoryApi.saveSubscription({ ...draft, amount: value }, key);
       toastSuccess(message);
       close();
       refresh();

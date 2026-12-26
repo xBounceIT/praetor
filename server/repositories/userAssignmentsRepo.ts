@@ -132,6 +132,7 @@ const isAssignedToUser = async (
   userId: string,
   targetId: string,
   exec: DbExecutor,
+  lock = false,
 ): Promise<boolean> => {
   const rows = await executeRows<{ exists: boolean }>(
     exec,
@@ -139,6 +140,7 @@ const isAssignedToUser = async (
       SELECT 1
       FROM ${sql.identifier(spec.table)}
       WHERE user_id = ${userId} AND ${sql.identifier(spec.fkColumn)} = ${targetId}
+      ${lock ? sql`FOR KEY SHARE` : sql``}
     ) AS "exists"`,
   );
   return rows[0]?.exists === true;
@@ -166,13 +168,15 @@ export const isClientAssignedToUser = (
   userId: string,
   clientId: string,
   exec: DbExecutor = db,
-): Promise<boolean> => isAssignedToUser(ASSIGNMENT_SPECS.clients, userId, clientId, exec);
+  lock = false,
+): Promise<boolean> => isAssignedToUser(ASSIGNMENT_SPECS.clients, userId, clientId, exec, lock);
 
 export const isProjectAssignedToUser = (
   userId: string,
   projectId: string,
   exec: DbExecutor = db,
-): Promise<boolean> => isAssignedToUser(ASSIGNMENT_SPECS.projects, userId, projectId, exec);
+  lock = false,
+): Promise<boolean> => isAssignedToUser(ASSIGNMENT_SPECS.projects, userId, projectId, exec, lock);
 
 export const isTaskAssignedToUser = (
   userId: string,

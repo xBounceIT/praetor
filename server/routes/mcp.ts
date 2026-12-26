@@ -931,8 +931,8 @@ const buildServer = (fastify: FastifyInstance) => {
     requireUser,
     jsonResult,
     toolError,
-    mutate: (ctx, method, path, body) =>
-      callApi(ctx, { method, path: '/api/inventory/' + path, body }),
+    mutate: (ctx, method, path, body, idempotencyKey) =>
+      callApi(ctx, { method, path: '/api/inventory/' + path, body, idempotencyKey }),
   });
 
   server.registerTool(

@@ -65,6 +65,8 @@ Aggiorna il listino quando cambiano costi, margini o condizioni di vendita, cos�
 
 ## Commesse e attività
 
+Il dettaglio salva solo i campi modificati. Se nel frattempo qualcuno ha aggiornato la commessa, il salvataggio viene rifiutato e le tue modifiche restano nel modulo. Copiale prima di riaprire la commessa e confrontale con i valori aggiornati. Anche le azioni di attivazione e disattivazione richiedono una versione aggiornata.
+
 **Dati economici** permette di vedere ricavi e margini di commesse e attività già accessibili. È disattivato per User. Per modificare gli importi occorrono anche l’azione economica di modifica e il permesso di scrittura sulla risorsa. Costi e indicatori legati al budget richiedono inoltre il permesso sui costi dei report.
 
 Le commesse collegano clienti, attività e registrazioni di tempo. Il modulo resta **Progetti**, ma le pagine operative sono **Commesse** e **Rivendite**. Dentro **Commesse**, usa le tab **Commesse** e **Attività** per passare dall'archivio commesse alla gestione attività; l'archivio mostra anche data inizio e data fine di ogni commessa. Quando il tuo ruolo consente la creazione, il pulsante per aggiungere una commessa o un'attività compare a destra sulla stessa riga delle tab.

@@ -21,6 +21,7 @@ import {
 } from './userAssignmentsRepo.ts';
 
 export type Project = {
+  version?: string;
   hasHiddenTasks?: boolean;
   id: string;
   name: string;
@@ -48,6 +49,7 @@ export type ProjectSummary = Omit<
 
 export const toProjectSummary = (project: Project): ProjectSummary => ({
   id: project.id,
+  version: project.version,
   name: project.name,
   clientId: project.clientId,
   description: project.description,
@@ -86,6 +88,7 @@ const mapRow = (row: typeof projects.$inferSelect): Project => ({
 });
 
 type ProjectRawRow = {
+  version: string;
   id: string;
   name: string;
   client_id: string;
@@ -118,6 +121,7 @@ export const derivedBillingTypeSql = sql`CASE
 END`;
 
 const mapRawRow = (row: ProjectRawRow): Project => ({
+  version: row.version,
   id: row.id,
   name: row.name,
   clientId: row.client_id,
@@ -137,7 +141,11 @@ const mapRawRow = (row: ProjectRawRow): Project => ({
   tipoConfirmed: row.tipo_confirmed ?? false,
 });
 
-const projectSelectSql = sql`p.id, p.name, p.client_id, p.description, p.is_disabled, p.created_at, p.order_id,
+// A PostgreSQL tuple is replaced by every UPDATE, including FK cascades. Bind
+// its physical identity to this project. A table rewrite may invalidate an
+// open editor conservatively. This token is opaque, never an access credential.
+const projectVersion = sql<string>`md5(p.id || ':' || p.xmin::text || ':' || p.ctid::text)`;
+const projectSelectSql = sql`${projectVersion} AS version, p.id, p.name, p.client_id, p.description, p.is_disabled, p.created_at, p.order_id,
        p.offer_id,
        (SELECT co.revision_code FROM customer_offers co WHERE co.id = p.offer_id) AS offer_revision_code,
        p.start_date::text AS start_date, p.end_date::text AS end_date, p.revenue,
@@ -537,14 +545,17 @@ export const findDateRangeById = async (
   return rows[0] ? { ...rows[0], status: rows[0].status ?? DEFAULT_PROJECT_STATUS } : null;
 };
 
-export const findClientLinksById = async (
-  id: string,
-  exec: DbExecutor = db,
-): Promise<{ orderId: string | null; offerId: string | null; tipo: ProjectTipo } | null> => {
-  const rows = await exec
-    .select({ orderId: projects.orderId, offerId: projects.offerId, tipo: projects.tipo })
-    .from(projects)
-    .where(eq(projects.id, id));
+export const findClientLinksById = async (id: string, exec: DbExecutor = db) => {
+  const rows = await executeRows<{
+    orderId: string | null;
+    offerId: string | null;
+    tipo: ProjectTipo;
+    version: string;
+  }>(
+    exec,
+    sql`SELECT p.order_id AS "orderId", p.offer_id AS "offerId", p.tipo,
+      ${projectVersion} AS version FROM projects p WHERE p.id = ${id}`,
+  );
   return rows[0] ?? null;
 };
 

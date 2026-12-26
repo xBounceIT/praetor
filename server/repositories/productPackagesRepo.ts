@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { type DbExecutor, db, runAtomically } from '../db/drizzle.ts';
 import { productPackages, productPackageItems, products } from '../db/schema/index.ts';
+import { ConflictError, NotFoundError } from '../utils/http-errors.ts';
 import type { ProductPackage } from '../utils/packageGroup.ts';
 
 // Only the original API accepts or returns quantity during the transition.
@@ -9,34 +11,77 @@ export type CatalogEntry = Omit<ProductPackage, 'items'> & {
 };
 
 // Never project catalog costs, margins or supplier data through this endpoint.
-export async function list(legacy: boolean, exec: DbExecutor = db) {
+export async function list(
+  legacy: boolean,
+  exec: DbExecutor = db,
+  withVersion = false,
+  id?: string,
+) {
   const rows = await exec
     .select({
       id: productPackages.id,
       name: productPackages.name,
       productId: productPackageItems.productId,
-      ...(legacy
-        ? { quantity: productPackageItems.quantity }
-        : { packageCode: productPackages.packageCode, notes: productPackages.notes }),
+      quantity: productPackageItems.quantity,
+      packageCode: productPackages.packageCode,
+      notes: productPackages.notes,
     })
     .from(productPackages)
     .innerJoin(productPackageItems, eq(productPackageItems.packageId, productPackages.id))
-    .orderBy(asc(productPackages.name), asc(productPackageItems.position));
+    .where(id === undefined ? undefined : eq(productPackages.id, id))
+    .orderBy(
+      asc(productPackages.name),
+      asc(productPackageItems.position),
+      asc(productPackageItems.productId),
+    );
   const result = new Map<string, CatalogEntry>();
   for (const row of rows) {
     const entry = result.get(row.id) ?? {
       id: row.id,
       name: row.name,
-      ...('packageCode' in row && { packageCode: row.packageCode, notes: row.notes }),
+      packageCode: row.packageCode,
+      notes: row.notes,
       items: [],
     };
-    entry.items.push({
-      productId: row.productId,
-      ...('quantity' in row && { quantity: Number(row.quantity) }),
-    });
+    entry.items.push({ productId: row.productId, quantity: Number(row.quantity) });
     result.set(row.id, entry);
   }
-  return [...result.values()];
+  return [...result.values()].map((entry) => {
+    // Both projections must guard the same ordered aggregate, including hidden quantities.
+    const version = withVersion
+      ? createHash('sha256').update(JSON.stringify(entry)).digest('hex')
+      : undefined;
+    const { id, name, items, packageCode, notes } = entry;
+    return legacy
+      ? { id, name, items, version }
+      : {
+          id,
+          name,
+          packageCode,
+          notes,
+          items: items.map(({ productId }) => ({ productId })),
+          version,
+        };
+  });
+}
+
+export async function readPackage(id: string, legacy: boolean, tx: DbExecutor) {
+  const [entry] = await list(legacy, tx, true, id);
+  if (!entry) throw new NotFoundError('Package');
+  return entry;
+}
+
+export async function checkVersion(id: string, expected: string, tx: DbExecutor) {
+  // Use a fresh statement after waiting so the child rows reflect the preceding commit.
+  const [parent] = await tx
+    .select({ id: productPackages.id })
+    .from(productPackages)
+    .where(eq(productPackages.id, id))
+    .for('update');
+  if (!parent) throw new NotFoundError('Package');
+  const current = await readPackage(id, false, tx);
+  if (current.version !== expected)
+    throw new ConflictError('Package changed. Reload the catalog before saving.');
 }
 
 export function save(

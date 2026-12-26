@@ -275,6 +275,7 @@ const FULL_PERMS = [
 // findCurrent returns the ClientQuoteGate shape.
 const gate = (over: Partial<ReturnType<typeof baseGate>> = {}) => ({ ...baseGate(), ...over });
 const baseGate = () => ({
+  updatedAt: 100,
   status: 'draft',
   discount: 0,
   discountType: 'percentage' as const,
@@ -516,6 +517,28 @@ describe('PUT /api/sales/client-quotes/:id document discount validation', () => 
 });
 
 describe('PUT /api/sales/client-quotes/:id status rules (issue #779)', () => {
+  test('rejects a stale editor before replacing candidate lines', async () => {
+    cqFindCurrentMock.mockResolvedValue(gate({ updatedAt: 101 }));
+    const response = await putStatus({
+      updatedAt: 100,
+      notes: 'old',
+      candidates: [
+        { name: 'A', items: [], expirationDate: '2999-01-01', communicationChannelId: 'email' },
+      ],
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().errorCode).toBe('stale_quote');
+    expect(cqUpdateMock).not.toHaveBeenCalled();
+  });
+
+  test('rejects an intervening write after validation even if status stays draft', async () => {
+    cqFindCurrentMock.mockResolvedValue(gate());
+    cqLockCurrentByIdMock.mockResolvedValue(gate({ updatedAt: 101 }));
+    const response = await putStatus({ updatedAt: 100, notes: 'stale' });
+    expect(response.statusCode).toBe(409);
+    expect(cqUpdateMock).not.toHaveBeenCalled();
+  });
+
   test('200 allows draft → sent and returns derived fields', async () => {
     cqFindCurrentMock.mockResolvedValue(gate({ status: 'draft' }));
     cqUpdateMock.mockResolvedValue(updatedQuote({ status: 'sent' }));
