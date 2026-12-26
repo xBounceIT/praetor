@@ -33581,7 +33581,7 @@
                   "updatedAt": {
                     "type": "integer",
                     "minimum": 0,
-                    "description": "Displayed updatedAt in milliseconds. A stale version returns 409."
+                    "description": "Displayed updatedAt in milliseconds. Required with Idempotency-Key. A stale version returns 409."
                   }
                 },
                 "required": [
@@ -33810,7 +33810,7 @@
             "in": "query",
             "name": "updatedAt",
             "required": false,
-            "description": "Displayed updatedAt in milliseconds. A stale version returns 409."
+            "description": "Displayed updatedAt in milliseconds. Required with Idempotency-Key. A stale version returns 409."
           },
           {
             "schema": {

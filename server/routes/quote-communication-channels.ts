@@ -68,7 +68,8 @@ const isChannelNameConflict = (error: unknown): boolean =>
 const versionSchema = {
   type: 'integer',
   minimum: 0,
-  description: 'Displayed updatedAt in milliseconds. A stale version returns 409.',
+  description:
+    'Displayed updatedAt in milliseconds. Required with Idempotency-Key. A stale version returns 409.',
 } as const;
 type Channel = channelsRepo.QuoteCommunicationChannel;
 class ChannelError extends Error {
@@ -99,6 +100,8 @@ function writeChannel(operation: 'create' | 'update' | 'delete') {
         : operation === 'update'
           ? body?.updatedAt
           : undefined;
+    if (typeof key === 'string' && operation !== 'create' && expected === undefined)
+      return badRequest(reply, 'updatedAt is required for a keyed channel update or delete');
     const action = 'quote_communication_channel.' + operation;
     try {
       const { value, replayed } = await runMutation<{

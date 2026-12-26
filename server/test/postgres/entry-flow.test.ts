@@ -1009,6 +1009,17 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect([first.status, retry.status]).toEqual([201, 201]);
         expect(retry.body.id).toBe(first.body.id);
         const target = path + '/' + first.body.id;
+        const noVersion = { ...member, 'idempotency-key': randomUUID() };
+        expect(
+          (
+            await request(target, {
+              method: 'PUT',
+              headers: noVersion,
+              payload: { name: updatedName },
+            })
+          ).status,
+        ).toBe(400);
+        expect((await request(target, { method: 'DELETE', headers: noVersion })).status).toBe(400);
         const edit = (k: string, icon: string) =>
           request<Channel>(target, {
             method: 'PUT',
