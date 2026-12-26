@@ -1,17 +1,17 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { DbExecutor } from '../db/drizzle.ts';
-import { withDbTransaction } from '../db/drizzle.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as projectRuleRecipientsRepo from '../repositories/projectRuleRecipientsRepo.ts';
 import * as projectRulesRepo from '../repositories/projectRulesRepo.ts';
 import * as projectsRepo from '../repositories/projectsRepo.ts';
 import * as userAssignmentsRepo from '../repositories/userAssignmentsRepo.ts';
 import { standardErrorResponses } from '../schemas/common.ts';
+import { mutationHeaders, runMutation } from '../services/mutation.ts';
 import { deriveToggleAction, getAuditChangedFields, logAudit } from '../utils/audit.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
-import { NotFoundError } from '../utils/http-errors.ts';
+import { ConflictError, NotFoundError } from '../utils/http-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
-import { makeAccessChecker } from '../utils/permissions.ts';
+import { makeAccessChecker, requestHasPermission } from '../utils/permissions.ts';
 import {
   canViewProjectRule,
   getProjectRuleFieldDefinition,
@@ -124,9 +124,16 @@ const projectRuleScheduleSchema = {
   additionalProperties: false,
 } as const;
 
+const configVersionSchema = {
+  type: 'integer',
+  minimum: 0,
+  description:
+    'Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value.',
+} as const;
 const projectRuleSchema = {
   type: 'object',
   properties: {
+    configVersion: configVersionSchema,
     id: { type: 'string' },
     projectId: { type: 'string' },
     name: { type: 'string', maxLength: PROJECT_RULE_NAME_MAX_LENGTH },
@@ -275,7 +282,7 @@ const projectRuleCreateBodySchema = {
 
 const projectRuleUpdateBodySchema = {
   type: 'object',
-  properties: projectRuleCreateBodySchema.properties,
+  properties: { ...projectRuleCreateBodySchema.properties, configVersion: configVersionSchema },
   additionalProperties: false,
 } as const;
 
@@ -855,6 +862,56 @@ const ensureProjectAccess = async (
   return false;
 };
 
+type Rule = projectRulesRepo.ProjectRule;
+const mutateRule = async (
+  request: FastifyRequest & { user: NonNullable<FastifyRequest['user']> },
+  projectId: string,
+  ruleId: string | null,
+  execute: (tx: DbExecutor) => Promise<Rule>,
+) => {
+  const userId = request.user.id;
+  const key = request.headers['idempotency-key'];
+  const deleting = request.method === 'DELETE';
+  const input = deleting ? request.query : request.body;
+  const { configVersion } = input as { configVersion?: number };
+  if (key && ruleId && configVersion === undefined)
+    throw Object.assign(new Error('configVersion is required with Idempotency-Key'), {
+      statusCode: 400,
+    });
+  const checkAccess = async (tx: DbExecutor) => {
+    if (
+      !requestHasPermission(request, 'projects.manage_all.view') &&
+      !(await userAssignmentsRepo.isProjectAssignedToUser(userId, projectId, tx, true))
+    )
+      throw new NotFoundError('Project');
+  };
+  return runMutation<Rule | null>({
+    userId,
+    key: typeof key === 'string' ? key : undefined,
+    action: 'project_rule.' + (deleting ? 'delete' : ruleId ? 'update' : 'create'),
+    input: { projectId, ruleId, data: input as Parameters<typeof runMutation>[0]['input'] },
+    execute: async (tx) => {
+      await checkAccess(tx);
+      const value = await execute(tx);
+      return { value, resourceId: value.id };
+    },
+    replay: async (tx, id) => {
+      await checkAccess(tx);
+      if (deleting) return null;
+      const current = id && (await projectRulesRepo.findByProjectAndId(projectId, id, tx));
+      if (!current || !canViewProjectRule(current, request.user?.permissions ?? []))
+        throw new NotFoundError('Project rule');
+      return current;
+    },
+  });
+};
+
+const checkRuleVersion = (rule: Rule, source: unknown) => {
+  const { configVersion } = source as { configVersion?: number };
+  if (configVersion !== undefined && rule.configVersion !== configVersion)
+    throw new ConflictError('Project rule has changed. Reload before saving.');
+};
+
 export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.get(
     '/:projectId/rules/recipients',
@@ -921,6 +978,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [authenticateToken, requirePermission('projects.rules.create')],
       schema: {
         tags: ['projects'],
+        headers: mutationHeaders,
         summary: 'Create project rule',
         params: projectIdParamSchema,
         body: projectRuleCreateBodySchema,
@@ -945,7 +1003,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       let created: projectRulesRepo.ProjectRule;
       let projectName = '';
       try {
-        created = await withDbTransaction(async (tx) => {
+        const mutation = await mutateRule(request, id.value, null, async (tx) => {
           const project = await projectsRepo.findClientIdAndName(id.value, tx);
           if (!project) throw new NotFoundError('Project');
           await validateFinalRule({
@@ -965,6 +1023,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             tx,
           );
         });
+        if (!mutation.value) throw new NotFoundError('Project rule');
+        created = mutation.value;
+        if (mutation.replayed)
+          return reply
+            .code(201)
+            .send(
+              canUseRuleWebhooks(request.user.permissions ?? [])
+                ? created
+                : redactRuleWebhooks(created),
+            );
       } catch (err) {
         if (err instanceof NotFoundError) {
           return replyError(request, reply, {
@@ -1004,6 +1072,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [authenticateToken, requirePermission('projects.rules.update')],
       schema: {
         tags: ['projects'],
+        headers: mutationHeaders,
         summary: 'Update project rule',
         params: projectRuleIdParamSchema,
         body: projectRuleUpdateBodySchema,
@@ -1014,6 +1083,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       },
     },
     async (request, reply) => {
+      if (!assertAuthenticated(request, reply)) return;
       const { projectId, ruleId } = request.params as { projectId: string; ruleId: string };
       const projectIdResult = requireNonEmptyString(projectId, 'projectId');
       if (!projectIdResult.ok) return badRequest(reply, projectIdResult.message);
@@ -1038,101 +1108,110 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       let updated: projectRulesRepo.ProjectRule;
       let projectName = '';
       try {
-        updated = await withDbTransaction(async (tx) => {
-          const [project, existing] = await Promise.all([
-            projectsRepo.findClientIdAndName(projectIdResult.value, tx),
-            projectRulesRepo.findByProjectAndId(projectIdResult.value, ruleIdResult.value, tx),
-          ]);
-          if (!project) throw new NotFoundError('Project');
-          if (!existing) throw new NotFoundError('Project rule');
-          if (!canViewProjectRule(existing, permissions)) {
-            throw new NotFoundError('Project rule');
-          }
-          if (!mayUseRuleWebhooks && parsed.value.actionConfig?.webhookIds.length) {
-            throw new RecipientValidationError(
-              'actionConfig contains invalid recipients or webhooks',
+        const mutation = await mutateRule(
+          request,
+          projectIdResult.value,
+          ruleIdResult.value,
+          async (tx) => {
+            const [project, existing] = await Promise.all([
+              projectsRepo.findClientIdAndName(projectIdResult.value, tx),
+              projectRulesRepo.findByProjectAndId(projectIdResult.value, ruleIdResult.value, tx),
+            ]);
+            if (!project) throw new NotFoundError('Project');
+            if (!existing) throw new NotFoundError('Project rule');
+            if (!canViewProjectRule(existing, permissions)) {
+              throw new NotFoundError('Project rule');
+            }
+            checkRuleVersion(existing, request.body);
+            if (!mayUseRuleWebhooks && parsed.value.actionConfig?.webhookIds.length) {
+              throw new RecipientValidationError(
+                'actionConfig contains invalid recipients or webhooks',
+              );
+            }
+
+            const existingActionConfig = projectRulesRepo.normalizeProjectRuleActionConfig(
+              existing.actionConfig,
             );
-          }
-
-          const existingActionConfig = projectRulesRepo.normalizeProjectRuleActionConfig(
-            existing.actionConfig,
-          );
-          const actionConfig =
-            parsed.value.actionConfig === undefined
-              ? existingActionConfig
-              : mayUseRuleWebhooks
-                ? parsed.value.actionConfig
-                : preserveExistingRuleWebhooks(
-                    parsed.value.actionConfig,
-                    existingActionConfig.webhookIds,
-                  );
-          const updatePatch = { ...parsed.value };
-          if (parsed.value.actionConfig !== undefined) updatePatch.actionConfig = actionConfig;
-          if (
-            !mayUseRuleWebhooks &&
-            existingActionConfig.webhookIds.length > 0 &&
-            parsed.value.actionType !== undefined
-          ) {
-            updatePatch.actionType =
+            const actionConfig =
               parsed.value.actionConfig === undefined
-                ? existing.actionType
-                : (actionConfig.actions[0]?.type ?? existing.actionType);
-          }
+                ? existingActionConfig
+                : mayUseRuleWebhooks
+                  ? parsed.value.actionConfig
+                  : preserveExistingRuleWebhooks(
+                      parsed.value.actionConfig,
+                      existingActionConfig.webhookIds,
+                    );
+            const updatePatch = { ...parsed.value };
+            if (parsed.value.actionConfig !== undefined) updatePatch.actionConfig = actionConfig;
+            if (
+              !mayUseRuleWebhooks &&
+              existingActionConfig.webhookIds.length > 0 &&
+              parsed.value.actionType !== undefined
+            ) {
+              updatePatch.actionType =
+                parsed.value.actionConfig === undefined
+                  ? existing.actionType
+                  : (actionConfig.actions[0]?.type ?? existing.actionType);
+            }
 
-          const finalConditions = mergeRuleConditions(existing, parsed.value);
-          const primary = finalConditions[0];
-          const finalConditionLogic = parsed.value.conditionLogic ?? existing.conditionLogic;
-          const reEnabled = parsed.value.isEnabled === true && existing.isEnabled === false;
-          const finalRule = {
-            ...existing,
-            ...updatePatch,
-            field: primary.field,
-            operator: primary.operator,
-            value: primary.value,
-            conditionLogic: finalConditionLogic,
-            conditions: finalConditions,
-            actionConfig,
-          };
-          await validateFinalRule({
-            projectId: projectIdResult.value,
-            rule: finalRule,
-            permissions,
-            exec: tx,
-            allowedWebhookIdsWithoutPermission:
-              !reEnabled && !mayUseRuleWebhooks ? existingActionConfig.webhookIds : [],
-            allowedDisabledWebhookIds:
-              !reEnabled && !finalRule.isEnabled ? existingActionConfig.webhookIds : [],
-            allowedUnassignedRoleIds:
-              !reEnabled && !finalRule.isEnabled ? existingActionConfig.recipientRoleIds : [],
-            allowedScheduleUserIds:
-              !reEnabled && !finalRule.isEnabled ? existing.schedule.userIds : [],
-            allowedScheduleTaskIds:
-              !reEnabled && !finalRule.isEnabled ? existing.schedule.taskIds : [],
-          });
-
-          const conditionChanged =
-            !areRuleConditionsEqual(existing.conditions, finalConditions) ||
-            existing.conditionLogic !== finalConditionLogic ||
-            existing.evaluationMode !== finalRule.evaluationMode ||
-            !areRuleSchedulesEqual(existing.schedule, finalRule.schedule);
-          projectName = project.name;
-          const result = await projectRulesRepo.update(
-            projectIdResult.value,
-            ruleIdResult.value,
-            {
+            const finalConditions = mergeRuleConditions(existing, parsed.value);
+            const primary = finalConditions[0];
+            const finalConditionLogic = parsed.value.conditionLogic ?? existing.conditionLogic;
+            const reEnabled = parsed.value.isEnabled === true && existing.isEnabled === false;
+            const finalRule = {
+              ...existing,
               ...updatePatch,
               field: primary.field,
               operator: primary.operator,
               value: primary.value,
               conditionLogic: finalConditionLogic,
               conditions: finalConditions,
-              resetCondition: conditionChanged || reEnabled,
-            },
-            tx,
-          );
-          if (!result) throw new NotFoundError('Project rule');
-          return result;
-        });
+              actionConfig,
+            };
+            await validateFinalRule({
+              projectId: projectIdResult.value,
+              rule: finalRule,
+              permissions,
+              exec: tx,
+              allowedWebhookIdsWithoutPermission:
+                !reEnabled && !mayUseRuleWebhooks ? existingActionConfig.webhookIds : [],
+              allowedDisabledWebhookIds:
+                !reEnabled && !finalRule.isEnabled ? existingActionConfig.webhookIds : [],
+              allowedUnassignedRoleIds:
+                !reEnabled && !finalRule.isEnabled ? existingActionConfig.recipientRoleIds : [],
+              allowedScheduleUserIds:
+                !reEnabled && !finalRule.isEnabled ? existing.schedule.userIds : [],
+              allowedScheduleTaskIds:
+                !reEnabled && !finalRule.isEnabled ? existing.schedule.taskIds : [],
+            });
+
+            const conditionChanged =
+              !areRuleConditionsEqual(existing.conditions, finalConditions) ||
+              existing.conditionLogic !== finalConditionLogic ||
+              existing.evaluationMode !== finalRule.evaluationMode ||
+              !areRuleSchedulesEqual(existing.schedule, finalRule.schedule);
+            projectName = project.name;
+            const result = await projectRulesRepo.update(
+              projectIdResult.value,
+              ruleIdResult.value,
+              {
+                ...updatePatch,
+                field: primary.field,
+                operator: primary.operator,
+                value: primary.value,
+                conditionLogic: finalConditionLogic,
+                conditions: finalConditions,
+                resetCondition: conditionChanged || reEnabled,
+              },
+              tx,
+            );
+            if (!result) throw new NotFoundError('Project rule');
+            return result;
+          },
+        );
+        if (!mutation.value) throw new NotFoundError('Project rule');
+        updated = mutation.value;
+        if (mutation.replayed) return mayUseRuleWebhooks ? updated : redactRuleWebhooks(updated);
       } catch (err) {
         if (err instanceof NotFoundError) {
           return replyError(request, reply, {
@@ -1147,7 +1226,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         throw err;
       }
 
-      const changedFields = getAuditChangedFields(request.body as Record<string, unknown>);
+      const changedFields = getAuditChangedFields(request.body as Record<string, unknown>, {
+        exclude: ['configVersion'],
+      });
       await logAudit({
         request,
         action: deriveToggleAction(
@@ -1176,6 +1257,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [authenticateToken, requirePermission('projects.rules.delete')],
       schema: {
         tags: ['projects'],
+        headers: mutationHeaders,
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { configVersion: configVersionSchema },
+        },
         summary: 'Delete project rule',
         params: projectRuleIdParamSchema,
         response: {
@@ -1185,6 +1272,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       },
     },
     async (request, reply) => {
+      if (!assertAuthenticated(request, reply)) return;
       const { projectId, ruleId } = request.params as { projectId: string; ruleId: string };
       const projectIdResult = requireNonEmptyString(projectId, 'projectId');
       if (!projectIdResult.ok) return badRequest(reply, projectIdResult.message);
@@ -1203,24 +1291,32 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       let deleted: projectRulesRepo.ProjectRule;
       try {
-        deleted = await withDbTransaction(async (tx) => {
-          const existing = await projectRulesRepo.findByProjectAndId(
-            projectIdResult.value,
-            ruleIdResult.value,
-            tx,
-          );
-          if (!existing) throw new NotFoundError('Project rule');
-          if (!canViewProjectRule(existing, request.user?.permissions ?? [])) {
-            throw new NotFoundError('Project rule');
-          }
-          const ok = await projectRulesRepo.deleteByProjectAndId(
-            projectIdResult.value,
-            ruleIdResult.value,
-            tx,
-          );
-          if (!ok) throw new NotFoundError('Project rule');
-          return existing;
-        });
+        const mutation = await mutateRule(
+          request,
+          projectIdResult.value,
+          ruleIdResult.value,
+          async (tx) => {
+            const existing = await projectRulesRepo.findByProjectAndId(
+              projectIdResult.value,
+              ruleIdResult.value,
+              tx,
+            );
+            if (!existing) throw new NotFoundError('Project rule');
+            if (!canViewProjectRule(existing, request.user?.permissions ?? [])) {
+              throw new NotFoundError('Project rule');
+            }
+            checkRuleVersion(existing, request.query);
+            const ok = await projectRulesRepo.deleteByProjectAndId(
+              projectIdResult.value,
+              ruleIdResult.value,
+              tx,
+            );
+            if (!ok) throw new NotFoundError('Project rule');
+            return existing;
+          },
+        );
+        if (!mutation.value) return reply.code(204).send();
+        deleted = mutation.value;
       } catch (err) {
         if (err instanceof NotFoundError) {
           return replyError(request, reply, {
