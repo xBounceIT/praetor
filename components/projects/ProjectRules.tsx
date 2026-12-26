@@ -7,7 +7,7 @@ import {
   Webhook as WebhookIcon,
 } from 'lucide-react';
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useReducer } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
@@ -24,6 +24,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import { projectRulesApi } from '../../services/api/projectRules';
 import type { ProjectRule, ProjectRuleRecipientOptions } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { hasPermission } from '../../utils/permissions';
 import { formatRecurrencePattern } from '../../utils/recurrence';
 import { toastError, toastSuccess } from '../../utils/toast';
@@ -107,6 +108,12 @@ const projectRulesReducer = (
     case 'setFormOpen':
       return { ...state, formOpen: action.open };
     case 'upsertRule':
+      if (
+        state.rules.some(
+          (rule) => rule.id === action.rule.id && rule.configVersion > action.rule.configVersion,
+        )
+      )
+        return state;
       return {
         ...state,
         rules: state.rules.some((rule) => rule.id === action.rule.id)
@@ -488,14 +495,22 @@ const ProjectRules: React.FC<ProjectRulesProps> = ({ projectId, permissions, cla
     [canViewWebhookTargets, t, webhookNameById],
   );
 
+  const formKey = useRef('');
+  const deleteKey = useRef('');
+  const toggles = useRef(new Map<string, { version: number; checked: boolean; key: string }>());
   const handleSubmit = async (payload: ProjectRuleFormPayload) => {
     try {
       if (formRule) {
-        const updated = await projectRulesApi.update(projectId, formRule.id, payload);
+        const updated = await projectRulesApi.update(
+          projectId,
+          formRule.id,
+          { ...payload, configVersion: formRule.configVersion },
+          formKey.current,
+        );
         dispatch({ type: 'upsertRule', rule: updated });
         toastSuccess(t('projects:detail.rules.toasts.updated'));
       } else {
-        const created = await projectRulesApi.create(projectId, payload);
+        const created = await projectRulesApi.create(projectId, payload, formKey.current);
         dispatch({ type: 'upsertRule', rule: created });
         toastSuccess(t('projects:detail.rules.toasts.created'));
       }
@@ -511,7 +526,20 @@ const ProjectRules: React.FC<ProjectRulesProps> = ({ projectId, permissions, cla
     if (!canUpdate || !canViewProjectRule(rule, permissions)) return;
     dispatch({ type: 'setBusyRule', ruleId: rule.id });
     try {
-      const updated = await projectRulesApi.update(projectId, rule.id, { isEnabled: checked });
+      const previous = toggles.current.get(rule.id);
+      const intent =
+        previous?.version === rule.configVersion && previous.checked === checked
+          ? previous
+          : { version: rule.configVersion, checked, key: createBrowserUuid() };
+      toggles.current.set(rule.id, intent);
+      const updated = await projectRulesApi.update(
+        projectId,
+        rule.id,
+        { isEnabled: checked, configVersion: rule.configVersion },
+        intent.key,
+      );
+      if (toggles.current.get(rule.id) !== intent) return;
+      toggles.current.delete(rule.id);
       dispatch({ type: 'upsertRule', rule: updated });
     } catch (err) {
       const message =
@@ -526,7 +554,12 @@ const ProjectRules: React.FC<ProjectRulesProps> = ({ projectId, permissions, cla
     if (!ruleToDelete || !canDelete) return;
     dispatch({ type: 'setBusyRule', ruleId: ruleToDelete.id });
     try {
-      await projectRulesApi.delete(projectId, ruleToDelete.id);
+      await projectRulesApi.delete(
+        projectId,
+        ruleToDelete.id,
+        ruleToDelete.configVersion,
+        deleteKey.current,
+      );
       dispatch({ type: 'deleteRule', ruleId: ruleToDelete.id });
       toastSuccess(t('projects:detail.rules.toasts.deleted'));
     } catch (err) {
@@ -555,7 +588,10 @@ const ProjectRules: React.FC<ProjectRulesProps> = ({ projectId, permissions, cla
         canCreate={canCreate}
         loading={loading}
         error={error}
-        onCreate={() => dispatch({ type: 'openCreateForm' })}
+        onCreate={() => {
+          formKey.current = createBrowserUuid();
+          dispatch({ type: 'openCreateForm' });
+        }}
       />
 
       <ProjectRulesPanel
@@ -570,8 +606,14 @@ const ProjectRules: React.FC<ProjectRulesProps> = ({ projectId, permissions, cla
         actionSummary={actionSummary}
         onRefresh={() => void loadRules()}
         onToggle={(rule, checked) => void handleToggle(rule, checked)}
-        onEdit={(rule) => dispatch({ type: 'openEditForm', rule })}
-        onDelete={(rule) => dispatch({ type: 'confirmDelete', rule })}
+        onEdit={(rule) => {
+          formKey.current = createBrowserUuid();
+          dispatch({ type: 'openEditForm', rule });
+        }}
+        onDelete={(rule) => {
+          deleteKey.current = createBrowserUuid();
+          dispatch({ type: 'confirmDelete', rule });
+        }}
       />
 
       <ProjectRuleFormModal

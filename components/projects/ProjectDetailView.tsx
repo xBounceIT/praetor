@@ -1423,6 +1423,7 @@ const ProjectDetailTopSection: React.FC<{ controller: ProjectDetailController }>
   <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
     <ProjectDetailForm controller={controller} />
     <ProjectRules
+      key={controller.project.id}
       projectId={controller.project.id}
       permissions={controller.permissions}
       className="xl:col-span-3"
