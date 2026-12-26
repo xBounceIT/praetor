@@ -1,5 +1,10 @@
 import type { View } from '../types';
 
+export const LEGACY_SETTINGS_HASH = 'settings';
+
+export const isDefaultViewPath = (path: string): boolean =>
+  path === '' || path === LEGACY_SETTINGS_HASH;
+
 export const stripHashPrefix = (hash: string): string => hash.replace('#/', '').replace('#', '');
 
 // Query-string key used by quick-view deep links (e.g.

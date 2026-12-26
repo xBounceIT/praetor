@@ -1241,7 +1241,7 @@ const useStandardTableController = <T extends object>({
   const isServerBacked = viewKey != null;
   const hasResolvedColumns = columns !== undefined;
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
-  const previousDataLengthRef = useRef(data?.length ?? 0);
+  const previousDataRef = useRef(data);
   const manualColumnOrderBaselineRef = useRef<ColumnOrderState | null>(null);
   const manualHiddenColIdsBaselineRef = useRef<Set<string> | null>(null);
 
@@ -2392,19 +2392,24 @@ const useStandardTableController = <T extends object>({
     rowsPerPage,
   );
   useEffect(() => {
-    const nextDataLength = data?.length ?? 0;
-    const previousDataLength = previousDataLengthRef.current;
-    previousDataLengthRef.current = nextDataLength;
+    const previous = previousDataRef.current;
+    previousDataRef.current = data;
+    if (!autoRevealNewRows || !data || data.length <= (previous?.length ?? 0)) return;
 
-    if (!autoRevealNewRows || !data || nextDataLength <= previousDataLength) return;
-    const appendedRow = data[nextDataLength - 1];
-    const visibleIndex = table
-      .getPrePaginatedRowModel()
-      .rows.findIndex((row) => row.original === appendedRow);
+    const rows = table.getPrePaginatedRowModel().rows;
+    const last = data[data.length - 1];
+    // Expanding a package can insert lines before an unchanged trailing row.
+    const previousIds =
+      getRowId && previous?.length && getRowId(previous[previous.length - 1]) === getRowId(last)
+        ? new Set(previous.map(getRowId))
+        : null;
+    const visibleIndex = rows.findIndex((row) =>
+      previousIds ? !previousIds.has(row.id) : row.original === last,
+    );
     if (visibleIndex >= 0) {
       setCurrentPage(Math.floor(visibleIndex / rowsPerPage) + 1);
     }
-  }, [autoRevealNewRows, data, rowsPerPage, setCurrentPage, table]);
+  }, [autoRevealNewRows, data, getRowId, rowsPerPage, setCurrentPage, table]);
 
   const { shouldAnchorTrailingActionColumn, hasTrailingSpacer, tableStretches, bodyColSpan } =
     getTrailingColumnLayout(visibleColumns, shouldRenderTable);
