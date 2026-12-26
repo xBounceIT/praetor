@@ -3458,7 +3458,8 @@
           },
           {
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 150
             },
             "in": "query",
             "name": "scopeKey",
@@ -3493,10 +3494,12 @@
                         ]
                       },
                       "scopeKey": {
-                        "type": "string"
+                        "type": "string",
+                        "maxLength": 150
                       },
                       "name": {
-                        "type": "string"
+                        "type": "string",
+                        "maxLength": 255
                       },
                       "config": {
                         "type": "object",
@@ -3708,10 +3711,12 @@
                     ]
                   },
                   "scopeKey": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 150
                   },
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                   },
                   "config": {
                     "type": "object",
@@ -3782,10 +3787,12 @@
                       ]
                     },
                     "scopeKey": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 150
                     },
                     "name": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 255
                     },
                     "config": {
                       "type": "object",
@@ -4347,7 +4354,8 @@
                 "type": "object",
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                   },
                   "config": {
                     "type": "object",
@@ -4394,10 +4402,12 @@
                       ]
                     },
                     "scopeKey": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 150
                     },
                     "name": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 255
                     },
                     "config": {
                       "type": "object",

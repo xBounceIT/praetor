@@ -65,6 +65,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
 import { cn } from '@/lib/utils';
+import { ApiError } from '@/services/api/client';
 import praetorFaviconUrl from '../praetor-favicon.png';
 import type {
   CreatedMcpToken,
@@ -703,7 +704,11 @@ const useUserSettingsController = ({
       setTimeout(() => setPasswordSuccess(false), 3000);
     } catch (err: unknown) {
       console.error('Failed to update password:', err);
-      setPasswordError((err as Error).message || 'Failed to update password');
+      setPasswordError(
+        err instanceof ApiError && err.errorCode === 'INVALID_PASSWORD'
+          ? t('password.incorrectPassword')
+          : (err as Error).message || 'Failed to update password',
+      );
     } finally {
       setIsSavingPassword(false);
     }
@@ -1308,7 +1313,10 @@ const SecuritySettingsPanel: React.FC<{ controller: UserSettingsController }> = 
     {controller.isLocalAuth ? (
       <form onSubmit={controller.handlePasswordUpdate} className="grid gap-4">
         {controller.passwordError && (
-          <div className="flex items-center gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-4 text-sm font-medium text-destructive animate-in fade-in slide-in-from-top-2">
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-4 text-sm font-medium text-destructive animate-in fade-in slide-in-from-top-2"
+          >
             <AlertCircle aria-hidden="true" className="size-4" />
             {controller.passwordError}
           </div>
