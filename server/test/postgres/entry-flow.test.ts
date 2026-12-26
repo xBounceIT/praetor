@@ -1057,6 +1057,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const path = '/api/projects/resales';
       const categories = path + '/categories';
       const supplierId = prefix + '-resale';
+      const maxName = prefix.padEnd(99, 'a') + '📦';
       const second = secondMemberSession;
       type Row = { id: string; updatedAt: number };
       type Resale = Row & { activities: (Row & { cost: number; released: boolean })[] };
@@ -1089,7 +1090,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(first.status).toBe(201);
         expect(retry.body).toEqual(first.body);
         const cat = categories + '/' + first.body.id;
-        const renamed = await write<Row>(cat + version(first.body), 'PUT', { name: supplierId });
+        const boundary = await write<Row & { name: string }>(cat + version(first.body), 'PUT', {
+          name: ' ' + maxName + ' ',
+        });
+        expect(boundary.body.name).toBe(maxName);
+        const renamed = await write<Row>(cat + version(boundary.body), 'PUT', { name: supplierId });
         expect(renamed.status).toBe(200);
         expect((await write(cat + version(first.body), 'DELETE')).status).toBe(409);
         const item = {
@@ -1104,8 +1109,15 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           supplierOrderId: supplierId,
           startDate: '2026-01-03',
           dueDate: '2026-02-03',
-          activities: [item],
+          activities: [{ ...item, cost: '9999999999999,99' }],
         };
+        const longName = { name: 'a'.repeat(101) };
+        const overflow = { ...item, cost: 10_000_000_000_000 };
+        const badCategory = await write(categories, 'POST', longName);
+        const badCost = await write(path, 'POST', { ...body, activities: [overflow] });
+        expect(badCategory.status).toBe(400);
+        expect(badCost.status).toBe(400);
+        expect((await write(cat + version(renamed.body), 'PUT', longName)).status).toBe(400);
         const createKey = randomUUID();
         expect(
           (
@@ -1119,6 +1131,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         ).toBe(409);
         const created = await write(path, 'POST', body, createKey);
         expect(created.status).toBe(201);
+        expect(created.body.activities[0].cost).toBe(9_999_999_999_999.99);
         expect((await write(path, 'POST', body)).status).toBe(409);
         const url = path + '/' + created.body.id;
         const edited = await write(url + version(created.body), 'PUT', { notes: 'after create' });
@@ -1141,6 +1154,14 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const original = created.body.activities[0];
         const child = activities + '/' + original.id;
         const stale = child + version(original);
+        expect((await write(stale, 'PUT', { cost: '10000000000000,00' })).status).toBe(400);
+        const invalid = await callTool(writer, 'praetor_mutate', {
+          path: activities,
+          method: 'POST',
+          body: overflow,
+          idempotencyKey: randomUUID(),
+        });
+        expect(invalid.body.result.structuredContent.status).toBe(400);
         const changes = await Promise.all([
           write(stale, 'PUT', { released: true }),
           write(stale, 'PUT', { cost: 22 }),
@@ -1197,7 +1218,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         await db.delete(resales).where(eq(resales.supplierOrderId, supplierId));
         await db
           .delete(resaleCategories)
-          .where(inArray(resaleCategories.name, [prefix, supplierId]));
+          .where(inArray(resaleCategories.name, [prefix, supplierId, maxName]));
         await db.delete(saleItems).where(eq(saleItems.id, supplierId));
         await db.delete(supplierSales).where(eq(supplierSales.id, supplierId));
         await db.delete(suppliers).where(eq(suppliers.id, supplierId));

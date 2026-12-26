@@ -23,6 +23,20 @@ import {
   requireNonEmptyString,
 } from '../utils/validation.ts';
 
+const MAX_ACTIVITY_COST = 9_999_999_999_999.99;
+const MAX_CATEGORY_LENGTH = 100;
+
+const validateCategoryName = (name: unknown) => {
+  const result = requireNonEmptyString(name, 'name');
+  if (result.ok && Array.from(result.value).length > MAX_CATEGORY_LENGTH) {
+    return {
+      ok: false as const,
+      message: `name must contain at most ${MAX_CATEGORY_LENGTH} characters`,
+    };
+  }
+  return result;
+};
+
 const DATE_ORDER_ERROR = 'dueDate must be on or after startDate';
 const RESALE_CATEGORY_NAME_UNIQUE_INDEX = 'idx_resale_categories_name_unique';
 const RESALE_CATEGORY_NAME_CONFLICT_MESSAGE = 'Category name must be unique';
@@ -326,7 +340,10 @@ const activityCreateBodySchema = {
     name: { type: 'string' },
     billingFrequency: { type: 'string', enum: RESALE_BILLING_FREQUENCIES },
     categoryId: { type: 'string' },
-    cost: { anyOf: [{ type: 'number' }, { type: 'string' }] },
+    cost: {
+      description: `Non-negative activity cost up to ${MAX_ACTIVITY_COST}, including localized numbers.`,
+      anyOf: [{ type: 'number' }, { type: 'string' }],
+    },
     revenue: { anyOf: [{ type: 'number' }, { type: 'string' }] },
     released: { type: 'boolean' },
     dueDate: { type: ['string', 'null'] },
@@ -360,7 +377,10 @@ const activityUpdateBodySchema = {
 const categoryBodySchema = {
   type: 'object',
   properties: {
-    name: { type: 'string' },
+    name: {
+      type: 'string',
+      description: `Up to ${MAX_CATEGORY_LENGTH} characters after trimming.`,
+    },
   },
   required: ['name'],
 } as const;
@@ -405,6 +425,9 @@ const validateActivityInput = (
   if (mode === 'create' || Object.hasOwn(body, 'cost')) {
     const costResult = parseLocalizedNonNegativeNumber(body.cost, 'cost');
     if (!costResult.ok) return { ok: false, reply: badRequest(reply, costResult.message) };
+    if (costResult.value > MAX_ACTIVITY_COST) {
+      return { ok: false, reply: badRequest(reply, `cost must not exceed ${MAX_ACTIVITY_COST}`) };
+    }
     value.cost = costResult.value;
   }
 
@@ -479,7 +502,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { name } = request.body as { name: unknown };
-      const nameResult = requireNonEmptyString(name, 'name');
+      const nameResult = validateCategoryName(name);
       if (!nameResult.ok) return badRequest(reply, nameResult.message);
       return mutate(
         request,
@@ -527,7 +550,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const { name } = request.body as { name: unknown };
       const idResult = requireNonEmptyString(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
-      const nameResult = requireNonEmptyString(name, 'name');
+      const nameResult = validateCategoryName(name);
       if (!nameResult.ok) return badRequest(reply, nameResult.message);
       return mutate(
         request,
