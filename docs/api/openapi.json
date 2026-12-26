@@ -8493,6 +8493,10 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "version": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{32}$"
+                      },
                       "id": {
                         "type": "string"
                       },
@@ -8840,6 +8844,10 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "version": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -9491,6 +9499,10 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "version": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -9891,14 +9903,19 @@
         "tags": [
           "projects"
         ],
-        "description": "Omit restricted fields to preserve them. Setting or clearing revenue requires projects.economics.view and projects.economics.edit. Status changes require projects.manage.transition. Commercial links require projects.manage.link.",
+        "description": "Send version from the read and one Idempotency-Key per edit. Keyed edits require version. A stale version returns 409. Legacy unversioned writes remain unconditional. Omit restricted fields to preserve them. Setting or clearing revenue requires projects.economics.view and projects.economics.edit. Status changes require projects.manage.transition. Commercial links require projects.manage.link.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
+                  "version": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
                   "name": {
                     "type": "string"
                   },
@@ -9978,6 +9995,16 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -9988,6 +10015,10 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "version": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
                     "id": {
                       "type": "string"
                     },

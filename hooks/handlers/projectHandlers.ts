@@ -1,7 +1,9 @@
+import i18next from 'i18next';
 import type React from 'react';
 import type { AddProjectFormInput } from '../../components/projects/ProjectsView';
-import api from '../../services/api';
+import api, { ApiError } from '../../services/api';
 import type { Project, ProjectTask, TimeEntry } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { getErrorMessage } from '../../utils/errors';
 import { toastError } from '../../utils/toast';
 
@@ -99,15 +101,43 @@ export const makeProjectHandlers = (deps: ProjectHandlersDeps) => {
     }
   };
 
+  const pendingEdits = new Map<string, { signature: string; key: string; busy: boolean }>();
+  const clearPendingEdits = () => pendingEdits.clear();
   const update = async (id: string, updates: Partial<Project>): Promise<Project | null> => {
+    const previous = pendingEdits.get(id);
+    if (previous?.busy) return null;
+    const signature = JSON.stringify(updates);
+    const intent =
+      previous?.signature === signature
+        ? previous
+        : { signature, key: createBrowserUuid(), busy: false };
+    pendingEdits.set(id, intent);
+    intent.busy = true;
     try {
-      const updated = await api.projects.update(id, updates);
+      const updated = await api.projects.update(id, updates, intent.key);
+      if (pendingEdits.get(id) !== intent) return null;
+      pendingEdits.delete(id);
       setProjects((prev) => prev.map((p) => (p.id === id ? updated : p)));
       return updated;
     } catch (err) {
+      if (pendingEdits.get(id) !== intent) return null;
       console.error('Failed to update project:', err);
-      toastError('Failed to update project');
+      if (
+        err instanceof ApiError &&
+        err.status >= 400 &&
+        err.status < 500 &&
+        err.status !== 408 &&
+        err.status !== 429
+      )
+        pendingEdits.delete(id);
+      toastError(
+        err instanceof ApiError && err.status === 409
+          ? i18next.t('projects:detail.editConflict')
+          : 'Failed to update project',
+      );
       return null;
+    } finally {
+      intent.busy = false;
     }
   };
 
@@ -123,5 +153,5 @@ export const makeProjectHandlers = (deps: ProjectHandlersDeps) => {
     }
   };
 
-  return { add, addTask, update, delete: remove };
+  return { add, addTask, update, delete: remove, clearPendingEdits };
 };

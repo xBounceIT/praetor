@@ -1989,6 +1989,12 @@ const useAppContentController = () => {
     [setProjects, setProjectTasks, setEntries],
   );
 
+  // An uncertain edit belongs to one account and active role.
+  useLayoutEffect(
+    () => projectHandlers.clearPendingEdits,
+    [projectHandlers, currentUser?.id, currentUser?.role],
+  );
+
   const resaleHandlers = useMemo(
     () =>
       makeResaleHandlers({

@@ -7,7 +7,7 @@ const apiMocks = {
   projectsCreate: mock((data: unknown): Promise<unknown> =>
     Promise.resolve({ id: 'proj-new', ...(data as object) }),
   ),
-  projectsUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+  projectsUpdate: mock((id: string, updates: unknown, _key?: string): Promise<unknown> =>
     Promise.resolve({ id, ...(updates as object) }),
   ),
   projectsDelete: mock((_id: string): Promise<void> => Promise.resolve()),
@@ -28,7 +28,8 @@ mock.module('../../services/api', () => ({
   default: {
     projects: {
       create: (data: unknown) => apiMocks.projectsCreate(data),
-      update: (id: string, updates: unknown) => apiMocks.projectsUpdate(id, updates),
+      update: (id: string, updates: unknown, key?: string) =>
+        apiMocks.projectsUpdate(id, updates, key),
       delete: (id: string) => apiMocks.projectsDelete(id),
     },
     tasks: {
@@ -314,6 +315,40 @@ describe('makeProjectHandlers', () => {
     await handlers.addTask('New', 'p1', undefined, undefined, { duration: 2 } as never);
     expect(apiMocks.tasksCreate.mock.calls[0]?.[10]).toBe(2);
     expect(tasks.get()).toHaveLength(2);
+  });
+
+  test('coalesces double submit, keeps the edit key on retry and rotates after success', async () => {
+    apiMocks.projectsUpdate
+      .mockRejectedValueOnce(new Error('response lost'))
+      .mockResolvedValue({ id: 'p1', name: 'green' });
+    const handlers = makeProjectHandlers({
+      setProjects: makeStubSetter<ProjectLike>([]).setter,
+      setProjectTasks: makeStubSetter<TaskLike>([]).setter,
+      setEntries: makeStubSetter<EntryLike>([]).setter,
+    });
+    const submit = () => handlers.update('p1', { version: 'original', name: 'green' });
+    await Promise.all([submit(), submit()]);
+    expect(apiMocks.projectsUpdate).toHaveBeenCalledTimes(1);
+    await submit();
+    await submit();
+    const [first, retry, newIntent] = apiMocks.projectsUpdate.mock.calls.map((call) => call[2]);
+    expect(first).toBeString();
+    expect(retry).toBe(first);
+    expect(newIntent).not.toBe(first);
+  });
+
+  test('a late response after account change cannot update the project list', async () => {
+    const projects = makeStubSetter<ProjectLike>([{ id: 'p1', clientId: 'c1', name: 'original' }]);
+    const handlers = makeProjectHandlers({
+      setProjects: projects.setter,
+      setProjectTasks: makeStubSetter<TaskLike>([]).setter,
+      setEntries: makeStubSetter<EntryLike>([]).setter,
+    });
+    apiMocks.projectsUpdate.mockResolvedValueOnce({ id: 'p1', name: 'late' });
+    const save = handlers.update('p1', { name: 'late', version: 'old' });
+    handlers.clearPendingEdits();
+    expect(await save).toBeNull();
+    expect(projects.get()[0].name).toBe('original');
   });
 
   test('update replaces matching project', async () => {

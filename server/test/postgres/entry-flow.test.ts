@@ -440,6 +440,107 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
     });
 
+    test('project edits serialize retries and reject stale transitions across HTTP and MCP', async () => {
+      const id = prefix + '-linked-assigned';
+      const path = '/api/projects/' + id;
+      const grants = ['projects.manage.update', 'projects.manage.transition'];
+      const otherSession = await signIn(ownerId);
+      type Snapshot = { version: string; status: string; description: string | null };
+      const read = async () => (await request<Snapshot>(path, { headers: member })).body;
+      const write = (payload: object, key: string = randomUUID(), headers = member) =>
+        request<Snapshot>(path, {
+          method: 'PUT',
+          headers: { ...headers, 'Idempotency-Key': key },
+          payload,
+        });
+      const changeGrants = async (enable: boolean) => {
+        if (enable)
+          await db
+            .insert(rolePermissions)
+            .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        else
+          await db
+            .delete(rolePermissions)
+            .where(
+              and(
+                eq(rolePermissions.roleId, memberRole),
+                inArray(rolePermissions.permission, grants),
+              ),
+            );
+      };
+      const original = await read();
+      expect(original.version).toMatch(/^[a-f0-9]{32}$/);
+      await changeGrants(true);
+      try {
+        const key = randomUUID();
+        const pause = { version: original.version, status: 'in_pausa' };
+        // An unrelated project update must not invalidate this editor.
+        await db
+          .update(projects)
+          .set({ description: 'independent' })
+          .where(eq(projects.id, prefix + '-linked-one'));
+        expect((await write({ description: 'missing version' })).status).toBe(400);
+        const [first, retry] = await Promise.all([
+          write(pause, key),
+          write(pause, key, otherSession),
+        ]);
+        expect([first.status, retry.status]).toEqual([200, 200]);
+        expect(first.body.version).not.toBe(original.version);
+        expect(retry.body.version).toBe(first.body.version);
+        expect(
+          await db
+            .select()
+            .from(auditLogs)
+            .where(and(eq(auditLogs.entityId, id), eq(auditLogs.action, 'project.updated'))),
+        ).toHaveLength(1);
+        expect((await write({ ...pause, status: 'in_corso' }, key)).status).toBe(409);
+        expect((await write({ ...pause, status: 'in_corso', description: 'stale' })).status).toBe(
+          409,
+        );
+        expect((await read()).status).toBe('in_pausa');
+        const edit = { version: first.body.version, description: 'current' };
+        const results = await Promise.all([write(edit), write({ ...edit, description: 'other' })]);
+        expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+        const current = await read();
+        expect(current.status).toBe('in_pausa');
+        const replay = await callTool<{ status: number; body: Snapshot }>(
+          writer,
+          'praetor_mutate',
+          { path, method: 'PUT', body: pause, idempotencyKey: key },
+        );
+        expect(replay.body.result.structuredContent.status).toBe(200);
+        expect(replay.body.result.structuredContent.body.version).toBe(current.version);
+        const invalidKey = randomUUID();
+        expect(
+          (
+            await write(
+              { version: current.version, startDate: '2026-05-02', endDate: '2026-05-01' },
+              invalidKey,
+            )
+          ).status,
+        ).toBe(400);
+        expect(
+          await db.select().from(mutationReceipts).where(eq(mutationReceipts.key, invalidKey)),
+        ).toHaveLength(0);
+        expect((await read()).version).toBe(current.version);
+        const toggle = await write({ version: current.version, isDisabled: true });
+        expect(toggle.status).toBe(200);
+        expect((await write({ version: current.version, isDisabled: false })).status).toBe(409);
+        await changeGrants(false);
+        expect((await write(pause, key)).status).toBe(403);
+      } finally {
+        await changeGrants(false);
+        await db
+          .update(projects)
+          .set({ status: 'da_fare', description: null, isDisabled: false })
+          .where(eq(projects.id, id));
+        await db
+          .update(projects)
+          .set({ description: null })
+          .where(eq(projects.id, prefix + '-linked-one'));
+      }
+    });
+
     test('read-all retries across sessions and MCP preserve later deliveries', async () => {
       const path = '/api/notifications/read-all';
       const key = randomUUID();

@@ -91,6 +91,7 @@ import ValidatedNumberInput from '../shared/ValidatedNumberInput';
 import DashboardControls from './DashboardControls';
 import DashboardGrid, { DashboardItem } from './DashboardGrid';
 import type { DashboardWidgetDef } from './dashboardLayout';
+import { projectEditPatch } from './projectEditPatch';
 import {
   formatProjectOrderId,
   projectClientOptions,
@@ -328,7 +329,7 @@ const projectDetailUiReducer = (
 };
 
 const useProjectDetailController = ({
-  project,
+  project: loadedProject,
   companyName,
   clients,
   orders,
@@ -370,6 +371,9 @@ const useProjectDetailController = ({
   // `requireScopedPermission('timesheets.tracker', 'view')` gate.
   const canViewEntries = hasScopedActionPermission(permissions, 'timesheets.tracker', 'view');
 
+  // The version and the values used for the diff must belong to the same
+  // snapshot. A background fetch (e.g. switching languages) cannot rebase edits.
+  const [project, setProject] = useState(loadedProject);
   const [formState, dispatchForm] = useReducer(
     projectDetailFormReducer,
     project,
@@ -909,7 +913,7 @@ const useProjectDetailController = ({
   // it's recomputed on read, and writing it would shadow/override the derived value.
   const activitiesRevenueSum = sumActivityRevenue(projectTasks);
   const canViewAllTasks = hasPermission(permissions, 'projects.tasks_all.view');
-  const partialRevenue = !canViewAllTasks && project.hasHiddenTasks !== false;
+  const partialRevenue = !canViewAllTasks && loadedProject.hasHiddenTasks !== false;
   const { revenueSource, displayedRevenue, persistedRevenue } = partialRevenue
     ? { revenueSource: 'partial' as const, displayedRevenue: 0, persistedRevenue: undefined }
     : getProjectRevenue(activitiesRevenueSum, revenue);
@@ -982,15 +986,17 @@ const useProjectDetailController = ({
   };
 
   const handleDiscard = () => {
-    dispatchForm({ type: 'reset', project });
-    setOrderId(project.orderId ?? '');
+    setProject(loadedProject);
+    dispatchForm({ type: 'reset', project: loadedProject });
+    setOrderId(loadedProject.orderId ?? '');
     setBillingTypeDraft(null);
     setBillingFrequencyDraft(null);
     setIsInternalConversionOpen(false);
   };
 
+  const [saving, setSaving] = useState(false);
   const handleSave = async () => {
-    if (!canUpdateProjects) return;
+    if (!canUpdateProjects || saving) return;
     const newErrors: Record<string, string> = {};
     if (!name.trim()) newErrors.name = t('common:validation.projectNameRequired');
     if (!isInternalProject && !clientId) newErrors.clientId = t('projects:projects.clientRequired');
@@ -1064,10 +1070,20 @@ const useProjectDetailController = ({
     // it eagerly would hide the save bar even when the update never persisted.
     // The parent handler catches and toasts errors itself, returning `null` on
     // failure (mirroring `add`), so we branch on the result rather than try/catch.
-    const result = await onUpdateProject(project.id, updates);
-    if (result !== null) {
+    setSaving(true);
+    try {
+      const result = await onUpdateProject(project.id, projectEditPatch(project, updates));
+      if (!result) return;
+      // Replays return today's authorized representation, possibly newer than
+      // our original success. Never promote a stale draft to this new version.
+      setProject(result);
+      dispatchForm({ type: 'reset', project: result });
+      setOrderId(result.orderId ?? '');
+
       setBillingTypeDraft(null);
       setBillingFrequencyDraft(null);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1277,6 +1293,7 @@ const useProjectDetailController = ({
     handleAddTask,
     hasChanges,
     handleDiscard,
+    saving,
     handleSave,
     isPartialEntryScope,
     dashboard,
@@ -1404,7 +1421,7 @@ const ProjectDetailTopSection: React.FC<{ controller: ProjectDetailController }>
 );
 
 const ProjectDetailForm: React.FC<{ controller: ProjectDetailController }> = ({ controller }) => (
-  <div className="xl:col-span-2 self-start space-y-6">
+  <div inert={controller.saving} className="xl:col-span-2 self-start space-y-6">
     <ProjectDetailFormIntro controller={controller} />
     <ProjectDetailLinkedOrderBanner controller={controller} />
     <ProjectDetailFieldsGrid controller={controller} />
@@ -1996,10 +2013,16 @@ const ProjectDetailSaveBar: React.FC<{ controller: ProjectDetailController }> = 
         {t('projects:detail.unsavedChanges')}
       </span>
       <div className="flex items-center gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={handleDiscard}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={controller.saving}
+          onClick={handleDiscard}
+        >
           {t('common:buttons.cancel')}
         </Button>
-        <Button type="button" size="sm" onClick={handleSave}>
+        <Button type="button" size="sm" disabled={controller.saving} onClick={handleSave}>
           {t('common:buttons.update')}
         </Button>
       </div>
