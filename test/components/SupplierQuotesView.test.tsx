@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, mock, spyOn } from 'bun:test';
+import { afterEach, beforeAll, describe, expect, mock, spyOn } from 'bun:test';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Client, Product, Supplier, SupplierQuote } from '../../types';
 import { addMonthsToDateOnly, getLocalDateString } from '../../utils/date';
 import { installI18nMock } from '../helpers/i18n';
+import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 import { reactTest as test } from '../helpers/reactTest';
 import { renderWithActions } from '../helpers/render';
 const render = renderWithActions('sales.supplier_quotes.history', 'sales.supplier_quotes.restore');
@@ -15,12 +16,13 @@ import {
 
 installI18nMock();
 
-const supplierQuotesModule = await import('../../services/api/supplierQuotes');
-const listAttachmentsMock = spyOn(
-  supplierQuotesModule.supplierQuotesApi,
-  'listAttachments',
-).mockResolvedValue([]);
-spyOn(supplierQuotesModule.supplierQuotesApi, 'listVersions').mockResolvedValue([]);
+const { supplierQuotesApi } = await import('../../services/api/supplierQuotes');
+const listAttachmentsMock = mock(async () => []);
+beforeAll(() => {
+  spyOn(supplierQuotesApi, 'listAttachments').mockImplementation(listAttachmentsMock);
+  spyOn(supplierQuotesApi, 'listVersions').mockResolvedValue([]);
+});
+clearSpyStateAfterAll();
 
 const SupplierQuotesView = (await import('../../components/sales/SupplierQuotesView')).default;
 
