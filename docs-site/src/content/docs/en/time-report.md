@@ -41,6 +41,8 @@ The pencil action appears on detail rows only when the user has effective Timesh
 
 Enter a name and select **Save** to store the configuration. Names must be unique among your own report favorites. Selecting a favorite fills the form without running it automatically.
 
+If the connection drops while saving a new view or favorite, retry the unchanged save in the same open page. Praetor can recover the saved item for up to 24 hours. After a reload, check the list before saving again. A successful save ends that attempt.
+
 Relative periods are recalculated when the favorite is applied; custom ranges retain their absolute dates. If a user or entity is no longer visible, Praetor removes that filter and displays a warning. The cost field is also removed when its permission is no longer available. Report favorites are personal and cannot be shared.
 
 ## CSV export

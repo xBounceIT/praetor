@@ -59,6 +59,8 @@ Individual table page sizes, text size, column widths, and the active view are s
 
 Shared views are backed by the `GET/POST/PUT/DELETE /api/views/*` endpoints documented in the **API** section. On the development side, a table enables the server-backed, shareable mode only when it receives a stable `viewKey` (for example `projects.directory`): the key namespaces the view and prevents collisions between different tables; tables without a `viewKey` keep saving views in the browser only.
 
+If the connection drops while saving a new view or favorite, retry the unchanged save in the same open page. Praetor can recover the saved item for up to 24 hours. After a reload, check the list before saving again. A successful save ends that attempt.
+
 ## Personal settings
 
 Open the menu with your name and role at the bottom of the sidebar to access settings, read the documentation, switch roles if you have multiple profiles, or sign out. On a small screen, open the sidebar with the button at the top left.

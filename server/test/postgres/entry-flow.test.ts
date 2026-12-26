@@ -450,6 +450,113 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
     });
 
+    test('view creation distinguishes identical new views from lost responses across sessions', async () => {
+      const permission = 'access.views.create';
+      await db.insert(rolePermissions).values([
+        { roleId: memberRole, permission },
+        { roleId: memberRole, permission: 'access.views.delete' },
+      ]);
+      const key = randomUUID();
+      const create = (session: typeof member, intent = key, name = 'Layout') =>
+        request<{ id: string }>('/api/views', {
+          method: 'POST',
+          headers: { ...session, 'idempotency-key': intent },
+          payload: { kind: 'table', scopeKey: prefix, name, config: { hiddenColIds: [] } },
+        });
+      try {
+        const [a, b, c] = await Promise.all([
+          create(member),
+          create(secondMemberSession),
+          create(member, randomUUID()),
+        ]);
+        expect([a.status, b.status, c.status]).toEqual([201, 201, 201]);
+        expect(a.body.id).toBe(b.body.id);
+        expect(c.body.id).not.toBe(a.body.id);
+        const mcp = {
+          path: '/api/views',
+          method: 'POST',
+          body: { kind: 'table', scopeKey: prefix, name: 'Layout', config: { hiddenColIds: [] } },
+          idempotencyKey: key,
+        };
+        const expected = { status: 201, body: { id: a.body.id } };
+        expect(
+          (await callTool(writer, 'praetor_mutate', mcp)).body.result.structuredContent,
+        ).toMatchObject(expected);
+        expect(
+          (await callTool(writer, 'praetor_bulk_mutate', { requests: [mcp, mcp] })).body.result
+            .structuredContent,
+        ).toMatchObject({ results: [expected, expected] });
+        expect((await create(member, key, 'another')).status).toBe(409);
+        expect((await create(secondMemberSession)).body.id).toBe(a.body.id);
+        expect(
+          await db
+            .select()
+            .from(auditLogs)
+            .where(
+              and(eq(auditLogs.entityId, a.body.id), eq(auditLogs.action, 'saved_view.created')),
+            ),
+        ).toHaveLength(1);
+        const save = (intent: string, kind: string, config: object, owner = ownerId) =>
+          request<{ id: string }>('/api/views', {
+            method: 'POST',
+            headers: { ...member, 'idempotency-key': intent, 'x-praetor-view-owner': owner },
+            payload: {
+              kind,
+              scopeKey: kind === 'report' ? 'reports.time_report' : prefix,
+              name: prefix,
+              config,
+            },
+          });
+        const dashboardKey = randomUUID();
+        expect((await save(dashboardKey, 'dashboard', { layout: [] }, reviewerId)).status).toBe(
+          409,
+        );
+        const dashboard = await save(dashboardKey, 'dashboard', { layout: [] });
+        expect(dashboard.status).toBe(201);
+        expect((await save(dashboardKey, 'dashboard', { layout: [] })).body.id).toBe(
+          dashboard.body.id,
+        );
+        const favoriteKey = randomUUID();
+        const report = {
+          periodPreset: 'this_month',
+          fromDate: '2026-07-01',
+          toDate: '2026-07-31',
+          userIds: [ownerId],
+          clientId: null,
+          projectIds: [],
+          task: null,
+          noteContains: '',
+          fields: ['client', 'duration'],
+          groupBy: [],
+          totalsOnly: false,
+        };
+        const favorite = await save(favoriteKey, 'report', report);
+        expect(favorite.status).toBe(201);
+        expect((await save(favoriteKey, 'report', report)).body.id).toBe(favorite.body.id);
+        expect((await save(randomUUID(), 'report', report)).status).toBe(409);
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, permission)),
+          );
+        expect((await create(member)).status).toBe(403);
+        await db.insert(rolePermissions).values({ roleId: memberRole, permission });
+        expect(
+          (await request('/api/views/' + a.body.id, { method: 'DELETE', headers: member })).status,
+        ).toBe(204);
+        expect((await create(member)).status).toBe(404);
+      } finally {
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, [permission, 'access.views.delete']),
+            ),
+          );
+      }
+    });
+
     test('single inbox intents survive lost responses, concurrent requests and deletion', async () => {
       const id = randomUUID();
       const other = randomUUID();
