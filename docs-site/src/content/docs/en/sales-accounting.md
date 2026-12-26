@@ -17,7 +17,7 @@ In **Internal Listing**, use up to 50 characters when creating or renaming a pro
 
 In **Catalog → Internal Listing**, right-click a row under **Products** or **Packages** and select **Clone**. You can also use the three-dot menu. You need permission to view and create entries of that kind.
 
-The form suggests a unique name and a new code with the `-COPY` suffix. You can change both before saving. Enter a code if there is no valid suggestion. For a package, review the linked products and replace or remove unavailable products. The copy references the same catalog products. Saving creates a new entry and leaves the original unchanged. Select **Cancel** to discard the copy.
+The form suggests a unique name and a new code with the `-COPY` suffix. You can change both before saving. Enter a code if there is no valid suggestion. A supplier product copy keeps the supplier, category, subcategory and cost unit. For a package, review the linked products and replace or remove unavailable products. The copy references the same catalog products. Saving creates a new entry and leaves the original unchanged. Select **Cancel** to discard the copy.
 
 When another user changes a product, type, category or subcategory, an outdated save or deletion is blocked. Keep a copy of your edits and reload the catalog. If you lost the confirmation, retry in the same dialog with the same values.
 

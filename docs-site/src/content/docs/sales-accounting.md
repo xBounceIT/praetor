@@ -17,7 +17,7 @@ Nel **Listino Interno**, quando crei o rinomini un tipo di prodotto puoi usare f
 
 In **Catalogo → Listino Interno**, fai clic destro sulla riga in **Prodotti** o **Pacchetti** e scegli **Clona**. Puoi usare anche il menu con i tre puntini. L’azione è disponibile se puoi vedere e creare elementi di quel tipo.
 
-Il modulo propone un nome distinto e un nuovo codice con suffisso `-COPY`. Puoi cambiarli prima di salvare. Se manca un codice valido, inseriscilo. Per un pacchetto, controlla i prodotti collegati e sostituisci o rimuovi i prodotti non disponibili. La copia usa gli stessi prodotti del listino. Il salvataggio crea una nuova voce e lascia invariato l’originale. Con **Annulla** scarti la copia.
+Il modulo propone un nome distinto e un nuovo codice con suffisso `-COPY`. Puoi cambiarli prima di salvare. Se manca un codice valido, inseriscilo. Se il prodotto è collegato a un fornitore, la copia mantiene il collegamento, la categoria, la sottocategoria e l’unità di costo. Per un pacchetto, controlla i prodotti collegati e sostituisci o rimuovi i prodotti non disponibili. La copia usa gli stessi prodotti del listino. Il salvataggio crea una nuova voce e lascia invariato l’originale. Con **Annulla** scarti la copia.
 
 Se un altro utente modifica un prodotto, una tipologia, una categoria o una sottocategoria, il sistema blocca il salvataggio o l’eliminazione della versione precedente. Annota le modifiche e ricarica il listino. Se manca solo la conferma, riprova nella stessa finestra con gli stessi valori.
 

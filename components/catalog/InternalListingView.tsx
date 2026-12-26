@@ -317,6 +317,11 @@ const useInternalListingController = ({
     [productTypes],
   );
 
+  const productCostUnit = (product: Product) =>
+    product.supplierId
+      ? product.costUnit
+      : (costUnitByProductType.get(product.type) ?? product.costUnit);
+
   // Mirror of formData for stable useCallback closures that previously read the
   // latest value via setFormData((prev) => ...). Keeps callback identities stable
   // while still observing the newest form data.
@@ -478,8 +483,8 @@ const useInternalListingController = ({
     retries.current.delete('onAddProduct');
     propagated.current = null;
     const clone = mode === 'clone';
-    // Look up cost unit from product types, fallback to the product's current value
-    const typeData = productTypes.find((t) => t.name === product.type);
+    // Supplier products own their classification and unit independently of the internal type.
+    const supplierId = clone ? product.supplierId : null;
     const typeName = product.type || (productTypes[0]?.name ?? '');
     const categoryName = product.category || '';
     dispatch({
@@ -501,7 +506,8 @@ const useInternalListingController = ({
           description: product.description || '',
           costo: product.costo || 0,
           molPercentage: product.molPercentage || 0,
-          costUnit: typeData?.costUnit || product.costUnit || 'unit',
+          ...(supplierId ? { supplierId } : {}),
+          costUnit: productCostUnit(product),
           category: categoryName,
           subcategory: product.subcategory || '',
           type: typeName,
@@ -511,8 +517,12 @@ const useInternalListingController = ({
         isModalOpen: true,
       },
     });
-    if (typeName) void loadCategories(typeName);
-    void loadSubcategories(typeName, categoryName);
+    void loadSubcategories('', '');
+    void loadCategories(typeName).then((options) => {
+      if (options.some((option) => option.name === categoryName)) {
+        void loadSubcategories(typeName, categoryName);
+      }
+    });
   };
 
   const handleNumericValueChange = (field: 'costo' | 'molPercentage') => (value: string) => {
@@ -567,7 +577,8 @@ const useInternalListingController = ({
 
     setSavingProduct(true);
     try {
-      const { costUnit: _costUnit, ...productPayload } = { ...formData, costo, molPercentage };
+      const productPayload = { ...formData, costo, molPercentage };
+      if (!productPayload.supplierId) delete productPayload.costUnit;
       if (editingProduct) {
         const baseline = productEditBaseline(editingProduct, propagated.current, products);
         // Do not resubmit unchanged fields from a potentially stale dialog.
@@ -1111,7 +1122,7 @@ const useInternalListingController = ({
         formData: {
           ...formData,
           type: typeName,
-          costUnit: typeData?.costUnit || 'unit',
+          costUnit: formData.supplierId ? formData.costUnit : typeData?.costUnit || 'unit',
           category: '',
           subcategory: '',
         },
@@ -1137,7 +1148,7 @@ const useInternalListingController = ({
     categoryError,
     categoryOptions,
     confirmDelete,
-    costUnitByProductType,
+    productCostUnit,
     currency,
     dispatch,
     editingCategory,
@@ -2065,7 +2076,7 @@ const InternalListingSubcategorySelect: React.FC<{ controller: InternalListingCo
       <InternalListingFieldHeader
         manageLabel={controller.t('common:buttons.manage')}
         onClick={controller.canClassify ? handleOpenManageSubcategories : undefined}
-        manageDisabled={!controller.formData.category}
+        manageDisabled={!controller.categories.some((c) => c.name === controller.formData.category)}
       >
         {controller.t('crm:internalListing.subcategory')}
       </InternalListingFieldHeader>
@@ -2391,10 +2402,7 @@ const getCostUnitLabel = (controller: InternalListingController, unit?: Product[
 };
 
 const getInternalListingUnitLabel = (controller: InternalListingController, product: Product) =>
-  getCostUnitLabel(
-    controller,
-    controller.costUnitByProductType.get(product.type) ?? product.costUnit,
-  );
+  getCostUnitLabel(controller, controller.productCostUnit(product));
 
 const InternalListingCurrencyCell: React.FC<{
   controller: InternalListingController;

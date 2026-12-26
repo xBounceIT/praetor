@@ -27,13 +27,14 @@ const render = renderWithActions(
 let productTypes: InternalProductType[] = [];
 let categories: InternalProductCategory[] = [];
 let subcategories: InternalProductSubcategory[] = [];
+const listInternalSubcategories = mock(async () => subcategories);
 
 mock.module('../../../services/api', () => ({
   default: {
     products: {
       listProductTypes: () => Promise.resolve(productTypes),
       listInternalCategories: () => Promise.resolve(categories),
-      listInternalSubcategories: () => Promise.resolve(subcategories),
+      listInternalSubcategories,
     },
   },
 }));
@@ -89,6 +90,7 @@ afterEach(() => {
   productTypes = [];
   categories = [];
   subcategories = [];
+  listInternalSubcategories.mockClear();
   document.body.style.overflow = '';
   // StandardTable persists saved views / active view per table title; clear so
   // state set in one test can't leak into the next.
@@ -632,13 +634,61 @@ describe('catalog row cloning', () => {
     );
   });
 
+  test('a supplier copy retains external classification and pricing without an internal subcategory lookup', async () => {
+    productTypes = [
+      { id: 'type-supply', name: 'supply', costUnit: 'unit', productCount: 1, categoryCount: 0 },
+    ];
+    const source = buildProduct({
+      productCode: 'DM-SUP-FW',
+      supplierName: 'Private supplier',
+      description: 'Firewall details',
+      category: 'Security',
+      subcategory: 'Network',
+      supplierId: 'supplier-3',
+      costUnit: 'days',
+      costo: 1400,
+      molPercentage: 22,
+    });
+    const onAddProduct = mock(async (_product: Partial<Product>, _intent?: unknown) => {});
+    render(<InternalListingView {...baseProps} products={[source]} onAddProduct={onAddProduct} />);
+    await settleCatalogLoad();
+    const row = screen.getByRole('row', { name: /DM-SUP-FW/ });
+    expect(within(row).getAllByText(/EUR \/ crm:internalListing.days/)).toHaveLength(2);
+    const dialog = await openClone(source.name);
+    expect(dialog.queryByText('Private supplier')).toBeNull();
+    fireEvent.click(dialog.getByText('crm:internalListing.saveProduct'));
+    await settleCatalogLoad();
+    expect(onAddProduct).toHaveBeenCalledTimes(1);
+    expect(onAddProduct.mock.calls[0]?.[0]).toEqual({
+      name: 'Solar Panel (common:buttons.copy)',
+      description: 'Firewall details',
+      type: 'supply',
+      productCode: 'DM-SUP-FW-COPY',
+      category: 'Security',
+      subcategory: 'Network',
+      supplierId: 'supplier-3',
+      costUnit: 'days',
+      costo: 1400,
+      molPercentage: 22,
+    });
+    expect(listInternalSubcategories).not.toHaveBeenCalled();
+  });
+
   test('a creator can cancel, change and save a product copy without copying metadata or updating the source', async () => {
+    categories = [
+      {
+        id: 'energy',
+        name: 'Energy',
+        type: 'supply',
+        costUnit: 'unit',
+        productCount: 1,
+        hasLinkedProducts: true,
+      },
+    ];
     const source = buildProduct({
       description: 'Panel details',
       category: 'Energy',
       subcategory: 'Solar',
-      supplierId: 'private-id',
-      supplierName: 'Private supplier',
       createdAt: 123,
       isDisabled: true,
     });
@@ -662,7 +712,7 @@ describe('catalog row cloning', () => {
     const first = await openClone(source.name);
     expect(first.getByText('crm:internalListing.addProductTitle')).toBeVisible();
     expect(first.getByDisplayValue('Panel details')).toBeVisible();
-    expect(first.queryByText('Private supplier')).toBeNull();
+    expect(listInternalSubcategories).toHaveBeenCalledWith('supply', 'Energy');
     fireEvent.click(first.getByText('common:buttons.cancel'));
     expect(onAddProduct).not.toHaveBeenCalled();
     const dialog = await openClone(source.name);
