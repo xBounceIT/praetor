@@ -155,6 +155,7 @@ export interface TimeReportViewProps {
     recurringConfig?: RecurringConfig,
     description?: string,
     details?: TaskFormDetails,
+    key?: string,
   ) => Promise<ProjectTask>;
   reportApi?: Pick<typeof timeReportsApi, 'options' | 'generate' | 'exportCsv'>;
   userCatalogsApi?: Pick<typeof usersApi, 'getTrackerCatalogs'>;

@@ -19,7 +19,7 @@ describe('ProjectDetailView wiring', () => {
     const source = await readProjectTasksTableSource();
     expect(source).toContain("header: t('projects:projects.duration')");
     expect(source).toContain(
-      "onValueChange={(value) => setTaskFieldValue(row.id, 'duration', value)}",
+      "onValueChange={(value) => setTaskFieldValue(row, 'duration', value)}",
     );
     expect(source).not.toContain("commitTaskField(row, 'expectedEffort'");
     expect(source).toContain(
@@ -72,7 +72,8 @@ describe('ProjectDetailView wiring', () => {
     const source = await readSource();
     expect(source).toContain('DeleteConfirmModal');
     expect(source).toContain('isOpen={isDeleteConfirmOpen}');
-    expect(source).toMatch(/onDeleteProject\(project\.id\);[\s\S]{0,80}onBack\(\)/);
+    expect(source).toContain('await onDeleteProject(project.id, project.deleteVersion, key)');
+    expect(source).toMatch(/if \(!removed[\s\S]{0,110}onBack\(\)/);
   });
 
   test('date validation stays legacy-compatible and allows open-ended internal projects', async () => {
@@ -238,7 +239,7 @@ describe('ProjectDetailView wiring', () => {
     );
     expect(source).toContain('onManageMembers={(task) => openTaskAssignments(task.id)}');
     expect(source).toMatch(/tasksApi\.getEditableUsers\(managingTaskId as string,\s*signal\)/);
-    expect(source).toMatch(/tasksApi\.updateUsers\(managingTaskId as string,\s*ids\)/);
+    expect(source).toMatch(/tasksApi\.updateUsers\(managingTaskId,\s*ids,\s*expected,\s*key\)/);
     expect(source).toContain("entityLabel={t('common:labels.task')}");
     expect(source).toContain("entityName={managingTask?.name || ''}");
     expect(source).toContain('isOpen={!!managingTaskId}');

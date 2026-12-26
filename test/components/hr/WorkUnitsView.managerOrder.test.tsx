@@ -96,10 +96,14 @@ describe('<WorkUnitsView /> manager order', () => {
     expect(managers[1]).toHaveTextContent("Daniel D'Angeli");
     fireEvent.doubleClick(managers[0]);
     fireEvent.click(dialog.getByRole('button', { name: 'hr:competenceCenters.saveManagers' }));
-    expect(noop).toHaveBeenCalledWith('wu-1', {
-      managerIds: ['daniel'],
-      expectedManagerIds: ['emanuele', 'daniel'],
-      expectedUserIds: ['member'],
-    });
+    expect(noop).toHaveBeenCalledWith(
+      'wu-1',
+      {
+        managerIds: ['daniel'],
+        expectedManagerIds: ['emanuele', 'daniel'],
+        expectedUserIds: ['member'],
+      },
+      expect.any(String),
+    );
   });
 });
