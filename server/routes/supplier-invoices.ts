@@ -873,7 +873,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               tx,
             );
             let versionedItems = normalizedItems;
-            if (normalizedItems && existingItems && sourceItemIds?.some((id) => id)) {
+            if (normalizedItems && sourceItemIds) {
               const sourceMarkers = inheritPricingSemanticsVersions(
                 sourceItemIds.map((id) => ({ id })),
                 existingItems,

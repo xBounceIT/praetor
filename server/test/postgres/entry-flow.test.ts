@@ -42,6 +42,7 @@ import {
   saleItems,
   resales,
   resaleCategories,
+  supplierInvoiceItems,
   supplierInvoices,
   supplierQuotes,
   supplierSales,
@@ -538,7 +539,28 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(replacement.status).toBe(201);
         expect((await send(path, 'POST', create, key)).status).toBe(404);
         expect((await send(url(current), 'DELETE', undefined, del)).status).toBe(204);
-        expect((await send(url(replacement.body), 'DELETE')).status).toBe(204);
+        // Older clients omit line ids. Use the stored document contract before pricing.
+        await db
+          .update(supplierInvoiceItems)
+          .set({ pricingSemanticsVersion: 1 })
+          .where(eq(supplierInvoiceItems.invoiceId, id));
+        const legacy = await send(url(replacement.body), 'PUT', {
+          items: [
+            {
+              quantity: 1,
+              unitPrice: 100,
+              description: prefix,
+              durationUnit: 'years',
+              durationMonths: 12,
+            },
+          ],
+        });
+        expect(legacy.body).toMatchObject({
+          subtotal: 1200,
+          total: 1200,
+          items: [{ pricingSemanticsVersion: 1 }],
+        });
+        expect((await send(url(legacy.body), 'DELETE')).status).toBe(204);
       } finally {
         await db.delete(supplierInvoices).where(eq(supplierInvoices.id, id));
         await db.delete(suppliers).where(eq(suppliers.id, id));
