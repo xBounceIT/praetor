@@ -1,4 +1,4 @@
-import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
+import { type DbExecutor } from '../db/drizzle.ts';
 import * as clientsRepo from '../repositories/clientsRepo.ts';
 import type { TimeEntry } from '../repositories/entriesRepo.ts';
 import * as entriesRepo from '../repositories/entriesRepo.ts';
@@ -191,18 +191,13 @@ const getDbErrorCode = (err: unknown, depth = 0): string | undefined => {
   return getDbErrorCode((err as { cause?: unknown }).cause, depth + 1);
 };
 
-const withSerializableWriteTransaction = async <T>(
-  callback: (tx: DbExecutor) => Promise<T>,
-): Promise<T> => {
+const retryWrite = async <T>(callback: () => Promise<T>): Promise<T> => {
   const runAttempt = async (attempt: number): Promise<T> => {
     try {
-      return await withDbTransaction(callback, {
-        isolationLevel: 'serializable',
-        accessMode: 'read write',
-      });
+      return await callback();
     } catch (err) {
       if (
-        getDbErrorCode(err) !== SERIALIZATION_FAILURE_SQLSTATE ||
+        ![SERIALIZATION_FAILURE_SQLSTATE, '40P01'].includes(getDbErrorCode(err) ?? '') ||
         attempt >= MAX_SERIALIZABLE_WRITE_ATTEMPTS
       ) {
         throw err;
@@ -743,6 +738,7 @@ export type GenerateRecurringInput = {
 
 export type GenerateRecurringResult = {
   generated: TimeEntry[];
+  replayed?: boolean;
   generatedCount: number;
   skippedExistingCount: number;
   range: { fromDate: string; toDate: string };
@@ -754,6 +750,7 @@ export const generateRecurringEntries = async (
   actor: AuthenticatedActor,
   input: GenerateRecurringInput,
   refreshTaskId?: string,
+  key?: string,
 ): Promise<GenerateRecurringResult> => {
   if (!hasPermission(actor, 'timesheets.recurring.create')) {
     fail(403, 'Insufficient permissions');
@@ -781,162 +778,173 @@ export const generateRecurringEntries = async (
     }
   }
 
-  const [assignedTemplates, settings] = await Promise.all([
-    tasksRepo.listRecurringForUser(targetUserId),
-    generalSettingsRepo.get(),
-  ]);
-  const recurringTasks =
-    refreshTaskId === undefined
-      ? assignedTemplates
-      : assignedTemplates.filter((t) => t.id === refreshTaskId);
-  // Editing all tasks permits scoped cleanup, never personal generation without assignment.
-  const unassignedTemplate =
-    refreshTaskId !== undefined &&
-    recurringTasks.length === 0 &&
-    hasPermission(actor, 'projects.tasks_all.update')
-      ? await tasksRepo.findRecurringById(refreshTaskId)
-      : null;
-  if (recurringTasks.length === 0 && !unassignedTemplate) {
-    if (refreshTaskId !== undefined) fail(403, 'Recurring task is unavailable');
-    return {
-      generated: [],
-      generatedCount: 0,
-      skippedExistingCount: 0,
-      range: { fromDate, toDate },
-    };
-  }
-
-  const treatSaturdayAsHoliday = settings?.treatSaturdayAsHoliday ?? true;
-
-  const uniqueProjectIds = Array.from(new Set(recurringTasks.map((t) => t.projectId)));
-  const projectsByProjectId = await projectsRepo.listNamesByIds(uniqueProjectIds);
-
-  // `listRecurringForUser` already gates on `user_tasks`, but a stale `user_tasks` row can
-  // outlive a revoked client/project assignment. Re-apply the same per-row checks
-  // `createTimeEntry` runs so the recurring path can't escape an assignment downgrade.
-  let allowedTasks = recurringTasks.filter((task) => {
-    const project = projectsByProjectId.get(task.projectId);
-    return project !== undefined && !isProjectStatusBlockingTimeEntries(project.status);
-  });
-  if (!hasPermission(actor, 'timesheets.tracker_all.create')) {
-    const uniqueClientIds = Array.from(
-      new Set(
-        allowedTasks
-          .map((t) => projectsByProjectId.get(t.projectId)?.clientId)
-          .filter((id): id is string => id !== undefined),
-      ),
-    );
-    const allowedProjectIds = Array.from(new Set(allowedTasks.map((t) => t.projectId)));
-    const [assignedClients, assignedProjects, assignedTasks] = await Promise.all([
-      userAssignmentsRepo.filterAssignedClientIds(targetUserId, uniqueClientIds),
-      userAssignmentsRepo.filterAssignedProjectIds(targetUserId, allowedProjectIds),
-      userAssignmentsRepo.filterAssignedTaskIds(
-        targetUserId,
-        allowedTasks.map((t) => t.id),
-      ),
-    ]);
-    allowedTasks = allowedTasks.filter((t) => {
-      const clientId = projectsByProjectId.get(t.projectId)?.clientId;
-      return (
-        clientId !== undefined &&
-        assignedClients.has(clientId) &&
-        assignedProjects.has(t.projectId) &&
-        assignedTasks.has(t.id)
-      );
-    });
-  }
-  if (allowedTasks.length === 0 && !unassignedTemplate) {
-    if (refreshTaskId !== undefined) fail(403, 'Recurring task is unavailable');
-    return {
-      generated: [],
-      generatedCount: 0,
-      skippedExistingCount: 0,
-      range: { fromDate, toDate },
-    };
-  }
-
-  const buildPendingEntry = (
-    task: (typeof allowedTasks)[number],
-    project: NonNullable<ReturnType<typeof projectsByProjectId.get>>,
-    dateStr: string,
-  ) => {
-    const notes = task.notes?.trim() || task.description?.trim() || task.name;
-    return {
-      id: generatePrefixedId('te'),
-      userId: targetUserId,
-      date: dateStr,
-      clientId: project.clientId,
-      clientName: project.clientName,
-      projectId: task.projectId,
-      projectName: project.projectName,
-      task: task.name,
-      taskId: task.id,
-      notes: notes.slice(0, MAX_NOTES_LENGTH),
-      duration: task.recurrenceDuration ?? 0,
-      isPlaceholder: true,
-      location: settings?.defaultLocation ?? 'remote',
-    };
+  const empty: GenerateRecurringResult = {
+    generated: [],
+    generatedCount: 0,
+    skippedExistingCount: 0,
+    range: { fromDate, toDate },
   };
-  type PendingEntryCandidate = ReturnType<typeof buildPendingEntry>;
-  type PendingEntry = PendingEntryCandidate & { hourlyCost: number };
-
-  type CandidateEntry = { key: string; entry: PendingEntryCandidate };
-  const candidates: CandidateEntry[] = [];
-  // Distinct templates can share the same name.
-  const stagedKeys = new Set<string>();
-
-  for (const task of allowedTasks) {
-    if (!task.recurrencePattern) continue;
-    const project = projectsByProjectId.get(task.projectId);
-    if (!project) continue;
-
-    const templateStart = task.recurrenceStart
-      ? parseLocalDateOnly(task.recurrenceStart)
-      : fromLocal;
-    const templateEnd = task.recurrenceEnd ? parseLocalDateOnly(task.recurrenceEnd) : null;
-
-    const iterStart = templateStart > fromLocal ? templateStart : fromLocal;
-    const iterEnd = templateEnd && templateEnd < toLocal ? templateEnd : toLocal;
-    if (iterStart > iterEnd) continue;
-
-    for (
-      const cursor = new Date(iterStart);
-      cursor <= iterEnd;
-      cursor.setDate(cursor.getDate() + 1)
-    ) {
-      const dow = cursor.getDay();
-      if (dow === 0) continue;
-      if (dow === 6 && treatSaturdayAsHoliday) continue;
-      if (isItalianHoliday(cursor)) continue;
-      if (!recurrenceMatches(cursor, task.recurrencePattern, templateStart)) continue;
-
-      const dateStr = formatLocalDateOnly(cursor);
-      if (
-        !canWriteExpiredProjectEntries(actor) &&
-        isProjectExpiredForTimeEntries(project, dateStr)
-      ) {
-        continue;
-      }
-      const key = JSON.stringify([dateStr, task.projectId, task.id]);
-      if (stagedKeys.has(key)) continue;
-      stagedKeys.add(key);
-      candidates.push({ key, entry: buildPendingEntry(task, project, dateStr) });
+  const materialize = async (tx: DbExecutor): Promise<GenerateRecurringResult> => {
+    // The owner lock serializes concurrent trips through the absence check.
+    await usersRepo.lockById(targetUserId, tx, 'no key update');
+    const locked = await entriesRepo.lockRecurring(tx, targetUserId, refreshTaskId);
+    const [assignedTemplates, settings] = await Promise.all([
+      tasksRepo.listRecurringForUser(targetUserId, tx),
+      generalSettingsRepo.get(tx),
+    ]);
+    // Ignore a newly assigned rule that was not in the locked set until the next generation.
+    const recurringTasks = assignedTemplates.filter(
+      (task) => locked.has(task.id) && (refreshTaskId === undefined || task.id === refreshTaskId),
+    );
+    // Editing all tasks permits scoped cleanup, never personal generation without assignment.
+    const unassignedTemplate =
+      refreshTaskId !== undefined &&
+      locked.has(refreshTaskId) &&
+      recurringTasks.length === 0 &&
+      hasPermission(actor, 'projects.tasks_all.update')
+        ? await tasksRepo.findRecurringById(refreshTaskId, tx)
+        : null;
+    if (recurringTasks.length === 0 && !unassignedTemplate) {
+      if (refreshTaskId !== undefined) fail(403, 'Recurring task is unavailable');
+      return {
+        generated: [],
+        generatedCount: 0,
+        skippedExistingCount: 0,
+        range: { fromDate, toDate },
+      };
     }
-  }
 
-  if (candidates.length === 0 && refreshTaskId === undefined) {
-    return {
-      generated: [],
-      generatedCount: 0,
-      skippedExistingCount: 0,
-      range: { fromDate, toDate },
+    const treatSaturdayAsHoliday = settings?.treatSaturdayAsHoliday ?? true;
+
+    const uniqueProjectIds = Array.from(new Set(recurringTasks.map((t) => t.projectId)));
+    const projectsByProjectId = await projectsRepo.listNamesByIds(uniqueProjectIds, tx);
+
+    // `listRecurringForUser` already gates on `user_tasks`, but a stale `user_tasks` row can
+    // outlive a revoked client/project assignment. Re-apply the same per-row checks
+    // `createTimeEntry` runs so the recurring path can't escape an assignment downgrade.
+    let allowedTasks = recurringTasks.filter((task) => {
+      const project = projectsByProjectId.get(task.projectId);
+      return project !== undefined && !isProjectStatusBlockingTimeEntries(project.status);
+    });
+    if (!hasPermission(actor, 'timesheets.tracker_all.create')) {
+      const uniqueClientIds = Array.from(
+        new Set(
+          allowedTasks
+            .map((t) => projectsByProjectId.get(t.projectId)?.clientId)
+            .filter((id): id is string => id !== undefined),
+        ),
+      );
+      const allowedProjectIds = Array.from(new Set(allowedTasks.map((t) => t.projectId)));
+      const [assignedClients, assignedProjects, assignedTasks] = await Promise.all([
+        userAssignmentsRepo.filterAssignedClientIds(targetUserId, uniqueClientIds, tx),
+        userAssignmentsRepo.filterAssignedProjectIds(targetUserId, allowedProjectIds, tx),
+        userAssignmentsRepo.filterAssignedTaskIds(
+          targetUserId,
+          allowedTasks.map((t) => t.id),
+          tx,
+        ),
+      ]);
+      allowedTasks = allowedTasks.filter((t) => {
+        const clientId = projectsByProjectId.get(t.projectId)?.clientId;
+        return (
+          clientId !== undefined &&
+          assignedClients.has(clientId) &&
+          assignedProjects.has(t.projectId) &&
+          assignedTasks.has(t.id)
+        );
+      });
+    }
+    if (allowedTasks.length === 0 && !unassignedTemplate) {
+      if (refreshTaskId !== undefined) fail(403, 'Recurring task is unavailable');
+      return {
+        generated: [],
+        generatedCount: 0,
+        skippedExistingCount: 0,
+        range: { fromDate, toDate },
+      };
+    }
+
+    const buildPendingEntry = (
+      task: (typeof allowedTasks)[number],
+      project: NonNullable<ReturnType<typeof projectsByProjectId.get>>,
+      dateStr: string,
+    ) => {
+      const notes = task.notes?.trim() || task.description?.trim() || task.name;
+      return {
+        id: generatePrefixedId('te'),
+        userId: targetUserId,
+        date: dateStr,
+        clientId: project.clientId,
+        clientName: project.clientName,
+        projectId: task.projectId,
+        projectName: project.projectName,
+        task: task.name,
+        taskId: task.id,
+        notes: notes.slice(0, MAX_NOTES_LENGTH),
+        duration: task.recurrenceDuration ?? 0,
+        isPlaceholder: true,
+        location: settings?.defaultLocation ?? 'remote',
+      };
     };
-  }
+    type PendingEntryCandidate = ReturnType<typeof buildPendingEntry>;
+    type PendingEntry = PendingEntryCandidate & { hourlyCost: number };
 
-  const { inserted, skippedExistingCount } = await withSerializableWriteTransaction(async (tx) => {
-    await usersRepo.lockById(targetUserId, tx);
+    type CandidateEntry = { key: string; entry: PendingEntryCandidate };
+    const candidates: CandidateEntry[] = [];
+    // Distinct templates can share the same name.
+    const stagedKeys = new Set<string>();
+
+    for (const task of allowedTasks) {
+      if (!task.recurrencePattern) continue;
+      const project = projectsByProjectId.get(task.projectId);
+      if (!project) continue;
+
+      const templateStart = task.recurrenceStart
+        ? parseLocalDateOnly(task.recurrenceStart)
+        : fromLocal;
+      const templateEnd = task.recurrenceEnd ? parseLocalDateOnly(task.recurrenceEnd) : null;
+
+      const iterStart = templateStart > fromLocal ? templateStart : fromLocal;
+      const iterEnd = templateEnd && templateEnd < toLocal ? templateEnd : toLocal;
+      if (iterStart > iterEnd) continue;
+
+      for (
+        const cursor = new Date(iterStart);
+        cursor <= iterEnd;
+        cursor.setDate(cursor.getDate() + 1)
+      ) {
+        const dow = cursor.getDay();
+        if (dow === 0) continue;
+        if (dow === 6 && treatSaturdayAsHoliday) continue;
+        if (isItalianHoliday(cursor)) continue;
+        if (!recurrenceMatches(cursor, task.recurrencePattern, templateStart)) continue;
+
+        const dateStr = formatLocalDateOnly(cursor);
+        if (
+          !canWriteExpiredProjectEntries(actor) &&
+          isProjectExpiredForTimeEntries(project, dateStr)
+        ) {
+          continue;
+        }
+        const key = JSON.stringify([dateStr, task.projectId, task.id]);
+        if (stagedKeys.has(key)) continue;
+        stagedKeys.add(key);
+        candidates.push({ key, entry: buildPendingEntry(task, project, dateStr) });
+      }
+    }
+
+    if (candidates.length === 0 && refreshTaskId === undefined) {
+      return {
+        generated: [],
+        generatedCount: 0,
+        skippedExistingCount: 0,
+        range: { fromDate, toDate },
+      };
+    }
+
     if (refreshTaskId !== undefined) {
       const task = unassignedTemplate ?? allowedTasks[0];
+      const sample = candidates[0]?.entry;
       await entriesRepo.bulkDelete(
         {
           projectId: task.projectId,
@@ -946,6 +954,15 @@ export const generateRecurringEntries = async (
             ? undefined
             : actor.id,
           placeholderOnly: true,
+          preserve: sample
+            ? {
+                userId: targetUserId,
+                dates: candidates.map(({ entry }) => entry.date),
+                duration: sample.duration,
+                location: sample.location,
+                notes: sample.notes,
+              }
+            : undefined,
         },
         tx,
       );
@@ -967,29 +984,32 @@ export const generateRecurringEntries = async (
       return entries;
     }, []);
 
-    if (pending.length === 0) {
-      return {
-        inserted: [],
-        skippedExistingCount: candidates.length,
-      };
-    }
-
+    if (!pending.length) return { ...empty, skippedExistingCount: candidates.length };
+    const inserted = await entriesRepo.createMany(pending, tx);
+    const skippedExistingCount = candidates.length - pending.length;
+    await Promise.all(
+      Array.from(new Set(inserted.map((entry) => entry.date))).map((date) =>
+        notifyTrackerOvertimeForDate(targetUserId, date, actor.id, tx),
+      ),
+    );
     return {
-      inserted: await entriesRepo.createMany(pending, tx),
-      skippedExistingCount: candidates.length - pending.length,
+      generated: inserted,
+      generatedCount: inserted.length,
+      skippedExistingCount,
+      range: { fromDate, toDate },
     };
-  });
-  await Promise.all(
-    Array.from(new Set(inserted.map((entry) => entry.date))).map((date) =>
-      notifyTrackerOvertimeForDate(targetUserId, date, actor.id),
-    ),
-  );
-  return {
-    generated: inserted,
-    generatedCount: inserted.length,
-    skippedExistingCount,
-    range: { fromDate, toDate },
   };
+  const result = await retryWrite(() =>
+    runMutation({
+      userId: actor.id,
+      key,
+      action: refreshTaskId ? 'entries.refresh' : 'entries.generate',
+      input: { targetUserId, fromDate, toDate, taskId: refreshTaskId ?? null },
+      execute: async (tx) => ({ value: await materialize(tx) }),
+      replay: async () => ({ ...empty, replayed: true }),
+    }),
+  );
+  return result.value;
 };
 
 export const bulkDeleteTimeEntries = async (
@@ -1001,6 +1021,7 @@ export const bulkDeleteTimeEntries = async (
     futureOnly?: unknown;
     placeholderOnly?: unknown;
   },
+  key?: string,
 ): Promise<{ message: string }> => {
   const canDeleteTrackerEntries = hasTrackerPermission(actor, 'delete');
   const canDeleteRecurringEntries = hasPermission(actor, 'timesheets.recurring.delete');
@@ -1019,17 +1040,39 @@ export const bulkDeleteTimeEntries = async (
     ? undefined
     : actor.id;
 
-  const deleted = await entriesRepo.bulkDelete({
-    projectId,
-    task,
-    taskId:
-      input.taskId === undefined
-        ? undefined
-        : requireValid(requireNonEmptyString(input.taskId, 'taskId')),
-    restrictToManagerScopeOf,
-    fromDate: futureOnlyValue ? todayLocalDateOnly() : undefined,
-    placeholderOnly: placeholderOnlyValue,
+  const taskId =
+    input.taskId === undefined
+      ? undefined
+      : requireValid(requireNonEmptyString(input.taskId, 'taskId'));
+  if (key && !taskId) badRequest('taskId required for keyed cleanup');
+  const result = await runMutation({
+    userId: actor.id,
+    key,
+    action: 'entries.cleanup',
+    input: {
+      projectId,
+      task,
+      taskId: taskId ?? null,
+      futureOnlyValue,
+      placeholderOnlyValue,
+      restrictToManagerScopeOf: restrictToManagerScopeOf ?? null,
+    },
+    execute: async (tx) => {
+      await entriesRepo.lockCatalog(tx, projectId, undefined, taskId ?? null);
+      const deleted = await entriesRepo.bulkDelete(
+        {
+          projectId,
+          task,
+          taskId,
+          restrictToManagerScopeOf,
+          fromDate: futureOnlyValue ? todayLocalDateOnly() : undefined,
+          placeholderOnly: placeholderOnlyValue,
+        },
+        tx,
+      );
+      return { value: { message: `Deleted ${deleted} entries` } };
+    },
+    replay: async () => ({ message: 'Cleanup already applied' }),
   });
-
-  return { message: `Deleted ${deleted} entries` };
+  return result.value;
 };

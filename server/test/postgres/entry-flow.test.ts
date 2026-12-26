@@ -4030,6 +4030,101 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       expect((await callTool(writer, 'praetor_get_current_user')).status).toBe(200);
     });
 
+    test('recurring intents protect corrected hours across refresh, cleanup and retries', async () => {
+      const perms = [
+        'timesheets.recurring.create',
+        'timesheets.recurring.delete',
+        'projects.tasks.update',
+        'timesheets.tracker.bulk_delete',
+      ];
+      const date = '2026-10-07';
+      const range = { fromDate: date, toDate: date };
+      const path = '/api/entries/recurring/';
+      await db
+        .insert(rolePermissions)
+        .values(perms.map((permission) => ({ roleId: memberRole, permission })));
+      try {
+        await db
+          .update(tasks)
+          .set({ isRecurring: true, recurrencePattern: 'daily', recurrenceStart: date })
+          .where(eq(tasks.id, taskId));
+        const create = (key: string, headers = member) =>
+          request<{ generated: EntryResponse[] }>(path + 'generate', {
+            method: 'POST',
+            headers: { ...headers, 'idempotency-key': key },
+            payload: range,
+          });
+        const key = randomUUID();
+        const generated = await Promise.all([
+          create(key),
+          create(key, secondMemberSession),
+          create(randomUUID()),
+        ]);
+        expect(generated.map((r) => r.status)).toEqual([200, 200, 200]);
+        const entries = generated.flatMap((r) => r.body.generated);
+        expect(entries).toHaveLength(1);
+        const id = entries[0].id;
+        const refresh = (key: string) =>
+          request(path + 'refresh', {
+            method: 'POST',
+            headers: { ...member, 'idempotency-key': key },
+            payload: { ...range, taskId },
+          });
+        const matching = await request('/api/entries/recurring/refresh', {
+          method: 'POST',
+          headers: member,
+          payload: { ...range, taskId },
+        });
+        expect(matching.status).toBe(200);
+        expect(matching.body).toMatchObject({ generatedCount: 0, skippedExistingCount: 1 });
+        const edit = await request('/api/entries/' + id, {
+          method: 'PUT',
+          headers: member,
+          payload: { version: 1, duration: 3, notes: 'manual correction' },
+        });
+        expect(edit.status).toBe(200);
+        const refreshKey = randomUUID();
+        for (const k of [refreshKey, refreshKey, randomUUID()])
+          expect((await refresh(k)).status).toBe(200);
+        const read = () =>
+          db
+            .select()
+            .from(timeEntries)
+            .where(and(eq(timeEntries.taskId, taskId), eq(timeEntries.date, date)));
+        expect(await read()).toMatchObject([{ id, notes: 'manual correction' }]);
+        const deleteKey = randomUUID();
+        const cleanup = () =>
+          request(
+            '/api/entries?projectId=' +
+              entry.projectId +
+              '&task=Dev&taskId=' +
+              taskId +
+              '&placeholderOnly=true',
+            { method: 'DELETE', headers: { ...member, 'idempotency-key': deleteKey } },
+          );
+        expect((await cleanup()).status).toBe(204);
+        expect(await read()).toHaveLength(1);
+        await db.delete(timeEntries).where(eq(timeEntries.id, id));
+        await create(key);
+        expect(await read()).toHaveLength(0);
+        await create(randomUUID());
+        expect((await cleanup()).status).toBe(204);
+        expect(await read()).toHaveLength(1);
+      } finally {
+        await db
+          .delete(timeEntries)
+          .where(and(eq(timeEntries.taskId, taskId), eq(timeEntries.date, date)));
+        await db
+          .update(tasks)
+          .set({ isRecurring: false, recurrencePattern: null, recurrenceStart: null })
+          .where(eq(tasks.id, taskId));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), inArray(rolePermissions.permission, perms)),
+          );
+      }
+    });
     test('partial recurrence dates use the stored bound and reject the whole invalid edit', async () => {
       const id = `${prefix}-range`;
       const recurrenceStart = '2026-12-10';

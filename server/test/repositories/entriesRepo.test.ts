@@ -827,7 +827,7 @@ describe('bulkDelete', () => {
       },
       testDb,
     );
-    expect(exec.calls[0].params).toEqual(['p-1', 't1', 'mgr', 'mgr', true]);
+    expect(exec.calls[0].params).toEqual(['p-1', 't1', 'mgr', 'mgr', true, 1]);
     expect(exec.calls[0].sql).toContain('COALESCE(');
     expect(exec.calls[0].sql).toContain(
       't.project_id = time_entries.project_id AND t.name = time_entries.task',
@@ -891,7 +891,7 @@ describe('bulkDelete', () => {
   test('placeholderOnly: true binds `is_placeholder = $N` with true', async () => {
     exec.enqueue({ rows: [] });
     await entriesRepo.bulkDelete({ projectId: 'p-1', task: 'Dev', placeholderOnly: true }, testDb);
-    expect(exec.calls[0].params).toEqual(['p-1', 'Dev', true]);
+    expect(exec.calls[0].params).toEqual(['p-1', 'Dev', true, 1]);
     expect(exec.calls[0].sql).toContain('"is_placeholder" = $3');
   });
 
@@ -915,7 +915,7 @@ describe('bulkDelete', () => {
       testDb,
     );
     expect(result).toBe(5);
-    expect(exec.calls[0].params).toEqual(['p-1', 'Dev', 'mgr', 'mgr', '2026-04-30', true]);
+    expect(exec.calls[0].params).toEqual(['p-1', 'Dev', 'mgr', 'mgr', '2026-04-30', true, 1]);
     const sql = exec.calls[0].sql;
     expect(sql).toContain('"project_id" = $1');
     expect(sql).toContain('"task" = $2');

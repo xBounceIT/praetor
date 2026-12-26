@@ -2170,6 +2170,7 @@ const useAppContentController = () => {
     if (entriesRef.current.some((entry) => !entry.taskId)) invalidateModules(['timesheets']);
   }, [entriesRef, invalidateModules]);
 
+  const recurringIntents = useRef(new EntryIntents());
   const generateRecurringEntries = useCallback(
     async (taskId?: string) => {
       if (!currentUser) return;
@@ -2181,14 +2182,20 @@ const useAppContentController = () => {
       const toDate = getLocalDateString(future);
 
       try {
-        const result = await api.entries.generateRecurring({ fromDate, toDate, taskId });
-        if (taskId) reconcileLegacyEntries();
-        if (taskId || result.generated.length > 0) {
+        const input = { fromDate, toDate, taskId };
+        const slot = JSON.stringify([currentUser.id, taskId]);
+        const key = recurringIntents.current.key(slot, input);
+        const result = await api.entries.generateRecurring(input, key);
+        recurringIntents.current.acknowledge(slot, key);
+        if (taskId || result.replayed) {
+          // Refresh can preserve corrected placeholders. Reconcile the actual server scope.
+          invalidateModules(['timesheets']);
+        } else if (result.generated.length) {
           setEntries((prev) => {
-            const retained = taskId
-              ? prev.filter((e) => !e.isPlaceholder || e.taskId !== taskId)
-              : prev;
-            return [...result.generated, ...retained].sort((a, b) => b.createdAt - a.createdAt);
+            const known = new Set(prev.map((entry) => entry.id));
+            return [...result.generated.filter((entry) => !known.has(entry.id)), ...prev].sort(
+              (a, b) => b.createdAt - a.createdAt,
+            );
           });
         }
       } catch (err) {
@@ -2196,7 +2203,7 @@ const useAppContentController = () => {
         return false;
       }
     },
-    [currentUser, setEntries, reconcileLegacyEntries],
+    [currentUser, setEntries, invalidateModules],
   );
 
   useEffect(() => {

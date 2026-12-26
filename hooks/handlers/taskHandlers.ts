@@ -16,6 +16,7 @@ export type TaskUpdateQueueState = {
   queuedTaskUpdates: Map<string, Promise<void>>;
   latestTaskUpdateSeqByField: Map<string, number>;
   nextTaskUpdateSeq: number;
+  pendingRefresh: Map<string, string | undefined>;
 };
 
 const taskUpdateFieldKey = (taskId: string, field: string): string => `${taskId}\u0000${field}`;
@@ -24,6 +25,7 @@ export const createTaskUpdateQueueState = (): TaskUpdateQueueState => ({
   queuedTaskUpdates: new Map(),
   latestTaskUpdateSeqByField: new Map(),
   nextTaskUpdateSeq: 0,
+  pendingRefresh: new Map(),
 });
 
 export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
@@ -88,6 +90,23 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
   ) => {
     try {
       const previous = projectTasks.find((task) => task.id === taskId);
+      if (
+        previous?.isRecurring &&
+        previous.recurrencePattern === pattern &&
+        (previous.recurrenceStart || getLocalDateString()) ===
+          (startDate || getLocalDateString()) &&
+        (previous.recurrenceEnd || null) === (endDate || null) &&
+        (previous.recurrenceDuration ?? 0) === (duration ?? 0)
+      ) {
+        if (!taskUpdateQueueState.pendingRefresh.has(taskId)) return true;
+        if (
+          (await generateRecurringEntries(taskUpdateQueueState.pendingRefresh.get(taskId))) ===
+          false
+        )
+          return false;
+        taskUpdateQueueState.pendingRefresh.delete(taskId);
+        return true;
+      }
       const updated = await api.tasks.update(taskId, {
         isRecurring: true,
         recurrencePattern: pattern,
@@ -107,7 +126,10 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
         previous.recurrenceStart === updated.recurrenceStart &&
         previous.recurrenceDuration === updated.recurrenceDuration;
       const refreshTaskId = previous?.isRecurring && !onlyRemovedEnd ? taskId : undefined;
-      return (await generateRecurringEntries(refreshTaskId)) !== false;
+      taskUpdateQueueState.pendingRefresh.set(taskId, refreshTaskId);
+      if ((await generateRecurringEntries(refreshTaskId)) === false) return false;
+      taskUpdateQueueState.pendingRefresh.delete(taskId);
+      return true;
     } catch (err) {
       console.error('Failed to make task recurring:', err);
       return false;
@@ -144,7 +166,9 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
 
       if (action === 'stop') {
         await api.entries.bulkDelete(task.projectId, task.name, { taskId, placeholderOnly: true });
-        setEntries((prev) => prev.filter((e) => !(e.isPlaceholder && e.taskId === taskId)));
+        setEntries((prev) =>
+          prev.filter((e) => !(e.isPlaceholder && (e.version ?? 1) === 1 && e.taskId === taskId)),
+        );
       } else if (action === 'delete_future') {
         await api.entries.bulkDelete(task.projectId, task.name, { taskId, futureOnly: true });
         const today = getLocalDateString();

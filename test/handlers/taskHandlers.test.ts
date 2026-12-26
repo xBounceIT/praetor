@@ -482,3 +482,26 @@ test('stopping a schedule reconciles legacy entries with the server and preserve
   expect(entries.get().map((entry) => entry.id)).toEqual(['legacy', 'sibling']);
   expect(reconcileLegacyEntries).toHaveBeenCalledTimes(1);
 });
+
+test('unchanged recurring rules preserve existing manual corrections without refreshing', async () => {
+  const task = {
+    id: 't1',
+    projectId: 'p1',
+    name: 'Dev',
+    isRecurring: true,
+    recurrencePattern: 'daily',
+    recurrenceStart: '2026-10-07',
+    recurrenceDuration: 2,
+  };
+  const generate = mock(async () => true);
+  const handlers = makeTaskHandlers({
+    projectTasks: [task] as never,
+    setProjectTasks: makeStubSetter([task]).setter,
+    setEntries: makeStubSetter<EntryLike>([]).setter,
+    generateRecurringEntries: generate,
+    taskUpdateQueueState: createTaskUpdateQueueState(),
+  });
+  expect(await handlers.makeRecurring('t1', 'daily', '2026-10-07', undefined, 2)).toBe(true);
+  expect(apiMocks.tasksUpdate).not.toHaveBeenCalled();
+  expect(generate).not.toHaveBeenCalled();
+});
