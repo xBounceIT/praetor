@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
 import * as clientsRepo from '../repositories/clientsRepo.ts';
 import type { TimeEntry } from '../repositories/entriesRepo.ts';
@@ -27,6 +28,7 @@ import {
   parseQueryBoolean,
   requireNonEmptyString,
 } from '../utils/validation.ts';
+import { runMutation } from './mutation.ts';
 import { notifyTrackerOvertimeForDate } from './overtimeNotifications.ts';
 
 // Cap matches the UI maxLength on the notes inputs (EntryEditDialog,
@@ -123,10 +125,10 @@ const enforceProjectCanAcceptTimeEntries = (
 
 const canReadTrackerEntries = (actor: AuthenticatedActor) => hasTrackerPermission(actor, 'view');
 
-const canReadTimeEntryOwner = async (actor: AuthenticatedActor, userId: string) =>
+const canReadTimeEntryOwner = async (actor: AuthenticatedActor, userId: string, tx?: DbExecutor) =>
   userId === actor.id ||
   hasPermission(actor, 'timesheets.tracker_all.view') ||
-  (await workUnitsRepo.isUserManagedBy(actor.id, userId));
+  (await workUnitsRepo.isUserManagedBy(actor.id, userId, tx));
 
 export const canReadTrackerEntriesForUser = async (actor: AuthenticatedActor, userId: string) =>
   canReadTrackerEntries(actor) && (await canReadTimeEntryOwner(actor, userId));
@@ -190,18 +192,13 @@ const getDbErrorCode = (err: unknown, depth = 0): string | undefined => {
   return getDbErrorCode((err as { cause?: unknown }).cause, depth + 1);
 };
 
-const withSerializableWriteTransaction = async <T>(
-  callback: (tx: DbExecutor) => Promise<T>,
-): Promise<T> => {
+const retryWrite = async <T>(callback: () => Promise<T>): Promise<T> => {
   const runAttempt = async (attempt: number): Promise<T> => {
     try {
-      return await withDbTransaction(callback, {
-        isolationLevel: 'serializable',
-        accessMode: 'read write',
-      });
+      return await callback();
     } catch (err) {
       if (
-        getDbErrorCode(err) !== SERIALIZATION_FAILURE_SQLSTATE ||
+        ![SERIALIZATION_FAILURE_SQLSTATE, '40P01'].includes(getDbErrorCode(err) ?? '') ||
         attempt >= MAX_SERIALIZABLE_WRITE_ATTEMPTS
       ) {
         throw err;
@@ -297,13 +294,74 @@ export const listTimeEntries = async (
 
 // Older clients and orphaned snapshots can carry only a name. Never silently
 // substitute a sibling when an explicit catalog selection is stale or invalid.
-const resolveEntryTaskId = async (projectId: string, task: string, value: unknown) => {
-  if (value == null) return tasksRepo.findIdByProjectAndName(projectId, task);
+const resolveEntryTaskId = async (
+  projectId: string,
+  task: string,
+  value: unknown,
+  tx: DbExecutor,
+) => {
+  if (value == null) return tasksRepo.findIdByProjectAndName(projectId, task, tx);
   const id = requireValid(requireNonEmptyString(value, 'taskId'));
-  const selected = await tasksRepo.findNameAndProjectId(id);
+  const selected = await tasksRepo.findNameAndProjectId(id, tx);
   if (selected?.projectId !== projectId || selected.name !== task)
     badRequest('Task does not match the selected project and name');
   return id;
+};
+
+const checkOwner = async (
+  actor: AuthenticatedActor,
+  ownerId: string,
+  action: 'create' | 'update' | 'delete',
+  tx: DbExecutor,
+) => {
+  if (ownerId === actor.id || hasPermission(actor, `timesheets.tracker_all.${action}`)) return;
+  if (!(await workUnitsRepo.isUserManagedBy(actor.id, ownerId, tx))) {
+    fail(
+      403,
+      action === 'create'
+        ? 'Not authorized to create entries for this user'
+        : `Not authorized to ${action} this entry`,
+    );
+  }
+};
+
+const checkCatalogAccess = async (
+  actor: AuthenticatedActor,
+  action: 'create' | 'update',
+  ownerId: string,
+  clientId: string,
+  projectId: string,
+  taskId: string | null,
+  tx: DbExecutor,
+) => {
+  if (hasPermission(actor, `timesheets.tracker_all.${action}`)) return;
+  const allowed = await Promise.all([
+    userAssignmentsRepo.isClientAssignedToUser(ownerId, clientId, tx),
+    userAssignmentsRepo.isProjectAssignedToUser(ownerId, projectId, tx),
+    taskId ? userAssignmentsRepo.isTaskAssignedToUser(ownerId, taskId, tx) : true,
+  ]);
+  if (!allowed.every(Boolean))
+    fail(
+      403,
+      action === 'create'
+        ? 'Not authorized to create entries for this client, project, or task'
+        : 'Not authorized to assign this entry to that client, project, or task',
+    );
+};
+
+const replayEntry = async (
+  actor: AuthenticatedActor,
+  action: 'create' | 'update',
+  tx: DbExecutor,
+  id: string | null,
+) => {
+  const row = id && (await entriesRepo.findById(id, tx));
+  if (!row) return fail(404, 'Entry not found');
+  await checkOwner(actor, row.userId, action, tx);
+  if (!canReadTrackerEntries(actor) || !(await canReadTimeEntryOwner(actor, row.userId, tx)))
+    fail(403, 'Insufficient permissions');
+  await checkCatalogAccess(actor, action, row.userId, row.clientId, row.projectId, row.taskId, tx);
+  return row;
 };
 
 export const createTimeEntry = async (
@@ -322,6 +380,7 @@ export const createTimeEntry = async (
     userId?: unknown;
     location?: unknown;
   },
+  key?: string,
 ): Promise<TimeEntry> => {
   if (!hasTrackerPermission(actor, 'create')) fail(403, 'Insufficient permissions');
 
@@ -338,66 +397,73 @@ export const createTimeEntry = async (
   let targetUserId = actor.id;
   if (input.userId) {
     targetUserId = requireValid(requireNonEmptyString(input.userId, 'userId'));
-
-    if (targetUserId !== actor.id && !hasPermission(actor, 'timesheets.tracker_all.create')) {
-      const allowed = await workUnitsRepo.isUserManagedBy(actor.id, targetUserId);
-      if (!allowed) fail(403, 'Not authorized to create entries for this user');
-    }
   }
-
-  const [resolvedTaskId, projectHeader] = await Promise.all([
-    resolveEntryTaskId(projectId, task, input.taskId),
-    projectsRepo.findClientIdAndEndDate(projectId),
-  ]);
-  if (projectHeader === null) return badRequest('Project not found');
-  if (projectHeader.clientId !== clientId) {
-    badRequest('Project does not belong to the selected client');
-  }
-  enforceProjectCanAcceptTimeEntries(actor, projectHeader, date);
-
-  if (!hasPermission(actor, 'timesheets.tracker_all.create')) {
-    const [clientAllowed, projectAllowed, taskAllowed] = await Promise.all([
-      userAssignmentsRepo.isClientAssignedToUser(targetUserId, clientId),
-      userAssignmentsRepo.isProjectAssignedToUser(targetUserId, projectId),
-      resolvedTaskId
-        ? userAssignmentsRepo.isTaskAssignedToUser(targetUserId, resolvedTaskId)
-        : Promise.resolve(true),
-    ]);
-    if (!clientAllowed || !projectAllowed || !taskAllowed) {
-      fail(403, 'Not authorized to create entries for this client, project, or task');
-    }
-  }
-
+  const taskId =
+    input.taskId == null ? null : requireValid(requireNonEmptyString(input.taskId, 'taskId'));
   const location = parseOptionalLocation(input.location, fail) ?? 'remote';
   const parsedIsPlaceholder = requireValid(parseBooleanField(input, 'isPlaceholder'));
   const notes = parseOptionalNotes(input.notes);
   const resolvedDuration = duration ?? 0;
 
-  const created = await withSerializableWriteTransaction(async (tx) => {
-    await usersRepo.lockById(targetUserId, tx);
-    const hourlyCost = await userHourlyCostPeriodsRepo.findCostForDate(targetUserId, date, tx);
-    return entriesRepo.create(
-      {
-        id: generatePrefixedId('te'),
-        userId: targetUserId,
-        date,
+  const values = {
+    date,
+    clientId,
+    clientName,
+    projectId,
+    projectName,
+    task,
+    taskId,
+    notes,
+    duration: resolvedDuration,
+    isPlaceholder: parsedIsPlaceholder ?? false,
+    location,
+    userId: targetUserId,
+  };
+  const result = await runMutation({
+    userId: actor.id,
+    key,
+    action: 'entries.create',
+    input: values,
+    replay: (tx, id) => replayEntry(actor, 'create', tx, id),
+    execute: async (tx) => {
+      // Serialize per owner while allowing notification FK checks from other owners.
+      await usersRepo.lockById(targetUserId, tx, 'no key update');
+      await checkOwner(actor, targetUserId, 'create', tx);
+      await entriesRepo.lockCatalog(tx, projectId, undefined, taskId);
+      const [resolvedTaskId, projectHeader] = await Promise.all([
+        resolveEntryTaskId(projectId, task, taskId, tx),
+        projectsRepo.findClientIdAndEndDate(projectId, tx),
+      ]);
+      if (projectHeader === null) return badRequest('Project not found');
+      if (projectHeader.clientId !== clientId) {
+        badRequest('Project does not belong to the selected client');
+      }
+      enforceProjectCanAcceptTimeEntries(actor, projectHeader, date);
+
+      await checkCatalogAccess(
+        actor,
+        'create',
+        targetUserId,
         clientId,
-        clientName,
         projectId,
-        projectName,
-        task,
-        taskId: resolvedTaskId,
-        notes,
-        duration: resolvedDuration,
-        hourlyCost,
-        isPlaceholder: parsedIsPlaceholder ?? false,
-        location,
-      },
-      tx,
-    );
+        resolvedTaskId,
+        tx,
+      );
+      const hourlyCost = await userHourlyCostPeriodsRepo.findCostForDate(targetUserId, date, tx);
+      const created = await entriesRepo.create(
+        {
+          ...values,
+          id: generatePrefixedId('te'),
+          taskId: resolvedTaskId,
+          hourlyCost,
+        },
+        tx,
+      );
+      await notifyTrackerOvertimeForDate(created.userId, created.date, actor.id, tx);
+      return { value: created, resourceId: created.id };
+    },
   });
-  await notifyTrackerOvertimeForDate(created.userId, created.date, actor.id);
-  return created;
+  return result.value;
 };
 
 export const updateTimeEntry = async (
@@ -415,6 +481,7 @@ export const updateTimeEntry = async (
     location?: unknown;
     version?: unknown;
   },
+  key?: string,
 ): Promise<TimeEntry> => {
   if (!hasTrackerPermission(actor, 'update')) fail(403, 'Insufficient permissions');
   const entryId = requireValid(requireNonEmptyString(id, 'id'));
@@ -430,26 +497,6 @@ export const updateTimeEntry = async (
   if (input.notes !== undefined) {
     validatedNotes = parseOptionalNotes(input.notes);
   }
-
-  const context = await entriesRepo.findContext(entryId);
-  if (context === null) return fail(404, 'Entry not found');
-
-  if (context.userId !== actor.id && !hasPermission(actor, 'timesheets.tracker_all.update')) {
-    const allowed = await workUnitsRepo.isUserManagedBy(actor.id, context.userId);
-    if (!allowed) fail(403, 'Not authorized to update this entry');
-  }
-
-  let currentProjectAvailability: ProjectEntryAvailability | null | undefined;
-  const getCurrentProjectAvailability = async (): Promise<ProjectEntryAvailability | null> => {
-    if (currentProjectAvailability === undefined) {
-      currentProjectAvailability = await projectsRepo.findTimeEntryAvailabilityById(
-        context.projectId,
-      );
-    }
-    return currentProjectAvailability;
-  };
-  const availability = await getCurrentProjectAvailability();
-  if (availability) enforceProjectStatusAllowsTimeEntryChanges(availability);
 
   const date =
     input.date !== undefined ? requireValid(parseDateString(input.date, 'date')) : undefined;
@@ -472,133 +519,170 @@ export const updateTimeEntry = async (
   }
   const catalogChanging = catalogFieldsSet === 3;
 
-  const dateChanging = date !== undefined && date !== context.date;
-  let resolvedTaskId: string | null | undefined;
-  // Names are derived server-side from the IDs to keep the denormalized display fields
-  // consistent with the FK targets — any clientName/projectName the caller sent is ignored.
-  let resolvedClientName: string | undefined;
-  let resolvedProjectName: string | undefined;
-  if (catalogChanging) {
-    // Non-null because catalogFieldsSet === 3 above.
-    const effectiveClientId = clientId as string;
-    const effectiveProjectId = projectId as string;
-    const effectiveTask = task as string;
-
-    const [projectHeader, taskFkLookup, clientNameLookup] = await Promise.all([
-      projectsRepo.findClientIdAndName(effectiveProjectId),
-      resolveEntryTaskId(effectiveProjectId, effectiveTask, input.taskId),
-      clientsRepo.findName(effectiveClientId),
-    ]);
-    if (projectHeader === null) return fail(400, 'Project not found');
-    if (clientNameLookup === null) return fail(400, 'Client not found');
-    if (projectHeader.clientId !== effectiveClientId) {
-      badRequest('Project does not belong to the selected client');
-    }
-
-    const catalogChangedFromContext =
-      effectiveClientId !== context.clientId ||
-      effectiveProjectId !== context.projectId ||
-      effectiveTask !== context.task ||
-      (input.taskId != null && taskFkLookup !== context.taskId);
-    if (catalogChangedFromContext || dateChanging) {
-      enforceProjectCanAcceptTimeEntries(actor, projectHeader, date ?? context.date);
-    }
-
-    resolvedTaskId = taskFkLookup ?? null;
-    resolvedProjectName = projectHeader.name;
-    resolvedClientName = clientNameLookup;
-
-    if (!hasPermission(actor, 'timesheets.tracker_all.update')) {
-      const [clientAllowed, projectAllowed, taskAllowed] = await Promise.all([
-        userAssignmentsRepo.isClientAssignedToUser(context.userId, effectiveClientId),
-        userAssignmentsRepo.isProjectAssignedToUser(context.userId, effectiveProjectId),
-        resolvedTaskId
-          ? userAssignmentsRepo.isTaskAssignedToUser(context.userId, resolvedTaskId)
-          : Promise.resolve(true),
-      ]);
-      if (!clientAllowed || !projectAllowed || !taskAllowed) {
-        fail(403, 'Not authorized to assign this entry to that client, project, or task');
-      }
-    }
-  } else if (context.taskId === null) {
-    const availability = await getCurrentProjectAvailability();
-    if (
-      availability &&
-      !isProjectStatusBlockingTimeEntries(availability.status) &&
-      (canWriteExpiredProjectEntries(actor) ||
-        !isProjectExpiredForTimeEntries(availability, context.date))
-    ) {
-      const backfill = await tasksRepo.findIdByProjectAndName(context.projectId, context.task);
-      if (backfill) resolvedTaskId = backfill;
-    }
-  }
-
-  if (dateChanging && !catalogChanging) {
-    const availability = await getCurrentProjectAvailability();
-    if (availability) enforceProjectCanAcceptTimeEntries(actor, availability, date);
-  }
-
   const parsedIsPlaceholder = requireValid(parseBooleanField(input, 'isPlaceholder'));
-
-  const applyUpdate = (hourlyCost?: number, exec?: DbExecutor) => {
-    const update = {
+  const location = parseOptionalLocation(input.location, fail);
+  const taskId =
+    input.taskId == null ? null : requireValid(requireNonEmptyString(input.taskId, 'taskId'));
+  const result = await runMutation({
+    userId: actor.id,
+    key,
+    action: 'entries.update',
+    input: {
+      entryId,
       version,
-      date,
-      clientId,
-      clientName: resolvedClientName,
-      projectId,
-      projectName: resolvedProjectName,
-      task,
-      duration: parsedDuration,
-      hourlyCost,
-      notes: validatedNotes,
-      isPlaceholder: parsedIsPlaceholder,
-      location: parseOptionalLocation(input.location, fail),
-      taskId: resolvedTaskId,
-    };
-    return exec ? entriesRepo.update(entryId, update, exec) : entriesRepo.update(entryId, update);
-  };
+      date: date ?? null,
+      clientId: clientId ?? null,
+      projectId: projectId ?? null,
+      task: task ?? null,
+      taskId,
+      duration: parsedDuration ?? null,
+      ...(validatedNotes !== undefined ? { notes: validatedNotes } : {}),
+      isPlaceholder: parsedIsPlaceholder ?? null,
+      location: location ?? null,
+    },
+    replay: (tx, id) => replayEntry(actor, 'update', tx, id),
+    execute: async (tx) => {
+      const context = await entriesRepo.findContext(entryId, tx);
+      if (!context) return fail(404, 'Entry not found');
+      await usersRepo.lockById(context.userId, tx, 'no key update');
+      await checkOwner(actor, context.userId, 'update', tx);
+      await entriesRepo.lockCatalog(tx, context.projectId, projectId, taskId);
+      const availability = await projectsRepo.findTimeEntryAvailabilityById(context.projectId, tx);
+      if (availability) enforceProjectStatusAllowsTimeEntryChanges(availability);
 
-  const updated = dateChanging
-    ? await withSerializableWriteTransaction(async (tx) => {
-        await usersRepo.lockById(context.userId, tx);
-        const hourlyCost = await userHourlyCostPeriodsRepo.findCostForDate(
+      const dateChanging = date !== undefined && date !== context.date;
+      let resolvedTaskId: string | null | undefined;
+      // Names are derived server-side from the IDs to keep the denormalized display fields
+      // consistent with the FK targets — any clientName/projectName the caller sent is ignored.
+      let resolvedClientName: string | undefined;
+      let resolvedProjectName: string | undefined;
+      if (catalogChanging) {
+        // Non-null because catalogFieldsSet === 3 above.
+        const effectiveClientId = clientId as string;
+        const effectiveProjectId = projectId as string;
+        const effectiveTask = task as string;
+
+        const [projectHeader, taskFkLookup, clientNameLookup] = await Promise.all([
+          projectsRepo.findClientIdAndName(effectiveProjectId, tx),
+          resolveEntryTaskId(effectiveProjectId, effectiveTask, taskId, tx),
+          clientsRepo.findName(effectiveClientId, tx),
+        ]);
+        if (projectHeader === null) return fail(400, 'Project not found');
+        if (clientNameLookup === null) return fail(400, 'Client not found');
+        if (projectHeader.clientId !== effectiveClientId) {
+          badRequest('Project does not belong to the selected client');
+        }
+
+        const catalogChangedFromContext =
+          effectiveClientId !== context.clientId ||
+          effectiveProjectId !== context.projectId ||
+          effectiveTask !== context.task ||
+          (input.taskId != null && taskFkLookup !== context.taskId);
+        if (catalogChangedFromContext || dateChanging) {
+          enforceProjectCanAcceptTimeEntries(actor, projectHeader, date ?? context.date);
+        }
+
+        resolvedTaskId = taskFkLookup ?? null;
+        resolvedProjectName = projectHeader.name;
+        resolvedClientName = clientNameLookup;
+
+        await checkCatalogAccess(
+          actor,
+          'update',
           context.userId,
-          date as string,
+          effectiveClientId,
+          effectiveProjectId,
+          resolvedTaskId,
           tx,
         );
-        return applyUpdate(hourlyCost, tx);
-      })
-    : await applyUpdate();
+      } else if (context.taskId === null) {
+        if (
+          availability &&
+          !isProjectStatusBlockingTimeEntries(availability.status) &&
+          (canWriteExpiredProjectEntries(actor) ||
+            !isProjectExpiredForTimeEntries(availability, context.date))
+        ) {
+          const backfill = await tasksRepo.findIdByProjectAndName(
+            context.projectId,
+            context.task,
+            tx,
+          );
+          if (backfill) resolvedTaskId = backfill;
+        }
+      }
 
-  if (updated === null) {
-    // Repo returns null for both "row deleted" and "version mismatch" — disambiguate
-    // so a concurrent delete surfaces as 404 instead of being masked as 409 (#625).
-    const stillExists = (await entriesRepo.findOwner(entryId)) !== null;
-    return stillExists
-      ? fail(409, 'Entry has changed since it was loaded; reload and retry')
-      : fail(404, 'Entry not found');
-  }
-  await notifyTrackerOvertimeForDate(updated.userId, updated.date, actor.id);
-  return updated;
+      if (dateChanging && !catalogChanging) {
+        if (availability) enforceProjectCanAcceptTimeEntries(actor, availability, date);
+      }
+
+      const hourlyCost = dateChanging
+        ? await userHourlyCostPeriodsRepo.findCostForDate(context.userId, date, tx)
+        : undefined;
+      const update = {
+        version,
+        date,
+        clientId,
+        clientName: resolvedClientName,
+        projectId,
+        projectName: resolvedProjectName,
+        task,
+        duration: parsedDuration,
+        hourlyCost,
+        notes: validatedNotes,
+        isPlaceholder: parsedIsPlaceholder,
+        location,
+        taskId: resolvedTaskId,
+      };
+
+      const updated = await entriesRepo.update(entryId, update, tx);
+      if (updated === null) {
+        // Repo returns null for both "row deleted" and "version mismatch" — disambiguate
+        // so a concurrent delete surfaces as 404 instead of being masked as 409 (#625).
+        const stillExists = (await entriesRepo.findOwner(entryId, tx)) !== null;
+        return stillExists
+          ? fail(409, 'Entry has changed since it was loaded; reload and retry')
+          : fail(404, 'Entry not found');
+      }
+      await notifyTrackerOvertimeForDate(updated.userId, updated.date, actor.id, tx);
+
+      return { value: updated, resourceId: updated.id };
+    },
+  });
+  return result.value;
 };
 
 export const deleteTimeEntry = async (
   actor: AuthenticatedActor,
   id: unknown,
-): Promise<{ message: string }> => {
+  options: { version?: number; idempotencyKey?: string } = {},
+) => {
   if (!hasTrackerPermission(actor, 'delete')) fail(403, 'Insufficient permissions');
   const entryId = requireValid(requireNonEmptyString(id, 'id'));
-
-  const ownerId = await entriesRepo.findOwner(entryId);
-  if (ownerId === null) return fail(404, 'Entry not found');
-  if (ownerId !== actor.id && !hasPermission(actor, 'timesheets.tracker_all.delete')) {
-    const allowed = await workUnitsRepo.isUserManagedBy(actor.id, ownerId);
-    if (!allowed) fail(403, 'Not authorized to delete this entry');
-  }
-
-  await entriesRepo.deleteById(entryId);
-  return { message: 'Entry deleted' };
+  const version = options.version === undefined ? undefined : parseExpectedVersion(options.version);
+  const value = { message: 'Entry deleted' };
+  const result = await runMutation({
+    userId: actor.id,
+    key: options.idempotencyKey,
+    action: 'entries.delete',
+    input: { entryId, version: version ?? null },
+    execute: async (tx) => {
+      const ownerId = await entriesRepo.findOwner(entryId, tx);
+      if (!ownerId) return fail(404, 'Entry not found');
+      await usersRepo.lockById(ownerId, tx);
+      await checkOwner(actor, ownerId, 'delete', tx);
+      if (!(await entriesRepo.deleteById(entryId, tx, version))) {
+        if (!(await entriesRepo.findOwner(entryId, tx))) return fail(404, 'Entry not found');
+        return fail(409, 'Entry has changed since it was loaded; reload and retry');
+      }
+      return { value, resourceId: ownerId };
+    },
+    replay: async (tx, ownerId) => {
+      if (!ownerId) return fail(404, 'Entry not found');
+      await checkOwner(actor, ownerId, 'delete', tx);
+      return value;
+    },
+  });
+  return result.value;
 };
 
 // Recurring time-entry generation. Supported patterns:
@@ -655,6 +739,7 @@ export type GenerateRecurringInput = {
 
 export type GenerateRecurringResult = {
   generated: TimeEntry[];
+  replayed?: boolean;
   generatedCount: number;
   skippedExistingCount: number;
   range: { fromDate: string; toDate: string };
@@ -666,6 +751,7 @@ export const generateRecurringEntries = async (
   actor: AuthenticatedActor,
   input: GenerateRecurringInput,
   refreshTaskId?: string,
+  key?: string,
 ): Promise<GenerateRecurringResult> => {
   if (!hasPermission(actor, 'timesheets.recurring.create')) {
     fail(403, 'Insufficient permissions');
@@ -693,162 +779,181 @@ export const generateRecurringEntries = async (
     }
   }
 
-  const [assignedTemplates, settings] = await Promise.all([
-    tasksRepo.listRecurringForUser(targetUserId),
-    generalSettingsRepo.get(),
-  ]);
-  const recurringTasks =
-    refreshTaskId === undefined
-      ? assignedTemplates
-      : assignedTemplates.filter((t) => t.id === refreshTaskId);
-  // Editing all tasks permits scoped cleanup, never personal generation without assignment.
-  const unassignedTemplate =
-    refreshTaskId !== undefined &&
-    recurringTasks.length === 0 &&
-    hasPermission(actor, 'projects.tasks_all.update')
-      ? await tasksRepo.findRecurringById(refreshTaskId)
-      : null;
-  if (recurringTasks.length === 0 && !unassignedTemplate) {
-    if (refreshTaskId !== undefined) fail(403, 'Recurring task is unavailable');
-    return {
-      generated: [],
-      generatedCount: 0,
-      skippedExistingCount: 0,
-      range: { fromDate, toDate },
-    };
-  }
-
-  const treatSaturdayAsHoliday = settings?.treatSaturdayAsHoliday ?? true;
-
-  const uniqueProjectIds = Array.from(new Set(recurringTasks.map((t) => t.projectId)));
-  const projectsByProjectId = await projectsRepo.listNamesByIds(uniqueProjectIds);
-
-  // `listRecurringForUser` already gates on `user_tasks`, but a stale `user_tasks` row can
-  // outlive a revoked client/project assignment. Re-apply the same per-row checks
-  // `createTimeEntry` runs so the recurring path can't escape an assignment downgrade.
-  let allowedTasks = recurringTasks.filter((task) => {
-    const project = projectsByProjectId.get(task.projectId);
-    return project !== undefined && !isProjectStatusBlockingTimeEntries(project.status);
-  });
-  if (!hasPermission(actor, 'timesheets.tracker_all.create')) {
-    const uniqueClientIds = Array.from(
-      new Set(
-        allowedTasks
-          .map((t) => projectsByProjectId.get(t.projectId)?.clientId)
-          .filter((id): id is string => id !== undefined),
-      ),
-    );
-    const allowedProjectIds = Array.from(new Set(allowedTasks.map((t) => t.projectId)));
-    const [assignedClients, assignedProjects, assignedTasks] = await Promise.all([
-      userAssignmentsRepo.filterAssignedClientIds(targetUserId, uniqueClientIds),
-      userAssignmentsRepo.filterAssignedProjectIds(targetUserId, allowedProjectIds),
-      userAssignmentsRepo.filterAssignedTaskIds(
-        targetUserId,
-        allowedTasks.map((t) => t.id),
-      ),
+  const empty: GenerateRecurringResult = {
+    generated: [],
+    generatedCount: 0,
+    skippedExistingCount: 0,
+    range: { fromDate, toDate },
+  };
+  const authorizeTemplates = async (tx: DbExecutor) => {
+    // The owner lock serializes concurrent trips through the absence check.
+    await usersRepo.lockById(targetUserId, tx, 'no key update');
+    const locked = await entriesRepo.lockRecurring(tx, targetUserId, refreshTaskId);
+    const [assignedTemplates, settings] = await Promise.all([
+      tasksRepo.listRecurringForUser(targetUserId, tx),
+      generalSettingsRepo.get(tx),
     ]);
-    allowedTasks = allowedTasks.filter((t) => {
-      const clientId = projectsByProjectId.get(t.projectId)?.clientId;
-      return (
-        clientId !== undefined &&
-        assignedClients.has(clientId) &&
-        assignedProjects.has(t.projectId) &&
-        assignedTasks.has(t.id)
-      );
-    });
-  }
-  if (allowedTasks.length === 0 && !unassignedTemplate) {
-    if (refreshTaskId !== undefined) fail(403, 'Recurring task is unavailable');
-    return {
-      generated: [],
-      generatedCount: 0,
-      skippedExistingCount: 0,
-      range: { fromDate, toDate },
-    };
-  }
+    // Ignore a newly assigned rule that was not in the locked set until the next generation.
+    const recurringTasks = assignedTemplates.filter(
+      (task) => locked.has(task.id) && (refreshTaskId === undefined || task.id === refreshTaskId),
+    );
+    // Editing all tasks permits scoped cleanup, never personal generation without assignment.
+    const unassignedTemplate =
+      refreshTaskId !== undefined &&
+      locked.has(refreshTaskId) &&
+      recurringTasks.length === 0 &&
+      hasPermission(actor, 'projects.tasks_all.update')
+        ? await tasksRepo.findRecurringById(refreshTaskId, tx)
+        : null;
+    if (recurringTasks.length === 0 && !unassignedTemplate) {
+      if (refreshTaskId !== undefined) fail(403, 'Recurring task is unavailable');
+      return null;
+    }
 
-  const buildPendingEntry = (
-    task: (typeof allowedTasks)[number],
-    project: NonNullable<ReturnType<typeof projectsByProjectId.get>>,
-    dateStr: string,
-  ) => {
-    const notes = task.notes?.trim() || task.description?.trim() || task.name;
+    const treatSaturdayAsHoliday = settings?.treatSaturdayAsHoliday ?? true;
+
+    const uniqueProjectIds = Array.from(new Set(recurringTasks.map((t) => t.projectId)));
+    const projectsByProjectId = await projectsRepo.listNamesByIds(uniqueProjectIds, tx);
+
+    // `listRecurringForUser` already gates on `user_tasks`, but a stale `user_tasks` row can
+    // outlive a revoked client/project assignment. Re-apply the same per-row checks
+    // `createTimeEntry` runs so the recurring path can't escape an assignment downgrade.
+    let allowedTasks = recurringTasks.filter((task) => {
+      const project = projectsByProjectId.get(task.projectId);
+      return project !== undefined && !isProjectStatusBlockingTimeEntries(project.status);
+    });
+    if (!hasPermission(actor, 'timesheets.tracker_all.create')) {
+      const uniqueClientIds = Array.from(
+        new Set(
+          allowedTasks
+            .map((t) => projectsByProjectId.get(t.projectId)?.clientId)
+            .filter((id): id is string => id !== undefined),
+        ),
+      );
+      const allowedProjectIds = Array.from(new Set(allowedTasks.map((t) => t.projectId)));
+      const [assignedClients, assignedProjects, assignedTasks] = await Promise.all([
+        userAssignmentsRepo.filterAssignedClientIds(targetUserId, uniqueClientIds, tx),
+        userAssignmentsRepo.filterAssignedProjectIds(targetUserId, allowedProjectIds, tx),
+        userAssignmentsRepo.filterAssignedTaskIds(
+          targetUserId,
+          allowedTasks.map((t) => t.id),
+          tx,
+        ),
+      ]);
+      allowedTasks = allowedTasks.filter((t) => {
+        const clientId = projectsByProjectId.get(t.projectId)?.clientId;
+        return (
+          clientId !== undefined &&
+          assignedClients.has(clientId) &&
+          assignedProjects.has(t.projectId) &&
+          assignedTasks.has(t.id)
+        );
+      });
+    }
+    if (allowedTasks.length === 0 && !unassignedTemplate) {
+      if (refreshTaskId !== undefined) fail(403, 'Recurring task is unavailable');
+      return null;
+    }
+
     return {
-      id: generatePrefixedId('te'),
-      userId: targetUserId,
-      date: dateStr,
-      clientId: project.clientId,
-      clientName: project.clientName,
-      projectId: task.projectId,
-      projectName: project.projectName,
-      task: task.name,
-      taskId: task.id,
-      notes: notes.slice(0, MAX_NOTES_LENGTH),
-      duration: task.recurrenceDuration ?? 0,
-      isPlaceholder: true,
-      location: settings?.defaultLocation ?? 'remote',
+      allowedTasks,
+      unassignedTemplate,
+      projectsByProjectId,
+      settings,
+      treatSaturdayAsHoliday,
     };
   };
-  type PendingEntryCandidate = ReturnType<typeof buildPendingEntry>;
-  type PendingEntry = PendingEntryCandidate & { hourlyCost: number };
-
-  type CandidateEntry = { key: string; entry: PendingEntryCandidate };
-  const candidates: CandidateEntry[] = [];
-  // Distinct templates can share the same name.
-  const stagedKeys = new Set<string>();
-
-  for (const task of allowedTasks) {
-    if (!task.recurrencePattern) continue;
-    const project = projectsByProjectId.get(task.projectId);
-    if (!project) continue;
-
-    const templateStart = task.recurrenceStart
-      ? parseLocalDateOnly(task.recurrenceStart)
-      : fromLocal;
-    const templateEnd = task.recurrenceEnd ? parseLocalDateOnly(task.recurrenceEnd) : null;
-
-    const iterStart = templateStart > fromLocal ? templateStart : fromLocal;
-    const iterEnd = templateEnd && templateEnd < toLocal ? templateEnd : toLocal;
-    if (iterStart > iterEnd) continue;
-
-    for (
-      const cursor = new Date(iterStart);
-      cursor <= iterEnd;
-      cursor.setDate(cursor.getDate() + 1)
-    ) {
-      const dow = cursor.getDay();
-      if (dow === 0) continue;
-      if (dow === 6 && treatSaturdayAsHoliday) continue;
-      if (isItalianHoliday(cursor)) continue;
-      if (!recurrenceMatches(cursor, task.recurrencePattern, templateStart)) continue;
-
-      const dateStr = formatLocalDateOnly(cursor);
-      if (
-        !canWriteExpiredProjectEntries(actor) &&
-        isProjectExpiredForTimeEntries(project, dateStr)
-      ) {
-        continue;
-      }
-      const key = JSON.stringify([dateStr, task.projectId, task.id]);
-      if (stagedKeys.has(key)) continue;
-      stagedKeys.add(key);
-      candidates.push({ key, entry: buildPendingEntry(task, project, dateStr) });
-    }
-  }
-
-  if (candidates.length === 0 && refreshTaskId === undefined) {
-    return {
-      generated: [],
-      generatedCount: 0,
-      skippedExistingCount: 0,
-      range: { fromDate, toDate },
+  const materialize = async (tx: DbExecutor): Promise<GenerateRecurringResult> => {
+    const context = await authorizeTemplates(tx);
+    if (!context) return empty;
+    const {
+      allowedTasks,
+      unassignedTemplate,
+      projectsByProjectId,
+      settings,
+      treatSaturdayAsHoliday,
+    } = context;
+    const buildPendingEntry = (
+      task: (typeof allowedTasks)[number],
+      project: NonNullable<ReturnType<typeof projectsByProjectId.get>>,
+      dateStr: string,
+    ) => {
+      const notes = task.notes?.trim() || task.description?.trim() || task.name;
+      return {
+        id: generatePrefixedId('te'),
+        userId: targetUserId,
+        date: dateStr,
+        clientId: project.clientId,
+        clientName: project.clientName,
+        projectId: task.projectId,
+        projectName: project.projectName,
+        task: task.name,
+        taskId: task.id,
+        notes: notes.slice(0, MAX_NOTES_LENGTH),
+        duration: task.recurrenceDuration ?? 0,
+        isPlaceholder: true,
+        location: settings?.defaultLocation ?? 'remote',
+      };
     };
-  }
+    type PendingEntryCandidate = ReturnType<typeof buildPendingEntry>;
+    type PendingEntry = PendingEntryCandidate & { hourlyCost: number };
 
-  const { inserted, skippedExistingCount } = await withSerializableWriteTransaction(async (tx) => {
-    await usersRepo.lockById(targetUserId, tx);
+    type CandidateEntry = { key: string; entry: PendingEntryCandidate };
+    const candidates: CandidateEntry[] = [];
+    // Distinct templates can share the same name.
+    const stagedKeys = new Set<string>();
+
+    for (const task of allowedTasks) {
+      if (!task.recurrencePattern) continue;
+      const project = projectsByProjectId.get(task.projectId);
+      if (!project) continue;
+
+      const templateStart = task.recurrenceStart
+        ? parseLocalDateOnly(task.recurrenceStart)
+        : fromLocal;
+      const templateEnd = task.recurrenceEnd ? parseLocalDateOnly(task.recurrenceEnd) : null;
+
+      const iterStart = templateStart > fromLocal ? templateStart : fromLocal;
+      const iterEnd = templateEnd && templateEnd < toLocal ? templateEnd : toLocal;
+      if (iterStart > iterEnd) continue;
+
+      for (
+        const cursor = new Date(iterStart);
+        cursor <= iterEnd;
+        cursor.setDate(cursor.getDate() + 1)
+      ) {
+        const dow = cursor.getDay();
+        if (dow === 0) continue;
+        if (dow === 6 && treatSaturdayAsHoliday) continue;
+        if (isItalianHoliday(cursor)) continue;
+        if (!recurrenceMatches(cursor, task.recurrencePattern, templateStart)) continue;
+
+        const dateStr = formatLocalDateOnly(cursor);
+        if (
+          !canWriteExpiredProjectEntries(actor) &&
+          isProjectExpiredForTimeEntries(project, dateStr)
+        ) {
+          continue;
+        }
+        const key = JSON.stringify([dateStr, task.projectId, task.id]);
+        if (stagedKeys.has(key)) continue;
+        stagedKeys.add(key);
+        candidates.push({ key, entry: buildPendingEntry(task, project, dateStr) });
+      }
+    }
+
+    if (candidates.length === 0 && refreshTaskId === undefined) {
+      return {
+        generated: [],
+        generatedCount: 0,
+        skippedExistingCount: 0,
+        range: { fromDate, toDate },
+      };
+    }
+
     if (refreshTaskId !== undefined) {
       const task = unassignedTemplate ?? allowedTasks[0];
+      const sample = candidates[0]?.entry;
       await entriesRepo.bulkDelete(
         {
           projectId: task.projectId,
@@ -858,6 +963,15 @@ export const generateRecurringEntries = async (
             ? undefined
             : actor.id,
           placeholderOnly: true,
+          preserve: sample
+            ? {
+                userId: targetUserId,
+                dates: candidates.map(({ entry }) => entry.date),
+                duration: sample.duration,
+                location: sample.location,
+                notes: sample.notes,
+              }
+            : undefined,
         },
         tx,
       );
@@ -879,29 +993,35 @@ export const generateRecurringEntries = async (
       return entries;
     }, []);
 
-    if (pending.length === 0) {
-      return {
-        inserted: [],
-        skippedExistingCount: candidates.length,
-      };
-    }
-
+    if (!pending.length) return { ...empty, skippedExistingCount: candidates.length };
+    const inserted = await entriesRepo.createMany(pending, tx);
+    const skippedExistingCount = candidates.length - pending.length;
+    await Promise.all(
+      Array.from(new Set(inserted.map((entry) => entry.date))).map((date) =>
+        notifyTrackerOvertimeForDate(targetUserId, date, actor.id, tx),
+      ),
+    );
     return {
-      inserted: await entriesRepo.createMany(pending, tx),
-      skippedExistingCount: candidates.length - pending.length,
+      generated: inserted,
+      generatedCount: inserted.length,
+      skippedExistingCount,
+      range: { fromDate, toDate },
     };
-  });
-  await Promise.all(
-    Array.from(new Set(inserted.map((entry) => entry.date))).map((date) =>
-      notifyTrackerOvertimeForDate(targetUserId, date, actor.id),
-    ),
-  );
-  return {
-    generated: inserted,
-    generatedCount: inserted.length,
-    skippedExistingCount,
-    range: { fromDate, toDate },
   };
+  const result = await retryWrite(() =>
+    runMutation({
+      userId: actor.id,
+      key,
+      action: refreshTaskId ? 'entries.refresh' : 'entries.generate',
+      input: { targetUserId, fromDate, toDate, taskId: refreshTaskId ?? null },
+      execute: async (tx) => ({ value: await materialize(tx) }),
+      replay: async (tx) => {
+        if (refreshTaskId) await authorizeTemplates(tx);
+        return { ...empty, replayed: true };
+      },
+    }),
+  );
+  return result.value;
 };
 
 export const bulkDeleteTimeEntries = async (
@@ -913,6 +1033,7 @@ export const bulkDeleteTimeEntries = async (
     futureOnly?: unknown;
     placeholderOnly?: unknown;
   },
+  key?: string,
 ): Promise<{ message: string }> => {
   const canDeleteTrackerEntries = hasTrackerPermission(actor, 'delete');
   const canDeleteRecurringEntries = hasPermission(actor, 'timesheets.recurring.delete');
@@ -931,17 +1052,121 @@ export const bulkDeleteTimeEntries = async (
     ? undefined
     : actor.id;
 
-  const deleted = await entriesRepo.bulkDelete({
-    projectId,
-    task,
-    taskId:
-      input.taskId === undefined
-        ? undefined
-        : requireValid(requireNonEmptyString(input.taskId, 'taskId')),
-    restrictToManagerScopeOf,
-    fromDate: futureOnlyValue ? todayLocalDateOnly() : undefined,
-    placeholderOnly: placeholderOnlyValue,
+  const taskId =
+    input.taskId === undefined
+      ? undefined
+      : requireValid(requireNonEmptyString(input.taskId, 'taskId'));
+  if (key && !taskId) badRequest('taskId required for keyed cleanup');
+  const result = await runMutation({
+    userId: actor.id,
+    key,
+    action: 'entries.cleanup',
+    input: {
+      projectId,
+      task,
+      taskId: taskId ?? null,
+      futureOnlyValue,
+      placeholderOnlyValue,
+      restrictToManagerScopeOf: restrictToManagerScopeOf ?? null,
+    },
+    execute: async (tx) => {
+      await entriesRepo.lockCatalog(tx, projectId, undefined, taskId ?? null);
+      const deleted = await entriesRepo.bulkDelete(
+        {
+          projectId,
+          task,
+          taskId,
+          restrictToManagerScopeOf,
+          fromDate: futureOnlyValue ? todayLocalDateOnly() : undefined,
+          placeholderOnly: placeholderOnlyValue,
+        },
+        tx,
+      );
+      return { value: { message: `Deleted ${deleted} entries` } };
+    },
+    replay: async () => ({ message: 'Cleanup already applied' }),
   });
+  return result.value;
+};
 
-  return { message: `Deleted ${deleted} entries` };
+type StopRequest = {
+  taskId: string;
+  action: 'stop' | 'delete_future' | 'delete_all';
+  revision: string;
+};
+
+const checkStopAccess = async (actor: AuthenticatedActor, taskId: string, tx: DbExecutor) => {
+  if (
+    !hasPermission(actor, 'projects.tasks_all.update') &&
+    !(await userAssignmentsRepo.isTaskAssignedToUser(actor.id, taskId, tx))
+  )
+    fail(403, 'Task unavailable');
+};
+
+const readStopSnapshot = async (actor: AuthenticatedActor, taskId: string, tx: DbExecutor) => {
+  await checkStopAccess(actor, taskId, tx);
+  const global = hasPermission(actor, 'timesheets.tracker_all.delete');
+  const snapshot = await entriesRepo.stopSnapshot(tx, taskId, actor.id, global);
+  await checkStopAccess(actor, taskId, tx);
+  if (!snapshot?.task.active) return fail(409, 'Schedule changed');
+  const today = todayLocalDateOnly();
+  const revision = createHash('sha256')
+    .update(JSON.stringify([actor.id, taskId, global, today, snapshot]))
+    .digest('hex');
+  return { ...snapshot, revision, today };
+};
+
+export const prepareRecurringStop = async (
+  actor: AuthenticatedActor,
+  taskId: string,
+  source: { entryId?: string; version?: number },
+) =>
+  retryWrite(() =>
+    withDbTransaction(async (tx) => {
+      const { revision, rows } = await readStopSnapshot(actor, taskId, tx);
+      if (
+        (source.entryId !== undefined || source.version !== undefined) &&
+        !rows.some((row) => row.id === source.entryId && row.version === source.version)
+      )
+        return fail(409, 'Selected entry changed');
+      return { revision };
+    }),
+  );
+
+export const stopRecurring = async (
+  actor: AuthenticatedActor,
+  input: StopRequest,
+  key?: string,
+) => {
+  if (!key) return badRequest('Idempotency-Key required');
+  if (input.action !== 'stop' && !hasTrackerPermission(actor, 'delete'))
+    return fail(403, 'Insufficient permissions');
+  const { taskId, action, revision } = input;
+  return retryWrite(() =>
+    runMutation<string | null>({
+      userId: actor.id,
+      action: 'entries.stop',
+      key,
+      input: { taskId, action, revision },
+      execute: async (tx) => {
+        const current = await readStopSnapshot(actor, taskId, tx);
+        if (current.revision !== revision) return fail(409, 'Schedule or entries changed');
+        const ids = current.rows
+          .filter((row) =>
+            action === 'stop'
+              ? row.disposable
+              : action === 'delete_all' || row.date >= current.today,
+          )
+          .map((row) => row.id);
+        await tasksRepo.update(taskId, { isRecurring: false }, tx);
+        if ((await entriesRepo.deleteSnapshotRows(tx, ids)) !== ids.length)
+          return fail(409, 'Entries changed');
+        return { value: current.task.name };
+      },
+      replay: async (tx) => {
+        await checkStopAccess(actor, taskId, tx);
+        return null;
+      },
+    }),
+  );
 };

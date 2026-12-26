@@ -31,22 +31,28 @@ export const projectRulesApi = {
   getRecipients: (projectId: string, signal?: AbortSignal): Promise<ProjectRuleRecipientOptions> =>
     fetchApi<ProjectRuleRecipientOptions>(`/projects/${projectId}/rules/recipients`, { signal }),
 
-  create: (projectId: string, data: ProjectRulePayload): Promise<ProjectRule> =>
+  create: (projectId: string, data: ProjectRulePayload, key: string): Promise<ProjectRule> =>
     fetchApi<ProjectRule>(`/projects/${projectId}/rules`, {
       method: 'POST',
+      headers: { 'Idempotency-Key': key },
       body: JSON.stringify(data),
     }),
 
   update: (
     projectId: string,
     ruleId: string,
-    data: Partial<ProjectRulePayload>,
+    data: Partial<ProjectRulePayload> & { configVersion: number },
+    key: string,
   ): Promise<ProjectRule> =>
     fetchApi<ProjectRule>(`/projects/${projectId}/rules/${ruleId}`, {
       method: 'PUT',
+      headers: { 'Idempotency-Key': key },
       body: JSON.stringify(data),
     }),
 
-  delete: (projectId: string, ruleId: string): Promise<void> =>
-    fetchApi<void>(`/projects/${projectId}/rules/${ruleId}`, { method: 'DELETE' }),
+  delete: (projectId: string, ruleId: string, configVersion: number, key: string): Promise<void> =>
+    fetchApi<void>(`/projects/${projectId}/rules/${ruleId}?configVersion=${configVersion}`, {
+      method: 'DELETE',
+      headers: { 'Idempotency-Key': key },
+    }),
 };

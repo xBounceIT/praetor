@@ -350,6 +350,7 @@ export interface ClientProfileOptionsByCategory {
 
 export interface Project {
   version?: string;
+  deleteVersion?: string;
   hasHiddenTasks?: boolean;
   id: string;
   name: string;
@@ -491,6 +492,7 @@ export interface ProjectRuleSchedule {
 }
 
 export interface ProjectRule {
+  configVersion: number;
   id: string;
   projectId: string;
   name: string;
@@ -537,6 +539,8 @@ export interface ProjectRuleRecipientOptions {
 }
 
 export interface ProjectTask {
+  version?: string;
+  deleteVersion?: string;
   id: string;
   name: string;
   projectId: string;
@@ -625,6 +629,7 @@ export type TrackerViewMode = 'daily' | 'weekly';
 export type { ProductPackage } from './server/utils/packageGroup';
 
 export interface Product {
+  version?: string;
   id: string;
   name: string;
   productCode: string;
@@ -1229,6 +1234,8 @@ export interface ReportChatTechnicalInfo {
 }
 
 export interface WorkUnit {
+  detailsVersion?: string;
+  version?: string;
   id: string;
   name: string;
   managers: { id: string; name: string }[];
@@ -1239,6 +1246,7 @@ export interface WorkUnit {
 }
 
 export interface WorkUnitMutationPayload {
+  expectedDetailsVersion?: string;
   name?: string;
   managerIds?: string[];
   expectedManagerIds?: string[];

@@ -368,7 +368,7 @@ describe('update', () => {
     const sql = exec.calls[0].sql;
     expect(sql).toContain('update "supplier_quotes"');
     expect(sql).toContain('COALESCE');
-    expect(sql).toContain('CURRENT_TIMESTAMP');
+    expect(sql).toContain('clock_timestamp()');
     // The SET clause must NOT touch the primary key column.
     expect(sql).not.toMatch(/set[^"]*"id"\s*=/i);
     // Nor the vestigial status column (it still appears in RETURNING): it is fully derived
@@ -415,7 +415,7 @@ describe('rename', () => {
     const sql = exec.calls[0].sql.toLowerCase();
     expect(sql).toContain('update "supplier_quotes"');
     expect(sql).toMatch(/set[^"]*"id"\s*=/);
-    expect(sql).toContain('current_timestamp');
+    expect(sql).toContain('clock_timestamp()');
     expect(exec.calls[0].params).toContain('q-2'); // new id
     expect(exec.calls[0].params).toContain('q-1'); // where current id
     expect(result?.id).toBe('q-2');
@@ -1040,7 +1040,7 @@ describe('restoreSnapshotQuote', () => {
       testDb,
     );
     expect(exec.calls[0].sql).toContain('update "supplier_quotes"');
-    expect(exec.calls[0].sql).toContain('CURRENT_TIMESTAMP');
+    expect(exec.calls[0].sql).toContain('clock_timestamp()');
     expect(exec.calls[0].params).toContain('Acme');
     expect(exec.calls[0].params).toContain('Restored hardware procurement');
     expect(exec.calls[0].params).toContain('sent');

@@ -5,7 +5,6 @@ import * as realRolesRepo from '../../repositories/rolesRepo.ts';
 import * as realUsersRepo from '../../repositories/usersRepo.ts';
 import * as realWorkUnitsRepo from '../../repositories/workUnitsRepo.ts';
 import * as realAudit from '../../utils/audit.ts';
-import { NotFoundError } from '../../utils/http-errors.ts';
 import * as realPermissions from '../../utils/permissions.ts';
 import {
   installAuthMiddlewareMock,
@@ -41,7 +40,7 @@ const findUserIdsMock = mock();
 const deleteByIdMock = mock();
 const isUserManagerOfUnitMock = mock();
 const listManagedUserIdsMock = mock();
-const logAuditMock = mock(async () => undefined);
+const logAuditMock = mock(async (_params: unknown) => undefined);
 const { withDbTransactionMock, resetWithDbTransactionMock } = makeWithDbTransactionMock();
 
 let routePlugin: FastifyPluginAsync;
@@ -81,6 +80,7 @@ beforeAll(async () => {
   mock.module('../../utils/audit.ts', () => ({
     ...auditSnap,
     logAudit: logAuditMock,
+    stageAudit: (_tx: unknown, params: unknown) => logAuditMock(params),
     // keep real deriveToggleAction & getAuditChangedFields
   }));
   mock.module('../../db/drizzle.ts', () => ({
@@ -294,7 +294,7 @@ describe('POST /api/work-units', () => {
     });
 
     expect(res.statusCode).toBe(201);
-    expect(listManagedUserIdsMock).toHaveBeenCalledWith('u1');
+    expect(listManagedUserIdsMock).toHaveBeenCalledWith('u1', TX_SENTINEL);
   });
 
   test('403 scoped creator cannot assign managers outside their managed HR scope', async () => {
@@ -418,10 +418,8 @@ describe('PUT /api/work-units/:id', () => {
     expect(addUsersToUnitMock).toHaveBeenCalledWith('wu-1', ['u3', 'u4'], TX_SENTINEL);
   });
 
-  test('404 when lockById throws NotFoundError', async () => {
-    withDbTransactionMock.mockImplementation(async () => {
-      throw new NotFoundError('Work unit');
-    });
+  test('404 when the row is gone at lock time', async () => {
+    lockByIdMock.mockResolvedValue(false);
 
     const res = await testApp.inject({
       method: 'PUT',
@@ -478,7 +476,7 @@ describe('PUT /api/work-units/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(listManagedUserIdsMock).toHaveBeenCalledWith('u1');
+    expect(listManagedUserIdsMock).toHaveBeenCalledWith('u1', TX_SENTINEL);
   });
 
   test('403 scoped updater cannot assign an out-of-scope manager', async () => {
@@ -486,6 +484,8 @@ describe('PUT /api/work-units/:id', () => {
     isUserManagerOfUnitMock.mockResolvedValue(true);
     listManagedUserIdsMock.mockResolvedValue(['u2']);
 
+    lockByIdMock.mockResolvedValue(true);
+    findByIdMock.mockResolvedValue(SAMPLE_UNIT);
     const res = await testApp.inject({
       method: 'PUT',
       url: '/api/work-units/wu-1',
@@ -494,7 +494,7 @@ describe('PUT /api/work-units/:id', () => {
     });
 
     expect(res.statusCode).toBe(403);
-    expect(lockByIdMock).not.toHaveBeenCalled();
+    expect(clearManagersMock).not.toHaveBeenCalled();
   });
 
   test('403 scoped updater cannot remove themselves from the manager list', async () => {
@@ -502,6 +502,8 @@ describe('PUT /api/work-units/:id', () => {
     isUserManagerOfUnitMock.mockResolvedValue(true);
     listManagedUserIdsMock.mockResolvedValue(['u2']);
 
+    lockByIdMock.mockResolvedValue(true);
+    findByIdMock.mockResolvedValue(SAMPLE_UNIT);
     const res = await testApp.inject({
       method: 'PUT',
       url: '/api/work-units/wu-1',
@@ -510,7 +512,7 @@ describe('PUT /api/work-units/:id', () => {
     });
 
     expect(res.statusCode).toBe(403);
-    expect(lockByIdMock).not.toHaveBeenCalled();
+    expect(clearManagersMock).not.toHaveBeenCalled();
   });
 
   test('403 scoped updater cannot mutate a unit they do not manage', async () => {
@@ -537,6 +539,8 @@ describe('DELETE /api/work-units/:id', () => {
   test('204 happy + audit', async () => {
     deleteByIdMock.mockResolvedValue({ id: 'wu-1', name: 'Engineering' });
 
+    lockByIdMock.mockResolvedValue(true);
+    findByIdMock.mockResolvedValue(SAMPLE_UNIT);
     const res = await testApp.inject({
       method: 'DELETE',
       url: '/api/work-units/wu-1',
@@ -566,6 +570,8 @@ describe('DELETE /api/work-units/:id', () => {
     getRolePermissionsMock.mockResolvedValue(['hr.work_units.delete', 'hr.work_units_all.view']);
     isUserManagerOfUnitMock.mockResolvedValue(false);
 
+    lockByIdMock.mockResolvedValue(true);
+    findByIdMock.mockResolvedValue({ ...SAMPLE_UNIT, managers: [] });
     const res = await testApp.inject({
       method: 'DELETE',
       url: '/api/work-units/wu-other',
@@ -646,7 +652,7 @@ describe('POST /api/work-units/:id/users', () => {
 
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body)).toEqual({ message: 'Work unit users updated' });
-    expect(clearUsersMock).toHaveBeenCalledWith('wu-1', TX_SENTINEL);
+    expect(clearUsersMock).toHaveBeenCalledWith('wu-1', TX_SENTINEL, ['u1', 'u2', 'u3']);
     expect(addUsersToUnitMock).toHaveBeenCalledWith('wu-1', ['u1', 'u2', 'u3'], TX_SENTINEL);
     expect(logAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({

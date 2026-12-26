@@ -1675,6 +1675,7 @@ describe('/api/mcp', () => {
       1,
       expect.objectContaining({ id: 'u1' }),
       makeCreateTimeEntryArgs('Task One'),
+      undefined,
     );
   });
 
@@ -1767,6 +1768,7 @@ describe('/api/mcp', () => {
     expect(createTimeEntryMock).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'u1' }),
       entryWithoutNotes,
+      undefined,
     );
   });
 
@@ -1845,12 +1847,14 @@ describe('/api/mcp', () => {
       expect.objectContaining({ id: 'u1' }),
       'te-1',
       { version: 1, duration: 2, notes: 'Done' },
+      undefined,
     );
     expect(updateTimeEntryMock).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ id: 'u1' }),
       'missing',
       { version: 4, duration: 3 },
+      undefined,
     );
   });
 

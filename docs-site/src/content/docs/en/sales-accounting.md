@@ -19,6 +19,8 @@ In **Catalog → Internal Listing**, right-click a row under **Products** or **P
 
 The form suggests a unique name and a new code with the `-COPY` suffix. You can change both before saving. Enter a code if there is no valid suggestion. For a package, review the linked products and replace or remove unavailable products. The copy references the same catalog products. Saving creates a new entry and leaves the original unchanged. Select **Cancel** to discard the copy.
 
+When another user changes a product, type, category or subcategory, an outdated save or deletion is blocked. Keep a copy of your edits and reload the catalog. If you lost the confirmation, retry in the same dialog with the same values.
+
 ## Catalog packages
 
 If someone changes the package after you open it, saving or deleting it will be blocked. Note your changes, reload the catalog and check the links before trying again. If you just lost the save confirmation, retry in the same dialog without changing the draft.
@@ -139,6 +141,8 @@ Customer offers follow the same expiration model as quotes: every offer has a ma
 
 ## Supplier quotes
 
+If another user edits the quote or its revision title, reopen it and check their changes before saving or restoring. Deletion stops if the attachment list changes after you open the confirmation. If an upload response is lost, select the same file again in the open editor. After a successful upload, selecting it again creates a separate attachment.
+
 Supplier quotes help compare purchase costs and conditions. Link rows to the correct products when possible so data remains traceable in later workflows.
 
 The free-text **Description** field provides a short identifier for the supplier quote. You can enter it in **Supplier Information** while creating or editing the document; the list shows it immediately after the quote code.
@@ -167,6 +171,8 @@ Rows that automatically generated a **supplier order** (identifiable from the *S
 
 **Supplier orders** keep the same column sequence as the quote: **Product**, **List Price**, **Discount to Us**, **Unit Cost**, **Qty**, **Duration**, **Total**, and **Notes**. Quantity shows its unit (**Hours**, **Days**, or **Units**) beside the value, carried from the supplier quote; it can be changed with the quantity while the order is a draft without repricing the line. The `%` symbol appears in the discount cell rather than the column header. List price, discount, quantity, and duration remain editable while the order is a draft; unit cost is a read-only derived value. **Discount to Us** is always limited to the inclusive 0–100% range, including API requests. Once a supplier invoice is created from a supplier order, the source order becomes read-only and can no longer be renamed, edited, deleted, or restored to an earlier version, preserving the invoice link.
 
+If another user changes an open supplier order, reload it before saving or restoring a version. Renaming the order preserves customer order references. You cannot remove a supplier order or line that a customer order still uses.
+
 When you create an order from a supplier quote (with the dedicated button or through the automatic conversion), each line keeps its list price, discount, quantity unit, and duration value/unit. If the quote contains an explicitly synchronized net cost that differs from the formula because of rounding, the order line instead preserves that cost as its net price without applying a second discount. The order **Total** is computed as `Unit Cost × Qty × displayed Duration`, so it matches the quote. As in the quote, any fractional cents in the discounted cost are retained through the multipliers and the result is rounded to currency precision only at the end; the same rule continues in supplier invoices generated from the order and in reports. The duration stays editable, with the **Months** / **Years** / **N/A** selector, while the order is a draft; choosing **N/A** keeps the multiplier at 1.
 
 ## Invoices
@@ -180,6 +186,8 @@ After an invoice leaves draft status it becomes read-only: it cannot be moved ba
 The amount paid cannot exceed the invoice total. When an invoice is set to **paid**, the amount paid must cover at least the full total; otherwise Praetor rejects the save so aging, balances, and reports stay consistent.
 
 Both **customer and supplier invoices** carry the **Duration** column on their lines, with the same **Months** / **Years** / **N/A** selector, and multiply the line total by the displayed number without converting the unit. When you create a **supplier invoice** from a supplier order the duration is carried over so the invoice total matches the order; otherwise it can be edited per line while the invoice is a draft. Selecting **N/A** keeps the multiplier at 1.
+
+The server calculates the supplier invoice total from its lines and rejects conflicting amounts. To mark an invoice as paid, the cumulative amount paid must equal the total. If someone changes the invoice while you edit it, reload it before retrying.
 
 Praetor rounds taxable amounts, VAT, costs, and totals to two currency decimals using commercial half-cent rounding: values such as `1,005` become `1,01`. Every decimal shown or entered in the interface uses a comma as the decimal separator and dots only for thousands (for example `1.234,56`), including when the interface language is English.
 
@@ -200,3 +208,9 @@ If a channel save receives no response, retry in the same dialog without changin
 ## Concurrent changes to customer orders and invoices
 
 If someone edits a document or replaces it under the same code, Praetor blocks saves, transitions, restores and deletions from the older version. Copy any unsaved notes before reloading and checking the current version. If the response is lost, retry in the same open form without changing its contents. Praetor recognizes the same action for 24 hours. Opening a fresh creation form starts a separate action.
+
+## Restoring customer quotes and offers
+
+In **Open full history**, select a saved version and confirm **Restore this version**. The current document is listed separately. If the response is lost, retry from the same dialog within 24 hours. If another user changed the draft, reload and check the current values first.
+
+A linked order blocks restoration, including a draft order. To undo a promotion, use the dedicated rollback action. When restoring a sent version changes commercial content, Praetor records a new revision before promotion or acceptance. Use the normal acceptance flow to generate an order.

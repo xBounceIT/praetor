@@ -1,6 +1,6 @@
 import { Building2, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import type React from 'react';
-import { useMemo, useReducer } from 'react';
+import { useMemo, useReducer, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/badge';
@@ -23,9 +23,12 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useCurrentUserId } from '../contexts/useCurrentUserId';
+import { ApiError } from '../services/api/client';
 import { workUnitsApi } from '../services/api/workUnits';
 import type { User, WorkUnit, WorkUnitMutationPayload } from '../types';
+import { createBrowserUuid } from '../utils/browserUuid';
 import { hasPermission, hasScopedActionPermission } from '../utils/permissions';
+import { toastError } from '../utils/toast';
 import WorkUnitPeopleColumn from './HR/WorkUnitPeopleColumn';
 import HeaderAddButton from './shared/HeaderAddButton';
 import Modal from './shared/Modal';
@@ -51,15 +54,15 @@ export interface WorkUnitsViewProps {
   workUnits: WorkUnit[];
   users: User[];
   permissions: string[];
-  onAddWorkUnit: (data: WorkUnitPayload) => Promise<string | void>;
-  onUpdateWorkUnit: (id: string, updates: WorkUnitMutationPayload) => Promise<void>;
-  onDeleteWorkUnit: (id: string) => Promise<void>;
+  onAddWorkUnit: (data: WorkUnitPayload, key: string) => Promise<string | void>;
+  onUpdateWorkUnit: (id: string, updates: WorkUnitMutationPayload, key: string) => Promise<void>;
+  onDeleteWorkUnit: (id: string, version: string | undefined, key: string) => Promise<void>;
   refreshWorkUnits: () => Promise<WorkUnit[] | void>;
 }
 
 type WorkUnitsState = {
   selectedId?: string;
-  managerSnapshot?: WorkUnit;
+  snapshot?: WorkUnit;
   dialog: 'create' | 'edit' | 'managers' | 'members' | 'delete' | null;
   name: string;
   selectedManagerIds: string[];
@@ -72,9 +75,12 @@ type WorkUnitsState = {
 type WorkUnitsAction =
   | { type: 'select'; id?: string }
   | {
-      type: 'openCreate' | 'openAssignments' | 'confirmDelete' | 'close';
+      type: 'openCreate' | 'openAssignments' | 'close';
     }
-  | { type: 'openEdit' | 'openManagerAssignments' | 'refreshManagers'; unit: WorkUnit }
+  | {
+      type: 'openEdit' | 'confirmDelete' | 'openManagerAssignments' | 'refreshManagers';
+      unit: WorkUnit;
+    }
   | { type: 'setName'; name: string }
   | { type: 'setSelectedManagerIds'; selectedManagerIds: string[] }
   | { type: 'setDescription'; description: string }
@@ -254,20 +260,21 @@ const workUnitsReducer = (state: WorkUnitsState, action: WorkUnitsAction): WorkU
       return {
         ...state,
         dialog: 'edit',
+        snapshot: action.unit,
         name: action.unit.name,
         description: action.unit.description || '',
         errors: {},
       };
     case 'openManagerAssignments':
-      return { ...state, dialog: 'managers', managerSnapshot: action.unit };
+      return { ...state, dialog: 'managers', snapshot: action.unit };
     case 'refreshManagers':
       return state.dialog === 'managers' && state.selectedId === action.unit.id
-        ? { ...state, managerSnapshot: action.unit }
+        ? { ...state, snapshot: action.unit }
         : state;
     case 'openAssignments':
       return { ...state, dialog: 'members' };
     case 'confirmDelete':
-      return { ...state, dialog: 'delete' };
+      return { ...state, dialog: 'delete', snapshot: action.unit };
     case 'close':
       return { ...state, dialog: null };
     case 'setName':
@@ -389,6 +396,26 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
   const canDelete = canChange('delete');
   const canAssign = canUpdate && hasPermission(permissions, 'hr.work_units.assign');
 
+  // Keep the same intent when the response was lost and the dialog stays open.
+  const intent = useRef<{ input: string; key: string; started: number } | null>(null);
+  useEffect(() => {
+    intent.current = null;
+  }, [dialog, selectedId, currentUserId]);
+  const intentKey = (payload: unknown) => {
+    const input = JSON.stringify([currentUserId, dialog, selectedId, payload]);
+    if (intent.current?.input !== input)
+      intent.current = { input, key: createBrowserUuid(), started: Date.now() };
+    if (Date.now() - intent.current.started >= 86400000)
+      throw new Error(t('hr:competenceCenters.intentExpired'));
+    return intent.current.key;
+  };
+  const showError = async (error: unknown) => {
+    if (error instanceof ApiError && (error.status === 409 || error.status === 404)) {
+      toastError(t('hr:competenceCenters.changed'));
+      await refreshWorkUnits();
+    } else
+      toastError(error instanceof Error ? error.message : t('hr:competenceCenters.failedToSave'));
+  };
   const closeDialog = () => {
     if (!isSubmitting && !isDeleting) dispatch({ type: 'close' });
   };
@@ -409,8 +436,11 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
 
     dispatch({ type: 'setSubmitting', isSubmitting: true });
     try {
-      const id = await onAddWorkUnit({ name, managerIds: selectedManagerIds, description });
+      const payload = { name, managerIds: selectedManagerIds, description };
+      const id = await onAddWorkUnit(payload, intentKey(payload));
       dispatch({ type: 'select', id: id || selectedId });
+    } catch (error) {
+      await showError(error);
     } finally {
       dispatch({ type: 'setSubmitting', isSubmitting: false });
     }
@@ -431,8 +461,11 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
     if (!unit || !name) return;
     dispatch({ type: 'setSubmitting', isSubmitting: true });
     try {
-      await onUpdateWorkUnit(unit.id, { name, description });
+      const payload = { name, description, expectedDetailsVersion: state.snapshot?.detailsVersion };
+      await onUpdateWorkUnit(unit.id, payload, intentKey(payload));
       dispatch({ type: 'close' });
+    } catch (error) {
+      await showError(error);
     } finally {
       dispatch({ type: 'setSubmitting', isSubmitting: false });
     }
@@ -443,8 +476,11 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
     if (isDeleting) return;
     dispatch({ type: 'setDeleting', isDeleting: true });
     try {
-      await onDeleteWorkUnit(unit.id);
+      const version = state.snapshot?.version;
+      await onDeleteWorkUnit(unit.id, version, intentKey(version));
       dispatch({ type: 'close' });
+    } catch (error) {
+      await showError(error);
     } finally {
       dispatch({ type: 'setDeleting', isDeleting: false });
     }
@@ -457,7 +493,12 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
 
   const saveAssignedUnitUserIds = async (userIds: string[], expectedUserIds: string[]) => {
     if (!unit) return;
-    await workUnitsApi.updateUsers(unit.id, userIds, expectedUserIds);
+    await workUnitsApi.updateUsers(
+      unit.id,
+      userIds,
+      expectedUserIds,
+      intentKey({ userIds, expectedUserIds }),
+    );
     await refreshWorkUnits();
   };
 
@@ -524,7 +565,7 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
                 <Button
                   variant="outline"
                   aria-label={`${t('common:buttons.delete')}: ${unit.name}`}
-                  onClick={() => dispatch({ type: 'confirmDelete' })}
+                  onClick={() => dispatch({ type: 'confirmDelete', unit })}
                 >
                   <Trash2 /> {t('common:buttons.delete')}
                 </Button>
@@ -615,7 +656,7 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
         onClose={closeDialog}
         users={managerOptions}
         loadAssignedUserIds={async () =>
-          state.managerSnapshot?.managers.map((manager) => manager.id) ?? []
+          state.snapshot?.managers.map((manager) => manager.id) ?? []
         }
         conflictReload={{
           message: t('hr:competenceCenters.assignmentConflict'),
@@ -627,12 +668,13 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
           },
         }}
         saveAssignedUserIds={async (managerIds, expectedManagerIds) => {
-          if (unit)
-            await onUpdateWorkUnit(unit.id, {
-              managerIds,
-              expectedManagerIds,
-              expectedUserIds: state.managerSnapshot?.members?.map((member) => member.id),
-            });
+          if (!unit) return;
+          const payload = {
+            managerIds,
+            expectedManagerIds,
+            expectedUserIds: state.snapshot?.members?.map((member) => member.id),
+          };
+          await onUpdateWorkUnit(unit.id, payload, intentKey(payload));
         }}
         entityLabel={t('hr:competenceCenters.title')}
         entityName={unit?.name || ''}
@@ -666,7 +708,7 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
 
       <WorkUnitDeleteConfirmModal
         isOpen={dialog === 'delete' && !!unit && canDelete}
-        unit={unit ?? null}
+        unit={state.snapshot ?? null}
         isDeleting={isDeleting}
         onClose={closeDialog}
         onDelete={handleDelete}

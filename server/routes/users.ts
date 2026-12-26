@@ -29,6 +29,7 @@ import {
   standardErrorResponses,
   standardRateLimitedErrorResponses,
 } from '../schemas/common.ts';
+import { runMutation, mutationHeaders } from '../services/mutation.ts';
 import { canReadTrackerEntriesForUser } from '../services/timeEntries.ts';
 import {
   canManageAllUsersWithPermissions,
@@ -38,7 +39,7 @@ import {
   HR_VIEW_PERMISSION_BY_EMPLOYEE_TYPE,
   maskUserResponse,
 } from '../services/userVisibility.ts';
-import { getAuditChangedFields, getAuditCounts, logAudit } from '../utils/audit.ts';
+import { getAuditChangedFields, getAuditCounts, stageAudit, logAudit } from '../utils/audit.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
 import { todayLocalDateOnly } from '../utils/date.ts';
 import { getUniqueViolation } from '../utils/db-errors.ts';
@@ -231,6 +232,18 @@ const userCreateBodySchema = {
 const userUpdateBodySchema = {
   type: 'object',
   properties: {
+    expectedHr: {
+      type: 'object',
+      additionalProperties: nullableStringSchema,
+      description:
+        'Original values of precisely the edited HR fields, including null. Use with Idempotency-Key for HR profile edits only.',
+    },
+    expectedHourlyCostPeriods: {
+      type: 'array',
+      items: hourlyCostPeriodInputSchema,
+      minItems: 1,
+      description: 'Full original calendar including the baseline. Required for keyed rate edits.',
+    },
     name: { type: 'string' },
     isDisabled: { type: 'boolean' },
     costPerHour: { type: 'number' },
@@ -639,7 +652,7 @@ const hasNonEmptyHrDetailPatch = (fields: usersRepo.UserHrFields) =>
 
 const getHrDateRangeError = (
   fields: usersRepo.UserHrFields,
-  current?: Pick<usersRepo.UserCore, 'hireDate' | 'terminationDate'>,
+  current?: Pick<usersRepo.UserListRow, 'hireDate' | 'terminationDate'>,
 ): string | null => {
   const hireDate = fields.hireDate !== undefined ? fields.hireDate : (current?.hireDate ?? null);
   const terminationDate =
@@ -657,13 +670,14 @@ const getResponsibleUserValidationError = async (
   fields: usersRepo.UserHrFields,
   targetUserId: string,
   currentResponsibleUserId: string | null = null,
+  ...executor: [tx?: import('../db/drizzle.ts').DbExecutor]
 ): Promise<string | null> => {
   if (fields.responsibleUserId === undefined || fields.responsibleUserId === null) return null;
   if (fields.responsibleUserId === targetUserId) {
     return 'responsibleUserId cannot reference the same user';
   }
   if (fields.responsibleUserId === currentResponsibleUserId) return null;
-  if (!(await usersRepo.isActiveAppUser(fields.responsibleUserId))) {
+  if (!(await usersRepo.isActiveAppUser(fields.responsibleUserId, ...executor))) {
     return 'responsibleUserId must reference an active app user';
   }
   return null;
@@ -1282,8 +1296,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['users'],
         summary: 'Update user',
+        headers: mutationHeaders,
         description:
-          'Role changes in this payload require an interactive session and both administration.user_management.update and administration.user_management.assign. Other updates follow their field-specific permissions and scope rules.',
+          'Role changes in this payload require an interactive session and both administration.user_management.update and administration.user_management.assign. Other updates follow their field-specific permissions and scope rules. Idempotency-Key applies only to HR fields and hourly rates. Supply expectedHr for changed fields and expectedHourlyCostPeriods for rate changes. Conflicts return 409. Identity and account operations are outside this contract.',
         params: idParamSchema,
         body: userUpdateBodySchema,
         response: {
@@ -1389,8 +1404,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const currentRole = targetUser.role;
       const currentName = targetUser.name;
       const currentUsername = targetUser.username;
-      const dateRangeError = getHrDateRangeError(hrDetails, targetUser);
-      if (dateRangeError) return badRequest(reply, dateRangeError);
 
       // Identity fields (display name, first/last name, email) are owned by the directory for
       // externally-managed users and are overwritten on each sync — reject attempts to set them
@@ -1400,6 +1413,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         email !== undefined ||
         hrDetails.firstName !== undefined ||
         hrDetails.lastName !== undefined;
+      const hasAccountFields = isDisabled !== undefined || role !== undefined;
+      const keyedHrEdit =
+        Boolean(request.headers['idempotency-key']) &&
+        !hasAccountFields &&
+        !managesExternalIdentity;
+      // A completed edit must replay even if later edits made the original patch invalid.
+      if (!keyedHrEdit) {
+        const dateRangeError = getHrDateRangeError(hrDetails, targetUser);
+        if (dateRangeError) return badRequest(reply, dateRangeError);
+      }
       if (targetUser.authMethod !== 'local' && managesExternalIdentity) {
         return replyError(request, reply, {
           statusCode: 409,
@@ -1437,7 +1460,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const hasHrUpdatePermission = canUpdateHrDetailsFor(request, targetEmployeeType);
       const hasIdentityFields = name !== undefined || email !== undefined;
       const hasIdentityUpdatePermission = hasStandardUpdatePermission || hasHrUpdatePermission;
-      const hasAccountFields = isDisabled !== undefined || role !== undefined;
 
       if (!isCostOnlyEdit && hasAccountFields && !hasStandardUpdatePermission) {
         return replyError(request, reply, {
@@ -1473,11 +1495,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
 
       if (hasHrDetails) {
-        const responsibleUserError = await getResponsibleUserValidationError(
-          hrDetails,
-          idResult.value,
-          targetUser.responsibleUserId,
-        );
+        const responsibleUserError =
+          !keyedHrEdit &&
+          (await getResponsibleUserValidationError(
+            hrDetails,
+            idResult.value,
+            targetUser.responsibleUserId,
+          ));
         if (responsibleUserError) return badRequest(reply, responsibleUserError);
         Object.assign(fields, hrDetails);
       }
@@ -1509,6 +1533,119 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
+      // Only ordinary HR profile and calendar edits opt into this contract.
+      if (
+        body.expectedHr !== undefined ||
+        body.expectedHourlyCostPeriods !== undefined ||
+        keyedHrEdit
+      ) {
+        if (!assertAuthenticated(request, reply)) return;
+        const key = request.headers['idempotency-key'];
+        if (
+          typeof key !== 'string' ||
+          hasAccountFields ||
+          managesExternalIdentity ||
+          (!hasHrDetails && !hasCostPayload)
+        )
+          return badRequest(reply, 'Expected a keyed HR profile or cost edit');
+        const target = idResult.value;
+        if (
+          (hasHrDetails && !canViewHrDetailsFor(request, targetEmployeeType)) ||
+          (hasCostPayload && (!costPeriodsToApply || !canViewCostFor(request, target)))
+        )
+          return reply.code(403).send({ error: 'Insufficient permissions' });
+        const prior = parseHrDetails((body.expectedHr ?? {}) as Record<string, unknown>);
+        if (!prior.ok) return badRequest(reply, prior.message);
+        const keys = HR_DETAIL_FIELDS.filter((field) => hrDetails[field] !== undefined);
+        if (
+          HR_DETAIL_FIELDS.some(
+            (field) => (hrDetails[field] === undefined) !== (prior.fields[field] === undefined),
+          )
+        )
+          return badRequest(
+            reply,
+            'expectedHr must contain the original values for each edited field',
+          );
+        if (hasCostPayload !== (body.expectedHourlyCostPeriods !== undefined))
+          return badRequest(reply, 'Supply expectedHourlyCostPeriods for cost edits only');
+        const previous = hasCostPayload
+          ? parseHourlyCostPeriods(body.expectedHourlyCostPeriods)
+          : undefined;
+        if (previous && !previous.ok) return badRequest(reply, previous.message);
+        const original = previous?.value;
+        const stale = () =>
+          Object.assign(
+            new Error('Employee details changed. Reopen the employee and review your changes.'),
+            { statusCode: 409 },
+          );
+        const read = async (tx: import('../db/drizzle.ts').DbExecutor) => {
+          if (!(await usersRepo.lockById(target, tx)))
+            throw Object.assign(new Error('User not found'), { statusCode: 404 });
+          const row = await usersRepo.findById(target, tx);
+          if (!row || row.employeeType !== targetEmployeeType) throw stale();
+          return row;
+        };
+        type Result = { row: usersRepo.UserListRow; publish?: () => Promise<void> };
+        const result = await runMutation<Result>({
+          userId: request.user.id,
+          key,
+          action: 'hr.employee.edit',
+          input: {
+            target,
+            targetEmployeeType,
+            details: { ...hrDetails },
+            expected: { ...prior.fields },
+            periods: costPeriodsToApply ?? null,
+            original: original ?? null,
+          },
+          execute: async (tx) => {
+            const current = await read(tx);
+            if (
+              keys.some((field) => (current[field] ?? null) !== prior.fields[field]) ||
+              getHrDateRangeError(hrDetails, current)
+            )
+              throw stale();
+            if (
+              original &&
+              JSON.stringify(original) !==
+                JSON.stringify(await userHourlyCostPeriodsRepo.listInputsForUser(target, tx))
+            )
+              throw stale();
+            const managerError = await getResponsibleUserValidationError(
+              hrDetails,
+              target,
+              current.responsibleUserId,
+              tx,
+            );
+            if (managerError) throw Object.assign(new Error(managerError), { statusCode: 400 });
+            if (!(await usersRepo.updateUserDynamic(target, fields, tx))) throw stale();
+            if (costPeriodsToApply) {
+              await userHourlyCostPeriodsRepo.replaceForUser(target, costPeriodsToApply, tx);
+              await userHourlyCostPeriodsRepo.recalculateTimeEntries(target, tx);
+            }
+            const row = await usersRepo.findById(target, tx);
+            if (!row) throw stale();
+            const publish = await stageAudit(tx, {
+              request,
+              action: 'user.updated',
+              entityType: 'user',
+              entityId: target,
+              details: {
+                targetLabel: row.name,
+                changedFields: [...keys, ...(costPeriodsToApply ? ['hourlyCostPeriods'] : [])],
+              },
+            });
+            return { value: { row, publish }, resourceId: target };
+          },
+          replay: async (tx) => ({ row: await read(tx) }),
+        }).catch((error: unknown) => {
+          const message = getUserUniqueViolationMessage(error);
+          if (message) throw Object.assign(new Error(message), { statusCode: 400 });
+          throw error;
+        });
+        if (!result.replayed) await result.value.publish?.();
+        return maskUserForRequest(request, result.value.row);
+      }
       let roleValue: string | null = null;
       if (role !== undefined) {
         if (idResult.value === request.user?.id) {

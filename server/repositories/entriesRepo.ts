@@ -333,6 +333,21 @@ const resolvedTaskId = sql<string | null>`COALESCE(${timeEntries.taskId}, (
   ORDER BY t.id LIMIT 1
 ))`;
 
+// A stop, reassignment or template edit must wait for this generation or win before its reads.
+export async function lockRecurring(tx: DbExecutor, ownerId: string, taskId?: string) {
+  const scope = taskId
+    ? sql`t.id=${taskId}`
+    : sql`t.is_recurring AND EXISTS(SELECT 1 FROM user_tasks u WHERE u.task_id=t.id AND u.user_id=${ownerId})`;
+  const locked = await executeRows<{ id: string }>(
+    tx,
+    sql`SELECT t.id FROM projects p JOIN tasks t ON t.project_id=p.id WHERE ${scope} ORDER BY p.id,t.id FOR SHARE OF p,t`,
+  );
+  await tx.execute(
+    sql`SELECT task_id FROM user_tasks WHERE user_id=${ownerId} ORDER BY task_id FOR SHARE`,
+  );
+  return new Set(locked.map((row) => row.id));
+}
+
 export const findExistingRecurringKeys = async (
   userId: string,
   fromDate: string,
@@ -547,7 +562,7 @@ export const update = async (
 
   const [row] = await exec
     .update(timeEntries)
-    .set({ ...setValues, version: sql`${timeEntries.version} + 1` })
+    .set({ ...setValues, manuallyEdited: sql`true`, version: sql`${timeEntries.version} + 1` })
     .where(and(eq(timeEntries.id, id), eq(timeEntries.version, patch.version)))
     .returning();
   return row ? mapBuilderRow(row) : null;
@@ -591,8 +606,39 @@ export const reassignInternalProjectClients = async (
   await reassignEntryClients(client, inArray(timeEntries.projectId, internalProjectIds), exec);
 };
 
-export const deleteById = async (id: string, exec: DbExecutor = db): Promise<void> => {
-  await exec.delete(timeEntries).where(eq(timeEntries.id, id));
+// Keep project status, client and explicit task identity stable until the write commits.
+// Order both projects consistently for moves in opposite directions.
+export async function lockCatalog(
+  tx: DbExecutor,
+  current: string,
+  destination: string | undefined,
+  taskId: string | null,
+) {
+  await tx.execute(
+    sql`SELECT id FROM projects WHERE id IN (${current},${destination ?? current}) ORDER BY id FOR SHARE`,
+  );
+  if (taskId) await tx.execute(sql`SELECT id FROM tasks WHERE id=${taskId} FOR SHARE`);
+}
+
+export const findById = async (id: string, exec: DbExecutor = db) => {
+  const [row] = await exec.select().from(timeEntries).where(eq(timeEntries.id, id));
+  return row ? mapBuilderRow(row) : null;
+};
+
+export const deleteById = async (
+  id: string,
+  exec: DbExecutor = db,
+  version?: number,
+): Promise<boolean> => {
+  const result = await exec
+    .delete(timeEntries)
+    .where(
+      and(
+        eq(timeEntries.id, id),
+        version === undefined ? undefined : eq(timeEntries.version, version),
+      ),
+    );
+  return result.rowCount === 1;
 };
 
 export type BulkDeleteFilters = {
@@ -604,6 +650,7 @@ export type BulkDeleteFilters = {
   /** When set, only delete entries on or after this date (YYYY-MM-DD). */
   fromDate?: string;
   placeholderOnly?: boolean;
+  preserve?: { userId: string; dates: string[]; notes: string; duration: number; location: string };
 };
 
 export const bulkDelete = async (
@@ -627,8 +674,62 @@ export const bulkDelete = async (
     conditions.push(gte(timeEntries.date, filters.fromDate));
   }
   if (filters.placeholderOnly === true) {
-    conditions.push(eq(timeEntries.isPlaceholder, true));
+    // Older clients kept the flag after correcting hours or notes. Never prune edited rows.
+    conditions.push(eq(timeEntries.isPlaceholder, true), eq(timeEntries.manuallyEdited, false));
+  }
+  const keep = filters.preserve;
+  if (keep?.dates.length) {
+    // Replaying a matching template must not churn IDs or effective-dated costs.
+    conditions.push(sql`NOT (${timeEntries.userId}=${keep.userId} AND ${inArray(timeEntries.date, keep.dates)}
+      AND ${timeEntries.notes} IS NOT DISTINCT FROM ${keep.notes}
+      AND ${timeEntries.duration} IS NOT DISTINCT FROM ${keep.duration}
+      AND ${timeEntries.location} IS NOT DISTINCT FROM ${keep.location})`);
   }
   const result = await exec.delete(timeEntries).where(and(...conditions));
   return result.rowCount ?? 0;
+};
+
+// Freeze the exact rows shown by a stop confirmation. Re-read under the same locks at commit,
+// then delete only these IDs so a concurrent legacy insert cannot join the selected set.
+export async function stopSnapshot(
+  tx: DbExecutor,
+  taskId: string,
+  actorId: string,
+  global: boolean,
+) {
+  const [task] = await executeRows<{ name: string; revision: string; active: boolean }>(
+    tx,
+    sql`
+    SELECT name, is_recurring AS active, xmin::text || ':' || ctid::text AS revision
+    FROM tasks WHERE id=${taskId} FOR UPDATE`,
+  );
+  await tx.execute(
+    sql`SELECT task_id FROM user_tasks WHERE task_id=${taskId} AND user_id=${actorId} FOR SHARE`,
+  );
+  if (!task) return null;
+  const rows = await executeRows<{
+    id: string;
+    revision: string;
+    date: string;
+    disposable: boolean;
+    version: number;
+  }>(
+    tx,
+    sql`
+    SELECT id, xmin::text || ':' || ctid::text AS revision, version, to_char(date,'YYYY-MM-DD') AS date, is_placeholder AND NOT manually_edited AS disposable
+    FROM time_entries
+    WHERE ${resolvedTaskId}=${taskId}
+      AND project_id=(SELECT project_id FROM tasks WHERE id=${taskId})
+      ${global ? sql`` : sql`AND (user_id=${actorId} OR user_id IN (${managedUserIdsSubquerySql(actorId)}))`}
+    ORDER BY id FOR UPDATE`,
+  );
+  return { task, rows };
+}
+
+export const deleteSnapshotRows = async (tx: DbExecutor, ids: string[]) => {
+  if (!ids.length) return 0;
+  const result = await tx
+    .delete(timeEntries)
+    .where(sql`${timeEntries.id} = ANY(${sql.param(ids)}::varchar[])`);
+  return result.rowCount;
 };

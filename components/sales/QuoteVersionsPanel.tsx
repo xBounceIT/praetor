@@ -2,6 +2,7 @@ import type React from 'react';
 import { useCallback, useEffect, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { clientQuotesApi } from '../../services/api/clientQuotes';
+import { customerActions } from '../../services/api/customerIntent';
 import type { Quote, QuoteVersion, QuoteVersionRow } from '../../types';
 import { asyncRowsReducer, createInitialAsyncRowsState } from '../shared/asyncRowsState';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
@@ -9,6 +10,7 @@ import { VersionHistoryPanel } from '../shared/VersionHistoryPanel';
 
 interface QuoteVersionsPanelProps {
   quoteId: string;
+  updatedAt: number;
   selectedVersionId: string | null;
   onPreview: (version: QuoteVersion) => void;
   onClearPreview: () => void;
@@ -20,6 +22,7 @@ interface QuoteVersionsPanelProps {
 
 const QuoteVersionsPanel: React.FC<QuoteVersionsPanelProps> = ({
   quoteId,
+  updatedAt,
   selectedVersionId,
   onPreview,
   onClearPreview,
@@ -33,6 +36,8 @@ const QuoteVersionsPanel: React.FC<QuoteVersionsPanelProps> = ({
     asyncRowsReducer<QuoteVersionRow>,
     createInitialAsyncRowsState<QuoteVersionRow>(),
   );
+  const [submit] = useState(customerActions);
+  const [owner] = useState({});
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [restoreInFlight, setRestoreInFlight] = useState(false);
 
@@ -68,11 +73,18 @@ const QuoteVersionsPanel: React.FC<QuoteVersionsPanelProps> = ({
     if (!selectedVersionId) return;
     setRestoreInFlight(true);
     try {
-      const updated = await clientQuotesApi.restoreVersion(quoteId, selectedVersionId);
-      dispatchHistory({ type: 'setError', error: null });
-      onRestored(updated);
-      setConfirmOpen(false);
-      await reload();
+      await submit(
+        owner,
+        JSON.stringify([quoteId, updatedAt, selectedVersionId]),
+        String(updatedAt),
+        async (intent) => {
+          const updated = await clientQuotesApi.restoreVersion(quoteId, selectedVersionId, intent);
+          dispatchHistory({ type: 'setError', error: null });
+          onRestored(updated);
+          setConfirmOpen(false);
+          await reload();
+        },
+      );
     } catch (e) {
       dispatchHistory({
         type: 'setError',
@@ -82,11 +94,12 @@ const QuoteVersionsPanel: React.FC<QuoteVersionsPanelProps> = ({
     } finally {
       setRestoreInFlight(false);
     }
-  }, [selectedVersionId, quoteId, onRestored, reload, t]);
+  }, [submit, owner, updatedAt, selectedVersionId, quoteId, onRestored, reload, t]);
 
   return (
     <>
       <VersionHistoryPanel
+        separateCurrent
         layout={layout}
         className={className}
         rows={historyState.rows}
@@ -119,6 +132,7 @@ const QuoteVersionsPanel: React.FC<QuoteVersionsPanelProps> = ({
         onClose={() => setConfirmOpen(false)}
         onConfirm={handleRestoreConfirmed}
         zIndex={70}
+        restoreLabel={t('clientQuotes.versionHistory.restoreButton')}
         title={t('clientQuotes.versionHistory.restoreConfirmTitle')}
         description={t('clientQuotes.versionHistory.restoreConfirmDescription')}
       />

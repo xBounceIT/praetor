@@ -46,6 +46,7 @@ export const decodeEntriesCursor = (raw: string | null): EntriesCursorPosition |
 };
 
 export type GenerateRecurringResponse = {
+  replayed?: boolean;
   generated: TimeEntry[];
   generatedCount: number;
   skippedExistingCount: number;
@@ -55,6 +56,7 @@ export type GenerateRecurringResponse = {
 type CreateTimeEntryInput = TimeEntryDraft & { userId?: string };
 type UpdateTimeEntryInput = Partial<Omit<TimeEntry, 'version'>> & Pick<TimeEntry, 'version'>;
 
+const intentHeaders = (key?: string) => (key ? { 'Idempotency-Key': key } : undefined);
 export const entriesApi = {
   listPage: async (
     options: {
@@ -82,19 +84,45 @@ export const entriesApi = {
     return { entries: page.entries.map(normalizeTimeEntry), nextCursor: page.nextCursor };
   },
 
-  create: (entry: CreateTimeEntryInput): Promise<TimeEntry> =>
+  create: (entry: CreateTimeEntryInput, key?: string): Promise<TimeEntry> =>
     fetchApi<TimeEntry>('/entries', {
       method: 'POST',
+      headers: intentHeaders(key),
       body: JSON.stringify(entry),
     }).then(normalizeTimeEntry),
 
-  update: (id: string, updates: UpdateTimeEntryInput): Promise<TimeEntry> =>
+  update: (id: string, updates: UpdateTimeEntryInput, key?: string): Promise<TimeEntry> =>
     fetchApi<TimeEntry>(`/entries/${id}`, {
       method: 'PUT',
+      headers: intentHeaders(key),
       body: JSON.stringify(updates),
     }).then(normalizeTimeEntry),
 
-  delete: (id: string): Promise<void> => fetchApi(`/entries/${id}`, { method: 'DELETE' }),
+  delete: (id: string, version?: number, key?: string): Promise<void> =>
+    fetchApi(`/entries/${id}${version === undefined ? '' : '?version=' + version}`, {
+      method: 'DELETE',
+      headers: intentHeaders(key),
+    }),
+
+  prepareStop: (taskId: string, entry?: Pick<TimeEntry, 'id' | 'version'>) => {
+    const query = entry
+      ? '?' + new URLSearchParams({ entryId: entry.id, version: String(entry.version) })
+      : '';
+    return fetchApi<{ revision: string }>(
+      '/entries/recurring/stop/' + encodeURIComponent(taskId) + query,
+    );
+  },
+  stopRecurring: (
+    taskId: string,
+    action: 'stop' | 'delete_future' | 'delete_all',
+    revision: string,
+    key: string,
+  ) =>
+    fetchApi<void>('/entries/recurring/stop', {
+      method: 'POST',
+      headers: intentHeaders(key),
+      body: JSON.stringify({ taskId, action, revision }),
+    }),
 
   bulkDelete: (
     projectId: string,
@@ -112,17 +140,21 @@ export const entriesApi = {
    * Materialize recurring task templates into placeholder time entries server-side.
    * Idempotent: re-running with the same window does not create duplicates.
    */
-  generateRecurring: async (input: {
-    fromDate: string;
-    toDate: string;
-    userId?: string;
-    taskId?: string;
-  }): Promise<GenerateRecurringResponse> => {
+  generateRecurring: async (
+    input: {
+      fromDate: string;
+      toDate: string;
+      userId?: string;
+      taskId?: string;
+    },
+    key?: string,
+  ): Promise<GenerateRecurringResponse> => {
     const result = await fetchApi<GenerateRecurringResponse>(
       input.taskId ? '/entries/recurring/refresh' : '/entries/recurring/generate',
       {
         method: 'POST',
         body: JSON.stringify(input),
+        headers: intentHeaders(key),
       },
     );
     return { ...result, generated: result.generated.map(normalizeTimeEntry) };

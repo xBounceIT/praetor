@@ -1,11 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { withDbTransaction } from '../db/drizzle.ts';
+import { type DbExecutor, runAtomically } from '../db/drizzle.ts';
 import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requireAnyPermission } from '../middleware/auth.ts';
 import * as productsRepo from '../repositories/productsRepo.ts';
 import * as suppliersRepo from '../repositories/suppliersRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
-import { logAudit } from '../utils/audit.ts';
 import { PRODUCT_TYPE_MAX_LENGTH, PRODUCT_CATEGORY_MAX_LENGTH } from '../utils/catalogLimits.ts';
 import { COST_UNITS, type CostUnit } from '../utils/cost-unit.ts';
 import { getUniqueViolation, getForeignKeyViolation } from '../utils/db-errors.ts';
@@ -21,6 +20,13 @@ import {
   requireNonEmptyString,
   validateEnum,
 } from '../utils/validation.ts';
+import {
+  catalogWrite,
+  rejectCatalog,
+  invalidCatalog,
+  catalogQuery,
+  mutationHeaders,
+} from './catalog-write.ts';
 
 const INTERNAL_CATEGORY_NAME_UNIQUE_INDEX = 'internal_product_categories_name_type_key';
 const INTERNAL_CATEGORY_NAME_CONFLICT_MESSAGE =
@@ -45,6 +51,7 @@ const idParamSchema = {
 const productSchema = {
   type: 'object',
   properties: {
+    version: { type: 'string' },
     id: { type: 'string' },
     name: { type: 'string' },
     productCode: { type: 'string' },
@@ -130,10 +137,11 @@ const productUpdateBodySchema = {
 // Returns the row's costUnit so callers don't need a follow-up lookup.
 const requireValidType = async (
   typeName: unknown,
+  tx?: DbExecutor,
 ): Promise<{ ok: true; value: string; costUnit: CostUnit } | { ok: false; message: string }> => {
   const r = requireNonEmptyString(typeName, 'type');
   if (!r.ok) return r;
-  const costUnit = await productsRepo.findProductTypeByName(r.value);
+  const costUnit = await productsRepo.findProductTypeByName(r.value, tx);
   if (costUnit === null) {
     return {
       ok: false,
@@ -175,6 +183,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requireAnyPermission('catalog.internal_listing.create')],
       schema: {
         tags: ['products'],
+        headers: mutationHeaders,
         summary: 'Create product',
         body: productCreateBodySchema,
         response: {
@@ -183,7 +192,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    catalogWrite('products', async (request, tx, audit) => {
       const {
         name,
         productCode,
@@ -209,42 +218,41 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       };
 
       const nameResult = requireNonEmptyString(name, 'name');
-      if (!nameResult.ok) return badRequest(reply, nameResult.message);
+      if (!nameResult.ok) return invalidCatalog(nameResult.message);
 
       const productCodeResult = requireNonEmptyString(productCode, 'productCode');
-      if (!productCodeResult.ok) return badRequest(reply, productCodeResult.message);
+      if (!productCodeResult.ok) return invalidCatalog(productCodeResult.message);
 
       if (!/^[a-zA-Z0-9_-]+$/.test(productCodeResult.value)) {
-        return badRequest(
-          reply,
+        return invalidCatalog(
           'Product code can only contain letters, numbers, underscores, and hyphens',
         );
       }
 
       const [nameTaken, codeTaken] = await Promise.all([
-        productsRepo.existsProductByName(nameResult.value, null),
-        productsRepo.existsProductByCode(productCodeResult.value, null),
+        productsRepo.existsProductByName(nameResult.value, null, tx),
+        productsRepo.existsProductByCode(productCodeResult.value, null, tx),
       ]);
-      if (nameTaken) return badRequest(reply, 'Product name must be unique');
-      if (codeTaken) return badRequest(reply, 'Product code must be unique');
+      if (nameTaken) return invalidCatalog('Product name must be unique');
+      if (codeTaken) return invalidCatalog('Product code must be unique');
 
       if (costo === undefined || costo === null || costo === '') {
-        return badRequest(reply, 'costo is required');
+        return invalidCatalog('costo is required');
       }
       const costoResult = parseLocalizedNonNegativeNumber(costo, 'costo');
-      if (!costoResult.ok) return badRequest(reply, costoResult.message);
+      if (!costoResult.ok) return invalidCatalog(costoResult.message);
 
       if (molPercentage === undefined || molPercentage === null || molPercentage === '') {
-        return badRequest(reply, 'molPercentage is required');
+        return invalidCatalog('molPercentage is required');
       }
       const molPercentageResult = parseCatalogMol(molPercentage);
-      if (!molPercentageResult.ok) return badRequest(reply, molPercentageResult.message);
+      if (!molPercentageResult.ok) return invalidCatalog(molPercentageResult.message);
 
       if (type === undefined || type === null || type === '') {
-        return badRequest(reply, 'type is required');
+        return invalidCatalog('type is required');
       }
-      const typeResult = await requireValidType(type);
-      if (!typeResult.ok) return badRequest(reply, typeResult.message);
+      const typeResult = await requireValidType(type, tx);
+      if (!typeResult.ok) return invalidCatalog(typeResult.message);
 
       // Internal products always derive their unit from type.
       // External products keep their explicitly configured unit.
@@ -255,25 +263,28 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
 
       const id = generatePrefixedId('p');
-      const created = await productsRepo.insertProduct({
-        id,
-        name: nameResult.value,
-        productCode: productCodeResult.value,
-        description: (description as string | null) || null,
-        costo: roundCurrency(costoResult.value),
-        molPercentage: molPercentageResult.value,
-        costUnit: expectedCostUnit,
-        category: (category as string | null) || null,
-        subcategory: (subcategory as string | null) || null,
-        type: typeResult.value,
-        supplierId: (supplierId as string | null) || null,
-      });
+      const created = await productsRepo.insertProduct(
+        {
+          id,
+          name: nameResult.value,
+          productCode: productCodeResult.value,
+          description: (description as string | null) || null,
+          costo: roundCurrency(costoResult.value),
+          molPercentage: molPercentageResult.value,
+          costUnit: expectedCostUnit,
+          category: (category as string | null) || null,
+          subcategory: (subcategory as string | null) || null,
+          type: typeResult.value,
+          supplierId: (supplierId as string | null) || null,
+        },
+        tx,
+      );
 
       if (supplierId) {
-        created.supplierName = await suppliersRepo.findNameById(supplierId as string);
+        created.supplierName = await suppliersRepo.findNameById(supplierId as string, tx);
       }
 
-      await logAudit({
+      audit({
         request,
         action: 'product.created',
         entityType: 'product',
@@ -283,8 +294,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           secondaryLabel: created.productCode,
         },
       });
-      return reply.code(201).send(created);
-    },
+      return created;
+    }),
   );
 
   // PUT /:id - Update product
@@ -294,6 +305,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requireAnyPermission('catalog.internal_listing.update')],
       schema: {
         tags: ['products'],
+        headers: mutationHeaders,
+        querystring: catalogQuery,
         summary: 'Update product',
         params: idParamSchema,
         body: productUpdateBodySchema,
@@ -303,7 +316,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    catalogWrite('products', async (request, tx, audit) => {
       const { id } = request.params as { id: string };
       const body = (request.body ?? {}) as {
         name?: unknown;
@@ -319,25 +332,24 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         isDisabled?: unknown;
       };
       const idResult = requireNonEmptyString(id, 'id');
-      if (!idResult.ok) return badRequest(reply, idResult.message);
+      if (!idResult.ok) return invalidCatalog(idResult.message);
 
       const fields: productsRepo.ProductUpdateFields = {};
 
       let validatedName: string | null = null;
       if (body.name !== undefined) {
         const nameResult = requireNonEmptyString(body.name, 'name');
-        if (!nameResult.ok) return badRequest(reply, nameResult.message);
+        if (!nameResult.ok) return invalidCatalog(nameResult.message);
         validatedName = nameResult.value;
       }
 
       let validatedProductCode: string | null = null;
       if (body.productCode !== undefined) {
         const productCodeResult = requireNonEmptyString(body.productCode, 'productCode');
-        if (!productCodeResult.ok) return badRequest(reply, productCodeResult.message);
+        if (!productCodeResult.ok) return invalidCatalog(productCodeResult.message);
 
         if (!/^[a-zA-Z0-9_-]+$/.test(productCodeResult.value)) {
-          return badRequest(
-            reply,
+          return invalidCatalog(
             'Product code can only contain letters, numbers, underscores, and hyphens',
           );
         }
@@ -346,14 +358,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       const [nameTaken, codeTaken] = await Promise.all([
         validatedName !== null
-          ? productsRepo.existsProductByName(validatedName, idResult.value)
+          ? productsRepo.existsProductByName(validatedName, idResult.value, tx)
           : Promise.resolve(false),
         validatedProductCode !== null
-          ? productsRepo.existsProductByCode(validatedProductCode, idResult.value)
+          ? productsRepo.existsProductByCode(validatedProductCode, idResult.value, tx)
           : Promise.resolve(false),
       ]);
-      if (nameTaken) return badRequest(reply, 'Product name must be unique');
-      if (codeTaken) return badRequest(reply, 'Product code must be unique');
+      if (nameTaken) return invalidCatalog('Product name must be unique');
+      if (codeTaken) return invalidCatalog('Product code must be unique');
 
       if (validatedName !== null) fields.name = validatedName;
       if (validatedProductCode !== null) fields.productCode = validatedProductCode;
@@ -364,13 +376,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       if (body.costo !== undefined) {
         const costoResult = parseLocalizedNonNegativeNumber(body.costo, 'costo');
-        if (!costoResult.ok) return badRequest(reply, costoResult.message);
+        if (!costoResult.ok) return invalidCatalog(costoResult.message);
         fields.costo = roundCurrency(costoResult.value);
       }
 
       if (body.molPercentage !== undefined) {
         const molPercentageResult = parseCatalogMol(body.molPercentage);
-        if (!molPercentageResult.ok) return badRequest(reply, molPercentageResult.message);
+        if (!molPercentageResult.ok) return invalidCatalog(molPercentageResult.message);
         fields.molPercentage = molPercentageResult.value;
       }
 
@@ -388,9 +400,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       let updatedSupplierId: string | null = null;
 
       if (needsCurrentProduct) {
-        const currentProduct = await productsRepo.findProductCoreById(idResult.value);
+        const currentProduct = await productsRepo.findProductCoreById(idResult.value, tx);
         if (!currentProduct) {
-          return replyError(request, reply, {
+          return rejectCatalog({
             statusCode: 404,
             message: 'Product not found',
             action: 'product.update.not_found',
@@ -408,8 +420,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
 
       if (body.type !== undefined) {
-        const typeResult = await requireValidType(body.type);
-        if (!typeResult.ok) return badRequest(reply, typeResult.message);
+        const typeResult = await requireValidType(body.type, tx);
+        if (!typeResult.ok) return invalidCatalog(typeResult.message);
         fields.type = typeResult.value;
         updatedType = typeResult.value;
         typeCostUnit = typeResult.costUnit;
@@ -430,26 +442,26 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         body.type !== undefined || body.category !== undefined || body.supplierId !== undefined;
 
       if (!isExternal && costUnitRelevantFieldsChanged && updatedType) {
-        fields.costUnit = typeCostUnit ?? (await productsRepo.getCostUnitForType(updatedType));
+        fields.costUnit = typeCostUnit ?? (await productsRepo.getCostUnitForType(updatedType, tx));
       } else if (isExternal && body.costUnit !== undefined) {
         const costUnitResult = validateEnum(body.costUnit, COST_UNITS, 'costUnit');
-        if (!costUnitResult.ok) return badRequest(reply, costUnitResult.message);
+        if (!costUnitResult.ok) return invalidCatalog(costUnitResult.message);
         fields.costUnit = costUnitResult.value;
       }
 
       const isDisabledResult = parseBooleanField(body, 'isDisabled');
-      if (!isDisabledResult.ok) return badRequest(reply, isDisabledResult.message);
+      if (!isDisabledResult.ok) return invalidCatalog(isDisabledResult.message);
       if (isDisabledResult.value !== undefined) {
         fields.isDisabled = isDisabledResult.value;
       }
 
       const product =
         Object.keys(fields).length === 0
-          ? await productsRepo.findProductById(idResult.value)
-          : await productsRepo.updateProductDynamic(idResult.value, fields);
+          ? await productsRepo.findProductById(idResult.value, tx)
+          : await productsRepo.updateProductDynamic(idResult.value, fields, tx);
 
       if (!product) {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 404,
           message: 'Product not found',
           action: 'product.update.not_found',
@@ -459,7 +471,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
 
       if (product.supplierId) {
-        product.supplierName = await suppliersRepo.findNameById(product.supplierId);
+        product.supplierName = await suppliersRepo.findNameById(product.supplierId, tx);
       }
 
       const changedFields = [
@@ -481,7 +493,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         action = isDisabledResult.value ? 'product.disabled' : 'product.enabled';
       }
 
-      await logAudit({
+      audit({
         request,
         action,
         entityType: 'product',
@@ -492,7 +504,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       });
       return product;
-    },
+    }),
   );
 
   // DELETE /:id - Delete product
@@ -502,6 +514,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requireAnyPermission('catalog.internal_listing.delete')],
       schema: {
         tags: ['products'],
+        headers: mutationHeaders,
+        querystring: catalogQuery,
         summary: 'Delete product',
         params: idParamSchema,
         response: {
@@ -510,22 +524,26 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    catalogWrite('products', async (request, tx, audit) => {
       const { id } = request.params as unknown as { id: string };
       const idResult = requireNonEmptyString(id, 'id');
-      if (!idResult.ok) return badRequest(reply, idResult.message);
+      if (!idResult.ok) return invalidCatalog(idResult.message);
 
       let deleted;
       try {
-        deleted = await productsRepo.deleteProductById(idResult.value);
+        deleted = await productsRepo.deleteProductById(idResult.value, tx);
       } catch (error) {
         if (getForeignKeyViolation(error))
-          return reply.code(409).send({ error: 'Product is in use' });
+          return rejectCatalog({
+            statusCode: 409,
+            message: 'Product is in use',
+            action: 'product.delete.conflict',
+          });
         throw error;
       }
 
       if (!deleted) {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 404,
           message: 'Product not found',
           action: 'product.delete.not_found',
@@ -534,7 +552,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await logAudit({
+      audit({
         request,
         action: 'product.deleted',
         entityType: 'product',
@@ -544,13 +562,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           secondaryLabel: deleted.productCode,
         },
       });
-      return reply.code(204).send();
-    },
+      return null;
+    }),
   );
 
   const categorySchema = {
     type: 'object',
     properties: {
+      version: { type: 'string' },
       id: { type: 'string' },
       name: { type: 'string' },
       type: { type: 'string' },
@@ -566,6 +585,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   const subcategorySchema = {
     type: 'object',
     properties: {
+      version: { type: 'string' },
       name: { type: 'string' },
       productCount: { type: 'number' },
       hasLinkedProducts: { type: 'boolean' },
@@ -612,6 +632,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requireAnyPermission('catalog.internal_listing.create')],
       schema: {
         tags: ['products'],
+        headers: mutationHeaders,
         summary: 'Create internal product category',
         body: {
           type: 'object',
@@ -627,26 +648,27 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    catalogWrite('categories', async (request, tx, audit) => {
       const { name, type } = request.body as {
         name: unknown;
         type: unknown;
       };
 
       const nameResult = requireNonEmptyString(name, 'name');
-      if (!nameResult.ok) return badRequest(reply, nameResult.message);
+      if (!nameResult.ok) return invalidCatalog(nameResult.message);
 
-      const typeResult = await requireValidType(type);
-      if (!typeResult.ok) return badRequest(reply, typeResult.message);
+      const typeResult = await requireValidType(type, tx);
+      if (!typeResult.ok) return invalidCatalog(typeResult.message);
 
       if (
         await productsRepo.existsInternalCategoryByNameType(
           nameResult.value,
           typeResult.value,
           null,
+          tx,
         )
       ) {
-        return badRequest(reply, INTERNAL_CATEGORY_NAME_CONFLICT_MESSAGE);
+        return invalidCatalog(INTERNAL_CATEGORY_NAME_CONFLICT_MESSAGE);
       }
 
       const id = generatePrefixedId('ipc');
@@ -657,15 +679,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           nameResult.value,
           typeResult.value,
           typeResult.costUnit,
+          tx,
         );
       } catch (error) {
         if (isInternalCategoryNameConflict(error)) {
-          return badRequest(reply, INTERNAL_CATEGORY_NAME_CONFLICT_MESSAGE);
+          return invalidCatalog(INTERNAL_CATEGORY_NAME_CONFLICT_MESSAGE);
         }
         throw error;
       }
 
-      await logAudit({
+      audit({
         request,
         action: 'internal_category.created',
         entityType: 'internal_product_category',
@@ -676,8 +699,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       });
 
-      return reply.code(201).send(created);
-    },
+      return created;
+    }),
   );
 
   // PUT /internal-categories/:id - Update internal category
@@ -688,6 +711,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requireAnyPermission('catalog.internal_listing.update')],
       schema: {
         tags: ['products'],
+        headers: mutationHeaders,
+        querystring: catalogQuery,
         summary: 'Update internal product category',
         params: idParamSchema,
         body: {
@@ -702,16 +727,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    catalogWrite('categories', async (request, tx, audit) => {
       const { id } = request.params as { id: string };
       const body = request.body as { name?: unknown };
 
       const idResult = requireNonEmptyString(id, 'id');
-      if (!idResult.ok) return badRequest(reply, idResult.message);
+      if (!idResult.ok) return invalidCatalog(idResult.message);
 
-      const current = await productsRepo.findInternalCategoryById(idResult.value);
+      const current = await productsRepo.findInternalCategoryById(idResult.value, tx);
       if (!current) {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 404,
           message: 'Category not found',
           action: 'product_category.update.not_found',
@@ -723,19 +748,19 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       let newName = current.name;
       if (body.name !== undefined) {
         const nameResult = requireNonEmptyString(body.name, 'name');
-        if (!nameResult.ok) return badRequest(reply, nameResult.message);
+        if (!nameResult.ok) return invalidCatalog(nameResult.message);
         newName = nameResult.value;
       }
 
       const isRename = newName !== current.name;
       const [expectedCostUnit, nameTaken] = await Promise.all([
-        productsRepo.getCostUnitForType(current.type),
+        productsRepo.getCostUnitForType(current.type, tx),
         isRename
-          ? productsRepo.existsInternalCategoryByNameType(newName, current.type, idResult.value)
+          ? productsRepo.existsInternalCategoryByNameType(newName, current.type, idResult.value, tx)
           : Promise.resolve(false),
       ]);
       if (nameTaken) {
-        return badRequest(reply, INTERNAL_CATEGORY_NAME_CONFLICT_MESSAGE);
+        return invalidCatalog(INTERNAL_CATEGORY_NAME_CONFLICT_MESSAGE);
       }
 
       // Linked-transaction check + rename must share one transaction and lock matched
@@ -747,7 +772,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       let outcome: CategoryUpdateOutcome;
       try {
-        outcome = await withDbTransaction(async (tx): Promise<CategoryUpdateOutcome> => {
+        outcome = await runAtomically(tx, async (tx): Promise<CategoryUpdateOutcome> => {
           if (isRename) {
             const linkedCheck = await productsRepo.checkProductsLinkedToTransactions(
               current.name,
@@ -779,13 +804,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       } catch (error) {
         if (isInternalCategoryNameConflict(error)) {
-          return badRequest(reply, INTERNAL_CATEGORY_NAME_CONFLICT_MESSAGE);
+          return invalidCatalog(INTERNAL_CATEGORY_NAME_CONFLICT_MESSAGE);
         }
         throw error;
       }
 
       if (!outcome.ok && outcome.reason === 'linked') {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 409,
           message: 'Cannot rename category',
           action: 'product_category.update.conflict',
@@ -804,7 +829,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
 
       if (!outcome.ok) {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 404,
           message: 'Category not found',
           action: 'product_category.update.not_found',
@@ -815,7 +840,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       const updated = outcome.row;
 
-      await logAudit({
+      audit({
         request,
         action: 'internal_category.updated',
         entityType: 'internal_product_category',
@@ -826,17 +851,17 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       });
 
-      // Count after the transaction: `products.category` is free-form (no FK to
+      // Count after propagation: `products.category` is free-form (no FK to
       // internal_product_categories), so the propagation rowcount alone can under-report
       // when pre-existing rows already used `newName`.
-      const productCount = await productsRepo.countProductsForCategory(newName, current.type);
+      const productCount = await productsRepo.countProductsForCategory(newName, current.type, tx);
 
       return {
         ...updated,
         productCount,
         hasLinkedProducts: false, // Rename only succeeds if no products were linked
       };
-    },
+    }),
   );
 
   // DELETE /internal-categories/:id - Delete internal category
@@ -847,6 +872,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requireAnyPermission('catalog.internal_listing.delete')],
       schema: {
         tags: ['products'],
+        headers: mutationHeaders,
+        querystring: catalogQuery,
         summary: 'Delete internal product category',
         params: idParamSchema,
         response: {
@@ -855,15 +882,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    catalogWrite('categories', async (request, tx, audit) => {
       const { id } = request.params as { id: string };
 
       const idResult = requireNonEmptyString(id, 'id');
-      if (!idResult.ok) return badRequest(reply, idResult.message);
+      if (!idResult.ok) return invalidCatalog(idResult.message);
 
-      const category = await productsRepo.findInternalCategoryById(idResult.value);
+      const category = await productsRepo.findInternalCategoryById(idResult.value, tx);
       if (!category) {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 404,
           message: 'Category not found',
           action: 'product_category.delete.not_found',
@@ -877,7 +904,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         | { ok: true }
         | { ok: false; reason: 'linked'; linkedCount: number };
 
-      const outcome = await withDbTransaction(async (tx): Promise<CategoryDeleteOutcome> => {
+      const outcome = await runAtomically(tx, async (tx): Promise<CategoryDeleteOutcome> => {
         const linkedCheck = await productsRepo.checkProductsLinkedToTransactions(
           name,
           type,
@@ -897,7 +924,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       });
 
       if (!outcome.ok) {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 409,
           message: `Cannot delete category "${name}" because ${outcome.linkedCount} product(s) are linked to offers, orders, or invoices`,
           action: 'product_category.delete.conflict',
@@ -911,7 +938,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await logAudit({
+      audit({
         request,
         action: 'internal_category.deleted',
         entityType: 'internal_product_category',
@@ -922,8 +949,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       });
 
-      return reply.code(204).send();
-    },
+      return null;
+    }),
   );
 
   // GET /internal-subcategories - List internal subcategories by type and category
@@ -983,6 +1010,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requireAnyPermission('catalog.internal_listing.create')],
       schema: {
         tags: ['products'],
+        headers: mutationHeaders,
         summary: 'Create internal product subcategory',
         body: {
           type: 'object',
@@ -999,7 +1027,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    catalogWrite('subcategories', async (request, tx, audit) => {
       const { name, type, category } = request.body as {
         name: unknown;
         type: unknown;
@@ -1007,20 +1035,21 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       };
 
       const nameResult = requireNonEmptyString(name, 'name');
-      if (!nameResult.ok) return badRequest(reply, nameResult.message);
+      if (!nameResult.ok) return invalidCatalog(nameResult.message);
 
-      const typeResult = await requireValidType(type);
-      if (!typeResult.ok) return badRequest(reply, typeResult.message);
+      const typeResult = await requireValidType(type, tx);
+      if (!typeResult.ok) return invalidCatalog(typeResult.message);
 
       const categoryResult = requireNonEmptyString(category, 'category');
-      if (!categoryResult.ok) return badRequest(reply, categoryResult.message);
+      if (!categoryResult.ok) return invalidCatalog(categoryResult.message);
 
       const categoryId = await productsRepo.findCategoryIdByNameAndType(
         categoryResult.value,
         typeResult.value,
+        tx,
       );
       if (!categoryId) {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 404,
           message: 'Category not found',
           action: 'product_subcategory.create.not_found',
@@ -1030,9 +1059,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
 
       if (
-        await productsRepo.existsInternalSubcategoryByNameInCategory(nameResult.value, categoryId)
+        await productsRepo.existsInternalSubcategoryByNameInCategory(
+          nameResult.value,
+          categoryId,
+          tx,
+        )
       ) {
-        return badRequest(reply, 'Subcategory with this name already exists for this category');
+        return invalidCatalog('Subcategory with this name already exists for this category');
       }
 
       const id = generatePrefixedId('ips');
@@ -1040,9 +1073,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         id,
         categoryId,
         nameResult.value,
+        tx,
       );
 
-      await logAudit({
+      audit({
         request,
         action: 'internal_subcategory.created',
         entityType: 'internal_product_subcategory',
@@ -1053,12 +1087,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       });
 
-      return reply.code(201).send({
+      return {
         name: created.name,
         productCount: 0,
         hasLinkedProducts: false,
-      });
-    },
+      };
+    }),
   );
 
   // PUT /internal-subcategories/:name - Rename internal subcategory
@@ -1069,6 +1103,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requireAnyPermission('catalog.internal_listing.update')],
       schema: {
         tags: ['products'],
+        headers: mutationHeaders,
+        querystring: catalogQuery,
         summary: 'Rename internal product subcategory',
         params: {
           type: 'object',
@@ -1092,28 +1128,29 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    catalogWrite('subcategories', async (request, tx, audit) => {
       const { name } = request.params as { name: string };
       const body = request.body as { newName: unknown; type: unknown; category: unknown };
 
       const oldNameResult = requireNonEmptyString(name, 'name');
-      if (!oldNameResult.ok) return badRequest(reply, oldNameResult.message);
+      if (!oldNameResult.ok) return invalidCatalog(oldNameResult.message);
 
       const newNameResult = requireNonEmptyString(body.newName, 'newName');
-      if (!newNameResult.ok) return badRequest(reply, newNameResult.message);
+      if (!newNameResult.ok) return invalidCatalog(newNameResult.message);
 
-      const typeResult = await requireValidType(body.type);
-      if (!typeResult.ok) return badRequest(reply, typeResult.message);
+      const typeResult = await requireValidType(body.type, tx);
+      if (!typeResult.ok) return invalidCatalog(typeResult.message);
 
       const categoryResult = requireNonEmptyString(body.category, 'category');
-      if (!categoryResult.ok) return badRequest(reply, categoryResult.message);
+      if (!categoryResult.ok) return invalidCatalog(categoryResult.message);
 
       const categoryId = await productsRepo.findCategoryIdByNameAndType(
         categoryResult.value,
         typeResult.value,
+        tx,
       );
       if (!categoryId) {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 404,
           message: 'Category not found',
           action: 'product_subcategory.update.not_found',
@@ -1127,9 +1164,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           await productsRepo.existsInternalSubcategoryByNameInCategory(
             newNameResult.value,
             categoryId,
+            tx,
           )
         ) {
-          return badRequest(reply, 'Subcategory with this name already exists for this category');
+          return invalidCatalog('Subcategory with this name already exists for this category');
         }
       }
 
@@ -1141,7 +1179,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         | { ok: false; reason: 'not_found' }
         | { ok: false; reason: 'linked'; linkedCount: number };
 
-      const outcome = await withDbTransaction(async (tx): Promise<SubcategoryRenameOutcome> => {
+      const outcome = await runAtomically(tx, async (tx): Promise<SubcategoryRenameOutcome> => {
         const linkedCheck = await productsRepo.checkProductsLinkedToTransactions(
           categoryResult.value,
           typeResult.value,
@@ -1169,7 +1207,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       });
 
       if (!outcome.ok && outcome.reason === 'linked') {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 409,
           message: 'Cannot rename subcategory',
           action: 'product_subcategory.update.conflict',
@@ -1188,7 +1226,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
 
       if (!outcome.ok) {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 404,
           message: 'Subcategory not found',
           action: 'product_subcategory.update.not_found',
@@ -1197,7 +1235,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await logAudit({
+      audit({
         request,
         action: 'internal_subcategory.renamed',
         entityType: 'internal_product_subcategory',
@@ -1208,13 +1246,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       });
 
-      // Count after the transaction: `products.subcategory` is free-form (no FK to
+      // Count after propagation: `products.subcategory` is free-form (no FK to
       // internal_product_subcategories), so the propagation rowcount alone can under-report
       // when pre-existing rows already used `newName`.
       const productCount = await productsRepo.countProductsForSubcategory(
         newNameResult.value,
         typeResult.value,
         categoryResult.value,
+        tx,
       );
 
       return {
@@ -1222,7 +1261,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         productCount,
         hasLinkedProducts: false, // Rename only succeeds if no products were linked to transactions
       };
-    },
+    }),
   );
 
   // DELETE /internal-subcategories/:name - Delete internal subcategory
@@ -1233,6 +1272,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requireAnyPermission('catalog.internal_listing.delete')],
       schema: {
         tags: ['products'],
+        headers: mutationHeaders,
         summary: 'Delete internal product subcategory',
         params: {
           type: 'object',
@@ -1244,6 +1284,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         querystring: {
           type: 'object',
           properties: {
+            ...catalogQuery.properties,
             type: { type: 'string' },
             category: { type: 'string' },
           },
@@ -1255,25 +1296,26 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    catalogWrite('subcategories', async (request, tx, audit) => {
       const { name } = request.params as { name: string };
       const { type, category } = request.query as { type: string; category: string };
 
       const nameResult = requireNonEmptyString(name, 'name');
-      if (!nameResult.ok) return badRequest(reply, nameResult.message);
+      if (!nameResult.ok) return invalidCatalog(nameResult.message);
 
-      const typeResult = await requireValidType(type);
-      if (!typeResult.ok) return badRequest(reply, typeResult.message);
+      const typeResult = await requireValidType(type, tx);
+      if (!typeResult.ok) return invalidCatalog(typeResult.message);
 
       const categoryResult = requireNonEmptyString(category, 'category');
-      if (!categoryResult.ok) return badRequest(reply, categoryResult.message);
+      if (!categoryResult.ok) return invalidCatalog(categoryResult.message);
 
       const categoryId = await productsRepo.findCategoryIdByNameAndType(
         categoryResult.value,
         typeResult.value,
+        tx,
       );
       if (!categoryId) {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 404,
           message: 'Category not found',
           action: 'product_subcategory.delete.not_found',
@@ -1287,7 +1329,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         | { ok: false; reason: 'not_found' }
         | { ok: false; reason: 'linked'; linkedCount: number };
 
-      const outcome = await withDbTransaction(async (tx): Promise<SubcategoryDeleteOutcome> => {
+      const outcome = await runAtomically(tx, async (tx): Promise<SubcategoryDeleteOutcome> => {
         const linkedCheck = await productsRepo.checkProductsLinkedToTransactions(
           categoryResult.value,
           typeResult.value,
@@ -1309,7 +1351,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       });
 
       if (!outcome.ok && outcome.reason === 'linked') {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 409,
           message: `Cannot delete subcategory "${nameResult.value}" because ${outcome.linkedCount} product(s) are linked to offers, orders, or invoices`,
           action: 'product_subcategory.delete.conflict',
@@ -1324,7 +1366,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
 
       if (!outcome.ok) {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 404,
           message: 'Subcategory not found',
           action: 'product_subcategory.delete.not_found',
@@ -1333,7 +1375,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await logAudit({
+      audit({
         request,
         action: 'internal_subcategory.deleted',
         entityType: 'internal_product_subcategory',
@@ -1344,13 +1386,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       });
 
-      return reply.code(204).send();
-    },
+      return null;
+    }),
   );
 
   const productTypeSchema = {
     type: 'object',
     properties: {
+      version: { type: 'string' },
       id: { type: 'string' },
       name: { type: 'string' },
       costUnit: { type: 'string', enum: COST_UNITS },
@@ -1389,6 +1432,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requireAnyPermission('catalog.internal_listing.create')],
       schema: {
         tags: ['products'],
+        headers: mutationHeaders,
         summary: 'Create a new product type',
         body: {
           type: 'object',
@@ -1404,34 +1448,39 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    catalogWrite('types', async (request, tx, audit) => {
       const { name, costUnit } = request.body as {
         name: unknown;
         costUnit: unknown;
       };
 
       const nameResult = requireNonEmptyString(name, 'name');
-      if (!nameResult.ok) return badRequest(reply, nameResult.message);
+      if (!nameResult.ok) return invalidCatalog(nameResult.message);
 
       const costUnitResult = validateEnum(costUnit, COST_UNITS, 'costUnit');
-      if (!costUnitResult.ok) return badRequest(reply, costUnitResult.message);
+      if (!costUnitResult.ok) return invalidCatalog(costUnitResult.message);
 
-      if (await productsRepo.existsProductTypeByName(nameResult.value, null)) {
-        return badRequest(reply, PRODUCT_TYPE_NAME_CONFLICT_MESSAGE);
+      if (await productsRepo.existsProductTypeByName(nameResult.value, null, tx)) {
+        return invalidCatalog(PRODUCT_TYPE_NAME_CONFLICT_MESSAGE);
       }
 
       const id = generatePrefixedId('pt');
       let created: productsRepo.ProductTypeRow;
       try {
-        created = await productsRepo.insertProductType(id, nameResult.value, costUnitResult.value);
+        created = await productsRepo.insertProductType(
+          id,
+          nameResult.value,
+          costUnitResult.value,
+          tx,
+        );
       } catch (error) {
         if (isProductTypeNameConflict(error)) {
-          return badRequest(reply, PRODUCT_TYPE_NAME_CONFLICT_MESSAGE);
+          return invalidCatalog(PRODUCT_TYPE_NAME_CONFLICT_MESSAGE);
         }
         throw error;
       }
 
-      await logAudit({
+      audit({
         request,
         action: 'product_type.created',
         entityType: 'product_type',
@@ -1442,8 +1491,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       });
 
-      return reply.code(201).send(created);
-    },
+      return created;
+    }),
   );
 
   // PUT /internal-types/:id - Update a product type
@@ -1454,6 +1503,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requireAnyPermission('catalog.internal_listing.update')],
       schema: {
         tags: ['products'],
+        headers: mutationHeaders,
+        querystring: catalogQuery,
         summary: 'Update a product type',
         params: idParamSchema,
         body: {
@@ -1469,24 +1520,24 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    catalogWrite('types', async (request, tx, audit) => {
       const { id } = request.params as { id: string };
       const body = request.body as { name?: unknown; costUnit?: unknown };
 
       const idResult = requireNonEmptyString(id, 'id');
-      if (!idResult.ok) return badRequest(reply, idResult.message);
+      if (!idResult.ok) return invalidCatalog(idResult.message);
 
       let requestedName: string | undefined;
       if (body.name !== undefined) {
         const nameResult = requireNonEmptyString(body.name, 'name');
-        if (!nameResult.ok) return badRequest(reply, nameResult.message);
+        if (!nameResult.ok) return invalidCatalog(nameResult.message);
         requestedName = nameResult.value;
       }
 
       let requestedCostUnit: CostUnit | undefined;
       if (body.costUnit !== undefined) {
         const costUnitResult = validateEnum(body.costUnit, COST_UNITS, 'costUnit');
-        if (!costUnitResult.ok) return badRequest(reply, costUnitResult.message);
+        if (!costUnitResult.ok) return invalidCatalog(costUnitResult.message);
         requestedCostUnit = costUnitResult.value;
       }
 
@@ -1502,7 +1553,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       let updateResult: ProductTypeUpdateOutcome;
       try {
-        updateResult = await withDbTransaction(async (tx): Promise<ProductTypeUpdateOutcome> => {
+        updateResult = await runAtomically(tx, async (tx): Promise<ProductTypeUpdateOutcome> => {
           const current = await productsRepo.lockProductTypeById(idResult.value, tx);
           if (!current) return { status: 'not_found' };
 
@@ -1531,16 +1582,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       } catch (error) {
         if (isProductTypeNameConflict(error)) {
-          return badRequest(reply, PRODUCT_TYPE_NAME_CONFLICT_MESSAGE);
+          return invalidCatalog(PRODUCT_TYPE_NAME_CONFLICT_MESSAGE);
         }
         throw error;
       }
 
       if (updateResult.status === 'duplicate') {
-        return badRequest(reply, PRODUCT_TYPE_NAME_CONFLICT_MESSAGE);
+        return invalidCatalog(PRODUCT_TYPE_NAME_CONFLICT_MESSAGE);
       }
       if (updateResult.status === 'not_found') {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 404,
           message: 'Product type not found',
           action: 'product_type.update.not_found',
@@ -1550,7 +1601,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
       const { updated, newName, newCostUnit } = updateResult;
 
-      await logAudit({
+      audit({
         request,
         action: 'product_type.updated',
         entityType: 'product_type',
@@ -1562,8 +1613,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       });
 
       const [productCount, categoryCount] = await Promise.all([
-        productsRepo.countProductsForType(newName),
-        productsRepo.countCategoriesForType(newName),
+        productsRepo.countProductsForType(newName, tx),
+        productsRepo.countCategoriesForType(newName, tx),
       ]);
 
       return {
@@ -1571,7 +1622,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         productCount,
         categoryCount,
       };
-    },
+    }),
   );
 
   // DELETE /internal-types/:id - Delete a product type
@@ -1582,6 +1633,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requireAnyPermission('catalog.internal_listing.delete')],
       schema: {
         tags: ['products'],
+        headers: mutationHeaders,
+        querystring: catalogQuery,
         summary: 'Delete a product type',
         params: idParamSchema,
         response: {
@@ -1590,15 +1643,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    catalogWrite('types', async (request, tx, audit) => {
       const { id } = request.params as { id: string };
 
       const idResult = requireNonEmptyString(id, 'id');
-      if (!idResult.ok) return badRequest(reply, idResult.message);
+      if (!idResult.ok) return invalidCatalog(idResult.message);
 
-      const result = await productsRepo.deleteProductTypeIfUnused(idResult.value);
+      const result = await productsRepo.deleteProductTypeIfUnused(idResult.value, tx);
       if (result.status === 'not_found') {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 404,
           message: 'Product type not found',
           action: 'product_type.delete.not_found',
@@ -1609,7 +1662,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const { name } = result.type;
 
       if (result.status === 'in_use' && result.productCount > 0) {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 409,
           message: `Cannot delete type "${name}" because ${result.productCount} product(s) are using it`,
           action: 'product_type.delete.conflict',
@@ -1623,7 +1676,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
       if (result.status === 'in_use' && result.categoryCount > 0) {
-        return replyError(request, reply, {
+        return rejectCatalog({
           statusCode: 409,
           message: `Cannot delete type "${name}" because ${result.categoryCount} category(s) are using it`,
           action: 'product_type.delete.conflict',
@@ -1637,7 +1690,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await logAudit({
+      audit({
         request,
         action: 'product_type.deleted',
         entityType: 'product_type',
@@ -1647,7 +1700,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       });
 
-      return reply.code(204).send();
-    },
+      return null;
+    }),
   );
 }

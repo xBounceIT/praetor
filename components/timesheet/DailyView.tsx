@@ -4,6 +4,7 @@ import { useMemo, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Client, Project, ProjectTask, TimeEntryDraft, TimeEntryLocation } from '../../types';
 import { formatDateOnlyForLocale, getLocalDateString } from '../../utils/date';
+import { EntryIntents } from '../../utils/entryIntents';
 import { hasScopedActionPermission } from '../../utils/permissions';
 import { formatRecurrencePattern } from '../../utils/recurrence';
 import { toastWarning } from '../../utils/toast';
@@ -119,7 +120,7 @@ export interface DailyViewProps {
   clients: Client[];
   projects: Project[];
   projectTasks: ProjectTask[];
-  onAdd: (entry: TimeEntryDraft) => Promise<boolean> | void;
+  onAdd: (entry: TimeEntryDraft, key?: string) => Promise<boolean> | void;
   selectedDate: string;
   onMakeRecurring?: (
     taskId: string,
@@ -138,6 +139,7 @@ export interface DailyViewProps {
     recurringConfig?: RecurringConfig,
     description?: string,
     details?: TaskFormDetails,
+    key?: string,
   ) => Promise<ProjectTask>;
   currency: string;
 }
@@ -315,6 +317,7 @@ const DailyView: React.FC<DailyViewProps> = ({
     dispatchForm({ type: 'clearError', field: 'task' });
   };
 
+  const [intents] = useState(() => new EntryIntents());
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
@@ -345,7 +348,7 @@ const DailyView: React.FC<DailyViewProps> = ({
 
     setSubmitting(true);
     try {
-      const saved = await onAdd({
+      const draft: TimeEntryDraft = {
         date,
         clientId: selection.clientId,
         clientName: client?.name || 'Unknown Client',
@@ -356,9 +359,11 @@ const DailyView: React.FC<DailyViewProps> = ({
         notes: trimmedNotes,
         duration: durationVal,
         location: selection.location,
-      });
-
+      };
+      const key = intents.key('daily', draft);
+      const saved = await onAdd(draft, key);
       if (saved === false) return;
+      intents.acknowledge('daily', key);
       selection.resetLocation();
       dispatchForm({ type: 'resetAfterSubmit' });
       if (canRepeat && makeRecurring && onMakeRecurring && selection.taskId) {
@@ -390,10 +395,18 @@ const DailyView: React.FC<DailyViewProps> = ({
     _recurringConfig: RecurringConfig | undefined,
     description: string,
     details: TaskFormDetails,
+    key?: string,
   ): Promise<ProjectTask> => {
     // If `onAddCustomTask` rejects, the throw propagates to TaskFormModal's submit handler,
     // which keeps the modal open and resets `isSubmitting` via its `finally`. No silent failure.
-    const created = await onAddCustomTask(taskName, taskProjectId, undefined, description, details);
+    const created = await onAddCustomTask(
+      taskName,
+      taskProjectId,
+      undefined,
+      description,
+      details,
+      key,
+    );
     // The fresh task may not be in `filteredTasks` yet (parent re-render hasn't flowed back),
     // so pass the name explicitly so the hook doesn't fall back to a stale lookup.
     selection.setTask(created.id, created.name);

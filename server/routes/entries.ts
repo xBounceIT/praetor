@@ -8,8 +8,11 @@ import {
 } from '../middleware/auth.ts';
 import { dailyDurationOwnerDateKey, type TimeEntry } from '../repositories/entriesRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
+import { mutationHeaders } from '../services/mutation.ts';
 import { evaluateOvertime } from '../services/overtimeNotifications.ts';
 import {
+  prepareRecurringStop,
+  stopRecurring,
   bulkDeleteTimeEntries,
   createTimeEntry,
   deleteTimeEntry,
@@ -23,6 +26,7 @@ import {
   updateTimeEntry,
 } from '../services/timeEntries.ts';
 import { canReadCosts } from '../utils/actionCatalog.ts';
+import { logAudit } from '../utils/audit.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
 
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
@@ -165,6 +169,7 @@ const recurringGenerateResponseSchema = {
   properties: {
     generated: { type: 'array', items: entrySchema },
     generatedCount: { type: 'integer' },
+    replayed: { type: 'boolean' },
     skippedExistingCount: { type: 'integer' },
     range: {
       type: 'object',
@@ -192,6 +197,11 @@ const entriesBulkDeleteQuerySchema = {
   },
   required: ['projectId', 'task'],
 } as const;
+
+const entryMutationKey = (request: FastifyRequest) => {
+  const key = request.headers['idempotency-key'];
+  return typeof key === 'string' ? key : undefined;
+};
 
 const actorFromRequest = (request: FastifyRequest) => ({
   id: request.user?.id ?? '',
@@ -307,6 +317,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         requireScopedPermission('timesheets.tracker', 'create'),
       ],
       schema: {
+        headers: mutationHeaders,
         tags: ['entries'],
         summary: 'Create time entry',
         description:
@@ -325,7 +336,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!assertAuthenticated(request, reply)) return;
 
       try {
-        const created = await createTimeEntry(actorFromRequest(request), request.body ?? {});
+        const created = await createTimeEntry(
+          actorFromRequest(request),
+          request.body ?? {},
+          entryMutationKey(request),
+        );
         return reply
           .code(201)
           .send(sanitizeTimeEntryCosts(created, canReadCosts(request.user?.permissions)));
@@ -341,10 +356,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [authenticateToken, requireScopedPermission('timesheets.tracker', 'update')],
       schema: {
+        headers: mutationHeaders,
         tags: ['entries'],
         summary: 'Update time entry',
         description:
-          'Updates one time entry. Returns 409 when the optimistic-lock version is stale.',
+          'Updates one time entry. Returns 409 for a stale version or conflicting key reuse.',
         params: idParamSchema,
         body: entryUpdateBodySchema,
         response: {
@@ -358,7 +374,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       const { id } = request.params as { id: string };
       try {
-        const updated = await updateTimeEntry(actorFromRequest(request), id, request.body ?? {});
+        const updated = await updateTimeEntry(
+          actorFromRequest(request),
+          id,
+          request.body ?? {},
+          entryMutationKey(request),
+        );
         return sanitizeTimeEntryCosts(updated, canReadCosts(request.user?.permissions));
       } catch (err) {
         return handleTimeEntryServiceError(err, reply);
@@ -372,8 +393,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [authenticateToken, requireScopedPermission('timesheets.tracker', 'delete')],
       schema: {
+        headers: mutationHeaders,
         tags: ['entries'],
         summary: 'Delete time entry',
+        description:
+          'Supply the original version to reject stale deletes. Legacy calls without a version delete the current row.',
+        querystring: { type: 'object', properties: { version: { type: 'integer', minimum: 1 } } },
         params: idParamSchema,
         response: {
           204: { type: 'null' },
@@ -388,7 +413,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       try {
         // Service still returns `{ message }` because the MCP tool surface relays it back to
         // the client; the REST route discards it and returns 204-no-body per REST norms.
-        await deleteTimeEntry(actorFromRequest(request), id);
+        await deleteTimeEntry(actorFromRequest(request), id, {
+          version: (request.query as { version?: number }).version,
+          idempotencyKey: entryMutationKey(request),
+        });
         return reply.code(204).send();
       } catch (err) {
         return handleTimeEntryServiceError(err, reply);
@@ -407,6 +435,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       ],
       schema: {
         tags: ['entries'],
+        headers: mutationHeaders,
         summary: 'Generate time entries from recurring templates',
         description:
           'Walks the active recurring task templates assigned to the target user (or the ' +
@@ -426,7 +455,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!assertAuthenticated(request, reply)) return;
 
       try {
-        return await generateRecurringEntries(actorFromRequest(request), request.body ?? {});
+        return await generateRecurringEntries(
+          actorFromRequest(request),
+          request.body ?? {},
+          undefined,
+          entryMutationKey(request),
+        );
       } catch (err) {
         return handleTimeEntryServiceError(err, reply);
       }
@@ -451,6 +485,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       ],
       schema: {
         tags: ['entries'],
+        headers: mutationHeaders,
         summary: 'Refresh placeholders after editing a recurring task',
         description:
           'Atomically removes matching placeholders within the caller’s deletion scope and generates the caller’s replacements for the requested window. Requires task update, recurring generation and bulk placeholder deletion permissions.',
@@ -478,7 +513,101 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           actorFromRequest(request),
           { fromDate, toDate },
           taskId,
+          entryMutationKey(request),
         );
+      } catch (err) {
+        return handleTimeEntryServiceError(err, reply);
+      }
+    },
+  );
+
+  const stopAccess = () => ({
+    preHandler: requireAction('timesheets.tracker.bulk_delete'),
+    onRequest: [
+      fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
+      authenticateToken,
+      requireScopedPermission('projects.tasks', 'update'),
+      requireAnyPermission(
+        'timesheets.tracker.delete',
+        'timesheets.tracker_all.delete',
+        'timesheets.recurring.delete',
+      ),
+    ],
+  });
+  const revision = { type: 'string', pattern: '^[a-f0-9]{64}$' };
+  fastify.get(
+    '/recurring/stop/:id',
+    {
+      ...stopAccess(),
+      schema: {
+        tags: ['entries'],
+        summary: 'Prepare a scoped recurrence stop confirmation',
+        params: idParamSchema,
+        querystring: {
+          type: 'object',
+          properties: {
+            entryId: { type: 'string', minLength: 1 },
+            version: { type: 'integer', minimum: 1 },
+          },
+        },
+        response: {
+          200: { type: 'object', properties: { revision }, required: ['revision'] },
+          ...standardRateLimitedErrorResponses,
+        },
+      },
+    },
+    async (request, reply) => {
+      if (!assertAuthenticated(request, reply)) return;
+      reply.header('Cache-Control', 'no-store');
+      try {
+        return await prepareRecurringStop(
+          actorFromRequest(request),
+          (request.params as { id: string }).id,
+          request.query as Parameters<typeof prepareRecurringStop>[2],
+        );
+      } catch (err) {
+        return handleTimeEntryServiceError(err, reply);
+      }
+    },
+  );
+  fastify.post(
+    '/recurring/stop',
+    {
+      ...stopAccess(),
+      schema: {
+        tags: ['entries'],
+        summary: 'Stop a schedule and remove the confirmed scoped entries atomically',
+        headers: { ...mutationHeaders, required: ['idempotency-key'] },
+        body: {
+          type: 'object',
+          properties: {
+            taskId: { type: 'string', minLength: 1 },
+            revision,
+            action: { type: 'string', enum: ['stop', 'delete_future', 'delete_all'] },
+          },
+          required: ['taskId', 'revision', 'action'],
+        },
+        response: { 204: { type: 'null' }, ...standardRateLimitedErrorResponses },
+      },
+    },
+    async (request, reply) => {
+      if (!assertAuthenticated(request, reply)) return;
+      const input = request.body as Parameters<typeof stopRecurring>[1];
+      try {
+        const result = await stopRecurring(
+          actorFromRequest(request),
+          input,
+          entryMutationKey(request),
+        );
+        if (!result.replayed)
+          await logAudit({
+            request,
+            action: 'task.updated',
+            entityType: 'task',
+            entityId: input.taskId,
+            details: { targetLabel: result.value ?? input.taskId },
+          });
+        return reply.code(204).send();
       } catch (err) {
         return handleTimeEntryServiceError(err, reply);
       }
@@ -501,6 +630,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       ],
       schema: {
         tags: ['entries'],
+        headers: mutationHeaders,
         summary: 'Bulk delete time entries',
         description:
           'Deletes entries in `projectId` by `taskId` across renames, or by `task` when no ID is supplied. Callers with only ' +
@@ -525,13 +655,17 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         placeholderOnly?: unknown;
       };
       try {
-        await bulkDeleteTimeEntries(actorFromRequest(request), {
-          projectId,
-          task,
-          taskId,
-          futureOnly,
-          placeholderOnly,
-        });
+        await bulkDeleteTimeEntries(
+          actorFromRequest(request),
+          {
+            projectId,
+            task,
+            taskId,
+            futureOnly,
+            placeholderOnly,
+          },
+          entryMutationKey(request),
+        );
         return reply.code(204).send();
       } catch (err) {
         return handleTimeEntryServiceError(err, reply);
