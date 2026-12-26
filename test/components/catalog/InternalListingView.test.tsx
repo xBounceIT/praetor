@@ -418,6 +418,34 @@ describe('<InternalListingView /> managed catalog values', () => {
     await user.click(screen.getByRole('menuitem', { name: 'common:buttons.delete' }));
   };
 
+  for (const [index, field, max] of [
+    [0, 'type', 50],
+    [1, 'category', 100],
+    [2, 'subcategory', 100],
+  ] as const) {
+    test(`validates ${field} names in Unicode characters before submission`, async () => {
+      const create = mock(noop);
+      const { manageButtons } = await setupManagedCatalogValues({
+        onCreateProductType: create,
+        onCreateInternalCategory: create,
+        onCreateInternalSubcategory: create,
+      });
+      fireEvent.click(manageButtons[index]);
+      const input = await screen.findByPlaceholderText(
+        `crm:internalListing.${field}NamePlaceholder`,
+      );
+      const name = 'è'.repeat(max - 1) + '𐐀';
+      fireEvent.change(input, { target: { value: name + 'à' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(create).not.toHaveBeenCalled();
+      expect(screen.getByText('common:validation.maxLength')).toBeVisible();
+      fireEvent.change(input, { target: { value: name } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ name })));
+      await waitFor(() => expect(input).toHaveValue(''));
+    });
+  }
+
   test('localizes Manage and exposes type edit/delete actions', async () => {
     const onDeleteProductType = mock((_id: string) => Promise.resolve());
     const { manageButtons, user } = await setupManagedCatalogValues({ onDeleteProductType });
@@ -637,8 +665,11 @@ describe('catalog row cloning', () => {
     expect(dialog.queryByText('crm:packages.choose')).toBeNull();
     await user.click(add);
     expect(add).toBeDisabled();
-    await user.click(dialog.getByText('crm:packages.choose'));
+    const trigger = dialog.getByText('crm:packages.choose').closest('button');
+    await user.keyboard('{Enter}');
     await user.click(await screen.findByRole('option', { name: /Solar Panel/ }));
+    expect(trigger?.isConnected).toBe(true);
+    await waitFor(() => expect(document.activeElement === trigger).toBe(true));
     expect(save).toBeDisabled();
     const code = dialog.getByLabelText(/crm:packages.code/);
     expect(code).toBeRequired();
@@ -734,6 +765,7 @@ describe('catalog row cloning', () => {
     expect(screen.queryByRole('option', { name: /Part 0/ })).toBeNull();
     await user.click(await screen.findByRole('option', { name: /Part 6/ }));
     expect(table.queryByText('KIT-006')).toBeNull();
+    await waitFor(() => expect(document.activeElement === add).toBe(true));
     await user.click(dialog.getByRole('button', { name: 'common:buttons.delete Part 3' }));
     await user.click(dialog.getByText('common:buttons.save'));
     expect(savePackage).toHaveBeenCalledWith({

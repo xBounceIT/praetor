@@ -37,13 +37,22 @@ function focusNewProduct(row: HTMLTableRowElement | null) {
   row?.querySelector<HTMLButtonElement>('[data-select-trigger]')?.focus();
 }
 
+type DraftItem = { rowId: string; productId: string };
+type Draft = Omit<ProductPackage, 'items'> & { items: DraftItem[] };
+
 type Props = { products: Product[]; actionOutlet: HTMLDivElement | null };
 export function PackagesTab({ products, actionOutlet }: Props) {
   const { t } = useTranslation();
   const [rows, setRows] = useState<ProductPackage[]>([]);
-  const [draft, setDraft] = useState<ProductPackage | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [deleting, setDeleting] = useState<ProductPackage | null>(null);
   const [busy, setBusy] = useState(true);
+  const nextRow = useRef(0);
+  const draftItem = ({ productId }: { productId: string }): DraftItem => ({
+    rowId: String(nextRow.current++),
+    productId,
+  });
+  const edit = (row: ProductPackage) => setDraft({ ...row, items: row.items.map(draftItem) });
   const addProduct = useRef<HTMLButtonElement>(null);
   const canCreate = useAction('catalog.internal_listing.add_package');
   const canEdit = useAction('catalog.internal_listing.edit_package');
@@ -103,7 +112,10 @@ export function PackagesTab({ products, actionOutlet }: Props) {
     if (!allowed || busy) return;
     setBusy(true);
     try {
-      const saved = await productPackagesApi.save(draft);
+      const saved = await productPackagesApi.save({
+        ...draft,
+        items: draft.items.map(({ productId }) => ({ productId })),
+      });
       setRows((old) => [saved, ...old.filter((row) => row.id !== saved.id)]);
       setDraft(null);
     } catch (error) {
@@ -145,7 +157,7 @@ export function PackagesTab({ products, actionOutlet }: Props) {
         isLoading={busy && !draft && !deleting}
         data={rows}
         defaultRowsPerPage={5}
-        onRowClick={canEdit ? setDraft : undefined}
+        onRowClick={canEdit ? edit : undefined}
         columns={[
           {
             header: t('crm:packages.name'),
@@ -196,7 +208,7 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                     aria-label={t('common:buttons.edit')}
                     onClick={(event) => {
                       event.stopPropagation();
-                      setDraft(row);
+                      edit(row);
                     }}
                   >
                     <Pencil />
@@ -217,7 +229,7 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                           rows.map((entry) => entry.packageCode),
                         ),
                         notes: row.notes,
-                        items: row.items.map(({ productId }) => ({ productId })),
+                        items: row.items.map(draftItem),
                       })
                     }
                   >
@@ -306,11 +318,11 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                   {t('crm:packages.notesHelp')}
                 </FieldDescription>
               </Field>
-              <StandardTable<ProductPackage['items'][number]>
+              <StandardTable<DraftItem>
                 title={t('crm:packages.products')}
                 persistenceKey="catalog.packages.items"
                 data={draft.items}
-                getRowId={(row) => row.productId}
+                getRowId={(row) => row.rowId}
                 getRowProps={(row) => (row.productId ? {} : { ref: focusNewProduct })}
                 allowColumnHiding={false}
                 showExport={false}
@@ -332,7 +344,7 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                       !options.length
                     }
                     onClick={() =>
-                      setDraft({ ...draft, items: [...draft.items, { productId: '' }] })
+                      setDraft({ ...draft, items: [...draft.items, draftItem({ productId: '' })] })
                     }
                   >
                     <Plus />
@@ -366,10 +378,18 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                           }
                           onChange={(value) => {
                             if (typeof value === 'string' && !selected?.has(value)) {
+                              // Radix normally restores the trigger. Fall back if a filter or sort hides it.
+                              const trigger = document.getElementById(`package-product-${index}`);
+                              requestAnimationFrame(() => {
+                                if (trigger?.isConnected) return;
+                                const add = addProduct.current;
+                                if (add?.disabled) document.getElementById('package-name')?.focus();
+                                else add?.focus();
+                              });
                               setDraft({
                                 ...draft,
                                 items: draft.items.map((item) =>
-                                  item === row ? { productId: value } : item,
+                                  item === row ? { ...item, productId: value } : item,
                                 ),
                               });
                             }

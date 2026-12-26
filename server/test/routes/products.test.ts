@@ -1536,3 +1536,57 @@ describe('DELETE /api/products/internal-types/:id', () => {
     expect(res.statusCode).toBe(403);
   });
 });
+
+describe('catalog classification limits', () => {
+  for (const [field, max] of [
+    ['type', 50],
+    ['category', 100],
+    ['subcategory', 100],
+  ] as const) {
+    test(`product writes reject oversized ${field} before repository access`, async () => {
+      for (const method of ['POST', 'PUT'] as const) {
+        const res = await testApp.inject({
+          method,
+          url: method === 'POST' ? '/api/products' : '/api/products/p-1',
+          headers: authHeader(),
+          payload: {
+            name: 'Widget',
+            productCode: 'WGT-1',
+            costo: 10,
+            molPercentage: 30,
+            type: 'goods',
+            [field]: 'è'.repeat(max + 1),
+          },
+        });
+        expect(res.statusCode).toBe(400);
+      }
+      expect(existsProductByNameMock).not.toHaveBeenCalled();
+      expect(findProductCoreByIdMock).not.toHaveBeenCalled();
+    });
+  }
+
+  for (const [resource, max, parent] of [
+    ['types', 50, { costUnit: 'unit' }],
+    ['categories', 100, { type: 'goods' }],
+    ['subcategories', 100, { type: 'goods', category: 'Electronics' }],
+  ] as const) {
+    for (const method of ['POST', 'PUT'] as const) {
+      test(`${method} internal-${resource} rejects oversized names before writing`, async () => {
+        const rename = method === 'PUT';
+        const field = rename && resource === 'subcategories' ? 'newName' : 'name';
+        const res = await testApp.inject({
+          method,
+          url: '/api/products/internal-' + resource + (rename ? '/old' : ''),
+          headers: authHeader(),
+          payload: { ...parent, [field]: 'è'.repeat(max + 1) },
+        });
+        expect(res.statusCode).toBe(400);
+        expect(findProductTypeByNameMock).not.toHaveBeenCalled();
+        expect(existsProductTypeByNameMock).not.toHaveBeenCalled();
+        expect(findInternalCategoryByIdMock).not.toHaveBeenCalled();
+        expect(lockProductTypeByIdMock).not.toHaveBeenCalled();
+        expect(logAuditMock).not.toHaveBeenCalled();
+      });
+    }
+  }
+});

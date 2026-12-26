@@ -218,6 +218,7 @@
     "manageBusinessContacts": "Manage business contacts and billing info"
   },
   "packages": {
+    "search": "Search by package name or code",
     "title": "Packages",
     "products": "Products",
     "count": "Product count",

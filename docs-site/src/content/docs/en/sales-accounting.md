@@ -11,6 +11,8 @@ In a customer quote, offer or order, hover over the product field or use **Tab**
 
 The tooltip flags disabled products. If there is no catalog link, the line item name remains available. Expand grouped packages to inspect individual products. Viewing the details leaves document prices unchanged.
 
+In **Internal Listing**, use up to 50 characters when creating or renaming a product type. Category and subcategory names can contain up to 100 characters.
+
 ## Clone a product or package
 
 In **Catalog → Internal Listing**, right-click a row under **Products** or **Packages** and select **Clone**. You can also use the three-dot menu. You need permission to view and create entries of that kind.
@@ -25,7 +27,7 @@ Choose **Add product**. Search by name and select a product. Repeat for each row
 
 The optional **Notes** field between the package code and the product table holds up to 2,000 characters for internal use. Clear the field and save to remove a note. **Clone** copies the notes into the new draft, where you can edit them independently. Notes stay in the catalog and never appear in customer documents or previews.
 
-In an editable customer quote, offer or order, **Add package** inserts one line per product at its catalog price with an initial quantity of 1. Each insertion has its own **Single line** switch. By default you see the individual products. Turn the switch on to show the package name and the sum of its net amounts. Turn it off to edit quantities, durations, prices and discounts or remove a line. Removing the last line removes that group from the document. The document discount still applies to the whole document.
+In an editable customer quote, offer or order, **Add package** inserts one line per product at its catalog price with an initial quantity of 1. Search by package name or code and check the full name before adding it. Each insertion has its own **Single line** switch. By default you see the individual products. Turn the switch on to show the package name and the sum of its net amounts. Turn it off to edit quantities, durations, prices and discounts or remove a line. Removing the last line removes that group from the document. The document discount still applies to the whole document.
 
 The selected quote candidate passes its lines and presentation to the offer and then the order. Subsequent edits stay in the document you edit. Issued revisions and saved documents keep their own data when you change or delete a catalog package.
 

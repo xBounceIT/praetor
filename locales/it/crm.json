@@ -218,6 +218,7 @@
     "manageBusinessContacts": "Gestisci contatti aziendali e informazioni di fatturazione"
   },
   "packages": {
+    "search": "Cerca per nome o codice pacchetto",
     "title": "Pacchetti",
     "products": "Prodotti",
     "count": "N. prodotti",
