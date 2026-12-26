@@ -66,6 +66,7 @@ const canonicalQuote = (snapshot: quoteVersionsRepo.QuoteVersionSnapshot) => {
   const quote = normalized.quote;
   return {
     quote: {
+      description: quote.description ?? null,
       clientId: quote.clientId,
       clientName: quote.clientName,
       paymentTerms: quote.paymentTerms,
@@ -93,6 +94,7 @@ const canonicalQuote = (snapshot: quoteVersionsRepo.QuoteVersionSnapshot) => {
       packageGroup: item.packageGroup ?? null,
       quantity: item.quantity,
       unitPrice: item.unitPrice,
+      pricingSemanticsVersion: item.pricingSemanticsVersion,
       productCost: item.productCost,
       productCostUnit: item.productCostUnit,
       unitCostOverride: item.unitCostOverride ?? null,

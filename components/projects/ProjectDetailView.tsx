@@ -62,6 +62,7 @@ import type {
   User,
 } from '../../types';
 import { LEGACY_PROJECT_STATUS, PROJECT_TIPOS } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { formatInsertDate } from '../../utils/date';
 import { formatNumber } from '../../utils/numbers';
 import {
@@ -202,7 +203,11 @@ export interface ProjectDetailViewProps {
     updates: Partial<Project>,
     draft?: symbol,
   ) => Promise<Project | null>;
-  onDeleteProject: (id: string) => void;
+  onDeleteProject: (
+    id: string,
+    deleteVersion: string | undefined,
+    key: string,
+  ) => Promise<boolean> | void;
   onAddTask: (
     name: string,
     projectId: string,
@@ -212,9 +217,15 @@ export interface ProjectDetailViewProps {
       ProjectTask,
       'monthlyEffort' | 'duration' | 'revenue' | 'notes' | 'billingType' | 'billingFrequency'
     >,
+    key?: string,
   ) => Promise<ProjectTask>;
-  onUpdateTask: (id: string, updates: Partial<ProjectTask>) => void | Promise<void>;
-  onDeleteTask: (id: string) => void | Promise<void>;
+  onUpdateTask: (id: string, updates: Partial<ProjectTask>, key?: string) => void | Promise<void>;
+  onTaskAssignmentsSaved?: (id: string) => Promise<void>;
+  onDeleteTask: (
+    id: string,
+    deleteVersion: string | undefined,
+    key: string,
+  ) => void | Promise<boolean | void>;
   onViewOrder?: (orderId: string) => void;
 }
 
@@ -348,6 +359,7 @@ const useProjectDetailController = ({
   onDeleteProject,
   onAddTask,
   onUpdateTask,
+  onTaskAssignmentsSaved,
   onDeleteTask,
   onViewOrder,
 }: ProjectDetailViewProps) => {
@@ -482,9 +494,12 @@ const useProjectDetailController = ({
       setUiState('assignedLoading', value),
     [setUiState],
   );
+  const deleteKey = useRef('');
   const setIsDeleteConfirmOpen = useCallback(
-    (value: React.SetStateAction<ProjectDetailUiState['isDeleteConfirmOpen']>) =>
-      setUiState('isDeleteConfirmOpen', value),
+    (value: React.SetStateAction<ProjectDetailUiState['isDeleteConfirmOpen']>) => {
+      deleteKey.current = value ? createBrowserUuid() : '';
+      setUiState('isDeleteConfirmOpen', value);
+    },
     [setUiState],
   );
   const setTaskToDelete = useCallback(
@@ -492,9 +507,12 @@ const useProjectDetailController = ({
       setUiState('taskToDelete', value),
     [setUiState],
   );
+  const taskDeleteKey = useRef('');
   const setIsTaskDeleteConfirmOpen = useCallback(
-    (value: React.SetStateAction<ProjectDetailUiState['isTaskDeleteConfirmOpen']>) =>
-      setUiState('isTaskDeleteConfirmOpen', value),
+    (value: React.SetStateAction<ProjectDetailUiState['isTaskDeleteConfirmOpen']>) => {
+      taskDeleteKey.current = value ? createBrowserUuid() : '';
+      setUiState('isTaskDeleteConfirmOpen', value);
+    },
     [setUiState],
   );
   const setIsAssignmentsOpen = useCallback(
@@ -1097,24 +1115,48 @@ const useProjectDetailController = ({
     }
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!canDeleteProjects) return;
-    onDeleteProject(project.id);
+    const key = deleteKey.current;
+    const removed = await onDeleteProject(project.id, project.deleteVersion, key);
+    if (!removed || deleteKey.current !== key) return;
     setIsDeleteConfirmOpen(false);
     onBack();
   };
 
+  const quickAdd = useRef<{ key: string; busy: boolean; projectId: string } | null>(null);
   const handleAddTask = async () => {
-    if (!canCreateTasks) return;
-    await onAddTask(t('projects:detail.newTaskDefaultName'), project.id);
+    if (!canCreateTasks || quickAdd.current?.busy) return;
+    const intent =
+      quickAdd.current?.projectId === project.id
+        ? quickAdd.current
+        : { key: createBrowserUuid(), busy: false, projectId: project.id };
+    quickAdd.current = intent;
+    intent.busy = true;
+    try {
+      await onAddTask(
+        t('projects:detail.newTaskDefaultName'),
+        project.id,
+        undefined,
+        undefined,
+        undefined,
+        intent.key,
+      );
+      quickAdd.current = null;
+    } catch {
+      // The handler shows the failure. Retry the same quick-add intent.
+      intent.busy = false;
+    }
   };
 
-  const handleConfirmDeleteTask = () => {
+  const handleConfirmDeleteTask = async () => {
     if (!taskToDelete) return;
+    const key = taskDeleteKey.current;
+    const removed = await onDeleteTask(taskToDelete.id, taskToDelete.deleteVersion, key);
+    if (removed === false || taskDeleteKey.current !== key) return;
     if (managingTaskId === taskToDelete.id) {
       setManagingTaskId(null);
     }
-    onDeleteTask(taskToDelete.id);
     setTaskToDelete(null);
     setIsTaskDeleteConfirmOpen(false);
   };
@@ -1219,6 +1261,7 @@ const useProjectDetailController = ({
     permissions,
     currency,
     onBack,
+    onTaskAssignmentsSaved,
     onUpdateTask,
     onViewOrder,
     canUpdateProjects,
@@ -2876,9 +2919,13 @@ const ProjectDetailModals: React.FC<{ controller: ProjectDetailController }> = (
         users={assignableUsers}
         roles={roles}
         loadAssignedUserIds={(signal) => projectsApi.getUsers(project.id, signal)}
-        saveAssignedUserIds={async (ids) => {
-          await projectsApi.updateUsers(project.id, ids);
-          setAssignedUserIds(ids);
+        conflictReload={{
+          load: () => projectsApi.getUsers(project.id),
+          message: t('hr:competenceCenters.assignmentConflict'),
+        }}
+        saveAssignedUserIds={async (ids, expected, key) => {
+          await projectsApi.updateUsers(project.id, ids, expected, key);
+          setAssignedUserIds(await projectsApi.getUsers(project.id));
         }}
         entityLabel={t('projects:projects.entityLabel')}
         entityName={project.name}
@@ -2892,7 +2939,15 @@ const ProjectDetailModals: React.FC<{ controller: ProjectDetailController }> = (
         loadAssignedUserIds={(signal) =>
           tasksApi.getEditableUsers(managingTaskId as string, signal)
         }
-        saveAssignedUserIds={(ids) => tasksApi.updateUsers(managingTaskId as string, ids)}
+        conflictReload={{
+          load: () => tasksApi.getEditableUsers(managingTaskId as string),
+          message: t('hr:competenceCenters.assignmentConflict'),
+        }}
+        saveAssignedUserIds={async (ids, expected, key) => {
+          if (!managingTaskId) return;
+          await tasksApi.updateUsers(managingTaskId, ids, expected, key);
+          await controller.onTaskAssignmentsSaved?.(managingTaskId);
+        }}
         entityLabel={t('common:labels.task')}
         entityName={managingTask?.name || ''}
         disabled={!controller.canManageTaskAssignments}

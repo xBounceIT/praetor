@@ -41,6 +41,7 @@ import type {
   User,
 } from '../../types';
 import { DEFAULT_PROJECT_STATUS, LEGACY_PROJECT_STATUS, PROJECT_TIPOS } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { formatDateOnlyForLocale, formatInsertDate } from '../../utils/date';
 import { formatDocumentCode } from '../../utils/document-code';
 import { formatNumber } from '../../utils/numbers';
@@ -172,7 +173,11 @@ export interface ProjectsViewProps {
   tasks: ProjectTask[];
   onAddProject: (input: AddProjectFormInput) => Promise<Project | null>;
   onUpdateProject: (id: string, updates: Partial<Project>) => void;
-  onDeleteProject: (id: string) => void;
+  onDeleteProject: (
+    id: string,
+    deleteVersion: string | undefined,
+    key: string,
+  ) => Promise<boolean> | void;
   onAddTask: (
     name: string,
     projectId: string,
@@ -182,9 +187,15 @@ export interface ProjectsViewProps {
       ProjectTask,
       'monthlyEffort' | 'duration' | 'revenue' | 'notes' | 'billingType' | 'billingFrequency'
     >,
+    key?: string,
   ) => Promise<ProjectTask>;
-  onUpdateTask: (id: string, updates: Partial<ProjectTask>) => void | Promise<void>;
-  onDeleteTask: (id: string) => void | Promise<void>;
+  onUpdateTask: (id: string, updates: Partial<ProjectTask>, key?: string) => void | Promise<void>;
+  onTaskAssignmentsSaved?: (id: string) => Promise<void>;
+  onDeleteTask: (
+    id: string,
+    deleteVersion: string | undefined,
+    key: string,
+  ) => void | Promise<boolean | void>;
   onViewOrder?: (orderId: string) => void;
   initialOrder?: Pick<ClientsOrder, 'id' | 'clientId' | 'clientName'> | null;
   onClearInitialOrder?: () => void;
@@ -347,6 +358,7 @@ const useProjectsController = ({
   onDeleteProject,
   onAddTask,
   onUpdateTask,
+  onTaskAssignmentsSaved,
   onDeleteTask,
   onViewOrder,
   initialOrder,
@@ -499,9 +511,11 @@ const useProjectsController = ({
     dispatch({ type: 'openAddModal' });
   };
 
+  const deleteKey = useRef('');
   const creationDraft = useRef(Symbol());
   const closeModal = () => {
     creationDraft.current = Symbol();
+    deleteKey.current = '';
     dispatch({ type: 'closeModal' });
     onClearInitialOrder?.();
   };
@@ -581,13 +595,16 @@ const useProjectsController = ({
   };
 
   const promptDelete = (project: Project) => {
+    deleteKey.current = createBrowserUuid();
     dispatch({ type: 'promptDelete', project });
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!canDeleteProjects) return;
     if (projectToDelete) {
-      onDeleteProject(projectToDelete.id);
+      const key = deleteKey.current;
+      const removed = await onDeleteProject(projectToDelete.id, projectToDelete.deleteVersion, key);
+      if (!removed || deleteKey.current !== key) return;
       closeModal();
     }
   };
@@ -1238,6 +1255,7 @@ const useProjectsController = ({
     offerId,
     offerOptions,
     onAddTask,
+    onTaskAssignmentsSaved,
     onDeleteTask,
     onNavigateToProject,
     onUpdateTask,
@@ -1690,8 +1708,12 @@ const ProjectAssignmentDialog: React.FC<{ controller: ProjectsController }> = ({
     loadAssignedUserIds={(signal) =>
       projectsApi.getUsers(controller.managingProjectId as string, signal)
     }
-    saveAssignedUserIds={(ids) =>
-      projectsApi.updateUsers(controller.managingProjectId as string, ids)
+    conflictReload={{
+      load: () => projectsApi.getUsers(controller.managingProjectId as string),
+      message: controller.t('hr:competenceCenters.assignmentConflict'),
+    }}
+    saveAssignedUserIds={(ids, expected, key) =>
+      projectsApi.updateUsers(controller.managingProjectId as string, ids, expected, key)
     }
     entityLabel={controller.t('projects:projects.entityLabel')}
     entityName={controller.managingProject?.name || ''}
@@ -1779,6 +1801,7 @@ const ProjectsTasksTab: React.FC<{
       actionOutlet={actionOutlet}
       onAddTask={controller.onAddTask}
       onUpdateTask={controller.onUpdateTask}
+      onTaskAssignmentsSaved={controller.onTaskAssignmentsSaved}
       onDeleteTask={controller.onDeleteTask}
       onViewOrder={controller.onViewOrder}
     />

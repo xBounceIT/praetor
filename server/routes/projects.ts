@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
+import type { DbExecutor } from '../db/drizzle.ts';
 import { guardProjectFields, requireAction } from '../middleware/actionGuard.ts';
 import {
   authenticateToken,
@@ -22,6 +22,12 @@ import {
   standardRateLimitedErrorResponses,
 } from '../schemas/common.ts';
 import { mutationHeaders, runMutation } from '../services/mutation.ts';
+import {
+  saveAssignments,
+  userIdsSchema,
+  StaleAssignments,
+  InvalidAssignee,
+} from '../services/projectAssignments.ts';
 import { canEditEconomics, canReadEconomics } from '../utils/actionCatalog.ts';
 import { deriveToggleAction, getAuditChangedFields, logAudit } from '../utils/audit.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
@@ -63,14 +69,6 @@ import {
   validateEnum,
 } from '../utils/validation.ts';
 
-const userIdsSchema = {
-  type: 'object',
-  properties: {
-    userIds: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['userIds'],
-} as const;
-
 const idParamSchema = {
   type: 'object',
   properties: {
@@ -91,6 +89,7 @@ const projectSchema = {
   type: 'object',
   properties: {
     version: versionSchema,
+    deleteVersion: versionSchema,
     id: { type: 'string' },
     name: { type: 'string' },
     clientId: { type: 'string' },
@@ -713,11 +712,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               await userAssignmentsRepo.assignTaskToTopManagers(taskId, tx);
               createdTasks.push({ id: taskId, name: task.name });
             }
-            // Draft billing can make the job mixed. Use the same projection as a replay.
-            const completed = drafts.length
-              ? await projectsRepo.findById(id, tx, scopedTaskReader(request))
-              : project;
-            if (!completed) throw new NotFoundError('Project');
+            // Include automatic assignments in deleteVersion and derived billing for any drafts.
+            const completed =
+              (await projectsRepo.findById(id, tx, scopedTaskReader(request))) ?? project;
             return { value: completed, resourceId: id };
           },
           replay: async (tx, id) => {
@@ -783,6 +780,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['projects'],
         summary: 'Delete project',
+        headers: mutationHeaders,
+        querystring: {
+          type: 'object',
+          properties: {
+            deleteVersion: {
+              ...versionSchema,
+              description: 'Cascade revision from list or detail, required with Idempotency-Key.',
+            },
+          },
+        },
         params: idParamSchema,
         response: {
           204: { type: 'null' },
@@ -794,33 +801,66 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const { id } = request.params as { id: string };
       const idResult = requireNonEmptyString(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
-      if (!(await canAccessProject(request, idResult.value, 'projects.manage_all.delete'))) {
-        return replyError(request, reply, {
-          statusCode: 403,
-          message: 'Insufficient permissions',
-          action: 'project.delete.denied',
-          entityType: 'project',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'project_access_denied' },
-        });
-      }
-
-      let deletedProject: { projectName: string; clientId: string };
-
+      if (!assertAuthenticated(request, reply)) return;
+      const userId = request.user.id;
+      const key = request.headers['idempotency-key'];
+      const { deleteVersion } = request.query as { deleteVersion?: string };
+      if (key && !deleteVersion)
+        return badRequest(reply, 'deleteVersion is required with Idempotency-Key');
       try {
-        deletedProject = await withDbTransaction(async (tx) => {
-          const locked = await projectsRepo.lockNameAndClientById(idResult.value, tx);
-          if (!locked) throw new NotFoundError('Project');
-
-          await projectsRepo.deleteByIdAndRemoveUnusedClientCascade(
-            idResult.value,
-            locked.clientId,
-            tx,
-          );
-
-          return { projectName: locked.name, clientId: locked.clientId };
+        const { value } = await runMutation<{ name: string; clientId: string } | null>({
+          userId,
+          key: typeof key === 'string' ? key : undefined,
+          action: 'project.delete',
+          input: { id: idResult.value, deleteVersion: deleteVersion ?? null },
+          execute: async (tx) => {
+            if (
+              !hasPermission(request, 'projects.manage_all.delete') &&
+              !(await userAssignmentsRepo.isProjectAssignedToUser(userId, idResult.value, tx))
+            )
+              throw new PermissionError();
+            const locked = await projectsRepo.lockNameAndClientById(idResult.value, tx);
+            if (
+              !hasPermission(request, 'projects.manage_all.delete') &&
+              !(await userAssignmentsRepo.isProjectAssignedToUser(userId, idResult.value, tx, true))
+            )
+              throw new PermissionError();
+            if (!locked) throw new NotFoundError('Project');
+            if (
+              deleteVersion &&
+              (await projectsRepo.lockDeleteVersion(idResult.value, tx)) !== deleteVersion
+            )
+              throw new ConflictError('Project or related data changed. Reload before deleting.');
+            await projectsRepo.deleteByIdAndRemoveUnusedClientCascade(
+              idResult.value,
+              locked.clientId,
+              tx,
+            );
+            return { value: locked, resourceId: idResult.value };
+          },
+          // Successful deletion removes the assignment. The authenticated
+          // receipt owner still needs delete permission and receives no data.
+          replay: async () => null,
         });
+        if (value)
+          await logAudit({
+            request,
+            action: 'project.deleted',
+            entityType: 'project',
+            entityId: idResult.value,
+            details: { targetLabel: value.name, secondaryLabel: value.clientId },
+          });
+        return reply.code(204).send();
       } catch (err) {
+        if (err instanceof PermissionError)
+          return replyError(request, reply, {
+            statusCode: 403,
+            message: 'Insufficient permissions',
+            action: 'project.delete.denied',
+            entityType: 'project',
+            entityId: idResult.value,
+            details: { secondaryLabel: 'project_access_denied' },
+          });
         if (err instanceof NotFoundError) {
           return replyError(request, reply, {
             statusCode: 404,
@@ -832,18 +872,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
         throw err;
       }
-
-      await logAudit({
-        request,
-        action: 'project.deleted',
-        entityType: 'project',
-        entityId: idResult.value,
-        details: {
-          targetLabel: deletedProject.projectName,
-          secondaryLabel: deletedProject.clientId,
-        },
-      });
-      return reply.code(204).send();
     },
   );
 
@@ -1136,6 +1164,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             previousClientId,
             tx,
           );
+          // Reassigned entries now have new tuple revisions in the deletion snapshot.
+          const completed = await projectsRepo.findById(
+            idResult.value,
+            tx,
+            scopedTaskReader(request),
+          );
+          if (!completed) throw new NotFoundError('Project');
+          return { value: completed, resourceId: completed.id };
         }
 
         return { value: updated, resourceId: updated.id };
@@ -1314,6 +1350,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['projects'],
         summary: 'Update project user assignments',
         params: idParamSchema,
+        headers: mutationHeaders,
         body: userIdsSchema,
         response: {
           200: messageResponseSchema,
@@ -1344,26 +1381,33 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       const userIdsResult = ensureArrayOfStrings(userIds, 'userIds');
       if (!userIdsResult.ok) return badRequest(reply, userIdsResult.message);
-      const validUserIds = userIdsResult.value;
-
-      let projectName: string;
-
       try {
-        projectName = await withDbTransaction(async (tx) => {
-          const locked = await projectsRepo.lockNameAndClientById(idResult.value, tx);
-          if (!locked) throw new NotFoundError('Project');
-
-          await projectsRepo.replaceNonTopManagerAssignments(
-            idResult.value,
-            validUserIds,
-            locked.clientId,
-            tx,
-          );
-
-          return locked.name;
-        });
+        const { value } = await saveAssignments(
+          request,
+          'project',
+          idResult.value,
+          userIdsResult.value,
+        );
+        if (value)
+          await logAudit({
+            request,
+            action: 'project.users_assigned',
+            entityType: 'project',
+            entityId: idResult.value,
+            details: { targetLabel: value.name, counts: { users: value.count } },
+          });
       } catch (err) {
-        if (err instanceof NotFoundError) {
+        if (err instanceof InvalidAssignee) return badRequest(reply, err.message);
+        if (err instanceof StaleAssignments)
+          return replyError(request, reply, {
+            statusCode: 409,
+            message: 'Assignments changed. Reload before saving.',
+            errorCode: 'stale_assignments',
+            action: 'project.assign_users.conflict',
+            entityType: 'project',
+            entityId: idResult.value,
+          });
+        if (err instanceof NotFoundError)
           return replyError(request, reply, {
             statusCode: 404,
             message: err.message,
@@ -1371,20 +1415,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             entityType: 'project',
             entityId: idResult.value,
           });
-        }
         throw err;
       }
-
-      await logAudit({
-        request,
-        action: 'project.users_assigned',
-        entityType: 'project',
-        entityId: idResult.value,
-        details: {
-          targetLabel: projectName,
-          counts: { users: validUserIds.length },
-        },
-      });
       return { message: 'Project assignments updated' };
     },
   );

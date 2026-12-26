@@ -1,6 +1,6 @@
 import { Check, CircleAlert, Download, Loader2, RotateCcw } from 'lucide-react';
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -26,6 +26,7 @@ import { useAction } from '@/contexts/actionContext';
 import { cn } from '@/lib/utils';
 import api from '../../services/api';
 import type { GeneralSettings, RilProjectReference, TimeEntry, User } from '../../types';
+import { EntryIntents } from '../../utils/entryIntents';
 import { formatDecimal } from '../../utils/numbers';
 import {
   applyRilDraftToRows,
@@ -54,7 +55,9 @@ const RIL_MONTH_OPTION_DATE_YEAR = 2020;
 // Debounce window for persisting draft edits to the backend after the user stops typing.
 const DRAFT_SAVE_DEBOUNCE_MS = 800;
 
-type RilDraftStatus = 'idle' | 'saving' | 'saved' | 'error';
+type RilDraftStatus = 'idle' | 'saving' | 'saved' | 'error' | 'conflict';
+const isConflict = (error: unknown) =>
+  error instanceof Error && 'status' in error && error.status === 409;
 
 type RilSelectOption = {
   value: string;
@@ -209,7 +212,7 @@ type RilViewAction =
   | { type: 'setRows'; rows: RilRow[] }
   | { type: 'updateRows'; updater: (rows: RilRow[]) => RilRow[] }
   | { type: 'validationFailed'; error: RilValidationError }
-  | { type: 'draftSaveFinished'; rows: RilRow[]; ok: boolean }
+  | { type: 'draftSaveFinished'; rows: RilRow[]; ok: boolean; conflict?: boolean }
   | { type: 'setDraftStatus'; draftStatus: RilDraftStatus }
   | { type: 'exportStart' }
   | { type: 'exportDone'; error?: string };
@@ -236,7 +239,7 @@ const rilViewReducer = (state: RilViewState, action: RilViewAction): RilViewStat
     case 'draftSaveFinished':
       // Only the current snapshot can update the save status and validation.
       if (state.isLoading || action.rows !== state.rows) return state;
-      if (!action.ok) return { ...state, draftStatus: 'error' };
+      if (!action.ok) return { ...state, draftStatus: action.conflict ? 'conflict' : 'error' };
       return {
         ...state,
         draftStatus: 'saved',
@@ -303,6 +306,20 @@ const useRilController = ({
   // draft GET so it can't hydrate stale rows behind an uncommitted PUT; handleReset chains its DELETE
   // after the current context's save so a late PUT can't resurrect a just-discarded draft. Lazily
   // created (initializer stays null) so it isn't reallocated on every render.
+  const [intents] = useState(() => new EntryIntents());
+  const versions = useRef(new Map<string, string>());
+  const failed = useRef(
+    new Map<
+      string,
+      {
+        rows: ReturnType<typeof extractRilDraftRows>;
+        changedDays: number[];
+        reset: boolean;
+        conflict: boolean;
+      }
+    >(),
+  );
+  const [resetting, setResetting] = useState(false);
   const pendingSavesRef = useRef<Map<string, Promise<unknown>> | null>(null);
   const changedDaysRef = useRef<Map<number, number> | null>(null);
   const changedDayRevisionRef = useRef(0);
@@ -437,9 +454,9 @@ const useRilController = ({
       monthKey: string,
       rows: ReturnType<typeof extractRilDraftRows>,
       changedDays: number[],
-    ): Promise<{ ok: boolean }> => {
+    ): Promise<{ ok: boolean; conflict?: boolean }> => {
       const prior = pendingSavesRef.current?.get(draftSaveKey(userId, monthKey));
-      const run = (async (): Promise<{ ok: boolean }> => {
+      const run = (async (): Promise<{ ok: boolean; conflict?: boolean }> => {
         if (prior) {
           try {
             await prior;
@@ -448,16 +465,32 @@ const useRilController = ({
           }
         }
         try {
-          await api.rilDrafts.save(monthKey, rows, userId, changedDays);
+          const sheet = draftSaveKey(userId, monthKey);
+          const version = versions.current.get(sheet) ?? 'empty';
+          const key = intents.key(sheet, { rows, changedDays, version });
+          const saved = await api.rilDrafts.save(monthKey, rows, userId, changedDays, {
+            version,
+            key,
+          });
+          versions.current.set(sheet, saved.version ?? 'empty');
+          intents.acknowledge(sheet, key);
+          failed.current.delete(sheet);
           return { ok: true };
-        } catch {
-          return { ok: false };
+        } catch (error) {
+          const conflict = isConflict(error);
+          failed.current.set(draftSaveKey(userId, monthKey), {
+            rows,
+            changedDays,
+            conflict,
+            reset: false,
+          });
+          return { ok: false, conflict };
         }
       })();
       trackDraftSave(userId, monthKey, run);
       return run;
     },
-    [trackDraftSave],
+    [trackDraftSave, intents],
   );
 
   const loadMonthEntries = useCallback(async () => {
@@ -545,11 +578,27 @@ const useRilController = ({
         projectCatalogUserIdRef.current = effectiveUserId;
         const baseRows = generateRows(nextEntries, nextProjects);
         if (draftResult.ok) {
-          const merged = applyRilDraftToRows(baseRows, draftResult.draft?.rows, lunchBreakMinutes);
+          const sheet = draftSaveKey(effectiveUserId, draftMonthKey);
+          const unsaved = failed.current.get(sheet);
+          if (!unsaved) versions.current.set(sheet, draftResult.draft?.version ?? 'empty');
+          else
+            for (const day of unsaved.changedDays)
+              getChangedDays().set(day, ++changedDayRevisionRef.current);
+          const merged = applyRilDraftToRows(
+            baseRows,
+            unsaved?.rows ?? draftResult.draft?.rows,
+            lunchBreakMinutes,
+          );
           dispatch({ type: 'loadSuccess', context: loadContext, rows: merged });
           dispatch({
             type: 'setDraftStatus',
-            draftStatus: draftResult.draft?.updatedAt ? 'saved' : 'idle',
+            draftStatus: unsaved?.conflict
+              ? 'conflict'
+              : unsaved
+                ? 'error'
+                : draftResult.draft?.updatedAt
+                  ? 'saved'
+                  : 'idle',
           });
           draftSyncReadyRef.current = true;
         } else {
@@ -604,7 +653,7 @@ const useRilController = ({
     const changedDays = changedDayEntries.map(([day]) => day);
     // Enqueue a serialized save (chained after any in-flight PUT for this sheet) so overlapping
     // saves can't land out of order; the later edit always wins on the server.
-    const { ok } = await enqueueDraftSave(
+    const { ok, conflict } = await enqueueDraftSave(
       effectiveUserId,
       draftMonthKey,
       extractRilDraftRows(rowsToSave),
@@ -620,7 +669,7 @@ const useRilController = ({
         if (changedDays.get(day) === revision) changedDays.delete(day);
       }
     }
-    dispatch({ type: 'draftSaveFinished', rows: rowsToSave, ok });
+    dispatch({ type: 'draftSaveFinished', rows: rowsToSave, ok, conflict });
   }, [draftMonthKey, effectiveUserId, enqueueDraftSave, getChangedDays]);
 
   const scheduleDraftSave = useCallback(() => {
@@ -633,28 +682,46 @@ const useRilController = ({
   }, [flushDraftSave]);
 
   const handleReset = () => {
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    changedDaysRef.current = new Map();
-    dispatch({
-      type: 'setRows',
-      rows: generateRows(sourceEntriesRef.current, projectCatalogRef.current),
+    if (!draftSyncReadyRef.current || resetting) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    const sheet = draftSaveKey(effectiveUserId, draftMonthKey);
+    const token = loadTokenRef.current;
+    const snapshot = extractRilDraftRows(rowsRef.current);
+    const changedDays = Array.from(getChangedDays().keys());
+    const pending = pendingSavesRef.current?.get(sheet);
+    setResetting(true);
+    dispatch({ type: 'setDraftStatus', draftStatus: 'saving' });
+    const removal = (async () => {
+      if (pending) await pending;
+      const version = versions.current.get(sheet) ?? 'empty';
+      const key = intents.key(sheet, { reset: true, version });
+      try {
+        await api.rilDrafts.remove(draftMonthKey, effectiveUserId, { version, key });
+        intents.acknowledge(sheet, key);
+        failed.current.delete(sheet);
+        return true;
+      } catch (error) {
+        failed.current.set(sheet, {
+          rows: snapshot,
+          changedDays,
+          reset: true,
+          conflict: isConflict(error),
+        });
+        return false;
+      }
+    })();
+    trackDraftSave(effectiveUserId, draftMonthKey, removal);
+    void removal.then((ok) => {
+      setResetting(false);
+      if (loadTokenRef.current !== token) return;
+      if (ok) void loadMonthEntries();
+      else
+        dispatch({
+          type: 'setDraftStatus',
+          draftStatus: failed.current.get(sheet)?.conflict ? 'conflict' : 'error',
+        });
     });
-    dispatch({ type: 'setDraftStatus', draftStatus: 'idle' });
-    if (draftSyncReadyRef.current) {
-      const userId = effectiveUserId;
-      const monthKey = draftMonthKey;
-      const removeDraft = () => api.rilDrafts.remove(monthKey, userId).catch(() => {});
-      // If a save for this sheet is already on the wire, sequence the delete after it so the late
-      // PUT can't recreate the draft we're discarding; otherwise delete immediately. Either way,
-      // register the delete as a pending op so a quick reload of this sheet awaits it before its
-      // GET and can't re-read (and rehydrate) the draft we just discarded.
-      const pending = pendingSavesRef.current?.get(draftSaveKey(userId, monthKey));
-      const removal = pending ? pending.finally(removeDraft) : removeDraft();
-      trackDraftSave(userId, monthKey, removal);
-    }
   };
 
   const updateRow = useCallback(
@@ -752,6 +819,17 @@ const useRilController = ({
     canExport,
     handleExport,
     handleReset,
+    resetting,
+    reloadDraft: () => {
+      failed.current.delete(draftSaveKey(effectiveUserId, draftMonthKey));
+      void loadMonthEntries();
+    },
+    retryDraft: () => {
+      if (!draftSyncReadyRef.current) void loadMonthEntries();
+      else if (failed.current.get(draftSaveKey(effectiveUserId, draftMonthKey))?.reset)
+        handleReset();
+      else void flushDraftSave();
+    },
     isExporting,
     isLoading,
     monthOptions,
@@ -786,7 +864,7 @@ const RilViewLayout: React.FC<{ controller: RilController }> = ({ controller }) 
       <RilLoadingState controller={controller} />
     ) : (
       <section className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_15rem]">
-        <fieldset disabled={!controller.canSave} className="min-w-0">
+        <fieldset disabled={!controller.canSave || controller.resetting} className="min-w-0">
           <RilDataTable controller={controller} />
         </fieldset>
         <RilSummary controller={controller} />
@@ -855,11 +933,23 @@ const RilDraftStatusIndicator: React.FC<{ controller: RilController }> = ({ cont
       </span>
     );
   }
+  if (controller.draftStatus === 'conflict')
+    return (
+      <span role="alert" className="inline-flex items-center gap-1.5 text-destructive">
+        {controller.t('ril.draft.conflict')}
+        <Button variant="outline" size="xs" type="button" onClick={controller.reloadDraft}>
+          {controller.t('ril.draft.reload')}
+        </Button>
+      </span>
+    );
   if (controller.draftStatus === 'error') {
     return (
       <span className="inline-flex items-center gap-1.5 text-destructive">
         <CircleAlert aria-hidden="true" className="size-3" />
         {controller.t('ril.draft.saveError')}
+        <Button variant="outline" size="xs" type="button" onClick={controller.retryDraft}>
+          {controller.t('ril.draft.retry')}
+        </Button>
       </span>
     );
   }
@@ -923,7 +1013,7 @@ const RilHeaderControls: React.FC<{ controller: RilController }> = ({ controller
         type="button"
         variant="outline"
         onClick={controller.handleReset}
-        disabled={controller.isLoading}
+        disabled={controller.isLoading || controller.resetting}
       >
         <RotateCcw aria-hidden="true" />
         {controller.t('ril.reset')}

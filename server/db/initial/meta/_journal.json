@@ -148,6 +148,13 @@
       "when": 1798288586019,
       "tag": "0020_customer_document_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798291154306,
+      "tag": "0021_manual_recurring_entries",
+      "breakpoints": true
     }
   ]
 }

@@ -1,12 +1,14 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { withDbTransaction } from '../db/drizzle.ts';
+import type { DbExecutor } from '../db/drizzle.ts';
 import type { StoredRilDraftRows } from '../db/schema/rilDrafts.ts';
 import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as generalSettingsRepo from '../repositories/generalSettingsRepo.ts';
 import * as rilDraftsRepo from '../repositories/rilDraftsRepo.ts';
+import { lockById } from '../repositories/usersRepo.ts';
 import * as workUnitsRepo from '../repositories/workUnitsRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
+import { mutationHeaders, runMutation } from '../services/mutation.ts';
 import { notifyRilManualOvertimeForRows } from '../services/overtimeNotifications.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
 import { requestHasPermission } from '../utils/permissions.ts';
@@ -38,11 +40,25 @@ const rilDraftRowsBodySchema = {
   additionalProperties: false,
 } as const;
 
+const revision = { type: 'string', pattern: '^(empty|[0-9a-f]{32})$' } as const;
+const conflict = () => {
+  throw Object.assign(new Error('Draft changed. Reload before saving.'), { statusCode: 409 });
+};
+async function checkVersion(tx: DbExecutor, ownerId: string, monthKey: string, version?: string) {
+  await lockById(ownerId, tx, 'no key update');
+  if (
+    version !== undefined &&
+    ((await rilDraftsRepo.getForUserMonth(ownerId, monthKey, tx))?.version ?? 'empty') !== version
+  )
+    conflict();
+}
+
 const rilDraftResponseSchema = {
   type: 'object',
   properties: {
     monthKey: { type: 'string' },
     rows: { type: 'object', additionalProperties: rilDraftRowSchema },
+    version: revision,
     updatedAt: { type: ['string', 'null'] },
   },
   required: ['monthKey', 'rows', 'updatedAt'],
@@ -67,6 +83,7 @@ const ownerQuerySchema = {
 const draftSaveBodySchema = {
   type: 'object',
   properties: {
+    version: revision,
     rows: rilDraftRowsBodySchema,
     changedDays: {
       type: 'array',
@@ -137,7 +154,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (ownerId === null) return;
 
       const draft = await rilDraftsRepo.getForUserMonth(ownerId, monthKey);
-      return draft ?? { monthKey, rows: {}, updatedAt: null };
+      return draft ?? { monthKey, rows: {}, updatedAt: null, version: 'empty' };
     },
   );
 
@@ -153,6 +170,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       ],
       schema: {
         tags: ['ril'],
+        headers: mutationHeaders,
         summary: 'Save RIL draft for a month',
         params: monthKeyParamsSchema,
         querystring: ownerQuerySchema,
@@ -167,7 +185,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!assertAuthenticated(request, reply)) return;
       const { monthKey } = request.params as { monthKey: string };
       const { userId } = request.query as { userId?: string };
-      const { rows, changedDays } = request.body as { rows?: unknown; changedDays?: unknown };
+      const { rows, changedDays, version } = request.body as {
+        version?: string;
+        rows?: unknown;
+        changedDays?: unknown;
+      };
       if (rows === null || typeof rows !== 'object' || Array.isArray(rows)) {
         return badRequest(reply, 'rows must be an object keyed by day');
       }
@@ -181,30 +203,53 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       );
       if (ownerId === null) return;
 
-      return withDbTransaction(async (tx) => {
-        const saved = await rilDraftsRepo.upsertForUserMonth(
+      const key = request.headers['idempotency-key'] as string | undefined;
+      if (key && version === undefined)
+        return badRequest(reply, 'version required for keyed writes');
+      const manualChangedDays = Array.isArray(changedDays) ? changedDays : [];
+      const result = await runMutation({
+        key,
+        userId: request.user.id,
+        action: 'ril.save',
+        input: {
           ownerId,
           monthKey,
-          rows as StoredRilDraftRows,
-          tx,
-        );
-        const manualChangedDays = Array.isArray(changedDays) ? changedDays : [];
-        if (manualChangedDays.length > 0) {
-          const settings = await generalSettingsRepo.get(tx);
-          await notifyRilManualOvertimeForRows(
-            {
-              userId: ownerId,
-              monthKey,
-              rows: rows as StoredRilDraftRows,
-              changedDays: manualChangedDays,
-              createdBy: request.user.id,
-              lunchBreakMinutes: settings?.rilLunchBreakMinutes ?? undefined,
-            },
+          version: version ?? null,
+          rows: rows as StoredRilDraftRows,
+          changedDays: manualChangedDays,
+        },
+        replay: async (tx, id) => {
+          const current = await rilDraftsRepo.getForUserMonth(ownerId, monthKey, tx);
+          if (!current || current.version !== id) return conflict();
+          return current;
+        },
+        execute: async (tx) => {
+          await checkVersion(tx, ownerId, monthKey, version);
+          const saved = await rilDraftsRepo.upsertForUserMonth(
+            ownerId,
+            monthKey,
+            rows as StoredRilDraftRows,
             tx,
           );
-        }
-        return saved;
+
+          if (manualChangedDays.length > 0) {
+            const settings = await generalSettingsRepo.get(tx);
+            await notifyRilManualOvertimeForRows(
+              {
+                userId: ownerId,
+                monthKey,
+                rows: rows as StoredRilDraftRows,
+                changedDays: manualChangedDays,
+                createdBy: request.user.id,
+                lunchBreakMinutes: settings?.rilLunchBreakMinutes ?? undefined,
+              },
+              tx,
+            );
+          }
+          return { value: saved, resourceId: saved.version };
+        },
       });
+      return result.value;
     },
   );
 
@@ -220,9 +265,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       ],
       schema: {
         tags: ['ril'],
+        headers: mutationHeaders,
         summary: 'Delete RIL draft for a month',
         params: monthKeyParamsSchema,
-        querystring: ownerQuerySchema,
+        querystring: {
+          ...ownerQuerySchema,
+          properties: { ...ownerQuerySchema.properties, version: revision },
+        },
         response: {
           204: { type: 'null' },
           ...standardErrorResponses,
@@ -243,7 +292,22 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       );
       if (ownerId === null) return;
 
-      await rilDraftsRepo.deleteForUserMonth(ownerId, monthKey);
+      const key = request.headers['idempotency-key'] as string | undefined;
+      const { version } = request.query as { version?: string };
+      if (key && version === undefined)
+        return badRequest(reply, 'version required for keyed writes');
+      await runMutation({
+        key,
+        userId: request.user.id,
+        action: 'ril.reset',
+        input: { ownerId, monthKey, version: version ?? null },
+        replay: async () => null,
+        execute: async (tx) => {
+          await checkVersion(tx, ownerId, monthKey, version);
+          await rilDraftsRepo.deleteForUserMonth(ownerId, monthKey, tx);
+          return { value: null };
+        },
+      });
       return reply.code(204).send();
     },
   );

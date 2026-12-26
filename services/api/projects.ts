@@ -84,14 +84,24 @@ export const projectsApi = {
       body: JSON.stringify(updates),
     }).then(normalizeProject),
 
-  delete: (id: string): Promise<void> => fetchApi(`/projects/${id}`, { method: 'DELETE' }),
+  delete: (id: string, deleteVersion: string, key: string): Promise<void> =>
+    fetchApi(
+      `/projects/${encodeURIComponent(id)}?deleteVersion=${encodeURIComponent(deleteVersion)}`,
+      { method: 'DELETE', headers: { 'Idempotency-Key': key } },
+    ),
 
   getUsers: (id: string, signal?: AbortSignal): Promise<string[]> =>
     fetchApi(`/projects/${id}/users`, { signal }),
 
-  updateUsers: (id: string, userIds: string[]): Promise<void> =>
+  updateUsers: (
+    id: string,
+    userIds: string[],
+    expectedUserIds: string[],
+    key: string,
+  ): Promise<void> =>
     fetchApi(`/projects/${id}/users`, {
       method: 'POST',
-      body: JSON.stringify({ userIds }),
+      headers: { 'Idempotency-Key': key },
+      body: JSON.stringify({ userIds, expectedUserIds }),
     }),
 };
