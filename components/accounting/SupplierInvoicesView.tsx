@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useCallback, useMemo, useReducer } from 'react';
+import { useCallback, useMemo, useReducer, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import type {
   SupplierInvoice,
   SupplierInvoiceItem,
 } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import {
   addDaysToDateOnly,
   formatDateOnlyForLocale,
@@ -191,8 +192,12 @@ export interface SupplierInvoicesViewProps {
   invoices: SupplierInvoice[];
   suppliers: Supplier[];
   products: Product[];
-  onUpdateInvoice: (id: string, updates: Partial<SupplierInvoice>) => void | Promise<void>;
-  onDeleteInvoice: (id: string) => void | Promise<void>;
+  onUpdateInvoice: (
+    id: string,
+    updates: Partial<SupplierInvoice>,
+    key: string,
+  ) => void | Promise<void>;
+  onDeleteInvoice: (id: string, key: string, expectedUpdatedAt: number) => void | Promise<void>;
   currency: string;
 }
 
@@ -244,17 +249,23 @@ const useSupplierInvoicesController = ({
     dispatch({ type: 'patchForm', patch });
   }, []);
 
+  const editIntent = useRef<{ payload: string; key: string } | null>(null);
+  const deleteIntent = useRef('');
   const openEditModal = useCallback((invoice: SupplierInvoice) => {
+    editIntent.current = null;
     dispatch({ type: 'openEdit', invoice });
   }, []);
 
   const confirmDelete = useCallback((invoice: SupplierInvoice) => {
+    deleteIntent.current = createBrowserUuid();
     dispatch({ type: 'confirmDelete', invoice });
   }, []);
 
   const handleDelete = useCallback(async () => {
     if (!invoiceToDelete) return;
-    await onDeleteInvoice(invoiceToDelete.id);
+    const key = deleteIntent.current;
+    await onDeleteInvoice(invoiceToDelete.id, key, invoiceToDelete.updatedAt);
+    if (key !== deleteIntent.current) return;
     dispatch({ type: 'deleteSuccess' });
   }, [invoiceToDelete, onDeleteInvoice]);
 
@@ -310,8 +321,9 @@ const useSupplierInvoicesController = ({
       if (!editingInvoice) return;
 
       const totals = calculateTotals(formData.items || []);
-      await onUpdateInvoice(editingInvoice.id, {
+      const body: Partial<SupplierInvoice> = {
         ...formData,
+        updatedAt: editingInvoice.updatedAt,
         ...(!canTransition || (!canPay && formData.status === 'paid') ? { status: undefined } : {}),
         ...totals,
         amountPaid: canPay ? Number(formData.amountPaid ?? 0) : undefined,
@@ -323,9 +335,13 @@ const useSupplierInvoicesController = ({
           legacyDiscountRounding: item.legacyDiscountRounding === true,
           ...normalizeDurationForSubmit(item),
         })),
-      });
-
-      dispatch({ type: 'submitSuccess' });
+      };
+      const payload = JSON.stringify(body);
+      if (editIntent.current?.payload !== payload)
+        editIntent.current = { payload, key: createBrowserUuid() };
+      const key = editIntent.current.key;
+      await onUpdateInvoice(editingInvoice.id, body, key);
+      if (key === editIntent.current?.key) dispatch({ type: 'submitSuccess' });
     },
     [canPay, canTransition, editingInvoice, formData, onUpdateInvoice],
   );

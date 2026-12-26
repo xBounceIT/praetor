@@ -230,6 +230,7 @@ beforeEach(async () => {
   allocateDocumentCodeMock.mockResolvedValue('SINV-2025-0001');
   lockOrderExistingByIdMock.mockResolvedValue(null);
   findOrderItemsMock.mockResolvedValue([]);
+  findItemsForInvoiceMock.mockResolvedValue([SAMPLE_ITEM]);
   lockExistingByIdMock.mockResolvedValue({
     ...existingInvoiceForUpdate(),
     supplierName: 'Acme Supply',
@@ -302,6 +303,19 @@ describe('POST /api/supplier-invoices', () => {
     dueDate: '2025-07-01',
     items: [{ description: 'Widget', quantity: 1, unitPrice: 100 }],
   };
+
+  test('rejects an underpaid invoice and conflicting totals even without a key', async () => {
+    for (const values of [{ status: 'paid', amountPaid: 0 }, { total: 1 }, { subtotal: 99 }]) {
+      const response = await testApp.inject({
+        method: 'POST',
+        url: '/api/supplier-invoices',
+        headers: authHeader(),
+        payload: { ...validBody, ...values },
+      });
+      expect(response.statusCode).toBe(400);
+    }
+    expect(createMock).not.toHaveBeenCalled();
+  });
 
   test('201 creates invoice with auto-generated id', async () => {
     createMock.mockResolvedValue(SAMPLE_INVOICE);
@@ -676,6 +690,7 @@ describe('POST /api/supplier-invoices', () => {
       payload: {
         ...validBody,
         status: 'paid',
+        items: [{ description: 'Precision', quantity: 1, unitPrice: 4813.13 }],
         subtotal: 4813.125,
         total: 4813.125,
         amountPaid: 4813.13,
@@ -1219,6 +1234,7 @@ describe('PUT /api/supplier-invoices/:id', () => {
       total: 4813.13,
       amountPaid: 4813.13,
     });
+    replaceItemsMock.mockResolvedValue([{ ...SAMPLE_ITEM, unitPrice: 4813.13 }]);
     findItemsForInvoiceMock.mockResolvedValue([SAMPLE_ITEM]);
 
     const res = await testApp.inject({
@@ -1227,6 +1243,7 @@ describe('PUT /api/supplier-invoices/:id', () => {
       headers: authHeader(),
       payload: {
         status: 'paid',
+        items: [{ description: 'Precision', quantity: 1, unitPrice: 4813.13 }],
         subtotal: 4813.125,
         total: 4813.125,
         amountPaid: 4813.13,
