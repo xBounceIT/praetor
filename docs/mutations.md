@@ -194,8 +194,8 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 | POST | `/api/sales/client-quotes/` | Intent |
 | DELETE | `/api/sales/client-quotes/{id}` | CAS |
 | PUT | `/api/sales/client-quotes/{id}` | CAS verified for stale family save and intervening edit (client-quotes.test.ts, desktop QA2-09). Retry pending |
-| POST | `/api/sales/client-quotes/{id}/promote` | Transition |
-| POST | `/api/sales/client-quotes/{id}/promotion/rollback` | Transition |
+| POST | `/api/sales/client-quotes/{id}/promote` | Key + expectedVersion from quote.updatedAt and candidateId in body. Same-key replay and stale selection verified on PG18, desktop and MCP. |
+| POST | `/api/sales/client-quotes/{id}/promotion/rollback` | Key + expectedVersion, offerId, candidateId and offerVersion from quote.linkedOfferUpdatedAt. Edited draft and replacement protected on PG18, desktop and MCP. |
 | POST | `/api/sales/client-quotes/{id}/versions/{versionId}/restore` | expectedVersion (displayed updatedAt) required with key. REST + MCP replay, stale conflict and sent snapshot verified on PG18 (entry-flow, desktop). |
 | PATCH | `/api/sales/client-offers/{id}/revisions/{revisionId}` | CAS |
 | POST | `/api/sales/client-offers/{id}/revisions/{revisionId}/restore` | Transition |

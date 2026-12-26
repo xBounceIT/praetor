@@ -2882,6 +2882,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         'sales.client_quotes.view',
         'sales.client_quotes.transition',
         'sales.client_quotes.promote',
+        'sales.client_quotes.rollback',
+        'sales.client_offers.delete',
         'sales.client_quotes.history',
         'sales.client_quotes.restore',
         'sales.client_offers.create',
@@ -3338,9 +3340,52 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect((await send(path, { status: 'sent' }, 'PUT')).status).toBe(200);
         const sentQuote = (await restoreSent(path, 'Changed quote')) as typeof quote;
         assertLines(sentQuote, true);
-        const promoted = await send(path + '/promote', { candidateId: sentQuote.candidates[0].id });
+        const candidateId = sentQuote.candidates[0].id;
+        const promoteKey = randomUUID();
+        const promote = (version: number, key = promoteKey) =>
+          request<{
+            quote: { updatedAt: number; linkedOfferUpdatedAt: number };
+            offer: Lines & { updatedAt: number };
+          }>(path + '/promote?expectedVersion=' + version, {
+            method: 'POST',
+            headers: { ...member, 'Idempotency-Key': key },
+            payload: { candidateId },
+          });
+        const stamp = (sentQuote as typeof sentQuote & { updatedAt: number }).updatedAt;
+        expect((await promote(stamp - 1)).status).toBe(409);
+        const [a, b] = await Promise.all([promote(stamp), promote(stamp)]);
+        expect(a.status, JSON.stringify(a.body)).toBe(200);
+        expect(b.body).toEqual(a.body);
+        expect(a.body.quote.linkedOfferUpdatedAt).toBe(a.body.offer.updatedAt);
+        expect((await promote(stamp, randomUUID())).status).toBe(409);
+        const rollbackKey = randomUUID();
+        const undo = (key = rollbackKey, offerVersion = a.body.offer.updatedAt) =>
+          request(
+            path +
+              '/promotion/rollback?' +
+              new URLSearchParams({
+                candidateId,
+                offerId: a.body.offer.id,
+                expectedVersion: String(a.body.quote.updatedAt),
+                offerVersion: String(offerVersion),
+              }),
+            { method: 'POST', headers: { ...member, 'Idempotency-Key': key } },
+          );
+        expect((await undo(rollbackKey, a.body.offer.updatedAt - 1)).status).toBe(409);
+        const [firstUndo, secondUndo] = await Promise.all([undo(), undo()]);
+        expect(firstUndo.status, JSON.stringify(firstUndo.body)).toBe(200);
+        expect(secondUndo.body).toEqual(firstUndo.body);
+        const next = await send(path, { status: 'sent' }, 'PUT');
+        const promoted = await promote(
+          (next.body as { updatedAt: number }).updatedAt,
+          randomUUID(),
+        );
+        expect((await undo()).status).toBe(409);
+        expect((await undo(randomUUID())).status).toBe(409);
+        expect((await promote(stamp)).status).toBe(409);
+
         expect(promoted.status, JSON.stringify(promoted.body)).toBe(200);
-        const offer = (promoted.body as { offer: Lines & { updatedAt: number } }).offer;
+        const offer = promoted.body.offer;
         assertLines(offer, true);
         const offerUrl = offerPath + '/' + offer.id;
         await rejectLostGroups(offerUrl, { items: withoutGroups(offer) });

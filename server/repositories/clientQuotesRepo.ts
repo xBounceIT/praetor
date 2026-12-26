@@ -37,6 +37,7 @@ export type ClientQuote = {
   description?: string | null;
   linkedOfferId: string | null;
   linkedOfferRevisionCode: string | null;
+  linkedOfferUpdatedAt?: number | null;
   clientId: string;
   clientName: string;
   paymentTerms: string | null;
@@ -155,6 +156,9 @@ const QUOTE_LIST_PROJECTION = {
   linkedSupplierQuoteId: quotes.linkedSupplierQuoteId,
   linkedSupplierQuoteExpiration: linkedSupplierQuoteExpirationSubquery,
   description: quotes.description,
+  linkedOfferUpdatedAt: sql<
+    number | null
+  >`(select floor(extract(epoch from co.updated_at)*1000)::float8 from customer_offers co where co.linked_quote_id=${outerQuoteId} limit 1)`,
 } as const;
 
 const QUOTE_BASE_PROJECTION = {
@@ -189,6 +193,7 @@ type ClientQuoteSelectRow = {
   description: string | null;
   linkedOfferId: string | null;
   linkedOfferRevisionCode: string | null;
+  linkedOfferUpdatedAt?: number | null;
   clientId: string;
   clientName: string;
   paymentTerms: string;
@@ -212,6 +217,7 @@ const mapQuote = (row: ClientQuoteSelectRow): ClientQuote => ({
   description: row.description,
   linkedOfferId: row.linkedOfferId,
   linkedOfferRevisionCode: row.linkedOfferRevisionCode,
+  linkedOfferUpdatedAt: row.linkedOfferUpdatedAt,
   clientId: row.clientId,
   clientName: row.clientName,
   paymentTerms: row.paymentTerms,

@@ -34,6 +34,7 @@ import {
   createQuoteRevisionIfChanged,
   lockSupplierRevisionStates,
 } from '../services/documentRevisions.ts';
+import { mutationHeaders, runMutation } from '../services/mutation.ts';
 import {
   QuotePromotionRollbackError,
   rollbackQuotePromotion,
@@ -45,6 +46,7 @@ import {
   type SalesRestoreWrite,
 } from '../services/salesVersionRestore.ts';
 import { logAudit } from '../utils/audit.ts';
+import { assertAuthenticated } from '../utils/auth-assert.ts';
 import {
   calculateClientLineMol,
   withCalculatedClientLineMol,
@@ -224,6 +226,19 @@ const effectiveCandidateFamilyStatus = (
   // Expand-phase fallback for legacy rows that have not received their candidate yet.
   return effectiveQuoteStatusFromDate(status, expirationDate);
 };
+
+const versionParam = {
+  type: 'string',
+  pattern: '^[0-9]{1,16}$',
+  description: 'Displayed updatedAt in milliseconds',
+} as const;
+const stalePromotion = () =>
+  Object.assign(new Error('Quote or offer changed. Reload before continuing.'), {
+    statusCode: 409,
+  });
+// The receipt is scoped to the immutable candidate ID in the fingerprint. Both parent
+// stamps must still match before returning the linked documents on replay.
+const promotionStamp = (quote: number, offer: number) => quote + '_' + offer;
 
 class LinkedOfferRollbackError extends Error {
   constructor(
@@ -715,6 +730,7 @@ const quoteSchema = {
     description: { type: ['string', 'null'] },
     linkedOfferId: { type: ['string', 'null'] },
     linkedOfferRevisionCode: { type: ['string', 'null'] },
+    linkedOfferUpdatedAt: { type: ['number', 'null'] },
     clientId: { type: 'string' },
     clientName: { type: 'string' },
     paymentTerms: { type: ['string', 'null'] },
@@ -3012,6 +3028,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['client-quotes'],
         summary: 'Promote a quote candidate to a customer offer',
         params: idParamSchema,
+        headers: mutationHeaders,
+        querystring: { type: 'object', properties: { expectedVersion: versionParam } },
         body: {
           type: 'object',
           properties: { candidateId: { type: 'string' } },
@@ -3037,69 +3055,82 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!idResult.ok) return badRequest(reply, idResult.message);
       const candidateIdResult = requireNonEmptyString(candidateId, 'candidateId');
       if (!candidateIdResult.ok) return badRequest(reply, candidateIdResult.message);
-      const [quote, candidate] = await Promise.all([
-        clientQuotesRepo.findById(idResult.value),
-        quoteCandidatesRepo.findById(idResult.value, candidateIdResult.value),
-      ]);
-      if (!quote || !candidate) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Quote or candidate not found',
-          action: 'client_quote.promote.not_found',
-          entityType: 'client_quote',
-          entityId: idResult.value,
-        });
-      }
-      if (normalizeQuoteStatus(quote.status) !== 'sent' || candidate.state !== 'active') {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'Only an active candidate of a sent quote can be promoted',
-          action: 'client_quote.promote.conflict',
-          entityType: 'client_quote',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'candidate_not_promotable' },
-        });
-      }
-      if (isPastLocalDate(candidate.expirationDate)) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'The selected candidate has expired',
-          action: 'client_quote.promote.conflict',
-          entityType: 'client_quote',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'candidate_expired' },
-        });
-      }
-      const candidateItems = await clientQuotesRepo.findItemsForCandidate(
-        idResult.value,
-        candidate.id,
-      );
-      const sourcedExpiration = await supplierQuotesRepo.findEarliestExpirationByIds(
-        await sourcedSupplierQuoteIds(candidateItems),
-      );
-      if (sourcedExpiration && isPastLocalDate(sourcedExpiration)) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'A supplier quote sourced by the selected candidate has expired',
-          action: 'client_quote.promote.conflict',
-          entityType: 'client_quote',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'linked_supplier_quote_expired' },
-        });
+      if (!assertAuthenticated(request, reply)) return;
+      const key = request.headers['idempotency-key'];
+      const { expectedVersion } = request.query as { expectedVersion?: string };
+      if (Array.isArray(key) || (key && !expectedVersion))
+        return badRequest(reply, 'expectedVersion required');
+      // Legacy preflight may fail after a successful promotion. Keyed requests must check the receipt first.
+      if (!key) {
+        const [quote, candidate] = await Promise.all([
+          clientQuotesRepo.findById(idResult.value),
+          quoteCandidatesRepo.findById(idResult.value, candidateIdResult.value),
+        ]);
+        if (!quote || !candidate) {
+          return replyError(request, reply, {
+            statusCode: 404,
+            message: 'Quote or candidate not found',
+            action: 'client_quote.promote.not_found',
+            entityType: 'client_quote',
+            entityId: idResult.value,
+          });
+        }
+        if (normalizeQuoteStatus(quote.status) !== 'sent' || candidate.state !== 'active') {
+          return replyError(request, reply, {
+            statusCode: 409,
+            message: 'Only an active candidate of a sent quote can be promoted',
+            action: 'client_quote.promote.conflict',
+            entityType: 'client_quote',
+            entityId: idResult.value,
+            details: { secondaryLabel: 'candidate_not_promotable' },
+          });
+        }
+        if (isPastLocalDate(candidate.expirationDate)) {
+          return replyError(request, reply, {
+            statusCode: 409,
+            message: 'The selected candidate has expired',
+            action: 'client_quote.promote.conflict',
+            entityType: 'client_quote',
+            entityId: idResult.value,
+            details: { secondaryLabel: 'candidate_expired' },
+          });
+        }
+        const candidateItems = await clientQuotesRepo.findItemsForCandidate(
+          idResult.value,
+          candidate.id,
+        );
+        const sourcedExpiration = await supplierQuotesRepo.findEarliestExpirationByIds(
+          await sourcedSupplierQuoteIds(candidateItems),
+        );
+        if (sourcedExpiration && isPastLocalDate(sourcedExpiration)) {
+          return replyError(request, reply, {
+            statusCode: 409,
+            message: 'A supplier quote sourced by the selected candidate has expired',
+            action: 'client_quote.promote.conflict',
+            entityType: 'client_quote',
+            entityId: idResult.value,
+            details: { secondaryLabel: 'linked_supplier_quote_expired' },
+          });
+        }
       }
       try {
-        const result = await withDbTransaction(async (tx) => {
+        const promote = async (tx: DbExecutor) => {
           // Candidate-family saves lock parent first, then candidate rows. Keep the same order here
           // so a concurrent save/promotion cannot form a parent↔candidate deadlock.
           const lockedQuote = await clientQuotesRepo.lockCurrentById(idResult.value, tx);
           const lockedCandidate = await quoteCandidatesRepo.lockById(
             idResult.value,
-            candidate.id,
+            candidateIdResult.value,
             tx,
           );
-          if (!lockedQuote || !lockedCandidate) throw new Error('Quote candidate disappeared');
+          if (
+            !lockedQuote ||
+            !lockedCandidate ||
+            (expectedVersion && lockedQuote.updatedAt !== Number(expectedVersion))
+          )
+            throw stalePromotion();
           const currentQuote = await clientQuotesRepo.findById(idResult.value, tx);
-          if (!currentQuote) throw new Error('Quote candidate disappeared');
+          if (!currentQuote) throw stalePromotion();
           if (
             normalizeQuoteStatus(lockedQuote.status) !== 'sent' ||
             lockedCandidate.state !== 'active'
@@ -3206,32 +3237,85 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             },
             tx,
           );
-          return {
+          const quote = await loadFamilyResponse(idResult.value, tx);
+          if (!quote) throw stalePromotion();
+          const value = {
+            quote,
             offer: {
               ...offer,
+              linkedQuoteRevisionCode: quote.revisionCode,
               items: offerItems,
               effectiveStatus: effectiveQuoteStatusFromDate(offer.status, offer.expirationDate),
             },
             promotedCandidateName: lockedCandidate.name,
             syncAudits,
           };
+          return { value, resourceId: promotionStamp(quote.updatedAt, offer.updatedAt) };
+        };
+        const { value: result, replayed } = await runMutation<
+          Awaited<ReturnType<typeof promote>>['value']
+        >({
+          userId: request.user.id,
+          key,
+          action: 'client_quote.promote',
+          input: {
+            id: idResult.value,
+            candidateId: candidateIdResult.value,
+            expectedVersion: expectedVersion ?? null,
+          },
+          execute: promote,
+          replay: async (tx, stamp) => {
+            if (
+              !requestHasPermission(request, 'sales.client_quotes.view') ||
+              !requestHasPermission(request, 'sales.client_offers.view')
+            )
+              throw Object.assign(new Error('Document access required'), { statusCode: 403 });
+            const current = await clientQuotesRepo.lockCurrentById(idResult.value, tx);
+            if (current?.status !== 'offer') throw stalePromotion();
+            const offerId = await clientQuotesRepo.findLinkedOfferId(idResult.value, tx);
+            if (!offerId) throw stalePromotion();
+            const linked = await clientOffersRepo.lockExistingById(offerId, tx);
+            if (
+              !linked ||
+              linked.linkedQuoteId !== idResult.value ||
+              linked.linkedQuoteCandidateId !== candidateIdResult.value ||
+              stamp !== promotionStamp(current.updatedAt, linked.updatedAt)
+            )
+              throw stalePromotion();
+            const quote = await loadFamilyResponse(idResult.value, tx);
+            const data = await clientOffersRepo.findFullForSnapshot(offerId, tx);
+            if (!quote || !data) throw stalePromotion();
+            return {
+              quote,
+              offer: {
+                ...data.offer,
+                items: data.items,
+                effectiveStatus: effectiveQuoteStatusFromDate(
+                  data.offer.status,
+                  data.offer.expirationDate,
+                ),
+              },
+              promotedCandidateName: '',
+              syncAudits: [],
+            };
+          },
         });
-        await Promise.all([
-          logSupplierItemSyncAudits(request, result.syncAudits),
-          logAudit({
-            request,
-            action: 'client_quote.candidate_promoted',
-            entityType: 'client_quote',
-            entityId: idResult.value,
-            details: {
-              targetLabel: idResult.value,
-              secondaryLabel: result.promotedCandidateName,
-              toValue: result.offer.id,
-            },
-          }),
-        ]);
-        const family = await loadFamilyResponse(idResult.value);
-        return { quote: family, offer: result.offer };
+        if (!replayed)
+          await Promise.all([
+            logSupplierItemSyncAudits(request, result.syncAudits),
+            logAudit({
+              request,
+              action: 'client_quote.candidate_promoted',
+              entityType: 'client_quote',
+              entityId: idResult.value,
+              details: {
+                targetLabel: idResult.value,
+                secondaryLabel: result.promotedCandidateName,
+                toValue: result.offer.id,
+              },
+            }),
+          ]);
+        return { quote: result.quote, offer: result.offer };
       } catch (error) {
         if (error instanceof SupplierItemSyncError) {
           return replySupplierItemSyncError(request, reply, error, {
@@ -3274,6 +3358,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['client-quotes'],
         summary: 'Roll back a promoted candidate while the offer is still draft',
         params: idParamSchema,
+        headers: mutationHeaders,
+        querystring: {
+          type: 'object',
+          properties: {
+            expectedVersion: versionParam,
+            offerVersion: versionParam,
+            offerId: { type: 'string', minLength: 1 },
+            candidateId: { type: 'string', minLength: 1 },
+          },
+        },
         response: { 200: quoteSchema, ...standardErrorResponses },
       },
     },
@@ -3281,7 +3375,21 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const { id } = request.params as { id: string };
       const idResult = requirePathSegment(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
-      const offerId = await clientQuotesRepo.findLinkedOfferId(idResult.value);
+      if (!assertAuthenticated(request, reply)) return;
+      const key = request.headers['idempotency-key'];
+      const {
+        expectedVersion,
+        offerVersion,
+        offerId: expectedOffer,
+        candidateId,
+      } = request.query as Record<string, string | undefined>;
+      const versioned = key || expectedVersion || offerVersion || expectedOffer || candidateId;
+      if (
+        Array.isArray(key) ||
+        (versioned && !(expectedVersion && offerVersion && expectedOffer && candidateId))
+      )
+        return badRequest(reply, 'Quote and offer versions, offerId and candidateId required');
+      const offerId = expectedOffer ?? (await clientQuotesRepo.findLinkedOfferId(idResult.value));
       if (!offerId) {
         return replyError(request, reply, {
           statusCode: 409,
@@ -3292,24 +3400,60 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
       try {
-        await withDbTransaction((tx) =>
-          rollbackQuotePromotion(
-            {
-              quoteId: idResult.value,
-              offerId,
-              createdByUserId: request.user?.id ?? null,
-            },
-            tx,
-          ),
-        );
-        await logAudit({
-          request,
-          action: 'client_quote.candidate_promotion_rolled_back',
-          entityType: 'client_quote',
-          entityId: idResult.value,
-          details: { targetLabel: idResult.value, fromValue: offerId, toValue: 'draft' },
+        const read = async (tx: DbExecutor) => {
+          const family = await loadFamilyResponse(idResult.value, tx);
+          if (!family) throw stalePromotion();
+          return family;
+        };
+        const { value, replayed } = await runMutation({
+          userId: request.user.id,
+          key,
+          action: 'client_quote.rollback_promotion',
+          input: {
+            id: idResult.value,
+            offerId,
+            expectedVersion: expectedVersion ?? null,
+            offerVersion: offerVersion ?? null,
+            candidateId: candidateId ?? null,
+          },
+          execute: async (tx) => {
+            await rollbackQuotePromotion(
+              {
+                quoteId: idResult.value,
+                offerId,
+                createdByUserId: request.user?.id ?? null,
+                expectedVersion,
+                offerVersion,
+                candidateId,
+              },
+              tx,
+            );
+            const value = await read(tx);
+            return { value, resourceId: String(value.updatedAt) };
+          },
+          replay: async (tx, stamp) => {
+            if (!requestHasPermission(request, 'sales.client_quotes.view'))
+              throw Object.assign(new Error('Document access required'), { statusCode: 403 });
+            const current = await clientQuotesRepo.lockCurrentById(idResult.value, tx);
+            if (
+              current?.status !== 'draft' ||
+              String(current.updatedAt) !== stamp ||
+              !candidateId ||
+              !(await quoteCandidatesRepo.findById(idResult.value, candidateId, tx))
+            )
+              throw stalePromotion();
+            return read(tx);
+          },
         });
-        return loadFamilyResponse(idResult.value);
+        if (!replayed)
+          await logAudit({
+            request,
+            action: 'client_quote.candidate_promotion_rolled_back',
+            entityType: 'client_quote',
+            entityId: idResult.value,
+            details: { targetLabel: idResult.value, fromValue: offerId, toValue: 'draft' },
+          });
+        return value;
       } catch (error) {
         if (error instanceof QuotePromotionRollbackError) {
           return replyError(request, reply, {

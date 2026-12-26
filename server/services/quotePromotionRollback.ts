@@ -20,6 +20,9 @@ type RollbackQuotePromotionInput = {
   offerId: string;
   createdByUserId: string | null;
   rejectExpiredOffer?: boolean;
+  expectedVersion?: string;
+  offerVersion?: string;
+  candidateId?: string;
 };
 
 export const rollbackQuotePromotion = async (
@@ -30,6 +33,11 @@ export const rollbackQuotePromotion = async (
   if (!quote) {
     throw new QuotePromotionRollbackError('Quote not found', 'quote_missing');
   }
+  if (input.expectedVersion && Number(input.expectedVersion) !== quote.updatedAt)
+    throw new QuotePromotionRollbackError(
+      'Quote changed. Reload before continuing.',
+      'quote_changed',
+    );
   if (quote.status !== 'offer') {
     throw new QuotePromotionRollbackError(
       'Only a promoted quote can be rolled back',
@@ -41,6 +49,14 @@ export const rollbackQuotePromotion = async (
   if (!offer) {
     throw new QuotePromotionRollbackError('Linked offer not found', 'linked_offer_missing');
   }
+  if (
+    (input.offerVersion && Number(input.offerVersion) !== offer.updatedAt) ||
+    (input.candidateId && input.candidateId !== offer.linkedQuoteCandidateId)
+  )
+    throw new QuotePromotionRollbackError(
+      'Linked offer changed. Reload before continuing.',
+      'offer_changed',
+    );
   if (
     offer.linkedQuoteId !== input.quoteId ||
     !offer.linkedQuoteCandidateId ||

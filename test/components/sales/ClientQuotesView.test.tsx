@@ -1696,7 +1696,10 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
     );
 
     await waitFor(() =>
-      expect(onPromoteCandidate).toHaveBeenCalledWith('Q-SINGLE-CANDIDATE', 'candidate-only'),
+      expect(onPromoteCandidate).toHaveBeenCalledWith('Q-SINGLE-CANDIDATE', 'candidate-only', {
+        key: expect.any(String),
+        version: expect.any(String),
+      }),
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await openRowActions(user);
@@ -1850,7 +1853,10 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
     );
 
     await waitFor(() =>
-      expect(onPromoteCandidate).toHaveBeenCalledWith('Q-LOCAL-MOL', 'candidate-a'),
+      expect(onPromoteCandidate).toHaveBeenCalledWith('Q-LOCAL-MOL', 'candidate-a', {
+        key: expect.any(String),
+        version: expect.any(String),
+      }),
     );
   });
   test('keeps the edit action enabled on an expired quote without an offer (extend-date recovery)', async () => {
@@ -1960,6 +1966,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
             expirationDate: '2099-12-31',
             linkedOfferId: 'off-1',
             selectedCandidateId: 'qc-selected',
+            linkedOfferUpdatedAt: 123,
           },
         ]}
         clients={clients}
@@ -1985,7 +1992,15 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
     );
     await user.click(restore);
     await waitFor(() => {
-      expect(onRollbackPromotion).toHaveBeenCalledWith('Q-OFFERED-MODAL');
+      expect(onRollbackPromotion).toHaveBeenCalledWith(
+        'Q-OFFERED-MODAL',
+        expect.objectContaining({
+          offerVersion: 123,
+          candidateId: 'qc-selected',
+          offerId: 'off-1',
+          key: expect.any(String),
+        }),
+      );
     });
   });
 
@@ -2075,6 +2090,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
             expirationDate: '2099-12-31',
             linkedOfferId: 'off-1',
             selectedCandidateId: 'qc-selected',
+            linkedOfferUpdatedAt: 123,
           },
         ]}
         clients={clients}
@@ -2096,7 +2112,15 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
     expect(restore).not.toBeDisabled();
     await user.click(restore);
     await waitFor(() => {
-      expect(onRollbackPromotion).toHaveBeenCalledWith('Q-OFFERED');
+      expect(onRollbackPromotion).toHaveBeenCalledWith(
+        'Q-OFFERED',
+        expect.objectContaining({
+          offerVersion: 123,
+          candidateId: 'qc-selected',
+          offerId: 'off-1',
+          key: expect.any(String),
+        }),
+      );
     });
   });
 
@@ -2112,6 +2136,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
             expirationDate: '2099-12-31',
             linkedOfferId: 'off-1',
             selectedCandidateId: 'qc-selected',
+            linkedOfferUpdatedAt: 123,
           },
         ]}
         clients={clients}
@@ -2144,6 +2169,7 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
             effectiveStatus: 'expired',
             linkedOfferId: 'off-1',
             selectedCandidateId: 'qc-selected',
+            linkedOfferUpdatedAt: 123,
           },
         ]}
         clients={clients}
