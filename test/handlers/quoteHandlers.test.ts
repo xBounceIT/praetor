@@ -882,6 +882,7 @@ describe('makeQuoteHandlers', () => {
       clientId: 'c1',
       clientName: 'Acme',
       paymentTerms: '30',
+      description: 'Renewal',
       discount: 25.56,
       discountType: 'currency',
       linkedQuoteId: 'q1',
@@ -893,6 +894,7 @@ describe('makeQuoteHandlers', () => {
     expect(apiMocks.clientsOrdersCreate).toHaveBeenCalled();
     const callArg = apiMocks.clientsOrdersCreate.mock.calls[0][0] as Record<string, unknown>;
     expect(callArg.linkedOfferId).toBe('of-1');
+    expect(callArg.description).toBe('Renewal');
     expect(callArg.status).toBe('draft');
     expect(callArg).toMatchObject({
       discount: 25.56,
