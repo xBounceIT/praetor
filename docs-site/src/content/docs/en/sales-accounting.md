@@ -181,6 +181,8 @@ The amount paid cannot exceed the invoice total. When an invoice is set to **pai
 
 Both **customer and supplier invoices** carry the **Duration** column on their lines, with the same **Months** / **Years** / **N/A** selector, and multiply the line total by the displayed number without converting the unit. When you create a **supplier invoice** from a supplier order the duration is carried over so the invoice total matches the order; otherwise it can be edited per line while the invoice is a draft. Selecting **N/A** keeps the multiplier at 1.
 
+The server calculates the supplier invoice total from its lines and rejects conflicting amounts. To mark an invoice as paid, the cumulative amount paid must equal the total. If someone changes the invoice while you edit it, reload it before retrying.
+
 Praetor rounds taxable amounts, VAT, costs, and totals to two currency decimals using commercial half-cent rounding: values such as `1,005` become `1,01`. Every decimal shown or entered in the interface uses a comma as the decimal separator and dots only for thousands (for example `1.234,56`), including when the interface language is English.
 
 ### Per-line VAT (IVA)

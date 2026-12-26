@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { withDbTransaction } from '../db/drizzle.ts';
+import type { DbExecutor } from '../db/drizzle.ts';
 import { guardDocumentFields } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as supplierInvoicesRepo from '../repositories/supplierInvoicesRepo.ts';
@@ -10,8 +10,19 @@ import {
   compactDocumentCodeSources,
   reserveDocumentCodeCounterFromCode,
 } from '../services/documentCodes.ts';
+import { mutationHeaders } from '../services/mutation.ts';
+import {
+  checkSupplierVersion,
+  supplierMutation,
+  supplierVersionQuery,
+  supplierConflict,
+} from '../services/supplierMutation.ts';
 import { logAudit } from '../utils/audit.ts';
-import { type DatabaseError, getUniqueViolation } from '../utils/db-errors.ts';
+import {
+  type DatabaseError,
+  getForeignKeyViolation,
+  getUniqueViolation,
+} from '../utils/db-errors.ts';
 import { replyDocumentCodeCollision } from '../utils/document-code-replies.ts';
 import {
   DOCUMENT_CODE_MAX_LENGTH,
@@ -19,9 +30,10 @@ import {
   validateOptionalDocumentCode,
 } from '../utils/document-codes.ts';
 import { defaultDurationMonthsForUnit } from '../utils/duration-unit.ts';
-import { roundCurrency } from '../utils/invoice-math.ts';
+import { roundCurrency, getDiscountedLineTotal } from '../utils/invoice-math.ts';
 import { generatePrefixedId, ITEM_ID_PREFIXES } from '../utils/order-ids.ts';
 import { requirePathSegment } from '../utils/path-segments.ts';
+import { requestHasPermission } from '../utils/permissions.ts';
 import { inheritPricingSemanticsVersions } from '../utils/pricing-semantics.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { replyError } from '../utils/replyError.ts';
@@ -181,6 +193,7 @@ const createBodySchema = {
   properties: {
     id: manualInvoiceCodeCreateSchema,
     linkedSaleId: { type: 'string' },
+    expectedOrderUpdatedAt: { type: 'integer', minimum: 0 },
     supplierId: { type: 'string' },
     supplierName: { type: 'string' },
     issueDate: { type: 'string', format: 'date' },
@@ -224,6 +237,19 @@ type SupplierInvoiceItemInput = {
   durationUnit?: string;
 };
 
+const invoiceTotal = (rows: supplierInvoicesRepo.NewSupplierInvoiceItem[]) =>
+  roundCurrency(rows.reduce((sum, item) => sum + getDiscountedLineTotal(item), 0));
+const identity = (invoice: supplierInvoicesRepo.SupplierInvoice) =>
+  invoice.createdAt + ':' + invoice.id;
+async function replayInvoice(request: FastifyRequest, tx: DbExecutor, token: string) {
+  if (!requestHasPermission(request, 'accounting.supplier_invoices.view'))
+    supplierConflict('Insufficient permissions', 403);
+  const id = token.slice(token.indexOf(':') + 1);
+  await supplierInvoicesRepo.lockExistingById(id, tx);
+  const invoice = await supplierInvoicesRepo.findById(id, tx);
+  if (!invoice || identity(invoice) !== token) supplierConflict('Invoice no longer exists', 404);
+  return { invoice, items: await supplierInvoicesRepo.findItemsForInvoice(id, tx) };
+}
 const normalizeItems = (
   items: SupplierInvoiceItemInput[],
   reply: FastifyReply,
@@ -270,13 +296,21 @@ const normalizeItems = (
       badRequest(reply, durationUnitResult.message);
       return null;
     }
+    if (
+      roundCurrency(quantityResult.value) <= 0 ||
+      roundCurrency(quantityResult.value) >= 1e8 ||
+      roundCurrency(unitPriceResult.value) >= 1e13
+    ) {
+      badRequest(reply, 'Line is out of range');
+      return null;
+    }
     normalizedItems.push({
       id: generatePrefixedId(ITEM_ID_PREFIXES.supplierInvoiceItem),
       productId: item.productId || null,
       description: descriptionResult.value,
-      quantity: quantityResult.value,
-      unitPrice: unitPriceResult.value,
-      discount: discountResult.value || 0,
+      quantity: roundCurrency(quantityResult.value),
+      unitPrice: roundCurrency(unitPriceResult.value),
+      discount: roundCurrency(discountResult.value ?? 0),
       legacyDiscountRounding: legacyDiscountRoundingForWrite(
         item.legacyDiscountRounding,
         discountResult.value || 0,
@@ -319,6 +353,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requirePermission('accounting.supplier_invoices.create')],
       schema: {
         tags: ['supplier-invoices'],
+        headers: mutationHeaders,
         summary: 'Create supplier invoice',
         body: createBodySchema,
         response: {
@@ -331,6 +366,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const {
         id: nextId,
         linkedSaleId,
+        expectedOrderUpdatedAt,
         supplierId,
         supplierName,
         issueDate,
@@ -344,6 +380,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       } = request.body as {
         id?: unknown;
         linkedSaleId?: unknown;
+        expectedOrderUpdatedAt?: number;
         supplierId: unknown;
         supplierName: unknown;
         issueDate: unknown;
@@ -393,19 +430,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!amountPaidResult.ok) return badRequest(reply, amountPaidResult.message);
       const statusResult = optionalEnum(status, SUPPLIER_INVOICE_STATUSES, 'status');
       if (!statusResult.ok) return badRequest(reply, statusResult.message);
-      const subtotalValue = roundCurrency(subtotalResult.value ?? 0);
-      const totalValue = roundCurrency(totalResult.value ?? 0);
+
       const amountPaidValue = roundCurrency(amountPaidResult.value ?? 0);
       const statusValue = statusResult.value ?? 'draft';
 
-      if (amountPaidValue > totalValue) {
-        return badRequest(reply, AMOUNT_PAID_EXCEEDS_TOTAL_ERROR);
-      }
-      if (statusValue === 'paid' && amountPaidValue < totalValue) {
-        return badRequest(reply, PAID_INVOICE_UNDERPAID_ERROR);
-      }
-
-      if (linkedSaleIdResult.value) {
+      if (!request.headers['idempotency-key'] && linkedSaleIdResult.value) {
         const [sourceOrder, existingInvoiceId] = await Promise.all([
           supplierOrdersRepo.findById(linkedSaleIdResult.value),
           supplierInvoicesRepo.findInvoiceForLinkedSale(linkedSaleIdResult.value),
@@ -454,109 +483,142 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               invoice: supplierInvoicesRepo.SupplierInvoice;
               items: supplierInvoicesRepo.SupplierInvoiceItem[];
             };
-        const txResult = await withDbTransaction(async (tx): Promise<CreateOutcome> => {
-          let lockedSourceOrder: { id: string; linkedQuoteId: string | null } | null = null;
-          let invoiceSupplierId = supplierIdResult.value;
-          let invoiceSupplierName = supplierNameResult.value;
-          let versionedItems = normalizedItems;
-          // Lock the linked supplier order so a concurrent supplier-order restore
-          // (which gates on "no linked invoice exists") serializes against this insert.
-          if (linkedSaleIdResult.value) {
-            const lockedOrder = await supplierOrdersRepo.lockExistingById(
-              linkedSaleIdResult.value,
-              tx,
-            );
-            if (!lockedOrder) {
-              return { ok: false, status: 404, body: { error: 'Source order not found' } };
+        const { value: txResult, replayed } = await supplierMutation<CreateOutcome>(
+          request,
+          'supplier_invoice.create',
+          async (tx): Promise<CreateOutcome> => {
+            let lockedSourceOrder: { id: string; linkedQuoteId: string | null } | null = null;
+            let invoiceSupplierId = supplierIdResult.value;
+            let invoiceSupplierName = supplierNameResult.value;
+            let versionedItems = normalizedItems;
+            // Lock the linked supplier order so a concurrent supplier-order restore
+            // (which gates on "no linked invoice exists") serializes against this insert.
+            if (linkedSaleIdResult.value) {
+              const lockedOrder = await supplierOrdersRepo.lockExistingById(
+                linkedSaleIdResult.value,
+                tx,
+              );
+              if (!lockedOrder) {
+                return { ok: false, status: 404, body: { error: 'Source order not found' } };
+              }
+              if (expectedOrderUpdatedAt !== undefined) {
+                const source = await supplierOrdersRepo.findById(linkedSaleIdResult.value, tx);
+                if (source?.updatedAt !== expectedOrderUpdatedAt)
+                  supplierConflict('Source order has changed');
+              }
+              if (lockedOrder.status !== 'sent') {
+                return {
+                  ok: false,
+                  status: 409,
+                  body: { error: 'Invoices can only be created from sent orders' },
+                };
+              }
+              const existingInvoiceId = await supplierInvoicesRepo.findInvoiceForLinkedSale(
+                linkedSaleIdResult.value,
+                tx,
+              );
+              if (existingInvoiceId) {
+                return {
+                  ok: false,
+                  status: 409,
+                  body: { error: 'An invoice already exists for this order' },
+                };
+              }
+              lockedSourceOrder = lockedOrder;
+              invoiceSupplierId = lockedOrder.supplierId;
+              invoiceSupplierName = lockedOrder.supplierName;
+              const sourceOrderItems = await supplierOrdersRepo.findItemsForOrder(
+                linkedSaleIdResult.value,
+                tx,
+              );
+              const sourceMarkers = inheritPricingSemanticsVersions(
+                sourceItemIds.map((id) => ({ id })),
+                sourceOrderItems,
+              );
+              versionedItems = preserveLegacyDiscountRounding(
+                normalizedItems,
+                items,
+                sourceOrderItems,
+              ).map((item, index) => ({
+                ...item,
+                pricingSemanticsVersion: sourceMarkers[index].pricingSemanticsVersion,
+              }));
             }
-            if (lockedOrder.status !== 'sent') {
-              return {
-                ok: false,
-                status: 409,
-                body: { error: 'Invoices can only be created from sent orders' },
-              };
-            }
-            const existingInvoiceId = await supplierInvoicesRepo.findInvoiceForLinkedSale(
-              linkedSaleIdResult.value,
-              tx,
-            );
-            if (existingInvoiceId) {
-              return {
-                ok: false,
-                status: 409,
-                body: { error: 'An invoice already exists for this order' },
-              };
-            }
-            lockedSourceOrder = lockedOrder;
-            invoiceSupplierId = lockedOrder.supplierId;
-            invoiceSupplierName = lockedOrder.supplierName;
-            const sourceOrderItems = await supplierOrdersRepo.findItemsForOrder(
-              linkedSaleIdResult.value,
-              tx,
-            );
-            const sourceMarkers = inheritPricingSemanticsVersions(
-              sourceItemIds.map((id) => ({ id })),
-              sourceOrderItems,
-            );
-            versionedItems = normalizedItems.map((item, index) => ({
-              ...item,
-              pricingSemanticsVersion: sourceMarkers[index].pricingSemanticsVersion,
-            }));
-          }
 
-          let invoiceId: string;
-          if (nextIdResult.value) {
-            await reserveDocumentCodeCounterFromCode('supplier_invoice', nextIdResult.value, tx);
-            invoiceId = nextIdResult.value;
-          } else {
-            const sourceCodes = compactDocumentCodeSources(
-              lockedSourceOrder?.linkedQuoteId,
-              lockedSourceOrder?.id ?? linkedSaleIdResult.value,
-            );
-            invoiceId = await allocateDocumentCode('supplier_invoice', {
-              date: issueDateResult.value,
-              exec: tx,
-              ...(sourceCodes.length ? { sourceCodes } : {}),
+            const totalValue = invoiceTotal(versionedItems);
+            const reject = (error: string): CreateOutcome => ({
+              ok: false,
+              status: 400,
+              body: { error },
             });
-          }
-          const invoice = await supplierInvoicesRepo.create(
-            {
-              id: invoiceId,
-              linkedSaleId: linkedSaleIdResult.value || null,
-              supplierId: invoiceSupplierId,
-              supplierName: invoiceSupplierName,
-              issueDate: issueDateResult.value,
-              dueDate: dueDateResult.value,
-              status: statusValue,
-              subtotal: subtotalValue,
-              total: totalValue,
-              amountPaid: amountPaidValue,
-              notes: typeof notes === 'string' ? notes : null,
-            },
-            tx,
-          );
-          const createdItems = await supplierInvoicesRepo.insertItems(
-            invoice.id,
-            versionedItems,
-            tx,
-          );
-          return { ok: true, invoice, items: createdItems };
-        });
+            if (
+              !Number.isFinite(totalValue) ||
+              totalValue >= 1e10 ||
+              [subtotalResult.value, totalResult.value].some(
+                (v) => v !== null && roundCurrency(v) !== totalValue,
+              )
+            )
+              return reject('Invoice totals must match line items');
+            if (amountPaidValue > totalValue) return reject(AMOUNT_PAID_EXCEEDS_TOTAL_ERROR);
+            if (statusValue === 'paid' && amountPaidValue < totalValue)
+              return reject(PAID_INVOICE_UNDERPAID_ERROR);
+            let invoiceId: string;
+            if (nextIdResult.value) {
+              await reserveDocumentCodeCounterFromCode('supplier_invoice', nextIdResult.value, tx);
+              invoiceId = nextIdResult.value;
+            } else {
+              const sourceCodes = compactDocumentCodeSources(
+                lockedSourceOrder?.linkedQuoteId,
+                lockedSourceOrder?.id ?? linkedSaleIdResult.value,
+              );
+              invoiceId = await allocateDocumentCode('supplier_invoice', {
+                date: issueDateResult.value,
+                exec: tx,
+                ...(sourceCodes.length ? { sourceCodes } : {}),
+              });
+            }
+            const invoice = await supplierInvoicesRepo.create(
+              {
+                id: invoiceId,
+                linkedSaleId: linkedSaleIdResult.value || null,
+                supplierId: invoiceSupplierId,
+                supplierName: invoiceSupplierName,
+                issueDate: issueDateResult.value,
+                dueDate: dueDateResult.value,
+                status: statusValue,
+                subtotal: totalValue,
+                total: totalValue,
+                amountPaid: amountPaidValue,
+                notes: typeof notes === 'string' ? notes : null,
+              },
+              tx,
+            );
+            const createdItems = await supplierInvoicesRepo.insertItems(
+              invoice.id,
+              versionedItems,
+              tx,
+            );
+            return { ok: true, invoice, items: createdItems };
+          },
+          (r) => (r.ok ? identity(r.invoice) : null),
+          async (tx, id) => ({ ok: true as const, ...(await replayInvoice(request, tx, id)) }),
+        );
         if (!txResult.ok) {
           return reply.code(txResult.status).send(txResult.body);
         }
         result = { invoice: txResult.invoice, items: txResult.items };
 
-        await logAudit({
-          request,
-          action: 'supplier_invoice.created',
-          entityType: 'supplier_invoice',
-          entityId: result.invoice.id,
-          details: {
-            targetLabel: result.invoice.id,
-            secondaryLabel: result.invoice.supplierName,
-          },
-        });
+        if (!replayed)
+          await logAudit({
+            request,
+            action: 'supplier_invoice.created',
+            entityType: 'supplier_invoice',
+            entityId: result.invoice.id,
+            details: {
+              targetLabel: result.invoice.id,
+              secondaryLabel: result.invoice.supplierName,
+            },
+          });
         return reply.code(201).send({
           ...result.invoice,
           items: result.items,
@@ -570,6 +632,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           'supplier_invoice',
         );
         if (codeCollision) return codeCollision;
+        if (getForeignKeyViolation(error))
+          supplierConflict('Referenced supplier or product no longer exists');
         const dup = getUniqueViolation(error);
         if (dup) {
           return replyError(request, reply, {
@@ -592,6 +656,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requirePermission('accounting.supplier_invoices.update')],
       schema: {
         tags: ['supplier-invoices'],
+        headers: mutationHeaders,
+        querystring: supplierVersionQuery,
         summary: 'Update supplier invoice',
         params: idParamSchema,
         body: updateBodySchema,
@@ -675,7 +741,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           : Promise.resolve(false),
       ]);
 
-      if (!existingInvoice) {
+      if (!existingInvoice && !request.headers['idempotency-key']) {
         return replyError(request, reply, {
           statusCode: 404,
           message: 'Invoice not found',
@@ -684,7 +750,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           entityId: idResult.value,
         });
       }
-      if (idConflict) {
+      if (idConflict && !request.headers['idempotency-key']) {
         return replyError(request, reply, {
           statusCode: 409,
           message: 'Invoice ID already exists',
@@ -705,7 +771,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         amountPaid !== undefined ||
         notes !== undefined ||
         items !== undefined;
-      if (existingInvoice.status !== 'draft' && hasLockedFieldUpdates) {
+      if (
+        !request.headers['idempotency-key'] &&
+        existingInvoice &&
+        existingInvoice.status !== 'draft' &&
+        hasLockedFieldUpdates
+      ) {
         return replyError(request, reply, {
           statusCode: 409,
           message: 'Non-draft invoices are read-only',
@@ -766,18 +837,22 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         | { kind: 'bad_request'; message: string };
 
       let transactionResult: UpdateTransactionResult;
+      let replayed = false;
       try {
-        transactionResult = await withDbTransaction(
+        ({ value: transactionResult, replayed } = await supplierMutation<UpdateTransactionResult>(
+          request,
+          'supplier_invoice.update',
           async (tx): Promise<UpdateTransactionResult> => {
             const lockedInvoice = await supplierInvoicesRepo.lockExistingById(idResult.value, tx);
             if (!lockedInvoice) return { kind: 'not_found' };
+            checkSupplierVersion(request, lockedInvoice.updatedAt);
             // Lifecycle-only transitions remain valid after draft, but a status write based on a
             // stale preflight read must not overwrite a concurrent transition. Re-sending the
             // status already held by the locked row is an idempotent no-op and remains safe.
             const hasStaleStatusUpdate =
               patch.status !== undefined &&
               patch.status !== lockedInvoice.status &&
-              existingInvoice.status !== lockedInvoice.status;
+              existingInvoice?.status !== lockedInvoice.status;
             if (
               lockedInvoice.status !== 'draft' &&
               (hasLockedFieldUpdates || hasStaleStatusUpdate)
@@ -793,20 +868,67 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               return { kind: 'bad_request', message: 'dueDate must be on or after issueDate' };
             }
 
-            const effectiveTotal = patch.total ?? lockedInvoice.total;
-            const effectiveAmountPaid = patch.amountPaid ?? lockedInvoice.amountPaid;
+            const existingItems = await supplierInvoicesRepo.findItemsForInvoice(
+              idResult.value,
+              tx,
+            );
+            let versionedItems = normalizedItems;
+            if (normalizedItems && existingItems && sourceItemIds?.some((id) => id)) {
+              const sourceMarkers = inheritPricingSemanticsVersions(
+                sourceItemIds.map((id) => ({ id })),
+                existingItems,
+              );
+              versionedItems = normalizedItems.map((item, index) => ({
+                ...item,
+                pricingSemanticsVersion: sourceMarkers[index].pricingSemanticsVersion,
+              }));
+            }
+            const replacementItems =
+              versionedItems && itemInputs && existingItems
+                ? preserveLegacyDiscountRounding(versionedItems, itemInputs, existingItems)
+                : versionedItems;
+
             if (
-              (patch.total !== undefined ||
-                patch.amountPaid !== undefined ||
-                patch.status === 'paid') &&
-              effectiveAmountPaid > effectiveTotal
-            ) {
+              lockedInvoice.linkedSaleId &&
+              patch.supplierId !== undefined &&
+              patch.supplierId !== lockedInvoice.supplierId
+            )
+              return { kind: 'bad_request', message: 'Supplier must match the linked order' };
+            const financial =
+              !!replacementItems ||
+              patch.total !== undefined ||
+              patch.subtotal !== undefined ||
+              patch.amountPaid !== undefined ||
+              patch.status === 'paid';
+            const computed = financial
+              ? invoiceTotal(replacementItems ?? existingItems)
+              : lockedInvoice.total;
+            const effectiveTotal =
+              patch.total ?? (replacementItems ? computed : lockedInvoice.total);
+            const effectiveAmountPaid = patch.amountPaid ?? lockedInvoice.amountPaid;
+            if (financial && effectiveAmountPaid > effectiveTotal) {
               return { kind: 'bad_request', message: AMOUNT_PAID_EXCEEDS_TOTAL_ERROR };
             }
             if (patch.status === 'paid' && effectiveAmountPaid < effectiveTotal) {
               return { kind: 'bad_request', message: PAID_INVOICE_UNDERPAID_ERROR };
             }
 
+            if (financial) {
+              if (!replacementItems && !existingItems.length)
+                return { kind: 'bad_request', message: 'Cannot settle an invoice without lines' };
+              if (
+                !Number.isFinite(computed) ||
+                computed >= 1e10 ||
+                effectiveTotal !== computed ||
+                (patch.subtotal ?? (replacementItems ? computed : lockedInvoice.subtotal)) !==
+                  computed
+              )
+                return { kind: 'bad_request', message: 'Invoice totals must match line items' };
+              if (replacementItems) {
+                patch.total = computed;
+                patch.subtotal = computed;
+              }
+            }
             let renamedInvoice: supplierInvoicesRepo.SupplierInvoice | null = null;
             if (nextIdValue && nextIdValue !== idResult.value) {
               renamedInvoice = await supplierInvoicesRepo.rename(idResult.value, nextIdValue, tx);
@@ -823,27 +945,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
                     tx,
                   );
             if (!invoice) return { kind: 'not_found' };
-            const existingItems = normalizedItems
-              ? await supplierInvoicesRepo.findItemsForInvoice(invoice.id, tx)
-              : null;
-            let versionedItems = normalizedItems;
-            if (normalizedItems && existingItems && sourceItemIds?.some((id) => id)) {
-              const sourceMarkers = inheritPricingSemanticsVersions(
-                sourceItemIds.map((id) => ({ id })),
-                existingItems,
-              );
-              versionedItems = normalizedItems.map((item, index) => ({
-                ...item,
-                pricingSemanticsVersion: sourceMarkers[index].pricingSemanticsVersion,
-              }));
-            }
-            const replacementItems =
-              versionedItems && itemInputs && existingItems
-                ? preserveLegacyDiscountRounding(versionedItems, itemInputs, existingItems)
-                : versionedItems;
             const finalItems = replacementItems
               ? await supplierInvoicesRepo.replaceItems(invoice.id, replacementItems, tx)
-              : await supplierInvoicesRepo.findItemsForInvoice(invoice.id, tx);
+              : renamedInvoice
+                ? existingItems.map((item) => ({ ...item, invoiceId: invoice.id }))
+                : existingItems;
             return {
               kind: 'success',
               invoice,
@@ -851,8 +957,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               previousStatus: lockedInvoice.status,
             };
           },
-        );
+          (r) => (r.kind === 'success' ? identity(r.invoice) : null),
+          async (tx, id) => {
+            const live = await replayInvoice(request, tx, id);
+            return { kind: 'success', ...live, previousStatus: live.invoice.status };
+          },
+        ));
       } catch (error) {
+        if (getForeignKeyViolation(error))
+          supplierConflict('Referenced supplier or product no longer exists');
         const dup = getUniqueViolation(error);
         if (dup) {
           return replyError(request, reply, {
@@ -896,18 +1009,19 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       const { invoice: updated, items: resultItems, previousStatus } = transactionResult;
       const didStatusChange = statusResult.value !== null && previousStatus !== updated.status;
-      await logAudit({
-        request,
-        action: 'supplier_invoice.updated',
-        entityType: 'supplier_invoice',
-        entityId: updated.id,
-        details: {
-          targetLabel: updated.id,
-          secondaryLabel: updated.supplierName,
-          fromValue: didStatusChange ? previousStatus : undefined,
-          toValue: didStatusChange ? updated.status : undefined,
-        },
-      });
+      if (!replayed)
+        await logAudit({
+          request,
+          action: 'supplier_invoice.updated',
+          entityType: 'supplier_invoice',
+          entityId: updated.id,
+          details: {
+            targetLabel: updated.id,
+            secondaryLabel: updated.supplierName,
+            fromValue: didStatusChange ? previousStatus : undefined,
+            toValue: didStatusChange ? updated.status : undefined,
+          },
+        });
       return {
         ...updated,
         items: resultItems,
@@ -921,6 +1035,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requirePermission('accounting.supplier_invoices.delete')],
       schema: {
         tags: ['supplier-invoices'],
+        headers: mutationHeaders,
+        querystring: supplierVersionQuery,
         summary: 'Delete supplier invoice',
         params: idParamSchema,
         response: {
@@ -934,44 +1050,51 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const idResult = requirePathSegment(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
 
-      const existing = await supplierInvoicesRepo.findStatusAndSupplierName(idResult.value);
-      if (!existing) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Invoice not found',
-          action: 'supplier_invoice.delete.not_found',
-          entityType: 'supplier_invoice',
-          entityId: idResult.value,
-        });
+      if (!request.headers['idempotency-key']) {
+        const existing = await supplierInvoicesRepo.findStatusAndSupplierName(idResult.value);
+        if (!existing) {
+          return replyError(request, reply, {
+            statusCode: 404,
+            message: 'Invoice not found',
+            action: 'supplier_invoice.delete.not_found',
+            entityType: 'supplier_invoice',
+            entityId: idResult.value,
+          });
+        }
+        if (existing.status !== 'draft') {
+          return replyError(request, reply, {
+            statusCode: 409,
+            message: 'Only draft invoices can be deleted',
+            action: 'supplier_invoice.delete.conflict',
+            entityType: 'supplier_invoice',
+            entityId: idResult.value,
+            details: { secondaryLabel: 'non_draft_status', fromValue: existing.status },
+          });
+        }
       }
-      if (existing.status !== 'draft') {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'Only draft invoices can be deleted',
-          action: 'supplier_invoice.delete.conflict',
-          entityType: 'supplier_invoice',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'non_draft_status', fromValue: existing.status },
-        });
-      }
-
       type DeleteTransactionResult =
         | { kind: 'success'; supplierName: string }
         | { kind: 'not_found' }
         | { kind: 'non_draft'; currentStatus: string };
-      const transactionResult = await withDbTransaction(
-        async (tx): Promise<DeleteTransactionResult> => {
-          const lockedInvoice = await supplierInvoicesRepo.lockExistingById(idResult.value, tx);
-          if (!lockedInvoice) return { kind: 'not_found' };
-          if (lockedInvoice.status !== 'draft') {
-            return { kind: 'non_draft', currentStatus: lockedInvoice.status };
-          }
-          if (!(await supplierInvoicesRepo.deleteById(idResult.value, tx))) {
-            return { kind: 'not_found' };
-          }
-          return { kind: 'success', supplierName: lockedInvoice.supplierName };
-        },
-      );
+      const { value: transactionResult, replayed } =
+        await supplierMutation<DeleteTransactionResult>(
+          request,
+          'supplier_invoice.delete',
+          async (tx): Promise<DeleteTransactionResult> => {
+            const lockedInvoice = await supplierInvoicesRepo.lockExistingById(idResult.value, tx);
+            if (!lockedInvoice) return { kind: 'not_found' };
+            checkSupplierVersion(request, lockedInvoice.updatedAt);
+            if (lockedInvoice.status !== 'draft') {
+              return { kind: 'non_draft', currentStatus: lockedInvoice.status };
+            }
+            if (!(await supplierInvoicesRepo.deleteById(idResult.value, tx))) {
+              return { kind: 'not_found' };
+            }
+            return { kind: 'success', supplierName: lockedInvoice.supplierName };
+          },
+          (r) => (r.kind === 'success' ? idResult.value : null),
+          async () => ({ kind: 'success' as const, supplierName: '' }),
+        );
 
       if (transactionResult.kind === 'non_draft') {
         return replyError(request, reply, {
@@ -996,16 +1119,17 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await logAudit({
-        request,
-        action: 'supplier_invoice.deleted',
-        entityType: 'supplier_invoice',
-        entityId: idResult.value,
-        details: {
-          targetLabel: idResult.value,
-          secondaryLabel: transactionResult.supplierName,
-        },
-      });
+      if (!replayed)
+        await logAudit({
+          request,
+          action: 'supplier_invoice.deleted',
+          entityType: 'supplier_invoice',
+          entityId: idResult.value,
+          details: {
+            targetLabel: idResult.value,
+            secondaryLabel: transactionResult.supplierName,
+          },
+        });
       return reply.code(204).send();
     },
   );

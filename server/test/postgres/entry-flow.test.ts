@@ -42,6 +42,7 @@ import {
   saleItems,
   resales,
   resaleCategories,
+  supplierInvoices,
   supplierQuotes,
   supplierSales,
   supplierSaleItems,
@@ -447,6 +448,110 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
     });
 
+    test('supplier invoice retries preserve payments, dates and authoritative totals', async () => {
+      const path = '/api/accounting/supplier-invoices';
+      const id = prefix + '-supplier';
+      const grants = ['view', 'create', 'update', 'payment', 'transition', 'delete'].map(
+        (op) => 'accounting.supplier_invoices.' + op,
+      );
+      type Invoice = {
+        id: string;
+        updatedAt: number;
+        amountPaid: number;
+        total: number;
+        subtotal: number;
+        issueDate: string;
+        dueDate: string;
+      };
+      const send = (
+        url: string,
+        method: 'POST' | 'PUT' | 'DELETE',
+        payload?: object,
+        key: string = randomUUID(),
+        headers = member,
+      ) =>
+        request<Invoice>(url, { method, headers: { ...headers, 'idempotency-key': key }, payload });
+      const url = (row: Invoice) => path + '/' + row.id + '?expectedUpdatedAt=' + row.updatedAt;
+      const create = {
+        id,
+        supplierId: id,
+        supplierName: prefix,
+        issueDate: '2026-01-02',
+        dueDate: '2026-02-02',
+        items: [{ quantity: 3, unitPrice: 270, description: prefix }],
+      };
+      try {
+        await db
+          .insert(rolePermissions)
+          .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        await db.insert(suppliers).values({ id, name: prefix });
+        const key = randomUUID();
+        expect((await send(path, 'POST', { ...create, total: 1 }, key)).status).toBe(400);
+        const [a, b] = await Promise.all([
+          send(path, 'POST', create, key),
+          send(path, 'POST', create, key, secondMemberSession),
+        ]);
+        expect(a.status).toBe(201);
+        expect(a.body).toEqual(b.body);
+        expect(a.body).toMatchObject({
+          total: 810,
+          subtotal: 810,
+          amountPaid: 0,
+          issueDate: create.issueDate,
+          dueDate: create.dueDate,
+        });
+        expect((await send(path, 'POST', { ...create, notes: 'changed' }, key)).status).toBe(409);
+        const first = url(a.body);
+        expect((await send(first, 'PUT', { status: 'paid', amountPaid: 0 })).status).toBe(400);
+        expect(
+          (
+            await send(first, 'PUT', {
+              items: [{ ...create.items[0], quantity: 4 }],
+              status: 'paid',
+              amountPaid: 810,
+            })
+          ).status,
+        ).toBe(400);
+        const payment = randomUUID();
+        const part = await send(first, 'PUT', { amountPaid: 270 }, payment);
+        expect(part.body.amountPaid).toBe(270);
+        const race = await Promise.all([
+          send(url(part.body), 'PUT', { amountPaid: 540 }),
+          send(url(part.body), 'PUT', { amountPaid: 600 }, randomUUID(), secondMemberSession),
+        ]);
+        expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
+        const current = race.find((r) => r.status === 200)?.body;
+        if (!current) throw new Error('No successful payment');
+        expect((await send(first, 'PUT', { amountPaid: 270 }, payment)).body).toEqual(current);
+        const mcp = await callTool<{ body: Invoice }>(writer, 'praetor_mutate', {
+          path,
+          method: 'POST',
+          body: create,
+          idempotencyKey: key,
+        });
+        expect(mcp.body.result.structuredContent.body).toEqual(current);
+        expect((await send(first, 'DELETE')).status).toBe(409);
+        const del = randomUUID();
+        expect((await send(url(current), 'DELETE', undefined, del)).status).toBe(204);
+        expect((await send(path, 'POST', create, key)).status).toBe(404);
+        const replacement = await send(path, 'POST', create);
+        expect(replacement.status).toBe(201);
+        expect((await send(path, 'POST', create, key)).status).toBe(404);
+        expect((await send(url(current), 'DELETE', undefined, del)).status).toBe(204);
+        expect((await send(url(replacement.body), 'DELETE')).status).toBe(204);
+      } finally {
+        await db.delete(supplierInvoices).where(eq(supplierInvoices.id, id));
+        await db.delete(suppliers).where(eq(suppliers.id, id));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
     test('resale intents replay across sessions and MCP, preserving intervening activity edits', async () => {
       const grants = [
         'projects.economics.view',

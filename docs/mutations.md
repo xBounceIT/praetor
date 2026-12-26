@@ -223,9 +223,11 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 | DELETE | `/api/accounting/supplier-orders/{id}` | CAS |
 | PUT | `/api/accounting/supplier-orders/{id}` | CAS |
 | POST | `/api/accounting/supplier-orders/{id}/versions/{versionId}/restore` | Transition |
-| POST | `/api/accounting/supplier-invoices/` | Intent |
-| DELETE | `/api/accounting/supplier-invoices/{id}` | CAS |
-| PUT | `/api/accounting/supplier-invoices/{id}` | CAS |
+| POST | `/api/accounting/supplier-invoices/` | Verified in `supplier invoice retries` (PostgreSQL HTTP + MCP create replay) |
+| DELETE | `/api/accounting/supplier-invoices/{id}` | Verified in `supplier invoice retries` (PostgreSQL HTTP + MCP create replay) |
+| PUT | `/api/accounting/supplier-invoices/{id}` | Verified in `supplier invoice retries` (PostgreSQL HTTP + MCP create replay) |
+
+For supplier invoices, use one UUID v4 per intent in `Idempotency-Key` or MCP `idempotencyKey`. Keyed PUT and DELETE require query `expectedUpdatedAt` from the invoice. When creating from an order, send `expectedOrderUpdatedAt` in the body to reject stale source data. Missing keys retain legacy execution. Payment is a cumulative amount, never an increment. The server calculates both totals at currency precision from the lines, rejecting contradictory totals and underpaid settlements. During the 24-hour receipt lifetime an authorized retry returns the live invoice at its recorded code and creation timestamp, 404 if missing or replaced, or 204 for a successful deletion. After a later rename, refresh the list. Success audits are best effort after commit.
 
 ### Inbox
 

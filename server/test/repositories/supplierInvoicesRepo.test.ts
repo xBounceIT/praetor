@@ -197,7 +197,21 @@ describe('findExisting', () => {
 describe('lockExistingById', () => {
   test('locks and returns the fields needed by mutation gates', async () => {
     exec.enqueue({
-      rows: [['SINV-2026-0001', 'draft', '2026-04-01', '2026-04-30', '120.60', '20.10', 'Acme']],
+      rows: [
+        [
+          'SINV-2026-0001',
+          'draft',
+          '2026-04-01',
+          '2026-04-30',
+          '120.60',
+          '20.10',
+          'Acme',
+          's1',
+          null,
+          null,
+          '120.60',
+        ],
+      ],
     });
 
     expect(await supplierInvoicesRepo.lockExistingById('SINV-2026-0001', testDb)).toEqual({
@@ -208,6 +222,10 @@ describe('lockExistingById', () => {
       total: 120.6,
       amountPaid: 20.1,
       supplierName: 'Acme',
+      supplierId: 's1',
+      linkedSaleId: null,
+      updatedAt: 0,
+      subtotal: 120.6,
     });
     expect(exec.calls[0].sql.toLowerCase()).toContain('for update');
   });
@@ -324,7 +342,7 @@ describe('update', () => {
     const updateSql = exec.calls[1].sql;
     expect(updateSql).toContain('update "supplier_invoices"');
     expect(updateSql).toContain('COALESCE');
-    expect(updateSql).toContain('CURRENT_TIMESTAMP');
+    expect(updateSql).toContain('clock_timestamp()');
     expect(updateSql).not.toMatch(/set[^"]*"id"\s*=/i);
     expect(updateSql).toContain('"id" = $10');
     expect(exec.calls[1].params).toHaveLength(10);
@@ -370,7 +388,7 @@ describe('rename', () => {
     const renameSql = exec.calls[1].sql.toLowerCase();
     expect(renameSql).toContain('update "supplier_invoices"');
     expect(renameSql).toMatch(/set[^"]*"id"\s*=/);
-    expect(renameSql).toContain('current_timestamp');
+    expect(renameSql).toContain('clock_timestamp()');
     expect(exec.calls[1].params).toContain('SINV-2026-0002');
     expect(exec.calls[1].params).toContain('SINV-2026-0001');
     expect(result?.id).toBe('SINV-2026-0002');
