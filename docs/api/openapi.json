@@ -36425,6 +36425,14 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "hasLinkedOrder": {
+                        "type": "boolean",
+                        "description": "A linked order blocks creation and return to draft."
+                      },
+                      "linkedOrderId": {
+                        "type": "string",
+                        "description": "Returned for linked orders with accounting.clients_orders.view."
                       }
                     },
                     "required": [

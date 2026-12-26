@@ -447,6 +447,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         'sales.client_offers.transition',
         'sales.client_offers.update',
         'sales.client_offers.accept',
+        'sales.client_offers.history',
+        'sales.client_offers.restore',
         'accounting.clients_orders.create',
         'accounting.clients_orders.update',
         'accounting.clients_orders.accept',
@@ -886,7 +888,34 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             .find((item) => item.id === offer.id)
             ?.items.map((item) => item.productId),
         ).toEqual(expectedOrder);
-        expect((await send(offerUrl, { status: 'sent' }, 'PUT')).status).toBe(200);
+        const updateOffer = async (patch: object) => {
+          const response = await send(offerUrl, patch, 'PUT');
+          expect(response.status, JSON.stringify(response.body)).toBe(200);
+          return response.body as { revisionNumber: number };
+        };
+        await updateOffer({ description: 'Original' });
+        expect((await updateOffer({ status: 'sent' })).revisionNumber).toBe(1);
+        const historyUrl = offerUrl + '/revisions';
+        const revisions = await request<{ id: string }[]>(historyUrl, { headers: member });
+        const firstUrl = historyUrl + '/' + revisions.body[0].id;
+        const first = await request(firstUrl, { headers: member });
+        await updateOffer({ status: 'draft' });
+        expect((await updateOffer({ status: 'sent' })).revisionNumber).toBe(1);
+        await updateOffer({ status: 'draft' });
+        await updateOffer({ description: 'Updated' });
+        const resent = await updateOffer({ status: 'sent' });
+        await updateOffer({ status: 'draft' });
+        await updateOffer({ discount: 15 });
+        const restoredOffer = await send(firstUrl + '/restore', {});
+        expect(restoredOffer.status, JSON.stringify(restoredOffer.body)).toBe(200);
+        expect(restoredOffer.body).toMatchObject({
+          description: 'Original',
+          discount: 5,
+          status: 'draft',
+        });
+        expect(resent.revisionNumber).toBe(2);
+        expect((await request(firstUrl, { headers: member })).body).toEqual(first.body);
+        expect((await updateOffer({ status: 'sent' })).revisionNumber).toBe(3);
         const accepted = await send(offerUrl, { status: 'accepted' }, 'PUT');
         expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
         const orders = await request<(Lines & { linkedOfferId: string })[]>('/api/clients-orders', {
@@ -894,6 +923,31 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         });
         const order = orders.body.find((o) => o.linkedOfferId === offer.id);
         if (!order) throw new Error('No generated order');
+        const listedOffer = async () =>
+          (await request<Lines[]>(offerPath, { headers: member })).body.find(
+            (row) => row.id === offer.id,
+          );
+        expect(await listedOffer()).toMatchObject({
+          hasLinkedOrder: true,
+          linkedOrderId: order.id,
+        });
+        const orderView = 'accounting.clients_orders.view';
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, orderView)),
+          );
+        try {
+          const restricted = await listedOffer();
+          expect(restricted).toMatchObject({ hasLinkedOrder: true });
+          expect(restricted).not.toHaveProperty('linkedOrderId');
+          const result = await callTool<{ offers: Lines[] }>(reader, 'praetor_list_offers');
+          expect(
+            result.body.result.structuredContent.offers.find((row) => row.id === offer.id),
+          ).toEqual(restricted);
+        } finally {
+          await grant(orderView);
+        }
         assertLines(order, false);
         const mcpOrders = await callTool<{ clientOrders: Lines[] }>(reader, 'praetor_list_orders');
         expect(

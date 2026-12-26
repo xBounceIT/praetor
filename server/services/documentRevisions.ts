@@ -113,6 +113,7 @@ const canonicalQuote = (snapshot: quoteVersionsRepo.QuoteVersionSnapshot) => {
 
 const canonicalOffer = (snapshot: offerVersionsRepo.OfferVersionSnapshot) => ({
   offer: {
+    description: snapshot.offer.description ?? null,
     linkedQuoteId: snapshot.offer.linkedQuoteId,
     linkedQuoteCandidateId: snapshot.offer.linkedQuoteCandidateId ?? null,
     clientId: snapshot.offer.clientId,

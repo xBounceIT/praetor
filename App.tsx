@@ -4082,6 +4082,7 @@ const SalesRoutes: React.FC<{ controller: AuthenticatedAppContentController }> =
     setClientOfferFilterId,
     setClientQuoteFilterId,
     setClientOffers,
+    setClientsOrderFilterId,
     setClientsOrders,
     setQuotes,
     setSupplierQuoteFilterId,
@@ -4207,7 +4208,19 @@ const SalesRoutes: React.FC<{ controller: AuthenticatedAppContentController }> =
               setClientOffers(await api.clientOffers.list());
             }}
             onDeleteOffer={handleDeleteClientOffer}
-            onCreateClientsOrder={handleCreateClientsOrderFromOffer}
+            onCreateClientsOrder={
+              hasPermission(currentUser.permissions, 'accounting.clients_orders.create')
+                ? handleCreateClientsOrderFromOffer
+                : undefined
+            }
+            onViewOrder={
+              hasViewAccess(currentUser.permissions, 'accounting/clients-orders')
+                ? (id) => {
+                    setClientsOrderFilterId(id);
+                    setActiveView('accounting/clients-orders');
+                  }
+                : undefined
+            }
             onViewQuote={(quoteId) => {
               setClientOfferFilterId(null);
               setClientQuoteFilterId(quoteId);

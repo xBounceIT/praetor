@@ -137,6 +137,7 @@ export interface ClientOffersViewProps {
   onDeleteOffer: (id: string) => void | Promise<void>;
   onOfferRestored?: (offer: ClientOffer) => void;
   onCreateClientsOrder?: (offer: ClientOffer) => void | Promise<void>;
+  onViewOrder?: (orderId: string) => void;
   onViewQuote?: (quoteId: string) => void;
   canRevertTerminalStatus?: boolean;
   canEditRevisionTitles?: boolean;
@@ -313,6 +314,7 @@ const useClientOffersController = ({
   onDeleteOffer,
   onOfferRestored,
   onCreateClientsOrder,
+  onViewOrder,
   onViewQuote,
   canRevertTerminalStatus = false,
   canEditRevisionTitles = false,
@@ -868,7 +870,8 @@ const useClientOffersController = ({
       disableSorting: true,
       disableFiltering: true,
       cell: ({ row }) => {
-        const hasOrder = offerIdsWithOrders.has(row.id);
+        const { linkedOrderId } = row;
+        const hasOrder = row.hasLinkedOrder ?? offerIdsWithOrders.has(row.id);
         // Scaduto freezes status transitions — the only exit is extending the expiration date
         // from the edit modal (issue #779); the server enforces the same rule with a 409.
         const expired = isOfferExpired(row);
@@ -1055,6 +1058,17 @@ const useClientOffersController = ({
                   </Tooltip>
                 )}
               </>
+            )}
+            {linkedOrderId && onViewOrder && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t('accounting:clientsOrders.viewOrder')}
+                onClick={() => onViewOrder(linkedOrderId)}
+              >
+                <i className="fa-solid fa-link" />
+              </Button>
             )}
             {row.status === 'accepted' && !hasOrder && onCreateClientsOrder && (
               <Tooltip>
@@ -1649,7 +1663,7 @@ function getOfferRestoreAction(controller: ClientOffersController) {
 
   if (editingOffer && showRestoreToDraft) {
     const expired = isOfferExpired(editingOffer);
-    const hasOrder = offerIdsWithOrders.has(editingOffer.id);
+    const hasOrder = editingOffer.hasLinkedOrder ?? offerIdsWithOrders.has(editingOffer.id);
 
     if (editingOffer.status === 'sent') {
       if (expired) {

@@ -842,6 +842,8 @@ export interface ClientOfferItem extends ProductCostSnapshot {
 }
 
 export interface ClientOffer {
+  hasLinkedOrder?: boolean;
+  linkedOrderId?: string;
   id: string;
   revisionNumber?: number;
   revisionCode?: string | null;

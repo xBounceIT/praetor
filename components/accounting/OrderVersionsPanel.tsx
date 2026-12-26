@@ -139,6 +139,7 @@ const OrderVersionsPanel: React.FC<OrderVersionsPanelProps> = ({
         onClose={() => setConfirmOpen(false)}
         onConfirm={handleRestoreConfirmed}
         zIndex={70}
+        restoreLabel={t('clientsOrders.versionHistory.restoreButton')}
         title={t('clientsOrders.versionHistory.restoreConfirmTitle')}
         description={t('clientsOrders.versionHistory.restoreConfirmDescription')}
       />

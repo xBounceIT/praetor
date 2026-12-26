@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { ClientsOrder, OrderVersion, OrderVersionRow } from '../../types';
 import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
@@ -50,10 +50,12 @@ mock.module('../../components/shared/DeleteConfirmModal', () => ({
   default: ({
     isOpen,
     onConfirm,
+    restoreLabel,
     onClose,
   }: {
     isOpen: boolean;
     onConfirm: () => void;
+    restoreLabel?: string;
     onClose: () => void;
   }) =>
     isOpen ? (
@@ -62,7 +64,7 @@ mock.module('../../components/shared/DeleteConfirmModal', () => ({
           confirm-cancel
         </button>
         <button type="button" onClick={onConfirm}>
-          confirm-yes
+          {restoreLabel ?? 'buttons.yesDelete'}
         </button>
       </div>
     ) : null,
@@ -277,11 +279,13 @@ describe('<OrderVersionsPanel />', () => {
 
     // Open confirm modal
     fireEvent.click(screen.getByText('clientsOrders.versionHistory.restoreButton'));
-    await waitFor(() => expect(screen.getByText('confirm-yes')).toBeInTheDocument());
+    const confirm = within(await screen.findByTestId('confirm-modal')).getByText(
+      'clientsOrders.versionHistory.restoreButton',
+    );
 
     // Confirm
     listVersionsMock.mockClear();
-    fireEvent.click(screen.getByText('confirm-yes'));
+    fireEvent.click(confirm);
 
     await waitFor(() => expect(restoreVersionMock).toHaveBeenCalledWith('co-1', 'orv-1'));
     expect(onRestored).toHaveBeenCalledWith(RESTORED_ORDER);
@@ -300,8 +304,10 @@ describe('<OrderVersionsPanel />', () => {
     );
 
     fireEvent.click(screen.getByText('clientsOrders.versionHistory.restoreButton'));
-    await waitFor(() => expect(screen.getByText('confirm-yes')).toBeInTheDocument());
-    fireEvent.click(screen.getByText('confirm-yes'));
+    const confirm = within(await screen.findByTestId('confirm-modal')).getByText(
+      'clientsOrders.versionHistory.restoreButton',
+    );
+    fireEvent.click(confirm);
 
     await waitFor(() =>
       expect(

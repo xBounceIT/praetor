@@ -169,6 +169,7 @@ export const restoreOfferRevision = async (
   const restored = await clientOffersRepo.restoreSnapshotOffer(
     offerId,
     {
+      ...(Object.hasOwn(header, 'description') ? { description: header.description ?? null } : {}),
       clientId: header.clientId,
       clientName: header.clientName,
       paymentTerms: header.paymentTerms ?? 'immediate',

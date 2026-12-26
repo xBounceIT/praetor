@@ -117,3 +117,16 @@ test('JSONB object key order alone does not issue another customer revision', ()
   } as (typeof b.items)[number];
   expect(offerRevisionContentEqual(a, b)).toBe(true);
 });
+
+test('offer descriptions participate in revisions without distinguishing legacy absence from null', () => {
+  const a = snapshot();
+  const b = snapshot();
+  b.offer.description = null;
+  expect(offerRevisionContentEqual(a, b)).toBe(true);
+  b.offer.description = 'Updated';
+  expect(offerRevisionContentEqual(a, b)).toBe(false);
+  a.offer.description = 'Updated';
+  expect(offerRevisionContentEqual(a, b)).toBe(true);
+  b.offer.description = 'Changed';
+  expect(offerRevisionContentEqual(a, b)).toBe(false);
+});

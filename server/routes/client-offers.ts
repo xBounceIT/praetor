@@ -15,7 +15,7 @@ import * as productsRepo from '../repositories/productsRepo.ts';
 import * as quoteCandidatesRepo from '../repositories/quoteCandidatesRepo.ts';
 import * as revisionsRepo from '../repositories/revisionsRepo.ts';
 import * as supplierQuotesRepo from '../repositories/supplierQuotesRepo.ts';
-import { clientOfferSchema } from '../schemas/clientOffers.ts';
+import { clientOfferSchema, clientOfferListItemSchema } from '../schemas/clientOffers.ts';
 import { clientUnitPriceSchema } from '../schemas/clientUnitPrice.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import {
@@ -747,12 +747,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['client-offers'],
         summary: 'List client offers',
         response: {
-          200: { type: 'array', items: clientOfferSchema },
+          200: { type: 'array', items: clientOfferListItemSchema },
           ...standardRateLimitedErrorResponses,
         },
       },
     },
-    async () => {
+    async (request) => {
+      const canViewOrders = requestHasPermission(request, 'accounting.clients_orders.view');
       const [offers, items] = await Promise.all([
         clientOffersRepo.listAll(),
         clientOffersRepo.listAllItems(),
@@ -765,9 +766,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         else itemsByOffer.set(item.offerId, [item]);
       }
 
-      return offers.map((offer) =>
+      return offers.map(({ linkedOrderId, ...offer }) =>
         projectOffer({
           ...offer,
+          hasLinkedOrder: Boolean(linkedOrderId),
+          ...(canViewOrders && linkedOrderId ? { linkedOrderId } : {}),
           items: itemsByOffer.get(offer.id) ?? [],
         }),
       );
