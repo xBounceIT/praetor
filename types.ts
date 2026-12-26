@@ -23,7 +23,8 @@ export type KnownPermissionAction = VerbOf<KnownPermission>;
 export type Permission = KnownPermission | (string & {});
 export type EmployeeType = 'app_user' | 'internal' | 'external';
 export type UserAuthMethod = 'local' | 'oidc' | 'saml';
-export type LogoutNotice = 'inactivity' | 'logout-incomplete';
+export type SessionEndReason = 'inactivity' | 'expired';
+export type LogoutNotice = SessionEndReason | 'logout-incomplete';
 export type UserContractType =
   | 'permanent'
   | 'fixed_term'

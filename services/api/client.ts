@@ -4,11 +4,14 @@ const API_BASE = import.meta.env.VITE_API_URL || '/api';
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 let sessionExpiry: number | null = null;
+let absoluteExpiry: number | null = null;
 let sessionGeneration = 0;
 let sessionRotation: Promise<unknown> | undefined;
+export const getAbsoluteSessionExpiry = () => absoluteExpiry;
 export const getSessionExpiry = () => sessionExpiry;
 export const clearSessionExpiry = () => {
   sessionExpiry = null;
+  absoluteExpiry = null;
   sessionGeneration += 1;
 };
 
@@ -32,7 +35,8 @@ const updateSessionExpiry = (response: Response) => {
   const idle = Number(response.headers.get('x-session-idle-expires-at'));
   if (absolute > 0 && idle > 0) {
     const next = Math.min(absolute, idle);
-    if (next === sessionExpiry) return;
+    if (next === sessionExpiry && absolute === absoluteExpiry) return;
+    absoluteExpiry = absolute;
     sessionExpiry = next;
     window.dispatchEvent(new Event('praetor-session-expiry'));
   }

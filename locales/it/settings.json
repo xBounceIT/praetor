@@ -127,6 +127,7 @@
     "copyFailed": "Impossibile copiare il token",
     "neverUsed": "Mai usato",
     "personalAccessToken": {
+      "revoked": "Il cambio password ha revocato il token personale e i token MCP precedenti. Per usare le API, rinnova il token personale.",
       "title": "Token di Accesso Personale",
       "description": "Usa questo token con l'API per agire come il tuo utente ed ereditare i tuoi permessi correnti.",
       "tokenLabel": "Token API",

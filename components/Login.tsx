@@ -25,7 +25,7 @@ import { getShadcnThemeClassName, useBrowserTheme } from '@/components/ui/use-sh
 import { cn } from '@/lib/utils';
 import { clearSsoEntry, rememberSsoEntry } from '@/utils/ssoEntry';
 import type { ResolvedTheme } from '@/utils/theme';
-import api from '../services/api';
+import api, { ApiError } from '../services/api';
 import type { LogoutNotice, PublicSsoProvider, User } from '../types';
 import { initialLoginUiState, loginUiReducer } from './loginUiReducer';
 
@@ -170,7 +170,10 @@ const Login: React.FC<LoginProps> = ({
     } catch (err) {
       dispatchLoginUi({
         type: 'setError',
-        error: (err as Error).message || t('auth:login.errors.invalidCredentials'),
+        error:
+          err instanceof ApiError && (err.status === 401 || err.status === 403)
+            ? t('auth:login.errors.invalidCredentials')
+            : t('auth:login.errors.unknownError'),
       });
     }
   });
@@ -275,7 +278,7 @@ const LoginStatusAlerts: React.FC<LoginStatusAlertsProps> = ({
 
   return (
     <>
-      {logoutReason === 'inactivity' && (
+      {(logoutReason === 'inactivity' || logoutReason === 'expired') && (
         <div className="mt-6 flex w-full items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 animate-in fade-in slide-in-from-top-2">
           <Clock aria-hidden="true" className="size-4 mt-0.5 text-amber-500 dark:text-amber-400" />
           <div className="flex-1">
@@ -283,7 +286,9 @@ const LoginStatusAlerts: React.FC<LoginStatusAlertsProps> = ({
               {t('auth:session.expired')}
             </p>
             <p className="text-xs text-amber-600 dark:text-amber-400">
-              {t('auth:session.expiredMessage')}
+              {logoutReason === 'expired'
+                ? t('auth:login.errors.sessionExpired')
+                : t('auth:session.expiredMessage')}
             </p>
           </div>
           {onClearLogoutReason && (
@@ -417,11 +422,15 @@ const CredentialsLoginPanel: React.FC<CredentialsLoginPanelProps> = ({
           name="email"
           render={({ field, fieldState }) => (
             <Field data-invalid={fieldState.invalid}>
-              <FieldLabel className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              <FieldLabel
+                htmlFor={`login-${field.name}`}
+                className="text-xs font-bold uppercase tracking-wider text-muted-foreground"
+              >
                 {t('common:labels.email')}
               </FieldLabel>
               <Input
                 {...field}
+                id={`login-${field.name}`}
                 type="email"
                 autoComplete="username"
                 aria-invalid={fieldState.invalid}
@@ -439,12 +448,16 @@ const CredentialsLoginPanel: React.FC<CredentialsLoginPanelProps> = ({
           name="password"
           render={({ field, fieldState }) => (
             <Field data-invalid={fieldState.invalid}>
-              <FieldLabel className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              <FieldLabel
+                htmlFor={`login-${field.name}`}
+                className="text-xs font-bold uppercase tracking-wider text-muted-foreground"
+              >
                 {t('common:labels.password')}
               </FieldLabel>
               <div className="relative">
                 <Input
                   {...field}
+                  id={`login-${field.name}`}
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
                   aria-invalid={fieldState.invalid}
@@ -474,7 +487,10 @@ const CredentialsLoginPanel: React.FC<CredentialsLoginPanelProps> = ({
         />
 
         {error && (
-          <div className="flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-xs font-bold text-destructive animate-in fade-in slide-in-from-top-1">
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-xs font-bold text-destructive animate-in fade-in slide-in-from-top-1"
+          >
             <AlertCircle aria-hidden="true" className="size-4" />
             {error}
           </div>

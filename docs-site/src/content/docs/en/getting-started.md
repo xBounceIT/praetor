@@ -71,6 +71,8 @@ In **Settings → Preferences**, choose **Default rows per page** to apply 5, 10
 
 On upgrade, Praetor resets old table page sizes stored in the browser without an account. Table choices already associated with your account are preserved.
 
+For an inactivity warning, choose **Stay Logged In** to resume work. At the maximum session duration, activity cannot extend the deadline. Choose **Continue** to work until then, or sign out and sign in again.
+
 If server logout cannot be confirmed, Praetor still clears the local session and displays a warning because other Praetor sessions and the identity-provider session, if used, may remain active. Before signing in again, close the browser or sign out directly from the provider, especially on a shared device.
 
 The **Security** tab contains password changes and your personal access token for API use. Changing your password keeps your selected role in the current session, revokes every other session for your account, and invalidates your previously issued personal access and MCP tokens. Other open sessions return to sign-in on their next authenticated request. Reconfigure each API integration with a fresh token. Praetor records the password change in its audit log. The personal access token inherits your permissions and appears masked after creation or renewal. Praetor rejects it after 30 days of inactivity unless an administrator changes `PAT_IDLE_TIMEOUT_MS` on the server.

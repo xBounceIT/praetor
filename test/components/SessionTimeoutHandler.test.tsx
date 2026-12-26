@@ -174,7 +174,7 @@ describe('<SessionTimeoutHandler />', () => {
 
     render(<SessionTimeoutHandler onLogout={onLogout} warnAfterMs={20} logoutAfterMs={80} />);
 
-    await waitFor(() => expect(onLogout).toHaveBeenCalledTimes(1), { timeout: 500 });
+    await waitFor(() => expect(onLogout).toHaveBeenCalledWith('inactivity'), { timeout: 500 });
   });
 
   test('uses the server expiry with a configured idle policy', async () => {
@@ -222,4 +222,44 @@ describe('<SessionTimeoutHandler />', () => {
 
     removeSpy.mockRestore();
   });
+});
+
+test('continuing until absolute expiry dismisses the notice without extending the session', async () => {
+  const onLogout = mock();
+  recordActivity.mockClear();
+  render(
+    <SessionTimeoutHandler onLogout={onLogout} absoluteSessionExpiresAtMs={Date.now() + 800} />,
+  );
+  await screen.findByText('sessionTimeout.absoluteMessage');
+  await act(async () => screen.getByRole('button', { name: 'sessionTimeout.continue' }).click());
+  await dispatch('praetor-session-expiry');
+  await act(async () => wait(25));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(recordActivity).not.toHaveBeenCalled();
+  await waitFor(() => expect(onLogout).toHaveBeenCalledWith('expired'));
+});
+
+test('explicit logout from a warning is voluntary', async () => {
+  const onLogout = mock();
+  render(<SessionTimeoutHandler onLogout={onLogout} warnAfterMs={0} />);
+  const button = await screen.findByRole('button', { name: 'sessionTimeout.logout' });
+  await act(async () => button.click());
+  expect(onLogout).toHaveBeenCalledWith();
+});
+
+test('idle warnings still renew activity and close after a successful refresh', async () => {
+  recordActivity.mockClear();
+  let deadline = Date.now() + 15_000;
+  render(
+    <SessionTimeoutHandler
+      onLogout={() => {}}
+      sessionIdleTimeoutMinutes={30}
+      expiryProvider={() => deadline}
+    />,
+  );
+  const stay = await screen.findByRole('button', { name: 'sessionTimeout.stayLoggedIn' });
+  deadline = Date.now() + 30 * 60_000;
+  await act(async () => stay.click());
+  expect(recordActivity).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api, { ApiError, type Settings } from '../services/api';
 import { clearSessionExpiry } from '../services/api/client';
-import type { LogoutNotice, User } from '../types';
+import type { LogoutNotice, SessionEndReason, User } from '../types';
 import { applyLanguagePreference } from '../utils/language';
 import { RETRY_DELAYS_MS, retryTransient } from '../utils/retry';
 
@@ -18,7 +18,7 @@ const isAuthRejection = (err: unknown): err is ApiError =>
 
 export type UseAuthOptions = {
   onLogin?: (user: User) => void;
-  onLogout?: (reason: 'inactivity' | null) => void;
+  onLogout?: (reason: SessionEndReason | null) => void;
   retryDelaysMs?: number[];
 };
 
@@ -140,7 +140,7 @@ export function useAuth(opts: UseAuthOptions = {}) {
   );
 
   const logout = useCallback(
-    (reason?: 'inactivity') => {
+    (reason?: SessionEndReason) => {
       if (logoutStartedRef.current) return;
       logoutStartedRef.current = true;
       const logoutAttempt = ++logoutAttemptRef.current;
@@ -171,7 +171,7 @@ export function useAuth(opts: UseAuthOptions = {}) {
       clearSessionExpiry();
       resetUserSettings();
       setCurrentUser(null);
-      const reason = code === 'session_expired' ? 'inactivity' : null;
+      const reason = code === 'session_expired' ? 'expired' : null;
       setLogoutReason(reason);
       onLogoutRef.current?.(reason);
     };
