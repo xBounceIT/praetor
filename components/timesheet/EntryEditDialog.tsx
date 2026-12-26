@@ -48,6 +48,7 @@ export interface EntryEditDialogProps {
     recurringConfig?: RecurringConfig,
     description?: string,
     details?: TaskFormDetails,
+    key?: string,
   ) => Promise<ProjectTask>;
 }
 
@@ -175,8 +176,16 @@ const EntryEditDialogContent: React.FC<ContentProps> = ({
     _recurringConfig: RecurringConfig | undefined,
     description: string,
     details: TaskFormDetails,
+    key?: string,
   ): Promise<ProjectTask> => {
-    const created = await onAddCustomTask(taskName, taskProjectId, undefined, description, details);
+    const created = await onAddCustomTask(
+      taskName,
+      taskProjectId,
+      undefined,
+      description,
+      details,
+      key,
+    );
     selection.setTask(created.id, created.name);
     clearTaskError();
     return created;

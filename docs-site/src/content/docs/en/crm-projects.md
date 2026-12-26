@@ -65,6 +65,8 @@ Update the listing when costs, margins, or sales conditions change so new docume
 
 ## Jobs and tasks
 
+If a task has changed since you opened it, reload and review the latest values before saving again. New assignments or linked time entries also require a fresh review before deletion.
+
 The detail page saves only the fields you edit. If someone else has updated the job, the save is rejected and your edits remain in the form. Copy your edits before reopening the job, then compare them with the current values. Enabling or disabling a job also requires a current version.
 
 **Financial data** shows revenue and margins on accessible jobs and tasks. It is off for User. Changing amounts additionally requires financial editing and write permission on the record. Costs and budget indicators also require cost reporting access.

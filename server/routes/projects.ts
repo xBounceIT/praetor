@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
+import type { DbExecutor } from '../db/drizzle.ts';
 import { guardProjectFields, requireAction } from '../middleware/actionGuard.ts';
 import {
   authenticateToken,

@@ -555,6 +555,7 @@
     }
   },
   "tasks": {
+    "conflict": "This task has changed. Reload and review it before retrying.",
     "users": {
       "detailsTab": "Details",
       "tab": "Users",

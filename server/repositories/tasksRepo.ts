@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import { getTableColumns, and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { type DbExecutor, db, executeRows } from '../db/drizzle.ts';
 import { tasks, userTasks } from '../db/schema/tasks.ts';
@@ -21,6 +21,8 @@ import {
 import { managedUserIdsSubquerySql } from './workUnitsRepo.ts';
 
 export type Task = {
+  version?: string;
+  deleteVersion?: string;
   id: string;
   name: string;
   projectId: string;
@@ -44,13 +46,17 @@ export type Task = {
 
 const roundToTwo = (value: number): number => Math.round(value * 100) / 100;
 
-const mapRow = (row: typeof tasks.$inferSelect): Task => {
+const mapRow = (
+  row: typeof tasks.$inferSelect & { version?: string; deleteVersion?: string },
+): Task => {
   const monthlyEffort = parseDbNumber(row.monthlyEffort, undefined);
   const duration = parseDbNumber(row.duration, 1);
   const revenue = parseDbNumber(row.revenue, undefined);
 
   return {
     id: row.id,
+    version: row.version,
+    deleteVersion: row.deleteVersion,
     name: row.name,
     projectId: row.projectId,
     description: row.description,
@@ -73,8 +79,34 @@ const mapRow = (row: typeof tasks.$inferSelect): Task => {
   };
 };
 
+// A task edit only depends on that tuple. Deletion additionally removes
+// assignments and detaches time entries, which have a separate revision.
+const version = sql<string>`md5(tasks.id || ':' || tasks.xmin::text || ':' || tasks.ctid::text)`;
+const deleteVersion = sql<string>`md5(concat_ws('|',${version},
+ (SELECT coalesce(md5(string_agg(a.xmin::text || ':' || a.ctid::text, ',' ORDER BY a.user_id)), '') FROM user_tasks a WHERE a.task_id=tasks.id),
+ (SELECT coalesce(md5(string_agg(e.xmin::text || ':' || e.ctid::text, ',' ORDER BY e.id)), '') FROM time_entries e WHERE e.task_id=tasks.id)
+))`;
+const taskFields = { ...getTableColumns(tasks), version, deleteVersion };
+export const findById = async (id: string, tx: DbExecutor, lock = false) => {
+  const query = tx.select(taskFields).from(tasks).where(eq(tasks.id, id));
+  const [row] = await (lock ? query.for('update') : query);
+  return row ? mapRow(row) : null;
+};
+export const lockDeleteVersion = async (id: string, tx: DbExecutor) => {
+  await tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.id, id)).for('update');
+  await executeRows(
+    tx,
+    sql`SELECT count(*) FROM (SELECT 1 FROM time_entries WHERE task_id=${id} ORDER BY id FOR UPDATE) locked`,
+  );
+  await executeRows(
+    tx,
+    sql`SELECT count(*) FROM (SELECT 1 FROM user_tasks WHERE task_id=${id} ORDER BY user_id FOR UPDATE) locked`,
+  );
+  return (await findById(id, tx))?.deleteVersion;
+};
+
 export const listAll = async (exec: DbExecutor = db): Promise<Task[]> => {
-  const rows = await exec.select().from(tasks).orderBy(tasks.name);
+  const rows = await exec.select(taskFields).from(tasks).orderBy(tasks.name);
   return rows.map(mapRow);
 };
 
@@ -97,6 +129,8 @@ const taskSelectFields = {
   createdAt: tasks.createdAt,
   billingType: tasks.billingType,
   billingFrequency: tasks.billingFrequency,
+  version,
+  deleteVersion,
 } as const;
 
 export const findRecurringById = async (
@@ -175,21 +209,12 @@ export const create = async (task: NewTask, exec: DbExecutor = db): Promise<Task
         billingType: task.billingType,
         billingFrequency: normalizeBillingFrequency(task.billingFrequency),
       })
-      .returning();
+      .returning(taskFields);
     return mapRow(rows[0]);
   } catch (err) {
     if (getForeignKeyViolation(err)) throw new ForeignKeyError('Project');
     throw err;
   }
-};
-
-export const lockRecurrenceDates = async (id: string, tx: DbExecutor) => {
-  const [row] = await tx
-    .select({ recurrenceStart: tasks.recurrenceStart, recurrenceEnd: tasks.recurrenceEnd })
-    .from(tasks)
-    .where(eq(tasks.id, id))
-    .for('update');
-  return row ?? null;
 };
 
 export type TaskUpdate = {
@@ -242,11 +267,11 @@ export const update = async (
   if (Object.keys(set).length === 0) {
     // No fields to update. Routes rely on this branch to return the current row when called
     // with an empty patch - `db.update(tasks).set({})` would emit invalid SQL.
-    const rows = await exec.select().from(tasks).where(eq(tasks.id, id));
+    const rows = await exec.select(taskFields).from(tasks).where(eq(tasks.id, id));
     return rows[0] ? mapRow(rows[0]) : null;
   }
 
-  const rows = await exec.update(tasks).set(set).where(eq(tasks.id, id)).returning();
+  const rows = await exec.update(tasks).set(set).where(eq(tasks.id, id)).returning(taskFields);
   return rows[0] ? mapRow(rows[0]) : null;
 };
 

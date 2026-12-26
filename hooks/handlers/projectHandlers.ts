@@ -87,7 +87,9 @@ export const makeProjectHandlers = (deps: ProjectHandlersDeps) => {
       ProjectTask,
       'monthlyEffort' | 'duration' | 'revenue' | 'notes' | 'billingType' | 'billingFrequency'
     >,
+    key = createBrowserUuid(),
   ): Promise<ProjectTask> => {
+    const actor = generation;
     try {
       const task = await api.tasks.create(
         name,
@@ -101,8 +103,10 @@ export const makeProjectHandlers = (deps: ProjectHandlersDeps) => {
         details?.billingType,
         details?.billingFrequency,
         details?.duration,
+        key,
       );
-      setProjectTasks((prev) => [...prev, task]);
+      if (actor === generation)
+        setProjectTasks((prev) => [...prev.filter((t) => t.id !== task.id), task]);
       return task;
     } catch (err) {
       console.error('Failed to add task:', err);

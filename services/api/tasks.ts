@@ -35,9 +35,11 @@ export const tasksApi = {
     billingType?: ProjectTask['billingType'],
     billingFrequency?: ProjectTask['billingFrequency'],
     duration?: number,
+    key?: string,
   ): Promise<ProjectTask> =>
     fetchApi<ProjectTask>('/tasks', {
       method: 'POST',
+      headers: key ? { 'Idempotency-Key': key } : undefined,
       body: JSON.stringify({
         name,
         projectId,
@@ -56,13 +58,19 @@ export const tasksApi = {
   update: (
     id: string,
     updates: Partial<Omit<ProjectTask, 'recurrenceEnd'>> & { recurrenceEnd?: string | null },
+    key?: string,
   ): Promise<ProjectTask> =>
     fetchApi<ProjectTask>(`/tasks/${id}`, {
       method: 'PUT',
+      headers: key ? { 'Idempotency-Key': key } : undefined,
       body: JSON.stringify(updates),
     }).then(normalizeTask),
 
-  delete: (id: string): Promise<void> => fetchApi(`/tasks/${id}`, { method: 'DELETE' }),
+  delete: (id: string, deleteVersion: string, key: string): Promise<void> =>
+    fetchApi(
+      `/tasks/${encodeURIComponent(id)}?deleteVersion=${encodeURIComponent(deleteVersion)}`,
+      { method: 'DELETE', headers: { 'Idempotency-Key': key } },
+    ),
 
   /** Totals keyed by stable task id (not task name). */
   getHours: (projectId: string, signal?: AbortSignal): Promise<Record<string, number>> =>
