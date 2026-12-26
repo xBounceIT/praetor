@@ -129,6 +129,8 @@ export const findCostPerHour = async (userId: string, exec: DbExecutor = db): Pr
   return parseDbNumber(rows[0]?.costPerHour, 0);
 };
 
+// Serialize with HR's FOR UPDATE while allowing FK checks (FOR KEY SHARE)
+// from a new task that already references the same project.
 export const lockAssignmentUsers = async (ids: string[], tx: DbExecutor) => {
   if (ids.length)
     await tx
@@ -136,7 +138,7 @@ export const lockAssignmentUsers = async (ids: string[], tx: DbExecutor) => {
       .from(users)
       .where(inArray(users.id, ids))
       .orderBy(users.id)
-      .for('update');
+      .for('no key update');
 };
 
 export const lockById = async (userId: string, exec: DbExecutor = db): Promise<boolean> => {

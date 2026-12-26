@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../app.ts';
 import { authConfiguration, getAuth, provisionAuthUser } from '../../auth/betterAuth.ts';
@@ -51,6 +51,7 @@ import {
   userTasks,
 } from '../../db/schema/index.ts';
 import { findSsoUser } from '../../repositories/authRepo.ts';
+import { lockAssignmentUsers } from '../../repositories/usersRepo.ts';
 import { runMutation } from '../../services/mutation.ts';
 import { formatLocalDateOnly } from '../../utils/date.ts';
 import { getPostgresTestConfig } from '../helpers/postgresTestConfig.ts';
@@ -4177,6 +4178,19 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       });
       expect(stale.status).toBe(409);
       expect(stale.body).toMatchObject({ errorCode: 'stale_assignments' });
+      // Creation takes a project FK lock, then needs a user FK lock. A
+      // membership edit holding the user first must not block that second FK.
+      const concurrentTask = prefix + '-concurrent';
+      await db.transaction(async (creator) => {
+        await creator
+          .insert(tasks)
+          .values({ id: concurrentTask, projectId: parentProjectId, name: 'Concurrent creation' });
+        await creator.execute(sql`SET LOCAL lock_timeout='1s'`);
+        await db.transaction(async (editorTx) => {
+          await lockAssignmentUsers([ownerId], editorTx);
+          await creator.insert(userTasks).values({ userId: ownerId, taskId: concurrentTask });
+        });
+      });
       const replace = (
         path: string,
         userIds: string[],
