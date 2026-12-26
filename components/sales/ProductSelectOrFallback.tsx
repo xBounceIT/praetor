@@ -5,7 +5,12 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { useAction } from '@/contexts/actionContext';
 import type { Product } from '@/types';
 import { formatInsertDate } from '@/utils/date';
-import { calcProductSalePrice, formatDecimal, formatMolPercentage } from '@/utils/numbers';
+import {
+  calcProductSalePrice,
+  catalogDisplayMargin,
+  formatDecimal,
+  formatMolPercentage,
+} from '@/utils/numbers';
 import SelectControl, { type Option } from '../shared/SelectControl';
 
 type CatalogDetails = Pick<
@@ -66,7 +71,7 @@ const ProductDetails = ({ product, currency }: { product: CatalogDetails; curren
     [t('crm:internalListing.cost'), money(product.costo)],
     [t('crm:internalListing.mol'), formatMolPercentage(product.molPercentage)],
     [t('crm:internalListing.salePrice'), money(price)],
-    [t('crm:internalListing.margin'), money(price - product.costo)],
+    [t('crm:internalListing.margin'), money(catalogDisplayMargin(price, product.costo))],
   ];
   return (
     <>

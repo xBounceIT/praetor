@@ -5,7 +5,13 @@ import { authenticateToken, requireAnyPermission } from '../middleware/auth.ts';
 import * as productsRepo from '../repositories/productsRepo.ts';
 import * as suppliersRepo from '../repositories/suppliersRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
-import { PRODUCT_TYPE_MAX_LENGTH, PRODUCT_CATEGORY_MAX_LENGTH } from '../utils/catalogLimits.ts';
+import {
+  PRODUCT_NAME_MAX_LENGTH,
+  PRODUCT_CODE_MAX_LENGTH,
+  PRODUCT_COST_MAX,
+  PRODUCT_TYPE_MAX_LENGTH,
+  PRODUCT_CATEGORY_MAX_LENGTH,
+} from '../utils/catalogLimits.ts';
 import { COST_UNITS, type CostUnit } from '../utils/cost-unit.ts';
 import { getUniqueViolation, getForeignKeyViolation } from '../utils/db-errors.ts';
 import { roundCurrency } from '../utils/invoice-math.ts';
@@ -99,38 +105,45 @@ const parseCatalogMol = (input: unknown) => {
   return { ok: true, value } as const;
 };
 
+const parseCatalogCost = (input: unknown) => {
+  const result = parseLocalizedNonNegativeNumber(input, 'costo');
+  if (!result.ok) return result;
+  const value = roundCurrency(result.value);
+  if (value > PRODUCT_COST_MAX) {
+    return {
+      ok: false,
+      message: `costo must not exceed ${PRODUCT_COST_MAX} after rounding`,
+    } as const;
+  }
+  return { ok: true, value } as const;
+};
+
+const productFields = {
+  name: { type: 'string', maxLength: PRODUCT_NAME_MAX_LENGTH },
+  productCode: { type: 'string', maxLength: PRODUCT_CODE_MAX_LENGTH },
+  description: { type: 'string' },
+  costo: {
+    type: 'number',
+    minimum: 0,
+    description: `Maximum ${PRODUCT_COST_MAX} after rounding half up to two decimals.`,
+  },
+  molPercentage: catalogMolSchema,
+  category: catalogCategorySchema,
+  subcategory: categoryNameSchema,
+  type: typeNameSchema,
+  supplierId: { type: 'string' },
+  costUnit: { type: 'string', enum: COST_UNITS },
+} as const;
+
 const productCreateBodySchema = {
   type: 'object',
-  properties: {
-    name: { type: 'string' },
-    productCode: { type: 'string' },
-    description: { type: 'string' },
-    costo: { type: 'number' },
-    molPercentage: catalogMolSchema,
-    category: catalogCategorySchema,
-    subcategory: categoryNameSchema,
-    type: typeNameSchema,
-    supplierId: { type: 'string' },
-    costUnit: { type: 'string', enum: COST_UNITS },
-  },
+  properties: productFields,
   required: ['name', 'productCode', 'costo', 'molPercentage', 'type'],
 } as const;
 
 const productUpdateBodySchema = {
   type: 'object',
-  properties: {
-    name: { type: 'string' },
-    productCode: { type: 'string' },
-    description: { type: 'string' },
-    costo: { type: 'number' },
-    molPercentage: catalogMolSchema,
-    category: catalogCategorySchema,
-    subcategory: categoryNameSchema,
-    type: typeNameSchema,
-    supplierId: { type: 'string' },
-    costUnit: { type: 'string', enum: COST_UNITS },
-    isDisabled: { type: 'boolean' },
-  },
+  properties: { ...productFields, isDisabled: { type: 'boolean' } },
 } as const;
 
 // Validates `typeName` is a non-empty string that matches a registered product_type row.
@@ -239,7 +252,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (costo === undefined || costo === null || costo === '') {
         return invalidCatalog('costo is required');
       }
-      const costoResult = parseLocalizedNonNegativeNumber(costo, 'costo');
+      const costoResult = parseCatalogCost(costo);
       if (!costoResult.ok) return invalidCatalog(costoResult.message);
 
       if (molPercentage === undefined || molPercentage === null || molPercentage === '') {
@@ -269,7 +282,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           name: nameResult.value,
           productCode: productCodeResult.value,
           description: (description as string | null) || null,
-          costo: roundCurrency(costoResult.value),
+          costo: costoResult.value,
           molPercentage: molPercentageResult.value,
           costUnit: expectedCostUnit,
           category: (category as string | null) || null,
@@ -375,9 +388,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
 
       if (body.costo !== undefined) {
-        const costoResult = parseLocalizedNonNegativeNumber(body.costo, 'costo');
+        const costoResult = parseCatalogCost(body.costo);
         if (!costoResult.ok) return invalidCatalog(costoResult.message);
-        fields.costo = roundCurrency(costoResult.value);
+        fields.costo = costoResult.value;
       }
 
       if (body.molPercentage !== undefined) {

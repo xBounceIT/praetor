@@ -31076,16 +31076,20 @@
                 "type": "object",
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                   },
                   "productCode": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 50
                   },
                   "description": {
                     "type": "string"
                   },
                   "costo": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Maximum 9999999999999.99 after rounding half up to two decimals."
                   },
                   "molPercentage": {
                     "type": "number",
@@ -31360,16 +31364,20 @@
                 "type": "object",
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                   },
                   "productCode": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 50
                   },
                   "description": {
                     "type": "string"
                   },
                   "costo": {
-                    "type": "number"
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Maximum 9999999999999.99 after rounding half up to two decimals."
                   },
                   "molPercentage": {
                     "type": "number",
