@@ -28,6 +28,8 @@ Con **Importa storico** incolla fino a 200 righe da un foglio di calcolo senza i
 | PC-037 | Ada Rossi | 2019-03-01 | |
 | MON-021 | | | |
 
+Nelle celle racchiuse tra virgolette doppie, scrivi due virgolette consecutive per inserirne una nel testo. Una tabulazione, un ritorno a capo o un altro carattere di controllo dentro una cella blocca l’intero invio. Correggi la cella indicata nella bozza e riprova.
+
 Solo il codice è obbligatorio. Lascia vuote le date ignote. Una restituzione senza data non implica un’assegnazione in corso. Una data impossibile o una restituzione precedente all’assegnazione blocca l’intero invio. Seleziona **Importa righe** per confermare. A parità di codice, persona e date, gli spazi esterni e le maiuscole non contano e le ripetizioni vengono ignorate.
 
 L’archivio è separato dai movimenti correnti. Un codice può esistere anche solo qui. L’importazione non crea o riattiva account né modifica beni, disponibilità, assegnazioni o conteggi. L’autore e l’ora di importazione restano registrati separatamente dalle date del bene.

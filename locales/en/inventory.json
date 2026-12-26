@@ -118,6 +118,7 @@
   "archiveFormat": "Paste up to 200 tab-separated rows from a spreadsheet without headers. Use asset code, person, assignment date and return date in that order. Only the code is required. Use YYYY-MM-DD or leave unknown dates blank.",
   "archiveSearch": "Search by code or person",
   "archiveResult": "Imported {{inserted}} · Duplicates skipped {{duplicates}}",
+  "archiveInvalidCell": "Row {{row}}, {{field}}. Check the quotes and remove tabs, line breaks or other control characters from the cell.",
   "archiveInvalid": "Import failed. Check the columns, code and dates.",
   "archiveEmployee": "Person",
   "archiveReturn": "Returned on",

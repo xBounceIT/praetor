@@ -1,36 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { inventoryApi, type ArchiveRow, type ArchivedAsset } from '@/services/api/inventory';
-
+import { inventoryApi, type ArchivedAsset } from '@/services/api/inventory';
+import { archiveFields, parseArchiveRows, type InvalidCell } from '@/utils/inventoryArchive';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
 import { Textarea } from '../ui/textarea';
 import { InventoryDialog } from './InventoryDialogs';
-
-function parseRows(value: string): ArchiveRow[] | null {
-  const lines = value.split(/\r?\n/).filter((line) => line.trim());
-  if (!lines.length || lines.length > 200) return null;
-  const rows: ArchiveRow[] = [];
-  for (const line of lines) {
-    const [code, employee, start, end, ...extra] = line.split('\t').map((cell) => cell.trim());
-    if (
-      !code ||
-      extra.length ||
-      code.length > 100 ||
-      employee?.length > 255 ||
-      (start && end && end < start)
-    )
-      return null;
-    rows.push({
-      code,
-      employee: employee || null,
-      effectiveOn: start || null,
-      returnedOn: end || null,
-    });
-  }
-  return rows;
-}
 
 export default function ArchiveDialog({
   close,
@@ -45,7 +21,7 @@ export default function ArchiveDialog({
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<{ items: ArchivedAsset[]; nextOffset: number | null }>();
   const [result, setResult] = useState<{ inserted: number; duplicates: number }>();
-  const [error, setError] = useState('');
+  const [error, setError] = useState<string | InvalidCell>('');
   const [busy, setBusy] = useState(false);
   const editing = draft !== null;
   useEffect(() => {
@@ -74,8 +50,9 @@ export default function ArchiveDialog({
     setResult(undefined);
   }
   async function save() {
-    const rows = parseRows(draft ?? '');
+    const rows = parseArchiveRows(draft ?? '');
     if (!rows) return setError('archiveInvalid');
+    if (!Array.isArray(rows)) return setError(rows);
     setBusy(true);
     try {
       const counts = await inventoryApi.importArchive(rows);
@@ -94,7 +71,13 @@ export default function ArchiveDialog({
     <InventoryDialog
       title={t(editing ? 'archiveImport' : 'archive')}
       close={close}
-      error={error}
+      error={
+        typeof error === 'string' ? (
+          error
+        ) : (
+          <>{t('archiveInvalidCell', { row: error.row, field: t(error.field) })}</>
+        )
+      }
       busy={busy}
       controls={
         <div className="space-y-3">
@@ -198,7 +181,7 @@ export default function ArchiveDialog({
           <Table>
             <TableHeader>
               <TableRow>
-                {['code', 'archiveEmployee', 'assignedOn', 'archiveReturn'].map((key) => (
+                {archiveFields.map((key) => (
                   <TableHead key={key}>{t(key)}</TableHead>
                 ))}
               </TableRow>
