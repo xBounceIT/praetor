@@ -192,7 +192,7 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 | PATCH | `/api/sales/client-quotes/{id}/revisions/{revisionId}` | Key + expectedTitle (null when untitled), desktop + REST + MCP |
 | POST | `/api/sales/client-quotes/{id}/revisions/{revisionId}/restore` | Key + expectedUpdatedAt query, desktop + REST + MCP, replay until document changes |
 | POST | `/api/sales/client-quotes/` | Intent |
-| DELETE | `/api/sales/client-quotes/{id}` | CAS |
+| DELETE | `/api/sales/client-quotes/{id}` | Key + expectedVersion from displayed updatedAt. Desktop, REST and MCP stale rejection and 204 retry on PG18. |
 | PUT | `/api/sales/client-quotes/{id}` | CAS verified for stale family save and intervening edit (client-quotes.test.ts, desktop QA2-09). Retry pending |
 | POST | `/api/sales/client-quotes/{id}/promote` | Key + expectedVersion from quote.updatedAt and candidateId in body. Same-key replay and stale selection verified on PG18, desktop and MCP. |
 | POST | `/api/sales/client-quotes/{id}/promotion/rollback` | Key + expectedVersion, offerId, candidateId and offerVersion from quote.linkedOfferUpdatedAt. Edited draft and replacement protected on PG18, desktop and MCP. |
@@ -200,7 +200,7 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 | PATCH | `/api/sales/client-offers/{id}/revisions/{revisionId}` | Key + expectedTitle (null when untitled), desktop + REST + MCP |
 | POST | `/api/sales/client-offers/{id}/revisions/{revisionId}/restore` | Key + expectedUpdatedAt query, desktop + REST + MCP, replay until document changes |
 | POST | `/api/sales/client-offers/` | Intent |
-| DELETE | `/api/sales/client-offers/{id}` | CAS |
+| DELETE | `/api/sales/client-offers/{id}` | Key + expectedVersion from displayed updatedAt. Desktop, REST and MCP stale rejection and 204 retry on PG18. |
 | PUT | `/api/sales/client-offers/{id}` | CAS verified for stale acceptance (desktop QA2-10). Retry pending |
 | POST | `/api/sales/client-offers/{id}/revert-to-draft` | Transition |
 | POST | `/api/sales/client-offers/{id}/versions/{versionId}/restore` | expectedVersion (displayed updatedAt) required with key. REST + MCP replay, stale conflict and sent snapshot verified on PG18 (entry-flow, desktop). |

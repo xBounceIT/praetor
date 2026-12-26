@@ -135,7 +135,7 @@ export interface ClientOffersViewProps {
   onAddOffer?: (offerData: Partial<ClientOffer>) => void | Promise<void>;
   onUpdateOffer: (id: string, updates: Partial<ClientOffer>) => void | Promise<ClientOffer | void>;
   onRevertOfferToDraft?: (id: string, reason?: string) => void | Promise<ClientOffer | void>;
-  onDeleteOffer: (id: string) => void | Promise<void>;
+  onDeleteOffer: (id: string, intent?: CustomerIntent) => void | Promise<void>;
   onOfferRestored?: (offer: ClientOffer) => void;
   onCreateClientsOrder?: (offer: ClientOffer, intent?: CustomerIntent) => void | Promise<void>;
   onViewOrder?: (orderId: string) => void;
@@ -1434,12 +1434,15 @@ const useClientOffersController = ({
     );
   }, [formData.discount, formData.discountType, formData.items]);
 
+  const [submitDeletion] = useState(customerActions);
   const handleDelete = async () => {
     if (!offerToDelete) return;
     if (isDeleting) return;
     dispatch({ type: 'setIsDeleting', value: true });
     try {
-      await onDeleteOffer(offerToDelete.id);
+      await submitDeletion(offerToDelete, 'delete', String(offerToDelete.updatedAt), (intent) =>
+        onDeleteOffer(offerToDelete.id, intent),
+      );
       dispatch({ type: 'deleteSuccess' });
     } catch (err) {
       toastError((err as Error).message || t('sales:clientOffers.failedToDelete'));

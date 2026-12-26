@@ -37,8 +37,11 @@ export const clientOffersApi = {
       body: JSON.stringify(reason ? { reason } : {}),
     }).then(normalizeClientOffer),
 
-  delete: (id: string): Promise<void> =>
-    fetchApi(`/sales/client-offers/${encodePathSegment(id)}`, { method: 'DELETE' }),
+  delete: (id: string, intent?: CustomerIntent): Promise<void> =>
+    fetchApi(`/sales/client-offers/${encodePathSegment(id)}` + precondition(intent), {
+      method: 'DELETE',
+      ...intentHeaders(intent),
+    }),
 
   listVersions: (id: string): Promise<OfferVersionRow[]> =>
     fetchApi<OfferVersionRow[]>(`/sales/client-offers/${encodePathSegment(id)}/versions`),

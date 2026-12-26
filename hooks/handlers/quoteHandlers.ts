@@ -244,13 +244,13 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
     }
   };
 
-  const deleteQuote = async (id: string) => {
+  const deleteQuote = async (id: string, intent?: CustomerIntent) => {
     try {
       // Read before the awaits — after the delete the quote is gone from state. Deleting a quote
       // that sourced a supplier quote drops that supplier quote back to draft server-side, the
       // same staleness class the update path refreshes for.
       const wasSourcing = sourcesSupplierQuote(getQuotes().find((q) => q.id === id));
-      await api.quotes.delete(id);
+      await api.quotes.delete(id, intent);
       setQuotes((prev) => prev.filter((q) => q.id !== id));
       if (wasSourcing) {
         await refreshLinkedSupplierQuotes();
@@ -323,7 +323,7 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
     }
   };
 
-  const deleteClientOffer = async (id: string) => {
+  const deleteClientOffer = async (id: string, intent?: CustomerIntent) => {
     try {
       // Read before the await — after the delete the linkage is gone from state. Removing an offer
       // collapses a sourced supplier quote's derived status back onto the quote chain. Check BOTH
@@ -332,7 +332,7 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
       // sourcing candidates too — deleting them un-sources the supplier quote just the same.
       const linkedQuote = getQuotes().find((q) => q.linkedOfferId === id);
       const offer = getClientOffers().find((o) => o.id === id);
-      await api.clientOffers.delete(id);
+      await api.clientOffers.delete(id, intent);
       // Candidate-linked offer deletion performs a server-side promotion rollback: the parent
       // returns to draft and every selected/discarded candidate becomes active. Refresh the whole
       // flow so local state receives those changes instead of merely clearing linkedOfferId.
