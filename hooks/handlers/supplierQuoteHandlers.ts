@@ -106,6 +106,7 @@ export const makeSupplierQuoteHandlers = (deps: SupplierQuoteHandlersDeps) => {
         setSupplierQuoteFilterId(updated.id);
       }
       await refreshSupplierQuoteFlow();
+      return updated;
     } catch (err) {
       console.error('Failed to update supplier quote:', err);
       throw err;

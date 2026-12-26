@@ -1867,6 +1867,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
 
         const digest = createHash('sha256').update(buffer).digest('hex');
+        // Stage before locking the quote. Only a committed insert takes ownership.
+        const saved = await saveSupplierQuoteAttachment(buffer, originalName);
+        pending.file = saved;
         const {
           value: { quote, attachment },
           replayed,
@@ -1876,9 +1879,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           async (tx) => {
             const quote = await editable(tx, idResult.value);
             checkSupplierVersion(request, quote.updatedAt);
-            const saved = await saveSupplierQuoteAttachment(buffer, originalName);
-
-            pending.file = saved;
             const attachment = await supplierQuoteAttachmentsRepo.insert(
               {
                 id: generatePrefixedId('sqa'),
@@ -1906,7 +1906,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           },
           { digest, originalName, mimeType },
         );
-        pending.file = undefined;
+        if (!replayed) pending.file = undefined;
         if (!replayed)
           await logAudit({
             request,

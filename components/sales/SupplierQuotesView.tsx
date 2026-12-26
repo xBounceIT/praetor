@@ -196,7 +196,7 @@ export interface SupplierQuotesViewProps {
     id: string,
     updates: Partial<SupplierQuote>,
     intent: SupplierQuoteIntent,
-  ) => void | Promise<void>;
+  ) => void | Promise<void | SupplierQuote>;
   onDeleteQuote: (id: string, intent: SupplierQuoteIntent) => void | Promise<void>;
   onCreateOrder?: (quote: SupplierQuote) => void | Promise<void>;
   onQuoteRestored?: (quote: SupplierQuote) => void;
@@ -1732,7 +1732,10 @@ const SupplierQuoteExpirationField: React.FC<{ controller: SupplierQuotesControl
     <DateField
       id="supplier-quote-expiration-date"
       value={controller.formData.expirationDate || ''}
-      disabled={controller.isReadOnly && !controller.expirationEditableWhileReadOnly}
+      disabled={
+        controller.isSubmitting ||
+        (controller.isReadOnly && !controller.expirationEditableWhileReadOnly)
+      }
       onChange={(value) => handleSupplierQuoteExpirationChange(controller, value)}
     />
   </Field>
@@ -1754,27 +1757,32 @@ const handleSupplierQuoteExpirationChange = (
     return;
   }
 
-  Promise.resolve(
-    controller.onUpdateQuote(
-      controller.editingQuote.id,
-      { expirationDate: value },
-      controller.saveIntent.forInput(
-        [controller.editingQuote.id, value],
-        controller.editingQuote.updatedAt,
-      ),
-    ),
-  ).catch((err: unknown) => {
-    toastError(
-      (err as Error).message ||
-        controller.t('sales:supplierQuotes.failedToSave', {
-          defaultValue: 'Failed to save the supplier quote. Please retry.',
-        }),
-    );
-    controller.dispatch({
-      type: 'patchFormData',
-      value: { expirationDate: controller.editingQuote?.expirationDate || '' },
-    });
-  });
+  const quote = controller.editingQuote;
+  const intent = controller.saveIntent.forInput([quote.id, value], quote.updatedAt);
+  controller.dispatch({ type: 'setIsSubmitting', value: true });
+  Promise.resolve(controller.onUpdateQuote(quote.id, { expirationDate: value }, intent))
+    .then((saved) => {
+      if (!saved || !controller.saveIntent.current(intent.key)) return;
+      controller.dispatch({ type: 'setEditingQuote', value: saved });
+      controller.dispatch({
+        type: 'patchFormData',
+        value: { expirationDate: saved.expirationDate },
+      });
+    })
+    .catch((err: unknown) => {
+      if (!controller.saveIntent.current(intent.key)) return;
+      toastError(
+        (err as Error).message ||
+          controller.t('sales:supplierQuotes.failedToSave', {
+            defaultValue: 'Failed to save the supplier quote. Please retry.',
+          }),
+      );
+      controller.dispatch({
+        type: 'patchFormData',
+        value: { expirationDate: quote.expirationDate || '' },
+      });
+    })
+    .finally(() => controller.dispatch({ type: 'setIsSubmitting', value: false }));
 };
 
 const SupplierQuoteItemsSection: React.FC<{ controller: SupplierQuotesController }> = ({

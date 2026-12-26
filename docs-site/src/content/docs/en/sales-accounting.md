@@ -141,6 +141,8 @@ Customer offers follow the same expiration model as quotes: every offer has a ma
 
 ## Supplier quotes
 
+If another user edits the quote or its revision title, reopen it and check their changes before saving or restoring. Deletion stops if the attachment list changes after you open the confirmation. If an upload response is lost, select the same file again in the open editor. After a successful upload, selecting it again creates a separate attachment.
+
 Supplier quotes help compare purchase costs and conditions. Link rows to the correct products when possible so data remains traceable in later workflows.
 
 The free-text **Description** field provides a short identifier for the supplier quote. You can enter it in **Supplier Information** while creating or editing the document; the list shows it immediately after the quote code.
