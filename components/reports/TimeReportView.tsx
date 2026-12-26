@@ -441,10 +441,10 @@ const TimeReportView = ({
     }
   };
 
+  const grouped = Boolean(generatedDefinition?.groupBy.length);
   const tableColumns = useMemo<Column<TimeReportRow>[]>(() => {
     if (!generatedDefinition) return [];
     const editableUserIds = new Set(options?.editableUserIds ?? []);
-    const grouped = generatedDefinition.groupBy.length > 0;
     const common = {
       disableSorting: grouped,
       disableFiltering: grouped,
@@ -557,7 +557,7 @@ const TimeReportView = ({
       });
     }
     return columns;
-  }, [currency, generatedDefinition, openEntryEditor, options?.editableUserIds, t]);
+  }, [currency, generatedDefinition, grouped, openEntryEditor, options?.editableUserIds, t]);
 
   const saveEditedEntry = async (
     id: string,
@@ -836,6 +836,7 @@ const TimeReportView = ({
         <TimeReportResults
           result={result}
           resultsRef={resultsRef}
+          grouped={grouped}
           tableColumns={tableColumns}
           exportCsv={exportCsv}
           isExporting={isExporting}
@@ -874,6 +875,7 @@ export default TimeReportView;
 function TimeReportResults({
   result,
   resultsRef,
+  grouped,
   tableColumns,
   exportCsv,
   isExporting,
@@ -881,6 +883,7 @@ function TimeReportResults({
 }: {
   result: TimeReportResult;
   resultsRef: React.Ref<HTMLDivElement>;
+  grouped: boolean;
   tableColumns: Column<TimeReportRow>[];
   exportCsv: () => Promise<void>;
   isExporting: boolean;
@@ -909,7 +912,7 @@ function TimeReportResults({
         allowColumnHiding={false}
         onExportCsv={exportCsv}
         isExporting={isExporting}
-        shouldBypassFilters={(row) => row.kind === 'subtotal'}
+        suspendColumnFilters={grouped}
         rowClassName={(row) =>
           row.kind === 'subtotal' ? 'bg-muted/60 font-medium border-t border-border' : ''
         }

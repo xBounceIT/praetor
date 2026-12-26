@@ -1147,6 +1147,8 @@ export type StandardTableProps<T extends object = object> = {
   defaultRowsPerPage?: number;
   /** Move to the page containing a row appended after mount. Defaults to false. */
   autoRevealNewRows?: boolean;
+  /** Temporarily ignore column filters without discarding the user’s selections. */
+  suspendColumnFilters?: boolean;
   /** Keep matching rows visible regardless of active column filters. */
   shouldBypassFilters?: (row: T) => boolean;
   /**
@@ -1206,6 +1208,7 @@ const useStandardTableController = <T extends object>({
   columns,
   defaultRowsPerPage = 10,
   autoRevealNewRows = false,
+  suspendColumnFilters = false,
   shouldBypassFilters,
   minBodyRows = 4,
   getRowId,
@@ -2170,11 +2173,12 @@ const useStandardTableController = <T extends object>({
     [sortState],
   );
 
-  const columnFilters = useMemo<ColumnFiltersState>(
-    () => Object.entries(filterState).map(([id, value]) => ({ id, value })),
-    [filterState],
+  const columnFilters = useMemo(
+    () =>
+      suspendColumnFilters ? [] : Object.entries(filterState).map(([id, value]) => ({ id, value })),
+    [filterState, suspendColumnFilters],
   );
-  const hasActiveFilters = Object.values(filterState).some((values) => values.length > 0);
+  const hasActiveFilters = columnFilters.some(({ value }) => value.length > 0);
 
   const pagination = useMemo<PaginationState>(
     () => ({ pageIndex: currentPage - 1, pageSize: rowsPerPage }),
