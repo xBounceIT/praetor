@@ -3,12 +3,15 @@ import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requireAnyPermission } from '../middleware/auth.ts';
 import * as channelsRepo from '../repositories/quoteCommunicationChannelsRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
+import { mutationHeaders, runMutation } from '../services/mutation.ts';
 import { logAudit } from '../utils/audit.ts';
-import { getUniqueViolation } from '../utils/db-errors.ts';
+import { assertAuthenticated } from '../utils/auth-assert.ts';
+import { getForeignKeyViolation, getUniqueViolation } from '../utils/db-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
+import { requestHasPermission } from '../utils/permissions.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { replyError } from '../utils/replyError.ts';
-import { badRequest, requireNonEmptyString } from '../utils/validation.ts';
+import { badRequest } from '../utils/validation.ts';
 
 const idParamSchema = {
   type: 'object',
@@ -62,15 +65,148 @@ const CHANNEL_NAME_CONFLICT_MESSAGE = 'Communication channel with this name alre
 const isChannelNameConflict = (error: unknown): boolean =>
   getUniqueViolation(error)?.constraint === CHANNEL_NAME_UNIQUE_INDEX;
 
-const resolveIcon = (
-  value: unknown,
-  fallback: channelsRepo.QuoteCommunicationChannelIcon,
-): channelsRepo.QuoteCommunicationChannelIcon | null =>
-  value === undefined || value === null
-    ? fallback
-    : channelsRepo.isQuoteCommunicationChannelIcon(value)
-      ? value
-      : null;
+const versionSchema = {
+  type: 'integer',
+  minimum: 0,
+  description: 'Displayed updatedAt in milliseconds. A stale version returns 409.',
+} as const;
+type Channel = channelsRepo.QuoteCommunicationChannel;
+class ChannelError extends Error {
+  constructor(
+    readonly statusCode: 400 | 403 | 404 | 409,
+    message: string,
+    readonly reason: string,
+  ) {
+    super(message);
+  }
+}
+const missing = () => new ChannelError(404, 'Communication channel not found', 'not_found');
+
+function writeChannel(operation: 'create' | 'update' | 'delete') {
+  return async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!assertAuthenticated(request, reply)) return;
+    const key = request.headers['idempotency-key'];
+    const id = operation === 'create' ? null : (request.params as { id: string }).id.trim();
+    if (id === '') return badRequest(reply, 'id is required');
+    const body = (operation === 'delete' ? undefined : request.body) as
+      | { name: string; icon?: channelsRepo.QuoteCommunicationChannelIcon; updatedAt?: number }
+      | undefined;
+    const name = body?.name?.trim();
+    if (operation !== 'delete' && !name) return badRequest(reply, 'name is required');
+    const expected =
+      operation === 'delete'
+        ? (request.query as { updatedAt?: number }).updatedAt
+        : operation === 'update'
+          ? body?.updatedAt
+          : undefined;
+    const action = 'quote_communication_channel.' + operation;
+    try {
+      const { value, replayed } = await runMutation<{
+        channel: Channel;
+        previousName?: string;
+      } | null>({
+        userId: request.user.id,
+        key: typeof key === 'string' ? key : undefined,
+        action,
+        input: { id, name: name ?? null, icon: body?.icon ?? null, updatedAt: expected ?? null },
+        execute: async (tx) => {
+          if (operation === 'delete') await channelsRepo.lockChannelDeletions(tx);
+          const current = id === null ? null : await channelsRepo.lockChannel(id, tx);
+          if (id !== null && !current) throw missing();
+          if (current?.isDefault)
+            throw new ChannelError(
+              409,
+              'Default communication channels cannot be changed',
+              'default_channel',
+            );
+          if (expected !== undefined && expected !== current?.updatedAt)
+            throw new ChannelError(
+              409,
+              'Channel changed. Reload before retrying.',
+              'stale_channel',
+            );
+          if (operation === 'delete' && current) {
+            if ((await channelsRepo.countAll(tx)) <= 1)
+              throw new ChannelError(
+                409,
+                'Cannot delete the last communication channel',
+                'last_channel',
+              );
+            const counts = await channelsRepo.countReferences(current.id, tx);
+            if (counts.totalQuoteCount > 0)
+              throw new ChannelError(
+                409,
+                `Cannot delete channel "${current.name}" because ${counts.totalQuoteCount} quote(s) are using it`,
+                'in_use_by_quotes',
+              );
+            if (!(await channelsRepo.deleteById(current.id, tx))) throw missing();
+            return { value: { channel: current }, resourceId: current.id };
+          }
+          if (!name || (await channelsRepo.existsByName(name, id, tx)))
+            throw new ChannelError(400, CHANNEL_NAME_CONFLICT_MESSAGE, 'duplicate');
+          const icon =
+            body?.icon ??
+            current?.icon ??
+            channelsRepo.DEFAULT_CUSTOM_QUOTE_COMMUNICATION_CHANNEL_ICON;
+          const channel = current
+            ? await channelsRepo.update(current.id, name, icon, tx)
+            : await channelsRepo.create(generatePrefixedId('qcc'), name, icon, tx);
+          if (!channel) throw missing();
+          const result = current
+            ? { ...channel, ...(await channelsRepo.countReferences(channel.id, tx)) }
+            : channel;
+          return {
+            value: { channel: result, previousName: current?.name },
+            resourceId: channel.id,
+          };
+        },
+        replay: async (tx, resourceId) => {
+          if (operation === 'delete') return null;
+          if (!viewPermissions.some((permission) => requestHasPermission(request, permission)))
+            throw new ChannelError(403, 'Insufficient permissions', 'forbidden');
+          if (!resourceId) throw missing();
+          const channel = await channelsRepo.lockChannel(resourceId, tx);
+          if (!channel) throw missing();
+          return {
+            channel: { ...channel, ...(await channelsRepo.countReferences(resourceId, tx)) },
+          };
+        },
+      });
+      if (!replayed && value)
+        await logAudit({
+          request,
+          action: `quote_communication_channel.${operation}d`,
+          entityType: 'quote_communication_channel',
+          entityId: value.channel.id,
+          details: {
+            targetLabel: value.channel.name,
+            ...(value.previousName
+              ? { fromValue: value.previousName, toValue: value.channel.name }
+              : {}),
+          },
+        });
+      return operation === 'delete'
+        ? reply.code(204).send()
+        : reply.code(operation === 'create' ? 201 : 200).send(value?.channel);
+    } catch (error) {
+      if (isChannelNameConflict(error)) return badRequest(reply, CHANNEL_NAME_CONFLICT_MESSAGE);
+      const failure =
+        operation === 'delete' && getForeignKeyViolation(error)
+          ? new ChannelError(409, 'Communication channel is in use', 'in_use_by_quotes')
+          : error;
+      if (!(failure instanceof ChannelError)) throw error;
+      if (failure.statusCode === 400) return badRequest(reply, failure.message);
+      return replyError(request, reply, {
+        statusCode: failure.statusCode,
+        message: failure.message,
+        action: action + '.' + (failure.statusCode === 404 ? 'not_found' : 'conflict'),
+        entityType: 'quote_communication_channel',
+        entityId: id ?? undefined,
+        details: { secondaryLabel: failure.reason },
+      });
+    }
+  };
+}
 
 export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.addHook('onRequest', authenticateToken);
@@ -101,6 +237,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requireAnyPermission(...createPermissions)],
       schema: {
         tags: ['quote-communication-channels'],
+        headers: mutationHeaders,
         summary: 'Create quote communication channel',
         body: channelBodySchema,
         response: {
@@ -109,38 +246,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      const { name, icon } = request.body as { name: unknown; icon?: unknown };
-      const nameResult = requireNonEmptyString(name, 'name');
-      if (!nameResult.ok) return badRequest(reply, nameResult.message);
-      const resolvedIcon = resolveIcon(
-        icon,
-        channelsRepo.DEFAULT_CUSTOM_QUOTE_COMMUNICATION_CHANNEL_ICON,
-      );
-      if (!resolvedIcon) return badRequest(reply, 'Invalid communication channel icon');
-
-      if (await channelsRepo.existsByName(nameResult.value, null)) {
-        return badRequest(reply, CHANNEL_NAME_CONFLICT_MESSAGE);
-      }
-
-      const id = generatePrefixedId('qcc');
-      try {
-        const created = await channelsRepo.create(id, nameResult.value, resolvedIcon);
-        await logAudit({
-          request,
-          action: 'quote_communication_channel.created',
-          entityType: 'quote_communication_channel',
-          entityId: created.id,
-          details: { targetLabel: created.name },
-        });
-        return reply.code(201).send(created);
-      } catch (err) {
-        if (isChannelNameConflict(err)) {
-          return badRequest(reply, CHANNEL_NAME_CONFLICT_MESSAGE);
-        }
-        throw err;
-      }
-    },
+    writeChannel('create'),
   );
 
   fastify.put(
@@ -150,85 +256,20 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requireAnyPermission(...updatePermissions)],
       schema: {
         tags: ['quote-communication-channels'],
+        headers: mutationHeaders,
         summary: 'Update quote communication channel',
         params: idParamSchema,
-        body: channelBodySchema,
+        body: {
+          ...channelBodySchema,
+          properties: { ...channelBodySchema.properties, updatedAt: versionSchema },
+        },
         response: {
           200: channelSchema,
           ...standardErrorResponses,
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      const { id } = request.params as { id: string };
-      const { name, icon } = request.body as { name: unknown; icon?: unknown };
-
-      const idResult = requireNonEmptyString(id, 'id');
-      if (!idResult.ok) return badRequest(reply, idResult.message);
-      const nameResult = requireNonEmptyString(name, 'name');
-      if (!nameResult.ok) return badRequest(reply, nameResult.message);
-
-      const current = await channelsRepo.findById(idResult.value);
-      if (!current) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Communication channel not found',
-          action: 'quote_communication_channel.update.not_found',
-          entityType: 'quote_communication_channel',
-          entityId: idResult.value,
-        });
-      }
-
-      if (current.isDefault) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'Default communication channels cannot be modified',
-          action: 'quote_communication_channel.update.conflict',
-          entityType: 'quote_communication_channel',
-          entityId: idResult.value,
-          details: { targetLabel: current.name, secondaryLabel: 'default_channel' },
-        });
-      }
-
-      const resolvedIcon = resolveIcon(icon, current.icon);
-      if (!resolvedIcon) return badRequest(reply, 'Invalid communication channel icon');
-
-      if (await channelsRepo.existsByName(nameResult.value, idResult.value)) {
-        return badRequest(reply, CHANNEL_NAME_CONFLICT_MESSAGE);
-      }
-
-      let updated: channelsRepo.QuoteCommunicationChannel | null;
-      try {
-        updated = await channelsRepo.update(idResult.value, nameResult.value, resolvedIcon);
-      } catch (err) {
-        if (isChannelNameConflict(err)) {
-          return badRequest(reply, CHANNEL_NAME_CONFLICT_MESSAGE);
-        }
-        throw err;
-      }
-      if (!updated) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Communication channel not found',
-          action: 'quote_communication_channel.update.not_found',
-          entityType: 'quote_communication_channel',
-          entityId: idResult.value,
-        });
-      }
-
-      await logAudit({
-        request,
-        action: 'quote_communication_channel.updated',
-        entityType: 'quote_communication_channel',
-        entityId: updated.id,
-        details: { targetLabel: updated.name, fromValue: current.name, toValue: updated.name },
-      });
-
-      const withCounts = (await channelsRepo.listAllWithCounts()).find(
-        (channel) => channel.id === updated.id,
-      );
-      return withCounts ?? updated;
-    },
+    writeChannel('update'),
   );
 
   fastify.delete(
@@ -238,90 +279,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requireAnyPermission(...deletePermissions)],
       schema: {
         tags: ['quote-communication-channels'],
+        headers: mutationHeaders,
         summary: 'Delete quote communication channel',
         params: idParamSchema,
+        querystring: { type: 'object', properties: { updatedAt: versionSchema } },
         response: {
           204: { type: 'null' },
           ...standardErrorResponses,
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      const { id } = request.params as { id: string };
-      const idResult = requireNonEmptyString(id, 'id');
-      if (!idResult.ok) return badRequest(reply, idResult.message);
-
-      const current = await channelsRepo.findById(idResult.value);
-      if (!current) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Communication channel not found',
-          action: 'quote_communication_channel.delete.not_found',
-          entityType: 'quote_communication_channel',
-          entityId: idResult.value,
-        });
-      }
-
-      if (current.isDefault) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'Default communication channels cannot be deleted',
-          action: 'quote_communication_channel.delete.conflict',
-          entityType: 'quote_communication_channel',
-          entityId: idResult.value,
-          details: { targetLabel: current.name, secondaryLabel: 'default_channel' },
-        });
-      }
-
-      const totalChannels = await channelsRepo.countAll();
-      if (totalChannels <= 1) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'Cannot delete the last communication channel',
-          action: 'quote_communication_channel.delete.conflict',
-          entityType: 'quote_communication_channel',
-          entityId: idResult.value,
-          details: { targetLabel: current.name, secondaryLabel: 'last_channel' },
-        });
-      }
-
-      const counts = await channelsRepo.countReferences(idResult.value);
-      if (counts.totalQuoteCount > 0) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: `Cannot delete channel "${current.name}" because ${counts.totalQuoteCount} quote(s) are using it`,
-          action: 'quote_communication_channel.delete.conflict',
-          entityType: 'quote_communication_channel',
-          entityId: idResult.value,
-          details: {
-            targetLabel: current.name,
-            secondaryLabel: 'in_use_by_quotes',
-            counts: {
-              clientQuotes: counts.clientQuoteCount,
-              supplierQuotes: counts.supplierQuoteCount,
-            },
-          },
-        });
-      }
-
-      const deleted = await channelsRepo.deleteById(idResult.value);
-      if (!deleted) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Communication channel not found',
-          action: 'quote_communication_channel.delete.not_found',
-          entityType: 'quote_communication_channel',
-          entityId: idResult.value,
-        });
-      }
-      await logAudit({
-        request,
-        action: 'quote_communication_channel.deleted',
-        entityType: 'quote_communication_channel',
-        entityId: idResult.value,
-        details: { targetLabel: current.name },
-      });
-      return reply.code(204).send();
-    },
+    writeChannel('delete'),
   );
 }

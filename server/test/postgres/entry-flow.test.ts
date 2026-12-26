@@ -17,6 +17,7 @@ import {
   productPackages,
   productPackageItems,
   quotes,
+  quoteCommunicationChannels,
   customerOffers,
   internalAssets,
   assetArchive,
@@ -984,6 +985,90 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         body: { taskIds: [] },
       });
       expect(write.body.result.structuredContent.status).toBe(403);
+    });
+
+    test('channel intents serialize, preserve intervening edits and never recreate deleted channels', async () => {
+      const path = '/api/sales/quote-communication-channels';
+      const grants = [
+        'sales.client_quotes.channels',
+        'sales.client_quotes.create',
+        'sales.client_quotes.delete',
+      ];
+      const key = randomUUID();
+      const name = prefix + '-channel';
+      const updatedName = name + '-edited';
+      const headers = { ...member, 'idempotency-key': key };
+      type Channel = { id: string; updatedAt: number; name: string };
+      const create = (h = headers) =>
+        request<Channel>(path, { method: 'POST', headers: h, payload: { name } });
+      try {
+        await db
+          .insert(rolePermissions)
+          .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        const [first, retry] = await Promise.all([create(), create()]);
+        expect([first.status, retry.status]).toEqual([201, 201]);
+        expect(retry.body.id).toBe(first.body.id);
+        const target = path + '/' + first.body.id;
+        const edit = (k: string, icon: string) =>
+          request<Channel>(target, {
+            method: 'PUT',
+            headers: { ...member, 'idempotency-key': k },
+            payload: { name: updatedName, icon, updatedAt: first.body.updatedAt },
+          });
+        expect((await edit(key, 'phone')).status).toBe(409);
+        const intents = [
+          { id: randomUUID(), icon: 'phone' },
+          { id: randomUUID(), icon: 'video' },
+        ];
+        const edits = await Promise.all(intents.map((intent) => edit(intent.id, intent.icon)));
+        expect(edits.map((r) => r.status).sort()).toEqual([200, 409]);
+        const index = edits.findIndex((r) => r.status === 200);
+        const changed = edits[index];
+        const winner = intents[index];
+        expect((await edit(winner.id, winner.icon)).body.updatedAt).toBe(changed.body.updatedAt);
+        expect((await edit(randomUUID(), 'globe')).status).toBe(409);
+        const replay = await callTool(writer, 'praetor_mutate', {
+          method: 'POST',
+          path,
+          body: { name },
+          idempotencyKey: key,
+        });
+        expect(replay.body.result.structuredContent).toMatchObject({
+          status: 201,
+          body: { name: updatedName, id: first.body.id },
+        });
+        const deleteKey = randomUUID();
+        const remove = (updatedAt: number) =>
+          request(target + '?updatedAt=' + updatedAt, {
+            headers: { ...member, 'idempotency-key': deleteKey },
+            method: 'DELETE',
+          });
+        expect((await remove(first.body.updatedAt)).status).toBe(409);
+        expect((await remove(changed.body.updatedAt)).status).toBe(204);
+        expect((await remove(changed.body.updatedAt)).status).toBe(204);
+        expect((await create()).status).toBe(404);
+        const distinct = await create({ ...member, 'idempotency-key': randomUUID() });
+        expect(distinct.status).toBe(201);
+        expect(distinct.body.id).not.toBe(first.body.id);
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, grants[0])),
+          );
+        expect((await create()).status).toBe(403);
+      } finally {
+        await db
+          .delete(quoteCommunicationChannels)
+          .where(inArray(quoteCommunicationChannels.name, [name, updatedName]));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
     });
 
     test('daily product types use the existing HTTP and MCP catalog permissions', async () => {

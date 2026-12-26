@@ -100,7 +100,8 @@ import api, {
 } from './services/api';
 import type {
   QuoteCommunicationChannel,
-  QuoteCommunicationChannelIcon,
+  ChannelIntent,
+  ChannelInput,
 } from './services/api/quoteCommunicationChannels';
 import type {
   AppBranding,
@@ -3280,24 +3281,24 @@ const useAppContentController = () => {
   }, [setQuoteCommunicationChannels]);
 
   const handleCreateQuoteCommunicationChannel = useCallback(
-    async (data: { name: string; icon: QuoteCommunicationChannelIcon }) => {
-      await api.quoteCommunicationChannels.create(data);
+    async (data: ChannelInput, intent: ChannelIntent) => {
+      await api.quoteCommunicationChannels.create(data, intent);
       await refreshQuoteCommunicationChannels();
     },
     [refreshQuoteCommunicationChannels],
   );
 
   const handleUpdateQuoteCommunicationChannel = useCallback(
-    async (id: string, updates: { name: string; icon: QuoteCommunicationChannelIcon }) => {
-      await api.quoteCommunicationChannels.update(id, updates);
+    async (id: string, updates: ChannelInput, intent: ChannelIntent) => {
+      await api.quoteCommunicationChannels.update(id, updates, intent);
       await refreshQuoteCommunicationChannels();
     },
     [refreshQuoteCommunicationChannels],
   );
 
   const handleDeleteQuoteCommunicationChannel = useCallback(
-    async (id: string) => {
-      await api.quoteCommunicationChannels.delete(id);
+    async (id: string, intent: ChannelIntent) => {
+      await api.quoteCommunicationChannels.delete(id, intent);
       await refreshQuoteCommunicationChannels();
     },
     [refreshQuoteCommunicationChannels],
