@@ -83,6 +83,25 @@ const findFormByHeading = (heading: string) => {
   return form as HTMLFormElement;
 };
 
+test('editing rejects 256 characters and allows 255 Unicode code points', async () => {
+  const { onUpdate } = renderWorkUnitsView();
+  fireEvent.click(screen.getByRole('button', { name: 'common:buttons.edit: Engineering' }));
+  const form = findFormByHeading('hr:competenceCenters.editCompetenceCenter');
+  const input = screen.getByLabelText('hr:competenceCenters.unitName');
+  const valid = '🌍'.repeat(255);
+  fireEvent.change(input, { target: { value: valid + 'X' } });
+  await act(async () => {
+    fireEvent.submit(form);
+  });
+  expect(onUpdate).not.toHaveBeenCalled();
+  expect(screen.getByText('common:validation.maxLength')).toBeInTheDocument();
+  fireEvent.change(input, { target: { value: valid } });
+  await act(async () => {
+    fireEvent.submit(form);
+  });
+  expect(onUpdate).toHaveBeenCalledTimes(1);
+});
+
 describe('<WorkUnitsView /> double-submit guards', () => {
   test('handleCreate: rapid submits call onAddWorkUnit only once', async () => {
     let resolveAdd: (() => void) | undefined;

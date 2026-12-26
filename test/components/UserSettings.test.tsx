@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, mock } from 'bun:test';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { UserSettingsProps } from '../../components/UserSettings';
 import type { PersonalAccessToken, Settings } from '../../services/api';
+import { ApiError } from '../../services/api/client';
 import type { UserAuthMethod } from '../../types';
 import { installI18nMock } from '../helpers/i18n';
 import { settleComponentTasks, reactTest as test } from '../helpers/reactTest';
@@ -357,6 +358,22 @@ describe('<UserSettings /> Security tab', () => {
         value: originalClipboard,
       });
     }
+  });
+
+  test('announces the translated error for an incorrect current password', async () => {
+    onUpdatePassword.mockRejectedValueOnce(
+      new ApiError('Invalid password', 400, false, 'INVALID_PASSWORD'),
+    );
+    renderSettings();
+    fireEvent.click(screen.getByText('security.title'));
+    for (const name of ['currentPassword', 'newPassword', 'confirmNewPassword']) {
+      fireEvent.change(screen.getByLabelText(`password.${name}`, { exact: false }), {
+        target: { value: name === 'currentPassword' ? 'old' : 'replacement' },
+      });
+    }
+    fireEvent.click(screen.getByRole('button', { name: /password.updatePassword/ }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('password.incorrectPassword');
   });
 
   test('accepts a short new password and rejects whitespace and oversized values', async () => {

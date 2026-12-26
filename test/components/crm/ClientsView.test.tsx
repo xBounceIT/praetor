@@ -900,6 +900,10 @@ describe('<ClientsView /> contact validation', () => {
       'maxlength',
       '255',
     );
+    expect(screen.getByPlaceholderText('crm:clients.capPlaceholder')).toHaveAttribute(
+      'maxlength',
+      '20',
+    );
   });
 
   const contactCases: Partial<Client>[] = [

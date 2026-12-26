@@ -16,6 +16,7 @@ import { Field, FieldError, FieldLabel, RequiredMark } from '@/components/ui/fie
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { CLIENT_LIMITS, CLIENT_CONTACT_LIMITS } from '@/server/utils/clientLimits';
 import api from '../../services/api';
 import type {
   BulkClientCreateInput,
@@ -726,8 +727,8 @@ const useClientsController = ({
 
     if (!trimmedName) {
       newErrors.name = t('common:validation.required');
-    } else if (trimmedName.length > 255) {
-      newErrors.name = t('common:validation.maxLength', { max: 255 });
+    } else if (trimmedName.length > CLIENT_LIMITS.name) {
+      newErrors.name = t('common:validation.maxLength', { max: CLIENT_LIMITS.name });
     }
     if (!trimmedClientCode) {
       newErrors.clientCode = t('common:validation.required');
@@ -1721,7 +1722,9 @@ const ClientTextField: React.FC<{
       <Input
         id={inputId}
         type={type}
-        maxLength={field === 'name' ? 255 : undefined}
+        maxLength={
+          field in CLIENT_LIMITS ? CLIENT_LIMITS[field as keyof typeof CLIENT_LIMITS] : undefined
+        }
         value={value ?? String(controller.formData[field] ?? '')}
         onChange={(event) => {
           controller.dispatch({ type: 'patchFormData', value: { [field]: event.target.value } });
@@ -1920,6 +1923,7 @@ const ClientContactDraftForm: React.FC<{ controller: ClientsController }> = ({ c
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 bg-muted/50 rounded-xl border border-border">
       <ClientContactDraftField
         label={controller.t('crm:clients.fullName')}
+        maxLength={CLIENT_CONTACT_LIMITS.fullName}
         value={draft.fullName}
         placeholder={controller.t('crm:clients.fullNamePlaceholder')}
         required
@@ -1928,12 +1932,14 @@ const ClientContactDraftForm: React.FC<{ controller: ClientsController }> = ({ c
       />
       <ClientContactDraftField
         label={controller.t('crm:clients.role')}
+        maxLength={CLIENT_CONTACT_LIMITS.role}
         value={draft.role || ''}
         placeholder={controller.t('crm:clients.rolePlaceholder')}
         onChange={(value) => controller.updateContactDraft('role', value)}
       />
       <ClientContactDraftField
         label={controller.t('crm:clients.email')}
+        maxLength={CLIENT_CONTACT_LIMITS.email}
         value={draft.email || ''}
         placeholder={controller.t('crm:clients.email')}
         type="email"
@@ -1941,6 +1947,7 @@ const ClientContactDraftForm: React.FC<{ controller: ClientsController }> = ({ c
       />
       <ClientContactDraftField
         label={controller.t('crm:clients.phone')}
+        maxLength={CLIENT_CONTACT_LIMITS.phone}
         value={draft.phone || ''}
         placeholder={controller.t('crm:clients.phone')}
         onChange={(value) => controller.updateContactDraft('phone', value)}
@@ -1962,6 +1969,7 @@ const ClientContactDraftForm: React.FC<{ controller: ClientsController }> = ({ c
 };
 
 const ClientContactDraftField: React.FC<{
+  maxLength: number;
   label: string;
   value: string;
   placeholder: string;
@@ -1969,7 +1977,7 @@ const ClientContactDraftField: React.FC<{
   required?: boolean;
   error?: string | null;
   type?: string;
-}> = ({ label, value, placeholder, onChange, required, error, type = 'text' }) => {
+}> = ({ label, value, placeholder, onChange, required, error, maxLength, type = 'text' }) => {
   const inputId = useId();
   return (
     <div className="space-y-1.5">
@@ -1979,6 +1987,7 @@ const ClientContactDraftField: React.FC<{
       <Input
         id={inputId}
         type={type}
+        maxLength={maxLength}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}

@@ -168,6 +168,15 @@ describe('<OfferRevisionsPanel />', () => {
     expect(onPreview).toHaveBeenCalledWith(FULL_REVISION);
   });
 
+  test('opens the latest sent revision separately from the current offer', async () => {
+    getRevisionMock.mockResolvedValue(FULL_REVISION);
+    const onPreview = mock(() => {});
+    render(<OfferRevisionsPanel {...baseProps} onPreview={onPreview} />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'REV2' }));
+    await waitFor(() => expect(onPreview).toHaveBeenCalledWith(FULL_REVISION));
+    expect(getRevisionMock).toHaveBeenCalledWith('OFF_26_001', 'or-2');
+  });
+
   test('shows the revision title instead of the generic snapshot label and searches it', async () => {
     render(<OfferRevisionsPanel {...baseProps} />);
 

@@ -51,6 +51,8 @@ The free-text **Description** field provides a short identifier for customer quo
 
 Changing only a customer offer’s description creates a new revision on the next send. Restoring a revision restores its saved description. Revisions that predate this field leave the current text unchanged. When an order already exists, the offer menu hides order creation and return to draft. Users with order viewing permission can open the linked order with **View Order**.
 
+Restoring a customer quote revision also restores its description when the revision includes that field. In offers, **Current** shows the working document. Select the latest revision code to see what was sent. Orders created manually from an offer also inherit its description.
+
 If the connection drops while you save or duplicate a customer quote, retry in the same form without changing the fields. Opening a new copy starts a separate creation. If a colleague records a new decision after you revert an offer to draft, reload the document before proceeding.
 
 Review recent edits before deleting a customer quote or offer draft. If the draft changes after you open the confirmation, reload the list and reopen the confirmation.

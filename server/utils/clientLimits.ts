@@ -1,0 +1,30 @@
+export const CLIENT_LIMITS = {
+  name: 255,
+  clientCode: 50,
+  type: 20,
+  fiscalCode: 50,
+  contactName: 255,
+  contactRole: 255,
+  email: 255,
+  phone: 50,
+  website: 255,
+  addressCountry: 100,
+  addressState: 100,
+  addressCap: 20,
+  addressProvince: 100,
+  addressCivicNumber: 30,
+  atecoCode: 50,
+  sector: 120,
+  numberOfEmployees: 120,
+  revenue: 120,
+  officeCountRange: 120,
+  vatNumber: 50,
+  taxCode: 50,
+} as const;
+
+export const CLIENT_CONTACT_LIMITS = {
+  fullName: CLIENT_LIMITS.contactName,
+  role: CLIENT_LIMITS.contactRole,
+  email: CLIENT_LIMITS.email,
+  phone: CLIENT_LIMITS.phone,
+} as const;
