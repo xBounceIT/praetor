@@ -416,6 +416,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       });
 
     let member: Record<string, string>;
+    let secondMemberSession: Record<string, string>;
     let reader: string;
     let writer: string;
     let denied: string;
@@ -428,6 +429,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       process.env.UPLOAD_PATH = uploadRoot;
       process.env.ENCRYPTION_KEY ??= randomUUID();
       member = await signIn(ownerId);
+      // Share the second browser session across retry contracts within the login rate limit.
+      secondMemberSession = await signIn(ownerId);
       reader = await mcpToken(member, 'read_only');
       writer = await mcpToken(member, 'full');
       denied = await mcpToken(await signIn(reviewerId), 'full');
@@ -444,7 +447,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const id = prefix + '-linked-assigned';
       const path = '/api/projects/' + id;
       const grants = ['projects.manage.update', 'projects.manage.transition'];
-      const otherSession = await signIn(ownerId);
+      const otherSession = secondMemberSession;
       type Snapshot = { version: string; status: string; description: string | null };
       const read = async () => (await request<Snapshot>(path, { headers: member })).body;
       const write = (payload: object, key: string = randomUUID(), headers = member) =>
@@ -544,7 +547,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     test('read-all retries across sessions and MCP preserve later deliveries', async () => {
       const path = '/api/notifications/read-all';
       const key = randomUUID();
-      const session = await signIn(ownerId);
+      const session = secondMemberSession;
       const put = (headers: Record<string, string>, id: string = key) =>
         request(path, {
           method: 'PUT',
@@ -660,7 +663,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           'edit_package',
           'remove_package',
         ].map((x) => 'catalog.internal_listing.' + x);
-        const session = await signIn(ownerId);
+        const session = secondMemberSession;
         type Entry = { id: string; name: string; version: string; items: { productId: string }[] };
         const send = (
           method: 'POST' | 'PUT' | 'DELETE',
