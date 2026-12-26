@@ -173,7 +173,7 @@ export interface ClientQuotesViewProps {
   onAddQuote: (quoteData: QuoteMutation) => void | Promise<void>;
   onUpdateQuote: (id: string, updates: QuoteMutation) => void | Promise<Quote | void>;
   onQuoteRestored?: (quote: Quote) => void;
-  onDeleteQuote: (id: string) => void | Promise<void>;
+  onDeleteQuote: (id: string, intent?: CustomerIntent) => void | Promise<void>;
   onCreateOfferFromLegacyQuote?: (quote: Quote) => void;
   onPromoteCandidate?: (
     quoteId: string,
@@ -1277,12 +1277,15 @@ const useClientQuotesController = ({
     }
   };
 
+  const [submitDeletion] = useState(customerActions);
   const handleDelete = async () => {
     if (!quoteToDelete) return;
     if (isDeleting) return;
     dispatch({ type: 'setIsDeleting', value: true });
     try {
-      await onDeleteQuote(quoteToDelete.id);
+      await submitDeletion(quoteToDelete, 'delete', String(quoteToDelete.updatedAt), (intent) =>
+        onDeleteQuote(quoteToDelete.id, intent),
+      );
       dispatch({ type: 'deleteSuccess' });
     } catch (err) {
       toastError((err as Error).message || t('sales:clientQuotes.failedToDelete'));

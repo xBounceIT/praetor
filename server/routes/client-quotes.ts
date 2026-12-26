@@ -40,6 +40,7 @@ import {
   rollbackQuotePromotion,
 } from '../services/quotePromotionRollback.ts';
 import { RevisionRestoreConflict, restoreQuoteRevision } from '../services/revisionRestore.ts';
+import { salesDelete, salesDeleteSchema } from '../services/salesDelete.ts';
 import {
   restoreSalesVersion,
   salesRestoreSchema,
@@ -3953,6 +3954,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [requirePermission('sales.client_quotes.delete')],
       schema: {
+        ...salesDeleteSchema,
         tags: ['client-quotes'],
         summary: 'Delete client quote',
         params: idParamSchema,
@@ -3962,10 +3964,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    salesDelete('client_quote.delete', async (request, reply, tx, expectedVersion) => {
       const { id } = request.params as unknown as { id: string };
       const idResult = requirePathSegment(id, 'id');
-      if (!idResult.ok) return badRequest(reply, idResult.message);
+      if (!idResult.ok) throw Object.assign(new Error(idResult.message), { statusCode: 400 });
 
       type DeleteResult =
         | { kind: 'not_found' }
@@ -3976,9 +3978,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             fromValue?: string;
           }
         | { kind: 'success'; clientName: string };
-      const result = await withDbTransaction<DeleteResult>(async (tx) => {
+      const remove = async (): Promise<DeleteResult> => {
         const current = await clientQuotesRepo.lockCurrentById(idResult.value, tx);
         if (!current) return { kind: 'not_found' };
+        if (expectedVersion && Number(expectedVersion) !== current.updatedAt)
+          return {
+            kind: 'conflict',
+            message: 'Quote changed. Reload before deleting.',
+            secondaryLabel: 'quote_changed',
+          };
 
         const [linkedOfferId, status, familyCandidates] = await Promise.all([
           clientQuotesRepo.findLinkedOfferId(idResult.value, tx),
@@ -4021,7 +4029,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
         await clientQuotesRepo.deleteById(idResult.value, tx);
         return { kind: 'success', clientName: status.clientName };
-      });
+      };
+      const result = await remove();
 
       if (result.kind === 'not_found') {
         return replyError(request, reply, {
@@ -4046,17 +4055,17 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await logAudit({
-        request,
-        action: 'client_quote.deleted',
-        entityType: 'client_quote',
-        entityId: idResult.value,
-        details: {
-          targetLabel: idResult.value,
-          secondaryLabel: result.clientName,
-        },
-      });
-      return reply.code(204).send();
-    },
+      return () =>
+        logAudit({
+          request,
+          action: 'client_quote.deleted',
+          entityType: 'client_quote',
+          entityId: idResult.value,
+          details: {
+            targetLabel: idResult.value,
+            secondaryLabel: result.clientName,
+          },
+        });
+    }),
   );
 }

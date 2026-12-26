@@ -51,6 +51,8 @@ The free-text **Description** field provides a short identifier for customer quo
 
 Changing only a customer offer’s description creates a new revision on the next send. Restoring a revision restores its saved description. Revisions that predate this field leave the current text unchanged. When an order already exists, the offer menu hides order creation and return to draft. Users with order viewing permission can open the linked order with **View Order**.
 
+Review recent edits before deleting a customer quote or offer draft. If the draft changes after you open the confirmation, reload the list and reopen the confirmation.
+
 If a colleague changes the revision title of a customer quote or offer, reopen the document before renaming the revision. Restoration also stops if the document has changed. Review the changes and select the revision again.
 
 In dialogs that show **Version History** or **Revisions**, the section appears at the top of the dialog content (no longer as a side panel). You can search the list with the magnifying-glass button, always see three row slots (left empty when fewer than three revisions exist), and select an entry with radio buttons. For quotes and offers, save history (**Versions**) remains available from the link at the bottom of the revisions section.

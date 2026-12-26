@@ -2009,6 +2009,13 @@ describe('DELETE /api/sales/client-offers/:id expired guard (#812 round 25)', ()
     );
     coDeleteByIdMock.mockResolvedValue(true);
 
+    const response = await testApp.inject({
+      method: 'DELETE',
+      url: '/api/sales/client-offers/off-1?expectedVersion=101',
+      headers: authHeader(),
+    });
+    expect(response.statusCode).toBe(409);
+    expect(coDeleteByIdMock).not.toHaveBeenCalled();
     const res = await deleteOffer();
     expect(res.statusCode).toBe(204);
   });

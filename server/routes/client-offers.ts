@@ -45,6 +45,7 @@ import {
   rollbackQuotePromotion,
 } from '../services/quotePromotionRollback.ts';
 import { RevisionRestoreConflict, restoreOfferRevision } from '../services/revisionRestore.ts';
+import { salesDelete, salesDeleteSchema } from '../services/salesDelete.ts';
 import {
   restoreSalesVersion,
   salesRestoreSchema,
@@ -1919,6 +1920,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [requirePermission('sales.client_offers.delete')],
       schema: {
+        ...salesDeleteSchema,
         tags: ['client-offers'],
         summary: 'Delete client offer',
         params: idParamSchema,
@@ -1928,12 +1930,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    salesDelete('client_offer.delete', async (request, reply, tx, expectedVersion) => {
       const { id } = request.params as { id: string };
       const idResult = requirePathSegment(id, 'id');
-      if (!idResult.ok) return badRequest(reply, idResult.message);
+      if (!idResult.ok) throw Object.assign(new Error(idResult.message), { statusCode: 400 });
 
-      const offer = await clientOffersRepo.findExisting(idResult.value);
+      const offer = await clientOffersRepo.findExisting(idResult.value, tx);
       if (!offer) {
         return replyError(request, reply, {
           statusCode: 404,
@@ -1945,9 +1947,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
 
       const linkedQuoteId = offer.linkedQuoteId;
+      if (expectedVersion && Number(expectedVersion) !== offer.updatedAt)
+        throw Object.assign(new Error('Offer changed. Reload before deleting.'), {
+          statusCode: 409,
+        });
+      if (expectedVersion && offer.linkedQuoteCandidateId && linkedQuoteId)
+        await clientQuotesRepo.lockCurrentById(linkedQuoteId, tx);
       const linkedQuote =
         offer.linkedQuoteCandidateId && linkedQuoteId
-          ? await clientQuotesRepo.findStatusAndClientName(linkedQuoteId)
+          ? await clientQuotesRepo.findStatusAndClientName(linkedQuoteId, tx)
           : null;
       const linkedQuoteStatus = linkedQuote ? normalizeQuoteStatus(linkedQuote.status) : null;
       // Migration 0101 backfilled the candidate link on pre-existing offers too. Only a parent
@@ -1977,16 +1985,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
       if (shouldRollbackCandidatePromotion) {
         try {
-          await withDbTransaction((tx) =>
-            rollbackQuotePromotion(
-              {
-                quoteId: linkedQuoteId,
-                offerId: idResult.value,
-                createdByUserId: request.user?.id ?? null,
-                rejectExpiredOffer: true,
-              },
-              tx,
-            ),
+          await rollbackQuotePromotion(
+            {
+              quoteId: linkedQuoteId,
+              offerId: idResult.value,
+              createdByUserId: request.user?.id ?? null,
+              rejectExpiredOffer: true,
+              offerVersion: expectedVersion,
+            },
+            tx,
           );
         } catch (error) {
           if (error instanceof QuotePromotionRollbackError) {
@@ -2001,27 +2008,27 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           }
           throw error;
         }
-        await Promise.all([
-          logAudit({
-            request,
-            action: 'client_offer.deleted',
-            entityType: 'client_offer',
-            entityId: idResult.value,
-            details: { targetLabel: idResult.value, secondaryLabel: offer.clientName ?? '' },
-          }),
-          logAudit({
-            request,
-            action: 'client_quote.candidate_promotion_rolled_back',
-            entityType: 'client_quote',
-            entityId: linkedQuoteId,
-            details: {
-              targetLabel: linkedQuoteId,
-              fromValue: idResult.value,
-              toValue: 'draft',
-            },
-          }),
-        ]);
-        return reply.code(204).send();
+        return () =>
+          Promise.all([
+            logAudit({
+              request,
+              action: 'client_offer.deleted',
+              entityType: 'client_offer',
+              entityId: idResult.value,
+              details: { targetLabel: idResult.value, secondaryLabel: offer.clientName ?? '' },
+            }),
+            logAudit({
+              request,
+              action: 'client_quote.candidate_promotion_rolled_back',
+              entityType: 'client_quote',
+              entityId: linkedQuoteId,
+              details: {
+                targetLabel: linkedQuoteId,
+                fromValue: idResult.value,
+                toValue: 'draft',
+              },
+            }),
+          ]);
       }
 
       type DeleteOutcome =
@@ -2033,11 +2040,17 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             secondaryLabel?: string;
             fromValue?: string;
           };
-      const result: DeleteOutcome = await withDbTransaction(async (tx) => {
+      const remove = async (): Promise<DeleteOutcome> => {
         const lockedOffer = await clientOffersRepo.lockExistingById(idResult.value, tx);
         if (!lockedOffer) {
           return { ok: false, statusCode: 404, message: 'Offer not found' };
         }
+        if (
+          (expectedVersion && Number(expectedVersion) !== lockedOffer.updatedAt) ||
+          lockedOffer.linkedQuoteId !== offer.linkedQuoteId ||
+          lockedOffer.linkedQuoteCandidateId !== offer.linkedQuoteCandidateId
+        )
+          return { ok: false, statusCode: 409, message: 'Offer changed. Reload before deleting.' };
         if (lockedOffer.status !== 'draft') {
           return {
             ok: false,
@@ -2071,7 +2084,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           await quoteCandidatesRepo.reactivateAll(legacyQuoteIdToReactivate, tx);
         }
         return { ok: true, clientName: lockedOffer.clientName };
-      });
+      };
+      const result = await remove();
       if (!result.ok) {
         return replyError(request, reply, {
           statusCode: result.statusCode,
@@ -2089,18 +2103,18 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           },
         });
       }
-      await logAudit({
-        request,
-        action: 'client_offer.deleted',
-        entityType: 'client_offer',
-        entityId: idResult.value,
-        details: {
-          targetLabel: idResult.value,
-          secondaryLabel: result.clientName ?? '',
-        },
-      });
-      return reply.code(204).send();
-    },
+      return () =>
+        logAudit({
+          request,
+          action: 'client_offer.deleted',
+          entityType: 'client_offer',
+          entityId: idResult.value,
+          details: {
+            targetLabel: idResult.value,
+            secondaryLabel: result.clientName ?? '',
+          },
+        });
+    }),
   );
 
   const versionParamSchema = {

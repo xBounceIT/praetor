@@ -51,6 +51,8 @@ Il campo libero **Descrizione** identifica sinteticamente preventivi, offerte e 
 
 Nelle offerte clienti, anche una modifica alla sola descrizione crea una nuova revisione al successivo invio. Il ripristino recupera la descrizione salvata. Se la revisione è precedente all’introduzione del campo, conserva il testo corrente. Quando esiste già un ordine, il menu dell’offerta nasconde la creazione e il ritorno in bozza. Chi può consultare gli ordini può aprire quello collegato con **Visualizza Ordine**.
 
+Prima di eliminare una bozza di preventivo o offerta cliente, verifica le modifiche più recenti. Se la bozza è cambiata dopo l’apertura della conferma, ricarica la lista e riapri la conferma.
+
 Se un collega cambia il titolo della revisione di un preventivo o di un’offerta cliente, riapri il documento prima di rinominarla. Anche il ripristino si interrompe se nel frattempo il documento è cambiato. Controlla le modifiche e seleziona di nuovo la revisione.
 
 Nei dialog che mostrano lo **Storico versioni** o le **Revisioni**, la sezione compare in alto nel contenuto del dialog (non più come pannello laterale). Puoi cercare nella lista con il pulsante lente, vedere sempre tre slot riga (vuoti se le revisioni sono meno di tre) e selezionare una voce con i radio button. Per preventivi e offerte, lo storico dei salvataggi (**Versioni**) resta accessibile dal link in fondo alla sezione revisioni.

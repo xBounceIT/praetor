@@ -68,8 +68,11 @@ export const clientQuotesApi = {
     ).then(normalizeQuote);
   },
 
-  delete: (id: string): Promise<void> =>
-    fetchApi(`/sales/client-quotes/${encodePathSegment(id)}`, { method: 'DELETE' }),
+  delete: (id: string, intent?: CustomerIntent): Promise<void> =>
+    fetchApi(`/sales/client-quotes/${encodePathSegment(id)}` + precondition(intent), {
+      method: 'DELETE',
+      ...intentHeaders(intent),
+    }),
 
   listVersions: (id: string): Promise<QuoteVersionRow[]> =>
     fetchApi<QuoteVersionRow[]>(`/sales/client-quotes/${encodePathSegment(id)}/versions`),

@@ -1011,6 +1011,17 @@ describe('PUT /api/sales/client-quotes/:id status rules (issue #779)', () => {
 });
 
 describe('DELETE /api/sales/client-quotes/:id', () => {
+  test('keeps the draft when a deletion confirmation is stale', async () => {
+    cqLockCurrentByIdMock.mockResolvedValue(gate({ status: 'draft', updatedAt: 202 }));
+    const response = await testApp.inject({
+      method: 'DELETE',
+      url: '/api/sales/client-quotes/q-1?expectedVersion=101',
+      headers: authHeader(),
+    });
+    expect(response.statusCode).toBe(409);
+    expect(cqDeleteByIdMock).not.toHaveBeenCalled();
+  });
+
   const deleteQuote = (id: string) =>
     testApp.inject({
       method: 'DELETE',
