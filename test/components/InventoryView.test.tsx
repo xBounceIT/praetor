@@ -58,6 +58,9 @@ test('the standard type filter reaches later pages and flags and alerts have sep
     expect(cells).toContain('Example User');
     expect(cells).toContain('VPN');
     expect(cells).toContain('expired');
+    // The summary covers the entire register, even when the table shows one match.
+    expect(screen.getByText('assetsCount').parentElement?.textContent).toContain('12');
+    expect(screen.getByText('outdated').parentElement?.textContent).toContain('12');
     expect(screen.queryByText('device-0')).toBeNull();
   } finally {
     request.mockRestore();

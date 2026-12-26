@@ -30,7 +30,7 @@ import {
   type Subscription,
 } from '@/services/api/inventory';
 import { formatDateOnlyForLocale } from '@/utils/date';
-import { expiryBucket, subscriptionCosts, newItem } from '@/utils/inventory';
+import { assetMetrics, expiryBucket, subscriptionCosts, newItem } from '@/utils/inventory';
 import { formatDecimal } from '@/utils/numbers';
 import { hasPermission, hasViewAccess } from '@/utils/permissions';
 import HeaderAddButton from '../shared/HeaderAddButton';
@@ -364,7 +364,8 @@ function InventoryRegister({ view, permissions, currency }: Props) {
     },
   ];
 
-  const metrics = services
+  const counts = services ? null : assetMetrics(assets, personal);
+  const metrics = !counts
     ? Object.entries(subscriptionCosts(subscriptions)).map(([key, value]) => ({
         key,
         value: money(value),
@@ -374,18 +375,17 @@ function InventoryRegister({ view, permissions, currency }: Props) {
         { key: 'assetsCount', value: assets.length, icon: Boxes },
         {
           key: personal ? 'availableCount' : 'transferredCount',
-          value: assets.filter((a) => (personal ? !a.userId : a.placement === 'transferred'))
-            .length,
+          value: counts.placementCount,
           icon: personal ? PackageCheck : ArrowRightLeft,
         },
         {
           key: 'upcomingWarranty',
-          value: assets.filter((a) => expiryBucket(a.warrantyUntil) === 'soon').length,
+          value: counts.soon,
           icon: CalendarClock,
         },
         {
           key: 'outdated',
-          value: assets.filter((a) => expiryBucket(a.warrantyUntil) === 'expired').length,
+          value: counts.expired,
           icon: AlertTriangle,
         },
       ];
