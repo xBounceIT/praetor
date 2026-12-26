@@ -214,3 +214,7 @@ If someone edits a document or replaces it under the same code, Praetor blocks s
 In **Open full history**, select a saved version and confirm **Restore this version**. The current document is listed separately. If the response is lost, retry from the same dialog within 24 hours. If another user changed the draft, reload and check the current values first.
 
 A linked order blocks restoration, including a draft order. To undo a promotion, use the dedicated rollback action. When restoring a sent version changes commercial content, Praetor records a new revision before promotion or acceptance. Use the normal acceptance flow to generate an order.
+
+### Promoting a candidate and undoing promotion
+
+Praetor checks the displayed quote before creating the offer. **Restore quote** also checks the linked draft offer before deleting it. If either document changed, reload both and check the selected candidate and the offer edits. Retry a lost response from the same open view within 24 hours.

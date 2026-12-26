@@ -1180,7 +1180,7 @@ describe('POST /api/sales/client-quotes/:id promotion lifecycle', () => {
     };
     cqFindByIdMock
       .mockResolvedValueOnce(updatedQuote({ status: 'sent' }))
-      .mockResolvedValueOnce(updatedQuote({ status: 'offer', linkedOfferId: 'OFF-2999-0001' }));
+      .mockResolvedValue(updatedQuote({ status: 'offer', linkedOfferId: 'OFF-2999-0001' }));
     qcFindByIdMock.mockResolvedValue(winningCandidate);
     qcLockByIdMock.mockResolvedValue(winningCandidate);
     qcListForQuoteMock.mockResolvedValue([winningCandidate]);
@@ -1234,7 +1234,7 @@ describe('POST /api/sales/client-quotes/:id promotion lifecycle', () => {
     const lockOrder: string[] = [];
     cqFindByIdMock
       .mockResolvedValueOnce(updatedQuote({ status: 'sent' }))
-      .mockResolvedValueOnce(updatedQuote({ status: 'offer', linkedOfferId: 'OFF-2999-0001' }));
+      .mockResolvedValue(updatedQuote({ status: 'offer', linkedOfferId: 'OFF-2999-0001' }));
     qcFindByIdMock.mockResolvedValue(winningCandidate);
     cqLockCurrentByIdMock.mockImplementation(async () => {
       lockOrder.push('quote:start');

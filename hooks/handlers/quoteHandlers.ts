@@ -1,6 +1,7 @@
 import type React from 'react';
 import api from '../../services/api';
-import { type CustomerIntent } from '../../services/api/customerIntent';
+import type { RollbackIntent } from '../../services/api/clientQuotes';
+import type { CustomerIntent } from '../../services/api/customerIntent';
 import type {
   AutoCreatedSupplierOrder,
   ClientOffer,
@@ -210,9 +211,13 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
     }
   };
 
-  const promoteQuoteCandidate = async (quoteId: string, candidateId: string) => {
+  const promoteQuoteCandidate = async (
+    quoteId: string,
+    candidateId: string,
+    intent?: CustomerIntent,
+  ) => {
     try {
-      const result = await api.quotes.promote(quoteId, candidateId);
+      const result = await api.quotes.promote(quoteId, candidateId, intent);
       setQuotes((prev) => prependById(prev, result.quote));
       setClientOffers((prev) => prependById(prev, result.offer));
       // Confirm the completed promotion immediately; the follow-up list refreshes can be slow.
@@ -228,9 +233,9 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
     }
   };
 
-  const rollbackQuotePromotion = async (quoteId: string) => {
+  const rollbackQuotePromotion = async (quoteId: string, intent?: RollbackIntent) => {
     try {
-      const quote = await api.quotes.rollbackPromotion(quoteId);
+      const quote = await api.quotes.rollbackPromotion(quoteId, intent);
       await Promise.all([refreshClientQuoteFlow(), refreshLinkedSupplierQuotes()]);
       return quote;
     } catch (err) {

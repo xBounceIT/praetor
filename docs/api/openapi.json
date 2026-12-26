@@ -35778,6 +35778,10 @@
                       "type": "string",
                       "nullable": true
                     },
+                    "linkedOfferUpdatedAt": {
+                      "type": "number",
+                      "nullable": true
+                    },
                     "clientId": {
                       "type": "string"
                     },
@@ -36452,6 +36456,10 @@
                       },
                       "linkedOfferRevisionCode": {
                         "type": "string",
+                        "nullable": true
+                      },
+                      "linkedOfferUpdatedAt": {
+                        "type": "number",
                         "nullable": true
                       },
                       "clientId": {
@@ -37602,6 +37610,10 @@
                       "type": "string",
                       "nullable": true
                     },
+                    "linkedOfferUpdatedAt": {
+                      "type": "number",
+                      "nullable": true
+                    },
                     "clientId": {
                       "type": "string"
                     },
@@ -38697,6 +38709,10 @@
                       "type": "string",
                       "nullable": true
                     },
+                    "linkedOfferUpdatedAt": {
+                      "type": "number",
+                      "nullable": true
+                    },
                     "clientId": {
                       "type": "string"
                     },
@@ -39509,11 +39525,31 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,16}$"
+            },
+            "in": "query",
+            "name": "expectedVersion",
+            "required": false,
+            "description": "Displayed updatedAt in milliseconds"
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -39547,6 +39583,10 @@
                         },
                         "linkedOfferRevisionCode": {
                           "type": "string",
+                          "nullable": true
+                        },
+                        "linkedOfferUpdatedAt": {
+                          "type": "number",
                           "nullable": true
                         },
                         "clientId": {
@@ -40510,11 +40550,59 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,16}$"
+            },
+            "in": "query",
+            "name": "expectedVersion",
+            "required": false,
+            "description": "Displayed updatedAt in milliseconds"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,16}$"
+            },
+            "in": "query",
+            "name": "offerVersion",
+            "required": false,
+            "description": "Displayed updatedAt in milliseconds"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "query",
+            "name": "offerId",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "query",
+            "name": "candidateId",
+            "required": false
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -40545,6 +40633,10 @@
                     },
                     "linkedOfferRevisionCode": {
                       "type": "string",
+                      "nullable": true
+                    },
+                    "linkedOfferUpdatedAt": {
+                      "type": "number",
                       "nullable": true
                     },
                     "clientId": {
@@ -41680,6 +41772,10 @@
                     },
                     "linkedOfferRevisionCode": {
                       "type": "string",
+                      "nullable": true
+                    },
+                    "linkedOfferUpdatedAt": {
+                      "type": "number",
                       "nullable": true
                     },
                     "clientId": {

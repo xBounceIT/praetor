@@ -13,6 +13,11 @@ import { type CustomerIntent, precondition, intentHeaders } from './customerInte
 import { normalizeQuote } from './normalizers';
 import { encodePathSegment } from './path';
 
+export type RollbackIntent = CustomerIntent & {
+  candidateId: string;
+  offerId: string;
+  offerVersion: number;
+};
 export const clientQuotesApi = {
   list: (): Promise<Quote[]> =>
     fetchApi<Quote[]>('/sales/client-quotes').then((quotes) => quotes.map(normalizeQuote)),
@@ -29,19 +34,38 @@ export const clientQuotesApi = {
       body: JSON.stringify(updates),
     }).then(normalizeQuote),
 
-  promote: (id: string, candidateId: string): Promise<{ quote: Quote; offer: ClientOffer }> =>
+  promote: (
+    id: string,
+    candidateId: string,
+    intent?: CustomerIntent,
+  ): Promise<{ quote: Quote; offer: ClientOffer }> =>
     fetchApi<{ quote: Quote; offer: ClientOffer }>(
-      `/sales/client-quotes/${encodePathSegment(id)}/promote`,
+      `/sales/client-quotes/${encodePathSegment(id)}/promote${precondition(intent)}`,
       {
         method: 'POST',
+        ...intentHeaders(intent),
         body: JSON.stringify({ candidateId }),
       },
     ).then((result) => ({ ...result, quote: normalizeQuote(result.quote) })),
 
-  rollbackPromotion: (id: string): Promise<Quote> =>
-    fetchApi<Quote>(`/sales/client-quotes/${encodePathSegment(id)}/promotion/rollback`, {
-      method: 'POST',
-    }).then(normalizeQuote),
+  rollbackPromotion: (id: string, intent?: RollbackIntent): Promise<Quote> => {
+    const query = intent
+      ? '?' +
+        new URLSearchParams({
+          expectedVersion: intent.version ?? '',
+          candidateId: intent.candidateId,
+          offerId: intent.offerId,
+          offerVersion: String(intent.offerVersion),
+        })
+      : '';
+    return fetchApi<Quote>(
+      `/sales/client-quotes/${encodePathSegment(id)}/promotion/rollback${query}`,
+      {
+        ...intentHeaders(intent),
+        method: 'POST',
+      },
+    ).then(normalizeQuote);
+  },
 
   delete: (id: string): Promise<void> =>
     fetchApi(`/sales/client-quotes/${encodePathSegment(id)}`, { method: 'DELETE' }),

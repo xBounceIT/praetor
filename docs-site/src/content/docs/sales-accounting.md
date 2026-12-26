@@ -214,3 +214,7 @@ Se un altro utente modifica il documento o lo sostituisce riutilizzando il codic
 Apri lo storico completo, seleziona una versione salvata e conferma il ripristino. Il documento corrente appare in una riga distinta. Se la risposta si interrompe, riprova dalla stessa finestra entro 24 ore. Se un altro utente ha modificato la bozza, ricarica e verifica i valori aggiornati.
 
 Un ordine collegato blocca il ripristino anche quando è in bozza. Per annullare una promozione usa il comando dedicato. Se il ripristino di una versione inviata cambia il contenuto commerciale, Praetor registra una nuova revisione prima della promozione o dell’accettazione. Per generare l’ordine usa il normale flusso di accettazione.
+
+### Promozione di una variante e annullamento
+
+Prima di creare l’offerta, Praetor verifica la versione visualizzata del preventivo. Il ripristino del preventivo controlla anche la bozza dell’offerta collegata prima di eliminarla. Se uno dei documenti è cambiato, ricarica entrambi e controlla la variante selezionata e le modifiche all’offerta. Se la risposta si interrompe, riprova dalla stessa schermata entro 24 ore.

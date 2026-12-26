@@ -734,6 +734,7 @@ export interface Quote {
   isExpired?: boolean;
   linkedOfferId?: string;
   linkedOfferRevisionCode?: string | null;
+  linkedOfferUpdatedAt?: number | null;
   // 1-to-1 link to a supplier quote, set from the client-quote form (#779). `null`/absent = unlinked.
   linkedSupplierQuoteId?: string | null;
   // True when the linked supplier quote has expired — blocks progression to sent/offer/accepted.

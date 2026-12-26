@@ -31,6 +31,8 @@ import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import { isTimeCostUnit } from '../../server/utils/cost-unit';
 import { ApiError } from '../../services/api/client';
+import type { RollbackIntent } from '../../services/api/clientQuotes';
+import { customerActions, type CustomerIntent } from '../../services/api/customerIntent';
 import { normalizeQuote, normalizeQuoteItem } from '../../services/api/normalizers';
 import type {
   QuoteCommunicationChannel,
@@ -173,8 +175,12 @@ export interface ClientQuotesViewProps {
   onQuoteRestored?: (quote: Quote) => void;
   onDeleteQuote: (id: string) => void | Promise<void>;
   onCreateOfferFromLegacyQuote?: (quote: Quote) => void;
-  onPromoteCandidate?: (quoteId: string, candidateId: string) => Promise<unknown>;
-  onRollbackPromotion?: (quoteId: string) => Promise<Quote | void>;
+  onPromoteCandidate?: (
+    quoteId: string,
+    candidateId: string,
+    intent: CustomerIntent,
+  ) => Promise<unknown>;
+  onRollbackPromotion?: (quoteId: string, intent: RollbackIntent) => Promise<Quote | void>;
   onViewOffer?: (offerId: string) => void;
   quoteFilterId?: string | null;
   quoteIdsWithOffers?: Set<string>;
@@ -894,11 +900,14 @@ const useClientQuotesController = ({
     );
   };
 
-  const promoteCandidate = async (quoteId: string, candidateId: string) => {
+  const [submitPromotion] = useState(customerActions);
+  const promoteCandidate = async (quote: Quote, candidateId: string) => {
     if (!onPromoteCandidate || isPromoting) return;
     setIsPromoting(true);
     try {
-      await onPromoteCandidate(quoteId, candidateId);
+      await submitPromotion(quote, candidateId, String(quote.updatedAt), async (intent) => {
+        await onPromoteCandidate(quote.id, candidateId, intent);
+      });
       setPromotionQuote(null);
       setPromotionCandidateId(null);
     } catch (error) {
@@ -914,7 +923,7 @@ const useClientQuotesController = ({
     );
     const eligible = activeCandidates.find(isCandidatePromotable);
     if (activeCandidates.length === 1 && eligible) {
-      void promoteCandidate(quote.id, eligible.id);
+      void promoteCandidate(quote, eligible.id);
       return;
     }
     // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- Dialog event handler queues independent state transitions.
@@ -924,7 +933,7 @@ const useClientQuotesController = ({
 
   const confirmCandidatePromotion = async () => {
     if (!promotionQuote || !promotionCandidateId) return;
-    await promoteCandidate(promotionQuote.id, promotionCandidateId);
+    await promoteCandidate(promotionQuote, promotionCandidateId);
   };
 
   const applyQuoteDraftLocally = useCallback(
@@ -940,13 +949,28 @@ const useClientQuotesController = ({
     [applyQuoteToCandidateForm],
   );
 
-  const rollbackCandidatePromotion = async (quoteId: string) => {
+  const rollbackCandidatePromotion = async (quote: Quote) => {
     if (!onRollbackPromotion) return;
     try {
-      const saved = await onRollbackPromotion(quoteId);
-      if (editingQuote?.id === quoteId) {
-        applyQuoteDraftLocally(saved || editingQuote, true);
-      }
+      const {
+        id: quoteId,
+        linkedOfferId: offerId,
+        selectedCandidateId: candidateId,
+        linkedOfferUpdatedAt: offerVersion,
+      } = quote;
+      if (!offerId || !candidateId || offerVersion == null)
+        throw new Error(t('sales:clientQuotes.failedToUpdateStatus'));
+      await submitPromotion(quote, 'rollback', String(quote.updatedAt), async (intent) => {
+        const saved = await onRollbackPromotion(quoteId, {
+          ...intent,
+          offerId,
+          offerVersion,
+          candidateId,
+        });
+        if (editingQuote?.id === quoteId) {
+          applyQuoteDraftLocally(saved || editingQuote, true);
+        }
+      });
     } catch (error) {
       toastError((error as Error).message || t('sales:clientQuotes.failedToUpdateStatus'));
     }
@@ -2275,7 +2299,7 @@ const useClientQuotesController = ({
                           // Back-to-draft is allowed only from sent/offer (#779); the server
                           // enforces the same rule and rejects it from accepted/denied/expired.
                           if (row.status === 'offer' && row.selectedCandidateId) {
-                            rollbackCandidatePromotion(row.id);
+                            rollbackCandidatePromotion(row);
                           } else {
                             handleStatusUpdate(row, { status: 'draft' });
                           }
@@ -2961,7 +2985,7 @@ function getQuoteRestoreAction(controller: ClientQuotesController) {
     if (!restoreDisabled) {
       onRestoreClick = () => {
         if (editingQuote.status === 'offer' && editingQuote.selectedCandidateId) {
-          void rollbackCandidatePromotion(editingQuote.id);
+          void rollbackCandidatePromotion(editingQuote);
         } else {
           void handleStatusUpdate(editingQuote, { status: 'draft' });
         }
