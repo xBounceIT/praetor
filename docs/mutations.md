@@ -98,7 +98,7 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | Method | Path | Test |
 |---|---|---|
 | POST | `/api/projects/` | Intent |
-| DELETE | `/api/projects/{id}` | CAS |
+| DELETE | `/api/projects/{id}` | Send the list/detail `deleteVersion` in the query with a key. See `project deletion compares` in `server/test/postgres/entry-flow.test.ts`. Unversioned legacy deletion remains unconditional. |
 | PUT | `/api/projects/{id}` | Verified for versioned edits — `project edits serialize` in `server/test/postgres/entry-flow.test.ts`, `projectEditPatch.test.ts` and `projectHandlers.test.ts`. Send the opaque project `version` with the UUID. Legacy unversioned edits remain unconditional. |
 | POST | `/api/projects/{id}/users` | Transition |
 | POST | `/api/projects/{projectId}/rules` | Intent |

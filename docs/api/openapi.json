@@ -8497,6 +8497,10 @@
                         "type": "string",
                         "pattern": "^[a-f0-9]{32}$"
                       },
+                      "deleteVersion": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{32}$"
+                      },
                       "id": {
                         "type": "string"
                       },
@@ -8845,6 +8849,10 @@
                   "type": "object",
                   "properties": {
                     "version": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
+                    "deleteVersion": {
                       "type": "string",
                       "pattern": "^[a-f0-9]{32}$"
                     },
@@ -9503,6 +9511,10 @@
                       "type": "string",
                       "pattern": "^[a-f0-9]{32}$"
                     },
+                    "deleteVersion": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -9759,11 +9771,31 @@
         "parameters": [
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "in": "query",
+            "name": "deleteVersion",
+            "required": false,
+            "description": "Cascade revision from list or detail, required with Idempotency-Key."
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -10016,6 +10048,10 @@
                   "type": "object",
                   "properties": {
                     "version": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
+                    "deleteVersion": {
                       "type": "string",
                       "pattern": "^[a-f0-9]{32}$"
                     },

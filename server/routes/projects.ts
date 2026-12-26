@@ -89,6 +89,7 @@ const projectSchema = {
   type: 'object',
   properties: {
     version: versionSchema,
+    deleteVersion: versionSchema,
     id: { type: 'string' },
     name: { type: 'string' },
     clientId: { type: 'string' },
@@ -636,7 +637,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             userAssignmentsRepo.assignProjectToTopManagers(id, tx),
           ]);
 
-          return project;
+          return (await projectsRepo.findById(id, tx, scopedTaskReader(request))) ?? project;
         });
 
         // Audit log is best-effort and intentionally outside the transaction: a logging
@@ -677,6 +678,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['projects'],
         summary: 'Delete project',
+        headers: mutationHeaders,
+        querystring: {
+          type: 'object',
+          properties: {
+            deleteVersion: {
+              ...versionSchema,
+              description: 'Cascade revision from list or detail, required with Idempotency-Key.',
+            },
+          },
+        },
         params: idParamSchema,
         response: {
           204: { type: 'null' },
@@ -688,33 +699,66 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const { id } = request.params as { id: string };
       const idResult = requireNonEmptyString(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
-      if (!(await canAccessProject(request, idResult.value, 'projects.manage_all.delete'))) {
-        return replyError(request, reply, {
-          statusCode: 403,
-          message: 'Insufficient permissions',
-          action: 'project.delete.denied',
-          entityType: 'project',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'project_access_denied' },
-        });
-      }
-
-      let deletedProject: { projectName: string; clientId: string };
-
+      if (!assertAuthenticated(request, reply)) return;
+      const userId = request.user.id;
+      const key = request.headers['idempotency-key'];
+      const { deleteVersion } = request.query as { deleteVersion?: string };
+      if (key && !deleteVersion)
+        return badRequest(reply, 'deleteVersion is required with Idempotency-Key');
       try {
-        deletedProject = await withDbTransaction(async (tx) => {
-          const locked = await projectsRepo.lockNameAndClientById(idResult.value, tx);
-          if (!locked) throw new NotFoundError('Project');
-
-          await projectsRepo.deleteByIdAndRemoveUnusedClientCascade(
-            idResult.value,
-            locked.clientId,
-            tx,
-          );
-
-          return { projectName: locked.name, clientId: locked.clientId };
+        const { value } = await runMutation<{ name: string; clientId: string } | null>({
+          userId,
+          key: typeof key === 'string' ? key : undefined,
+          action: 'project.delete',
+          input: { id: idResult.value, deleteVersion: deleteVersion ?? null },
+          execute: async (tx) => {
+            if (
+              !hasPermission(request, 'projects.manage_all.delete') &&
+              !(await userAssignmentsRepo.isProjectAssignedToUser(userId, idResult.value, tx))
+            )
+              throw new PermissionError();
+            const locked = await projectsRepo.lockNameAndClientById(idResult.value, tx);
+            if (
+              !hasPermission(request, 'projects.manage_all.delete') &&
+              !(await userAssignmentsRepo.isProjectAssignedToUser(userId, idResult.value, tx, true))
+            )
+              throw new PermissionError();
+            if (!locked) throw new NotFoundError('Project');
+            if (
+              deleteVersion &&
+              (await projectsRepo.lockDeleteVersion(idResult.value, tx)) !== deleteVersion
+            )
+              throw new ConflictError('Project or related data changed. Reload before deleting.');
+            await projectsRepo.deleteByIdAndRemoveUnusedClientCascade(
+              idResult.value,
+              locked.clientId,
+              tx,
+            );
+            return { value: locked, resourceId: idResult.value };
+          },
+          // Successful deletion removes the assignment. The authenticated
+          // receipt owner still needs delete permission and receives no data.
+          replay: async () => null,
         });
+        if (value)
+          await logAudit({
+            request,
+            action: 'project.deleted',
+            entityType: 'project',
+            entityId: idResult.value,
+            details: { targetLabel: value.name, secondaryLabel: value.clientId },
+          });
+        return reply.code(204).send();
       } catch (err) {
+        if (err instanceof PermissionError)
+          return replyError(request, reply, {
+            statusCode: 403,
+            message: 'Insufficient permissions',
+            action: 'project.delete.denied',
+            entityType: 'project',
+            entityId: idResult.value,
+            details: { secondaryLabel: 'project_access_denied' },
+          });
         if (err instanceof NotFoundError) {
           return replyError(request, reply, {
             statusCode: 404,
@@ -726,18 +770,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
         throw err;
       }
-
-      await logAudit({
-        request,
-        action: 'project.deleted',
-        entityType: 'project',
-        entityId: idResult.value,
-        details: {
-          targetLabel: deletedProject.projectName,
-          secondaryLabel: deletedProject.clientId,
-        },
-      });
-      return reply.code(204).send();
     },
   );
 

@@ -444,6 +444,83 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
     });
 
+    test('project deletion compares the full cascade and replays the scoped acknowledgement', async () => {
+      const id = prefix + '-delete';
+      const task = prefix + '-delete-task';
+      const entryId = prefix + '-delete-log';
+      const path = '/api/projects/' + id;
+      const grant = 'projects.manage.delete';
+      const read = async () =>
+        (await request<{ deleteVersion: string; version: string }>(path, { headers: member })).body;
+      const del = (deleteVersion: string, key: string = randomUUID()) =>
+        request(path + '?deleteVersion=' + deleteVersion, {
+          method: 'DELETE',
+          headers: { ...member, 'Idempotency-Key': key },
+        });
+      await db.insert(rolePermissions).values({ roleId: memberRole, permission: grant });
+      try {
+        await db.insert(projects).values({ id, name: 'Delete project', clientId });
+        await db.insert(userProjects).values({ projectId: id, userId: ownerId });
+        const initial = await read();
+        await db.insert(tasks).values({ id: task, projectId: id, name: 'Added' });
+        expect((await del(initial.deleteVersion)).status).toBe(409);
+        const beforeEntry = await read();
+        expect(beforeEntry.version).toBe(initial.version);
+        await db
+          .insert(timeEntries)
+          .values({
+            id: entryId,
+            projectId: id,
+            taskId: task,
+            userId: ownerId,
+            date: '2026-02-01',
+            clientId,
+            clientName: 'Client',
+            projectName: 'Delete project',
+            task: 'Added',
+            duration: '1',
+          });
+        expect((await del(beforeEntry.deleteVersion)).status).toBe(409);
+        const old = await read();
+        await db.update(timeEntries).set({ duration: '2' }).where(eq(timeEntries.id, entryId));
+        expect((await del(old.deleteVersion)).status).toBe(409);
+        expect(
+          (await db.select().from(timeEntries).where(eq(timeEntries.id, entryId)))[0].duration,
+        ).toBe('2.00');
+        const { deleteVersion } = await read();
+        const key = randomUUID();
+        const results = await Promise.all([del(deleteVersion, key), del(deleteVersion, key)]);
+        expect(results.map((r) => r.status)).toEqual([204, 204]);
+        const replay = await callTool<{ status: number }>(writer, 'praetor_mutate', {
+          method: 'DELETE',
+          path,
+          query: { deleteVersion },
+          idempotencyKey: key,
+        });
+        expect(replay.body.result.structuredContent.status).toBe(204);
+        expect(await db.select().from(tasks).where(eq(tasks.id, task))).toHaveLength(0);
+        expect(
+          await db
+            .select()
+            .from(auditLogs)
+            .where(and(eq(auditLogs.entityId, id), eq(auditLogs.action, 'project.deleted'))),
+        ).toHaveLength(1);
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, grant)),
+          );
+        expect((await del(deleteVersion, key)).status).toBe(403);
+      } finally {
+        await db.delete(projects).where(eq(projects.id, id));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, grant)),
+          );
+      }
+    });
+
     test('project edits serialize retries and reject stale transitions across HTTP and MCP', async () => {
       const id = prefix + '-linked-assigned';
       const path = '/api/projects/' + id;
