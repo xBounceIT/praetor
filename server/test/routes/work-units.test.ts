@@ -227,6 +227,20 @@ describe('GET /api/work-units', () => {
   });
 });
 
+for (const method of ['POST', 'PUT'] as const) {
+  test(`${method} rejects names over 255 characters before writing`, async () => {
+    const res = await testApp.inject({
+      method,
+      url: method === 'POST' ? '/api/work-units' : '/api/work-units/wu-1',
+      headers: authHeader(),
+      payload: { name: 'W'.repeat(256), ...(method === 'POST' && { managerIds: ['u1'] }) },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(createMock).not.toHaveBeenCalled();
+    expect(updateFieldsMock).not.toHaveBeenCalled();
+  });
+}
+
 describe('POST /api/work-units', () => {
   test('201 creates unit, also adds managers as users (line 136 behavior)', async () => {
     createMock.mockResolvedValue(undefined);
