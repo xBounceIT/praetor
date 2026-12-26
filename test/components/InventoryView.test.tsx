@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn } from 'bun:test';
+import { afterEach, expect, mock, spyOn } from 'bun:test';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AssetDirectory, Asset, Subscription } from '../../services/api/inventory';
@@ -60,6 +60,41 @@ test('the standard type filter reaches later pages and flags and alerts have sep
     expect(cells).toContain('expired');
     expect(screen.queryByText('device-0')).toBeNull();
   } finally {
+    request.mockRestore();
+  }
+});
+
+test('subscription cells follow the language change without reloading the data', async () => {
+  const sub = newItem('inventory/subscriptions', {
+    catalog: [],
+    people: [],
+    assets: [],
+  }) as Subscription;
+  const request = spyOn(inventoryApi, 'subscriptions').mockResolvedValue([
+    { ...sub, id: 'one', product: 'Cloud' },
+  ]);
+  const view = () => (
+    <InventoryView
+      view="inventory/subscriptions"
+      permissions={['inventory.subscriptions.view']}
+      currency="EUR"
+    />
+  );
+  try {
+    const { rerender } = render(view());
+    const row = await screen.findByRole('row', { name: /Cloud/ });
+    const keys = ['monthly', 'none', 'active', 'ongoing'];
+    for (const key of keys) expect(within(row).getByText(key)).toBeInTheDocument();
+
+    const t = (key: string) => 'it-' + key;
+    const i18n = { language: 'it' };
+    mock.module('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
+    rerender(view());
+    const translated = await screen.findByRole('row', { name: /Cloud/ });
+    for (const key of keys) expect(within(translated).getByText('it-' + key)).toBeInTheDocument();
+    expect(request).toHaveBeenCalledTimes(1);
+  } finally {
+    installI18nMock();
     request.mockRestore();
   }
 });
