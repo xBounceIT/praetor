@@ -19,23 +19,33 @@ export const clientOffersApi = {
       offers.map(normalizeClientOffer),
     ),
 
-  create: (offerData: Partial<ClientOffer>): Promise<ClientOffer> =>
-    fetchApi<ClientOffer>('/sales/client-offers', {
+  create: (offerData: Partial<ClientOffer>, intent?: CustomerIntent): Promise<ClientOffer> =>
+    fetchApi<ClientOffer>('/sales/client-offers' + precondition(intent), {
       method: 'POST',
+      ...intentHeaders(intent),
       body: JSON.stringify(offerData),
     }).then(normalizeClientOffer),
 
-  update: (id: string, updates: Partial<ClientOffer>): Promise<ClientOfferUpdateResult> =>
+  update: (
+    id: string,
+    updates: Partial<ClientOffer>,
+    intent?: CustomerIntent,
+  ): Promise<ClientOfferUpdateResult> =>
     fetchApi<ClientOfferUpdateResult>(`/sales/client-offers/${encodePathSegment(id)}`, {
       method: 'PUT',
+      ...intentHeaders(intent),
       body: JSON.stringify(updates),
     }).then(normalizeClientOffer),
 
-  revertToDraft: (id: string, reason?: string): Promise<ClientOffer> =>
-    fetchApi<ClientOffer>(`/sales/client-offers/${encodePathSegment(id)}/revert-to-draft`, {
-      method: 'POST',
-      body: JSON.stringify(reason ? { reason } : {}),
-    }).then(normalizeClientOffer),
+  revertToDraft: (id: string, reason?: string, intent?: CustomerIntent): Promise<ClientOffer> =>
+    fetchApi<ClientOffer>(
+      `/sales/client-offers/${encodePathSegment(id)}/revert-to-draft` + precondition(intent),
+      {
+        method: 'POST',
+        ...intentHeaders(intent),
+        body: JSON.stringify(reason ? { reason } : {}),
+      },
+    ).then(normalizeClientOffer),
 
   delete: (id: string, intent?: CustomerIntent): Promise<void> =>
     fetchApi(`/sales/client-offers/${encodePathSegment(id)}` + precondition(intent), {

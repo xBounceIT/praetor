@@ -191,18 +191,18 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 | PUT | `/api/sales/quote-communication-channels/{id}` | Intent and CAS verified with updatedAt body and competing edits (entry-flow.test.ts, channel intents) |
 | PATCH | `/api/sales/client-quotes/{id}/revisions/{revisionId}` | Key + expectedTitle (null when untitled), desktop + REST + MCP |
 | POST | `/api/sales/client-quotes/{id}/revisions/{revisionId}/restore` | Key + expectedUpdatedAt query, desktop + REST + MCP, replay until document changes |
-| POST | `/api/sales/client-quotes/` | Intent |
+| POST | `/api/sales/client-quotes/` | Key per confirmed creation or duplication. Desktop retry, same and distinct REST + MCP intents on PG18. |
 | DELETE | `/api/sales/client-quotes/{id}` | Key + expectedVersion from displayed updatedAt. Desktop, REST and MCP stale rejection and 204 retry on PG18. |
-| PUT | `/api/sales/client-quotes/{id}` | CAS verified for stale family save and intervening edit (client-quotes.test.ts, desktop QA2-09). Retry pending |
+| PUT | `/api/sales/client-quotes/{id}` | Key + displayed updatedAt in body. Desktop response loss, concurrent REST + MCP updates and stale conflict on PG18. |
 | POST | `/api/sales/client-quotes/{id}/promote` | Key + expectedVersion from quote.updatedAt and candidateId in body. Same-key replay and stale selection verified on PG18, desktop and MCP. |
 | POST | `/api/sales/client-quotes/{id}/promotion/rollback` | Key + expectedVersion, offerId, candidateId and offerVersion from quote.linkedOfferUpdatedAt. Edited draft and replacement protected on PG18, desktop and MCP. |
 | POST | `/api/sales/client-quotes/{id}/versions/{versionId}/restore` | expectedVersion (displayed updatedAt) required with key. REST + MCP replay, stale conflict and sent snapshot verified on PG18 (entry-flow, desktop). |
 | PATCH | `/api/sales/client-offers/{id}/revisions/{revisionId}` | Key + expectedTitle (null when untitled), desktop + REST + MCP |
 | POST | `/api/sales/client-offers/{id}/revisions/{revisionId}/restore` | Key + expectedUpdatedAt query, desktop + REST + MCP, replay until document changes |
-| POST | `/api/sales/client-offers/` | Intent |
+| POST | `/api/sales/client-offers/` | Key + expectedVersion from accepted quote.updatedAt. Legacy conversion replay on desktop, REST and MCP. |
 | DELETE | `/api/sales/client-offers/{id}` | Key + expectedVersion from displayed updatedAt. Desktop, REST and MCP stale rejection and 204 retry on PG18. |
-| PUT | `/api/sales/client-offers/{id}` | CAS verified for stale acceptance (desktop QA2-10). Retry pending |
-| POST | `/api/sales/client-offers/{id}/revert-to-draft` | Transition |
+| PUT | `/api/sales/client-offers/{id}` | Key + displayed updatedAt in body. Desktop response loss, concurrent REST + MCP updates and stale conflict on PG18. |
+| POST | `/api/sales/client-offers/{id}/revert-to-draft` | Key + expectedVersion from displayed offer.updatedAt. Desktop, REST + MCP protect a later decision. |
 | POST | `/api/sales/client-offers/{id}/versions/{versionId}/restore` | expectedVersion (displayed updatedAt) required with key. REST + MCP replay, stale conflict and sent snapshot verified on PG18 (entry-flow, desktop). |
 | POST | `/api/clients-orders/` | Intent • Verified² |
 | DELETE | `/api/clients-orders/{id}` | CAS • Verified² |

@@ -330,10 +330,14 @@ describe('<ClientOffersView /> revision creation', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'sales:clientOffers.markSent' }));
 
     await waitFor(() =>
-      expect(onUpdateOffer).toHaveBeenCalledWith('O-TITLE', {
-        updatedAt: acmeDraft.updatedAt,
-        status: 'sent',
-      }),
+      expect(onUpdateOffer).toHaveBeenCalledWith(
+        'O-TITLE',
+        {
+          updatedAt: acmeDraft.updatedAt,
+          status: 'sent',
+        },
+        expect.objectContaining({ key: expect.any(String) }),
+      ),
     );
     expect(
       screen.queryByRole('textbox', { name: 'revisionTitleDialog.fieldLabel' }),
@@ -402,7 +406,11 @@ describe('<ClientOffersView /> terminal status revert action', () => {
     );
 
     await waitFor(() =>
-      expect(onRevertOfferToDraft).toHaveBeenCalledWith('O-ACME-ACCEPTED', 'wrong status'),
+      expect(onRevertOfferToDraft).toHaveBeenCalledWith(
+        'O-ACME-ACCEPTED',
+        'wrong status',
+        expect.objectContaining({ key: expect.any(String) }),
+      ),
     );
   });
 });
@@ -419,10 +427,14 @@ describe('<ClientOffersView /> sent status revert action', () => {
     );
 
     await waitFor(() =>
-      expect(onUpdateOffer).toHaveBeenCalledWith('O-GLOBEX-SENT', {
-        updatedAt: globexSent.updatedAt,
-        status: 'draft',
-      }),
+      expect(onUpdateOffer).toHaveBeenCalledWith(
+        'O-GLOBEX-SENT',
+        {
+          updatedAt: globexSent.updatedAt,
+          status: 'draft',
+        },
+        expect.objectContaining({ key: expect.any(String) }),
+      ),
     );
   });
 });
@@ -1231,10 +1243,14 @@ describe('<ClientOffersView /> expired-offer handling (issue #779)', () => {
 
     await user.click(restore);
     await waitFor(() =>
-      expect(onUpdateOffer).toHaveBeenCalledWith('O-SENT', {
-        updatedAt: globexSent.updatedAt,
-        status: 'draft',
-      }),
+      expect(onUpdateOffer).toHaveBeenCalledWith(
+        'O-SENT',
+        {
+          updatedAt: globexSent.updatedAt,
+          status: 'draft',
+        },
+        expect.objectContaining({ key: expect.any(String) }),
+      ),
     );
     await waitFor(() => {
       expect(within(dialog).queryByTestId('client-offer-modal-restore-draft')).toBeNull();

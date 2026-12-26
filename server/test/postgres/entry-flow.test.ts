@@ -3248,7 +3248,15 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const restored = await send(draftPath, updateUnits(switched.body.items), 'PUT');
         expect(restored.status, JSON.stringify(restored.body)).toBe(200);
         expect((restored.body as Lines).items).toMatchObject(original);
-        const createdQuote = await createQuote(items);
+        const createKey = randomUUID();
+        const createOnce = () =>
+          request(quotePath, {
+            method: 'POST',
+            headers: { ...member, 'Idempotency-Key': createKey },
+            payload: { clientId: client, clientName: client, candidates: [candidate] },
+          });
+        const [createdQuote, duplicateResponse] = await Promise.all([createOnce(), createOnce()]);
+        expect(duplicateResponse.body).toEqual(createdQuote.body);
         expect(createdQuote.status, JSON.stringify(createdQuote.body)).toBe(201);
         const quote = createdQuote.body as Lines & { candidates: { id: string }[] };
         assertLines(quote, true);
@@ -3456,11 +3464,25 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect((await updateOffer({ status: 'sent' })).revisionNumber).toBe(3);
         const sentOffer = await restoreSent(offerUrl, 'Changed offer');
         expect(sentOffer).toMatchObject({ description: 'Original', discount: 5 });
-        const accepted = await send(offerUrl, { status: 'accepted' }, 'PUT');
+        const acceptKey = randomUUID();
+        const accept = (key: string) =>
+          request(offerUrl, {
+            method: 'PUT',
+            headers: { ...member, 'Idempotency-Key': key },
+            payload: {
+              status: 'accepted',
+              updatedAt: (sentOffer as { updatedAt: number }).updatedAt,
+            },
+          });
+        const [accepted, acceptedAgain] = await Promise.all([accept(acceptKey), accept(acceptKey)]);
+        expect(acceptedAgain.status, JSON.stringify(acceptedAgain.body)).toBe(200);
+        expect(acceptedAgain.body).toMatchObject({ id: offer.id, status: 'accepted' });
+        expect((await accept(randomUUID())).status).toBe(409);
         expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
         const orders = await request<(Lines & { linkedOfferId: string })[]>('/api/clients-orders', {
           headers: member,
         });
+        expect(orders.body.filter((o) => o.linkedOfferId === offer.id)).toHaveLength(1);
         const order = orders.body.find((o) => o.linkedOfferId === offer.id);
         if (!order) throw new Error('No generated order');
         const listedOffer = async () =>

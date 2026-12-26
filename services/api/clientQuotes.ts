@@ -23,15 +23,17 @@ export const clientQuotesApi = {
   list: (): Promise<Quote[]> =>
     fetchApi<Quote[]>('/sales/client-quotes').then((quotes) => quotes.map(normalizeQuote)),
 
-  create: (quoteData: QuoteMutation): Promise<Quote> =>
+  create: (quoteData: QuoteMutation, intent?: CustomerIntent): Promise<Quote> =>
     fetchApi<Quote>('/sales/client-quotes', {
       method: 'POST',
+      ...intentHeaders(intent),
       body: JSON.stringify(quoteData),
     }).then(normalizeQuote),
 
-  update: (id: string, updates: QuoteMutation): Promise<Quote> =>
+  update: (id: string, updates: QuoteMutation, intent?: CustomerIntent): Promise<Quote> =>
     fetchApi<Quote>(`/sales/client-quotes/${encodePathSegment(id)}`, {
       method: 'PUT',
+      ...intentHeaders(intent),
       body: JSON.stringify(updates),
     }).then(normalizeQuote),
 

@@ -8,16 +8,16 @@ export const intentHeaders = (intent?: CustomerIntent) =>
 
 // A draft object survives retries. Editing a field or opening a fresh form produces a new draft.
 // Separate buttons on the same immutable row are separate intents.
-export function customerActions() {
+export function customerActions<T = void>() {
   const owners = new WeakMap<
     object,
-    Map<string, { intent: CustomerIntent; pending?: Promise<void> }>
+    Map<string, { intent: CustomerIntent; pending?: Promise<T | void> }>
   >();
   return (
     owner: object,
     action: string,
     version: string | undefined,
-    submit: (intent: CustomerIntent) => void | Promise<void>,
+    submit: (intent: CustomerIntent) => void | Promise<T | void>,
   ) => {
     let actions = owners.get(owner);
     if (!actions) {
@@ -31,8 +31,9 @@ export function customerActions() {
     if (entry.pending) return entry.pending;
     actions.set(action, entry);
     const run = async () => {
-      await submit(entry.intent);
+      const result = await submit(entry.intent);
       actions.delete(action);
+      return result;
     };
     entry.pending = run().finally(() => {
       entry.pending = undefined;

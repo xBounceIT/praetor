@@ -26,7 +26,6 @@ import {
 import { productCostFields } from '../schemas/productCost.ts';
 import {
   autoCreateSupplierOrdersForClientOrder,
-  type CreatedSupplierOrderSummary,
   createClientOrderRows,
   logClientOrderCreated,
 } from '../services/clientOrderCreation.ts';
@@ -40,12 +39,14 @@ import {
   createOfferRevisionIfChanged,
   lockSupplierRevisionStates,
 } from '../services/documentRevisions.ts';
+import { mutationHeaders } from '../services/mutation.ts';
 import {
   QuotePromotionRollbackError,
   rollbackQuotePromotion,
 } from '../services/quotePromotionRollback.ts';
 import { RevisionRestoreConflict, restoreOfferRevision } from '../services/revisionRestore.ts';
-import { salesDelete, salesDeleteSchema } from '../services/salesDelete.ts';
+import { salesDelete, salesVersionedSchema } from '../services/salesDelete.ts';
+import { salesSave } from '../services/salesSave.ts';
 import {
   restoreSalesVersion,
   salesRestoreSchema,
@@ -500,6 +501,7 @@ const resolveOfferItemSupplierLinks = async (
     pricingSemanticsVersion?: unknown;
   })[] = [],
   preserveInheritedPricingSemantics = false,
+  exec?: DbExecutor,
 ): Promise<NormalizedOfferItem[]> => {
   // Retained rows keep their exact marker; added rows inherit the document contract. This makes
   // MOL correct before replaceItems persists the rows and avoids downgrading mixed documents.
@@ -511,12 +513,13 @@ const resolveOfferItemSupplierLinks = async (
     inheritPricingSemanticsVersions(items, sources),
     costSources,
     hasAnyPermission(request.user?.permissions, PRODUCT_LIST_PERMISSIONS),
+    exec,
   );
   const linkedIds = versionedItems
     .map((item) => item.supplierQuoteItemId)
     .filter((id): id is string => id !== null);
   if (linkedIds.length === 0) return versionedItems.map(withCalculatedClientLineMol);
-  const snapshots = await supplierQuotesRepo.getQuoteItemSnapshots(linkedIds);
+  const snapshots = await supplierQuotesRepo.getQuoteItemSnapshots(linkedIds, exec);
   const existingByLink = new Map<string, clientOffersRepo.ClientOfferItem>();
   for (const existing of existingItems ?? []) {
     if (existing.supplierQuoteItemId && !existingByLink.has(existing.supplierQuoteItemId)) {
@@ -583,6 +586,7 @@ const resolveOfferItemSupplierLinks = async (
 
 // A promotion inherits both the supplier-link exemption and the quote's pricing contract.
 const linkedQuoteContext = async (
+  exec: DbExecutor | undefined,
   linkedQuoteId: string | null | undefined,
 ): Promise<{
   sourcedItemIds: ReadonlySet<string>;
@@ -594,7 +598,7 @@ const linkedQuoteContext = async (
       pricingItems: [],
     };
   }
-  const snapshots = await clientQuotesRepo.findItemSnapshotsForQuote(linkedQuoteId);
+  const snapshots = await clientQuotesRepo.findItemSnapshotsForQuote(linkedQuoteId, exec);
   return {
     sourcedItemIds: new Set(
       snapshots
@@ -676,7 +680,7 @@ const buildOrderItemsFromOfferItems = (
 export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.addHook('onRequest', authenticateToken);
 
-  const readRevisedOffer = async (id: string, tx: DbExecutor) => {
+  const readOfferDocument = async (id: string, tx: DbExecutor) => {
     const data = await clientOffersRepo.findFullForSnapshot(id, tx);
     return data ? projectOffer({ ...data.offer, items: data.items }) : null;
   };
@@ -693,7 +697,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       'sales.client_offers.view',
       clientOffersRepo.lockExistingById,
       revisionsRepo.findOfferById,
-      readRevisedOffer,
+      readOfferDocument,
     ),
     restore: async (offerId, revision, userId, tx) => {
       const missingReference = await findMissingSnapshotReference(revision.snapshot, tx);
@@ -702,7 +706,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
       const restored = await restoreOfferRevision(offerId, revision, userId, tx);
       if (!restored) return null;
-      return readRevisedOffer(offerId, tx);
+      return readOfferDocument(offerId, tx);
     },
     responseSchema: clientOfferSchema,
   });
@@ -797,6 +801,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       preHandler: guardDocumentFields('sales.client_offers'),
       onRequest: [requirePermission('sales.client_offers.create')],
       schema: {
+        ...salesVersionedSchema,
         tags: ['client-offers'],
         summary: 'Create client offer',
         body: offerCreateBodySchema,
@@ -806,7 +811,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    salesSave('client_offer.create', readOfferDocument, async (request, reply, ctx) => {
       const {
         id: nextId,
         description,
@@ -849,7 +854,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         return badRequest(reply, 'Items must be a non-empty array');
       }
 
-      const sourceQuote = await clientQuotesRepo.findStatusAndClientName(linkedQuoteIdResult.value);
+      const sourceQuote = await clientQuotesRepo.findStatusAndClientName(
+        linkedQuoteIdResult.value,
+        ctx.exec,
+      );
       if (!sourceQuote) {
         return replyError(request, reply, {
           statusCode: 404,
@@ -859,7 +867,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           entityId: linkedQuoteIdResult.value,
         });
       }
-      const familyCandidates = await quoteCandidatesRepo.listForQuote(linkedQuoteIdResult.value);
+      const familyCandidates = await quoteCandidatesRepo.listForQuote(
+        linkedQuoteIdResult.value,
+        ctx.exec,
+      );
       const legacyAcceptedCandidate = findLegacyAcceptedCandidate(
         linkedQuoteIdResult.value,
         sourceQuote.status,
@@ -889,7 +900,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      if (await clientOffersRepo.findExistingForQuote(linkedQuoteIdResult.value)) {
+      if (await clientOffersRepo.findExistingForQuote(linkedQuoteIdResult.value, ctx.exec)) {
         return replyError(request, reply, {
           statusCode: 409,
           message: LINKED_OFFER_CONFLICT,
@@ -929,7 +940,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       // quote legitimately derives offer/accepted by now); any OTHER fresh link must still
       // reference a pickable quote (#812 round 15).
       try {
-        const linkedQuote = await linkedQuoteContext(linkedQuoteIdResult.value);
+        const linkedQuote = await linkedQuoteContext(ctx.exec, linkedQuoteIdResult.value);
         if (requestHasPermission(request, 'sales.client_quotes.view')) {
           normalizedItems = inheritPackageGroups(normalizedItems, linkedQuote.pricingItems);
           if (!validPackageGroups(normalizedItems))
@@ -942,6 +953,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           linkedQuote.sourcedItemIds,
           linkedQuote.pricingItems,
           linkedQuoteIdResult.value !== null,
+          ctx.exec,
         );
       } catch (err) {
         return badRequest(reply, (err as Error).message);
@@ -964,7 +976,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       let result: CreateOutcome;
       try {
-        result = await withDbTransaction(async (tx): Promise<CreateOutcome> => {
+        result = await ctx.transaction(async (tx): Promise<CreateOutcome> => {
           // Lock the source quote so a concurrent quote-restore (which gates on
           // "no linked offer exists") serializes against this insert.
           const lockedQuote = await clientQuotesRepo.lockCurrentById(linkedQuoteIdResult.value, tx);
@@ -976,6 +988,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               action: 'client_offer.create.not_found',
             };
           }
+          if (ctx.expectedVersion && Number(ctx.expectedVersion) !== lockedQuote.updatedAt)
+            throw Object.assign(new Error('Source quote changed. Reload before continuing.'), {
+              statusCode: 409,
+            });
           if (normalizeQuoteStatus(lockedQuote.status) !== 'accepted') {
             return {
               ok: false,
@@ -1126,20 +1142,24 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const createdOffer = result.offer;
       const createdItems = result.items;
 
-      await logSupplierItemSyncAudits(request, result.syncAudits);
+      ctx.afterCommit(() => logSupplierItemSyncAudits(request, result.syncAudits));
 
-      await logAudit({
-        request,
-        action: 'client_offer.created',
-        entityType: 'client_offer',
-        entityId: createdOffer.id,
-        details: {
-          targetLabel: createdOffer.id,
-          secondaryLabel: createdOffer.clientName,
-        },
-      });
-      return reply.code(201).send(projectOffer({ ...createdOffer, items: createdItems }));
-    },
+      ctx.afterCommit(() =>
+        logAudit({
+          request,
+          action: 'client_offer.created',
+          entityType: 'client_offer',
+          entityId: createdOffer.id,
+          details: {
+            targetLabel: createdOffer.id,
+            secondaryLabel: createdOffer.clientName,
+          },
+        }),
+      );
+      return ctx.exec
+        ? readOfferDocument(createdOffer.id, ctx.exec)
+        : projectOffer({ ...createdOffer, items: createdItems });
+    }),
   );
 
   fastify.put(
@@ -1148,6 +1168,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       preHandler: guardDocumentFields('sales.client_offers'),
       onRequest: [requirePermission('sales.client_offers.update')],
       schema: {
+        headers: mutationHeaders,
         tags: ['client-offers'],
         summary: 'Update client offer',
         params: idParamSchema,
@@ -1158,7 +1179,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    salesSave('client_offer.update', readOfferDocument, async (request, reply, ctx) => {
       const { id } = request.params as { id: string };
       const {
         id: nextId,
@@ -1193,7 +1214,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const idResult = requirePathSegment(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
 
-      const existingOffer = await clientOffersRepo.findExisting(idResult.value);
+      const existingOffer = await clientOffersRepo.findExisting(idResult.value, ctx.exec);
       if (!existingOffer) {
         return replyError(request, reply, {
           statusCode: 404,
@@ -1338,7 +1359,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         if (!nextIdResult.ok) return badRequest(reply, nextIdResult.message);
         nextIdValue = nextIdResult.value;
         if (nextIdResult.value) {
-          if (await clientOffersRepo.findIdConflict(nextIdResult.value, idResult.value)) {
+          if (await clientOffersRepo.findIdConflict(nextIdResult.value, idResult.value, ctx.exec)) {
             return replyError(request, reply, {
               statusCode: 409,
               message: 'Offer ID already exists',
@@ -1443,7 +1464,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
         normalizedItemsForUpdate = normalizeItems(items as OfferItemInput[], reply);
         if (!normalizedItemsForUpdate) return;
-        const existingOfferItems = await clientOffersRepo.findItemsForOffer(idResult.value);
+        const existingOfferItems = await clientOffersRepo.findItemsForOffer(
+          idResult.value,
+          ctx.exec,
+        );
         try {
           normalizedItemsForUpdate = await resolveOfferItemSupplierLinks(
             request,
@@ -1451,7 +1475,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             existingOfferItems,
             // Re-adding a line the linked quote sources stays allowed (it was inherited via the
             // conversion); only genuinely new picks must be sourceable (#812 round 15).
-            (await linkedQuoteContext(existingOffer.linkedQuoteId)).sourcedItemIds,
+            (await linkedQuoteContext(ctx.exec, existingOffer.linkedQuoteId)).sourcedItemIds,
+            undefined,
+            false,
+            ctx.exec,
           );
         } catch (err) {
           return badRequest(reply, (err as Error).message);
@@ -1485,7 +1512,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         };
       };
       try {
-        result = await withDbTransaction(async (tx) => {
+        result = await ctx.transaction(async (tx) => {
           // Sale-order creation takes the same offer-row lock before inserting its link.
           // Lock every update, then verify the non-locking validation read is still current.
           const lockedOffer = await clientOffersRepo.lockExistingById(idResult.value, tx);
@@ -1769,57 +1796,51 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await logSupplierItemSyncAudits(request, result.syncAudits);
-      let autoCreated:
-        | {
-            clientOrder: { id: string };
-            supplierOrders: CreatedSupplierOrderSummary[];
-          }
-        | undefined;
-      let autoCreateWarnings: string[] = [];
-      if (result.createdOrder) {
-        const supplierOrderResult = await autoCreateSupplierOrdersForClientOrder(
-          request,
-          result.createdOrder.order,
-          result.createdOrder.items,
-          new Set(
-            result.createdOrder.items.flatMap((item) =>
-              item.supplierQuoteItemId ? [item.supplierQuoteItemId] : [],
+      ctx.afterCommit(() => logSupplierItemSyncAudits(request, result.syncAudits));
+      const response = ctx.exec
+        ? await readOfferDocument(updatedOffer.id, ctx.exec)
+        : projectOffer({ ...updatedOffer, items: updatedItems });
+      if (!response) throw Object.assign(new Error('Missing updated offer'), { statusCode: 409 });
+      const createdOrder = result.createdOrder;
+      if (createdOrder)
+        ctx.afterCommit(async () => {
+          const { supplierOrders, warnings } = await autoCreateSupplierOrdersForClientOrder(
+            request,
+            createdOrder.order,
+            createdOrder.items,
+            new Set(
+              createdOrder.items.flatMap((item) =>
+                item.supplierQuoteItemId ? [item.supplierQuoteItemId] : [],
+              ),
             ),
-          ),
-          withDbTransaction,
-        );
-        autoCreated = {
-          clientOrder: { id: result.createdOrder.order.id },
-          supplierOrders: supplierOrderResult.supplierOrders,
-        };
-        autoCreateWarnings = supplierOrderResult.warnings;
-        await logClientOrderCreated(request, result.createdOrder.order);
-      }
-
+            withDbTransaction,
+          );
+          Object.assign(response, {
+            autoCreated: { clientOrder: { id: createdOrder.order.id }, supplierOrders },
+            ...(warnings.length ? { warnings } : {}),
+          });
+          await logClientOrderCreated(request, createdOrder.order);
+        });
       const nextStatus = targetStatus ?? updatedOffer.status;
       const previousStatus = result.previousStatus ?? existingOffer.status;
       const didStatusChange = targetStatus !== null && previousStatus !== nextStatus;
-      await logAudit({
-        request,
-        action: 'client_offer.updated',
-        entityType: 'client_offer',
-        entityId: updatedOffer.id,
-        details: {
-          targetLabel: updatedOffer.id,
-          secondaryLabel: updatedOffer.clientName,
-          fromValue: didStatusChange ? previousStatus : undefined,
-          toValue: didStatusChange ? nextStatus : undefined,
-        },
-      });
+      ctx.afterCommit(() =>
+        logAudit({
+          request,
+          action: 'client_offer.updated',
+          entityType: 'client_offer',
+          entityId: updatedOffer.id,
+          details: {
+            targetLabel: updatedOffer.id,
+            secondaryLabel: updatedOffer.clientName,
+            fromValue: didStatusChange ? previousStatus : undefined,
+            toValue: didStatusChange ? nextStatus : undefined,
+          },
+        }),
+      );
 
-      return projectOffer({
-        ...updatedOffer,
-        items: updatedItems,
-        ...(autoCreated ? { autoCreated } : {}),
-        ...(autoCreateWarnings.length > 0 ? { warnings: autoCreateWarnings } : {}),
-      });
-    },
+      return response;
+    }),
   );
 
   fastify.post(
@@ -1830,6 +1851,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         request.body ??= {};
       },
       schema: {
+        ...salesVersionedSchema,
         tags: ['client-offers'],
         summary: 'Revert a terminal client offer to draft',
         params: idParamSchema,
@@ -1840,7 +1862,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    salesSave('client_offer.revert', readOfferDocument, async (request, reply, ctx) => {
       const { id } = request.params as { id: string };
       const idResult = requirePathSegment(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
@@ -1858,11 +1880,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             items: clientOffersRepo.ClientOfferItem[];
           };
 
-      const result: RevertOutcome = await withDbTransaction(async (tx) => {
+      const result: RevertOutcome = await ctx.transaction(async (tx) => {
         const current = await clientOffersRepo.lockExistingById(idResult.value, tx);
         if (!current) {
           return { ok: false, status: 404, body: { error: 'Offer not found' } };
         }
+        if (ctx.expectedVersion && Number(ctx.expectedVersion) !== current.updatedAt)
+          throw Object.assign(new Error('Offer changed. Reload before continuing.'), {
+            statusCode: 409,
+          });
         if (!TERMINAL_OFFER_STATUSES.has(current.status)) {
           return {
             ok: false,
@@ -1896,23 +1922,27 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         return reply.code(result.status).send(result.body);
       }
 
-      await logAudit({
-        request,
-        action: 'client_offer.reverted_to_draft',
-        entityType: 'client_offer',
-        entityId: result.offer.id,
-        details: {
-          targetLabel: result.offer.id,
-          secondaryLabel: result.offer.clientName,
-          changedFields: ['status'],
-          fromValue: result.previousStatus,
-          toValue: 'draft',
-          reason: reasonResult.value ?? undefined,
-        },
-      });
+      ctx.afterCommit(() =>
+        logAudit({
+          request,
+          action: 'client_offer.reverted_to_draft',
+          entityType: 'client_offer',
+          entityId: result.offer.id,
+          details: {
+            targetLabel: result.offer.id,
+            secondaryLabel: result.offer.clientName,
+            changedFields: ['status'],
+            fromValue: result.previousStatus,
+            toValue: 'draft',
+            reason: reasonResult.value ?? undefined,
+          },
+        }),
+      );
 
-      return projectOffer({ ...result.offer, items: result.items });
-    },
+      return ctx.exec
+        ? readOfferDocument(result.offer.id, ctx.exec)
+        : projectOffer({ ...result.offer, items: result.items });
+    }),
   );
 
   fastify.delete(
@@ -1920,7 +1950,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [requirePermission('sales.client_offers.delete')],
       schema: {
-        ...salesDeleteSchema,
+        ...salesVersionedSchema,
         tags: ['client-offers'],
         summary: 'Delete client offer',
         params: idParamSchema,

@@ -40,7 +40,8 @@ import {
   rollbackQuotePromotion,
 } from '../services/quotePromotionRollback.ts';
 import { RevisionRestoreConflict, restoreQuoteRevision } from '../services/revisionRestore.ts';
-import { salesDelete, salesDeleteSchema } from '../services/salesDelete.ts';
+import { salesDelete, salesVersionedSchema } from '../services/salesDelete.ts';
+import { salesSave } from '../services/salesSave.ts';
 import {
   restoreSalesVersion,
   salesRestoreSchema,
@@ -429,12 +430,13 @@ const resolveQuoteItemSnapshots = async (
   items: IncomingQuoteItem[],
   existingItemsById?: Map<string, IncomingQuoteItem & QuoteItemSnapshot>,
   documentPricingSemanticsVersion: PricingSemanticsVersion = CURRENT_PRICING_SEMANTICS_VERSION,
+  exec?: DbExecutor,
 ): Promise<ResolvedQuoteItem[]> => {
   // Duplicates have fresh line IDs. Only a quote reader may reuse another row's cost.
   const copyIds = items.flatMap((item) => (item.copiedFromItemId ? [item.copiedFromItemId] : []));
   const copied =
     copyIds.length && requestHasPermission(request, 'sales.client_quotes.view')
-      ? indexExistingQuoteItems(await clientQuotesRepo.findCopiedItemSnapshots(copyIds))
+      ? indexExistingQuoteItems(await clientQuotesRepo.findCopiedItemSnapshots(copyIds, exec))
       : undefined;
   const itemsNeedingRecalc = items.filter((item) => {
     if (item.copiedFromItemId) return false;
@@ -453,6 +455,7 @@ const resolveQuoteItemSnapshots = async (
     itemsNeedingRecalc
       .map((item) => normalizeNullableString(item.supplierQuoteItemId))
       .filter((id): id is string => id !== null),
+    exec,
   );
 
   const productIds = new Set<string>();
@@ -466,7 +469,7 @@ const resolveQuoteItemSnapshots = async (
       productIds.add(supplierQuoteSnapshot.productId);
     }
   }
-  const productSnapshots = await productsRepo.getSnapshots(Array.from(productIds));
+  const productSnapshots = await productsRepo.getSnapshots(Array.from(productIds), exec);
 
   const resolvedItems: ResolvedQuoteItem[] = [];
   for (const item of items) {
@@ -924,7 +927,7 @@ const buildItemsForInsert = (items: ResolvedQuoteItem[]): clientQuotesRepo.NewCl
 const resolveCommunicationChannel = async (
   rawChannelId: unknown,
   reply: FastifyReply,
-  options: { required: boolean },
+  options: { required: boolean; exec?: DbExecutor },
 ): Promise<{ id: string; name: string } | null> => {
   if (!options.required && rawChannelId === undefined) return null;
 
@@ -934,7 +937,10 @@ const resolveCommunicationChannel = async (
     return null;
   }
 
-  const channel = await quoteCommunicationChannelsRepo.findById(channelIdResult.value);
+  const channel = await quoteCommunicationChannelsRepo.findById(
+    channelIdResult.value,
+    options.exec,
+  );
   if (!channel) {
     badRequest(reply, 'communicationChannelId does not reference an existing channel');
     return null;
@@ -1089,6 +1095,7 @@ const prepareCandidateBody = async (
   raw: unknown,
   index: number,
   reply: FastifyReply,
+  exec?: DbExecutor,
   existingSnapshots?: clientQuotesRepo.ExistingQuoteItemSnapshot[],
   existingCandidatesById?: ReadonlyMap<string, quoteCandidatesRepo.QuoteCandidate>,
   existingItemsByCandidateId?: ReadonlyMap<string, clientQuotesRepo.ClientQuoteItem[]>,
@@ -1136,6 +1143,7 @@ const prepareCandidateBody = async (
   }
   const channel = await resolveCommunicationChannel(candidate.communicationChannelId, reply, {
     required: true,
+    exec,
   });
   if (!channel) return null;
   const discountType = candidate.discountType === 'currency' ? 'currency' : 'percentage';
@@ -1171,6 +1179,7 @@ const prepareCandidateBody = async (
       itemResult.items,
       existingItemsById,
       documentPricingSemanticsVersion,
+      exec,
     );
   } catch (error) {
     badRequest(reply, (error as Error).message);
@@ -1669,6 +1678,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       preHandler: guardDocumentFields('sales.client_quotes'),
       onRequest: [requirePermission('sales.client_quotes.create')],
       schema: {
+        headers: mutationHeaders,
         tags: ['client-quotes'],
         summary: 'Create client quote',
         body: quoteCreateBodySchema,
@@ -1678,7 +1688,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    salesSave('client_quote.create', loadFamilyResponse, async (request, reply, ctx) => {
       const {
         id: nextId,
         description,
@@ -1710,7 +1720,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const preparedCandidates: PreparedCandidate[] = [];
       const normalizedNames = new Set<string>();
       for (let index = 0; index < candidates.length; index++) {
-        const prepared = await prepareCandidateBody(candidates[index], index, reply);
+        const prepared = await prepareCandidateBody(candidates[index], index, reply, ctx.exec);
         if (!prepared) return;
         const normalizedName = prepared.name.toLocaleLowerCase();
         if (normalizedNames.has(normalizedName)) {
@@ -1737,7 +1747,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const primaryCandidate = preparedCandidates[0];
 
       try {
-        const { quote } = await withDbTransaction(async (tx) => {
+        const { quote } = await ctx.transaction(async (tx) => {
           let quoteId: string;
           if (nextIdResult.value) {
             await reserveDocumentCodeCounterFromCode('client_quote', nextIdResult.value, tx);
@@ -1817,19 +1827,21 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           return { quote: created };
         });
 
-        await logAudit({
-          request,
-          action: 'client_quote.created',
-          entityType: 'client_quote',
-          entityId: quote.id,
-          details: {
-            targetLabel: quote.id,
-            secondaryLabel: clientNameResult.value,
-            changedFields: ['communicationChannelId'],
-            toValue: primaryCandidate.communicationChannelId,
-          },
-        });
-        return reply.code(201).send(await loadFamilyResponse(quote.id));
+        ctx.afterCommit(() =>
+          logAudit({
+            request,
+            action: 'client_quote.created',
+            entityType: 'client_quote',
+            entityId: quote.id,
+            details: {
+              targetLabel: quote.id,
+              secondaryLabel: clientNameResult.value,
+              changedFields: ['communicationChannelId'],
+              toValue: primaryCandidate.communicationChannelId,
+            },
+          }),
+        );
+        return await loadFamilyResponse(quote.id, ctx.exec);
       } catch (err) {
         const codeCollision = replyDocumentCodeCollision(
           request,
@@ -1869,7 +1881,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
         throw err;
       }
-    },
+    }),
   );
 
   // PUT /:id - Update quote
@@ -1879,6 +1891,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       preHandler: guardDocumentFields('sales.client_quotes'),
       onRequest: [requirePermission('sales.client_quotes.update')],
       schema: {
+        headers: mutationHeaders,
         tags: ['client-quotes'],
         summary: 'Update client quote',
         params: idParamSchema,
@@ -1889,7 +1902,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    salesSave('client_quote.update', loadFamilyResponse, async (request, reply, ctx) => {
       const { id } = request.params as { id: string };
       const {
         id: nextId,
@@ -1949,8 +1962,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       // Independent gate reads, fetched together (one round-trip) and checked in the usual order.
       const [linkedOfferId, current] = await Promise.all([
-        clientQuotesRepo.findLinkedOfferId(idResult.value),
-        clientQuotesRepo.findCurrent(idResult.value),
+        clientQuotesRepo.findLinkedOfferId(idResult.value, ctx.exec),
+        clientQuotesRepo.findCurrent(idResult.value, ctx.exec),
       ]);
       if (!current) {
         return replyError(request, reply, {
@@ -2002,7 +2015,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           candidateFamilyId = nextIdUpdateResult.value;
           if (
             candidateFamilyId !== idResult.value &&
-            (await clientQuotesRepo.findIdConflict(candidateFamilyId, idResult.value))
+            (await clientQuotesRepo.findIdConflict(candidateFamilyId, idResult.value, ctx.exec))
           ) {
             return replyError(request, reply, {
               statusCode: 409,
@@ -2015,9 +2028,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           }
         }
         const [existingCandidates, existingSnapshots, existingItems] = await Promise.all([
-          quoteCandidatesRepo.listForQuote(idResult.value),
-          clientQuotesRepo.findItemSnapshotsForQuote(idResult.value),
-          clientQuotesRepo.findItemsForQuote(idResult.value),
+          quoteCandidatesRepo.listForQuote(idResult.value, ctx.exec),
+          clientQuotesRepo.findItemSnapshotsForQuote(idResult.value, ctx.exec),
+          clientQuotesRepo.findItemsForQuote(idResult.value, ctx.exec),
         ]);
         const existingCandidatesById = new Map(
           existingCandidates.map((candidate) => [candidate.id, candidate]),
@@ -2031,6 +2044,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             candidates[index],
             index,
             reply,
+            ctx.exec,
             existingSnapshots,
             existingCandidatesById,
             existingItemsByCandidateId,
@@ -2116,7 +2130,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           const sourcedExpiration = await supplierQuotesRepo.findEarliestExpirationByIds(
             await sourcedSupplierQuoteIds(
               preparedCandidates.flatMap((candidate) => candidate.items),
+              ctx.exec,
             ),
+            ctx.exec,
           );
           if (
             await blockIfSourcedSupplierExpired(
@@ -2136,7 +2152,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           | { kind: 'success'; parent: clientQuotesRepo.ClientQuote };
         let familyResult: CandidateFamilySaveResult;
         try {
-          familyResult = await withDbTransaction(async (tx) => {
+          familyResult = await ctx.transaction(async (tx) => {
             // Serialize family edits with promotion/restore, which lock the same parent first.
             const lockedCurrent = await clientQuotesRepo.lockCurrentById(idResult.value, tx);
             if (!lockedCurrent) return { kind: 'not_found' as const };
@@ -2439,19 +2455,21 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
         const didStatusChange =
           normalizeQuoteStatus(requestedStatus) !== normalizeQuoteStatus(currentStatus);
-        await logAudit({
-          request,
-          action: 'client_quote.updated',
-          entityType: 'client_quote',
-          entityId: familyResult.parent.id,
-          details: {
-            targetLabel: familyResult.parent.id,
-            secondaryLabel: familyResult.parent.clientName,
-            fromValue: didStatusChange ? String(currentStatus) : undefined,
-            toValue: didStatusChange ? String(requestedStatus) : undefined,
-          },
-        });
-        return loadFamilyResponse(familyResult.parent.id);
+        ctx.afterCommit(() =>
+          logAudit({
+            request,
+            action: 'client_quote.updated',
+            entityType: 'client_quote',
+            entityId: familyResult.parent.id,
+            details: {
+              targetLabel: familyResult.parent.id,
+              secondaryLabel: familyResult.parent.clientName,
+              fromValue: didStatusChange ? String(currentStatus) : undefined,
+              toValue: didStatusChange ? String(requestedStatus) : undefined,
+            },
+          }),
+        );
+        return loadFamilyResponse(familyResult.parent.id, ctx.exec);
       }
       // The non-draft lock outranks the expired one: for a SENT quote "extend the date" would not
       // make its content editable, so it gets the accurate non-draft message; the expired guard
@@ -2494,7 +2512,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       let nextIdValue: string | undefined;
       if (nextIdUpdateResult?.ok) {
         nextIdValue = nextIdUpdateResult.value;
-        if (await clientQuotesRepo.findIdConflict(nextIdValue, idResult.value)) {
+        if (await clientQuotesRepo.findIdConflict(nextIdValue, idResult.value, ctx.exec)) {
           return replyError(request, reply, {
             statusCode: 409,
             message: 'Quote ID already exists',
@@ -2553,6 +2571,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         reply,
         {
           required: false,
+          exec: ctx.exec,
         },
       );
       if (communicationChannelId !== undefined && !communicationChannel) return;
@@ -2655,7 +2674,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         // Reverting to draft is rejected when the quote already spawned sale orders.
         if (
           targetStatus === 'draft' &&
-          (await clientQuotesRepo.findAnyLinkedSale(idResult.value))
+          (await clientQuotesRepo.findAnyLinkedSale(idResult.value, ctx.exec))
         ) {
           return replyError(request, reply, {
             statusCode: 409,
@@ -2678,7 +2697,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         if (!itemsResult.ok) return badRequest(reply, itemsResult.message);
         const incomingItems = itemsResult.items;
 
-        const existingSnapshots = await clientQuotesRepo.findItemSnapshotsForQuote(idResult.value);
+        const existingSnapshots = await clientQuotesRepo.findItemSnapshotsForQuote(
+          idResult.value,
+          ctx.exec,
+        );
         const existingItemsById = indexExistingQuoteItems(existingSnapshots);
         // Previous stored lines for the supplier-item sync's genuine-edit diff (issue #779) —
         // the snapshot shape structurally satisfies PreviousClientLine.
@@ -2690,6 +2712,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             incomingItems,
             existingItemsById,
             pricingSemanticsVersionForDocument(existingSnapshots),
+            ctx.exec,
           );
         } catch (err) {
           return badRequest(reply, (err as Error).message);
@@ -2705,7 +2728,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           return badRequest(reply, 'Total must be greater than 0');
         }
       } else if (discountPairChanged) {
-        const itemTotals = await clientQuotesRepo.findItemTotals(idResult.value);
+        const itemTotals = await clientQuotesRepo.findItemTotals(idResult.value, ctx.exec);
         const effectiveDiscountType = discountTypeValue ?? existingDiscountType;
         const totals = calculateQuoteTotals(
           itemTotals,
@@ -2727,13 +2750,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       // after the write from the stored lines (see buildQuoteResponse below).
       const sourcedExpiration = normalizedItems
         ? await supplierQuotesRepo.findEarliestExpirationByIds(
-            await sourcedSupplierQuoteIds(normalizedItems),
+            await sourcedSupplierQuoteIds(normalizedItems, ctx.exec),
+            ctx.exec,
           )
         : statusChanged
           ? await supplierQuotesRepo.findEarliestExpirationByIds(
               await sourcedSupplierQuoteIds(
-                await clientQuotesRepo.findItemSnapshotsForQuote(idResult.value),
+                await clientQuotesRepo.findItemSnapshotsForQuote(idResult.value, ctx.exec),
+                ctx.exec,
               ),
+              ctx.exec,
             )
           : null;
       if (statusChanged || normalizedItems) {
@@ -2759,7 +2785,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         concurrentConflict?: boolean;
       };
       try {
-        result = await withDbTransaction(async (tx) => {
+        result = await ctx.transaction(async (tx) => {
           const sendingIntent =
             normalizeQuoteStatus(current.status) === 'draft' &&
             normalizeQuoteStatus(targetStatus ?? current.status) === 'sent';
@@ -2988,27 +3014,30 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       const updatedQuoteId = updatedQuote.id;
 
-      await logSupplierItemSyncAudits(request, result.syncAudits);
+      ctx.afterCommit(() => logSupplierItemSyncAudits(request, result.syncAudits));
 
       // Audit with the CANONICAL target (the value actually written) — the raw body string could
       // log a phantom transition (e.g. accepted → confirmed) that no longer exists in the DB.
       const nextStatus = targetStatus ?? updatedQuote.status;
       const didStatusChange = statusChanged;
 
-      await logAudit({
-        request,
-        action: 'client_quote.updated',
-        entityType: 'client_quote',
-        entityId: updatedQuoteId,
-        details: {
-          targetLabel: updatedQuoteId,
-          secondaryLabel: updatedQuote.clientName,
-          fromValue: didStatusChange ? String(currentStatus) : undefined,
-          toValue: didStatusChange ? String(nextStatus) : undefined,
-        },
-      });
+      ctx.afterCommit(() =>
+        logAudit({
+          request,
+          action: 'client_quote.updated',
+          entityType: 'client_quote',
+          entityId: updatedQuoteId,
+          details: {
+            targetLabel: updatedQuoteId,
+            secondaryLabel: updatedQuote.clientName,
+            fromValue: didStatusChange ? String(currentStatus) : undefined,
+            toValue: didStatusChange ? String(nextStatus) : undefined,
+          },
+        }),
+      );
+      if (ctx.exec) return loadFamilyResponse(updatedQuoteId, ctx.exec);
       if (statusChanged || typeof expirationDateValue === 'string') {
-        const familyResponse = await loadFamilyResponse(updatedQuoteId);
+        const familyResponse = await loadFamilyResponse(updatedQuoteId, ctx.exec);
         if (familyResponse?.candidates.length) return familyResponse;
       }
       // Items/status branches already hold the status-aware value (it fed the guard); a no-op
@@ -3017,10 +3046,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         normalizedItems || statusChanged
           ? sourcedExpiration
           : await supplierQuotesRepo.findEarliestExpirationByIds(
-              await sourcedSupplierQuoteIds(updatedItems),
+              await sourcedSupplierQuoteIds(updatedItems, ctx.exec),
+              ctx.exec,
             );
       return buildQuoteResponse(updatedQuote, updatedItems, responseSourcedExpiration);
-    },
+    }),
   );
 
   // ---------------------------------------------------------------------------------------
@@ -3954,7 +3984,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [requirePermission('sales.client_quotes.delete')],
       schema: {
-        ...salesDeleteSchema,
+        ...salesVersionedSchema,
         tags: ['client-quotes'],
         summary: 'Delete client quote',
         params: idParamSchema,

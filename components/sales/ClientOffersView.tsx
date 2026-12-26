@@ -133,8 +133,16 @@ export interface ClientOffersViewProps {
   supplierQuotes: SupplierQuote[];
   offerIdsWithOrders: ReadonlySet<string>;
   onAddOffer?: (offerData: Partial<ClientOffer>) => void | Promise<void>;
-  onUpdateOffer: (id: string, updates: Partial<ClientOffer>) => void | Promise<ClientOffer | void>;
-  onRevertOfferToDraft?: (id: string, reason?: string) => void | Promise<ClientOffer | void>;
+  onUpdateOffer: (
+    id: string,
+    updates: Partial<ClientOffer>,
+    intent?: CustomerIntent,
+  ) => void | Promise<ClientOffer | void>;
+  onRevertOfferToDraft?: (
+    id: string,
+    reason?: string,
+    intent?: CustomerIntent,
+  ) => void | Promise<ClientOffer | void>;
   onDeleteOffer: (id: string, intent?: CustomerIntent) => void | Promise<void>;
   onOfferRestored?: (offer: ClientOffer) => void;
   onCreateClientsOrder?: (offer: ClientOffer, intent?: CustomerIntent) => void | Promise<void>;
@@ -465,6 +473,11 @@ const useClientOffersController = ({
   } = state;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formData, setFormData] = useState<Partial<ClientOffer>>(() => getDefaultFormData());
+  const [submitEdit] = useState(customerActions<ClientOffer>);
+  const saveEdit = (owner: object, id: string, updates: Partial<ClientOffer>) =>
+    submitEdit(owner, JSON.stringify(['update', id, updates]), undefined, (intent) =>
+      onUpdateOffer(id, updates, intent),
+    );
   const isSourcedCreate = !editingOffer && Boolean(formData.linkedQuoteId);
   const { preview: clientOfferCodePreview } = useDocumentCodePreview('client_offer', {
     enabled: isModalOpen && !editingOffer && !isSourcedCreate,
@@ -610,12 +623,10 @@ const useClientOffersController = ({
     setFormData(offerToFormData(next));
   }, []);
 
-  const handleStatusUpdate = async (
-    { id, updatedAt }: ClientOffer,
-    updates: Partial<ClientOffer>,
-  ) => {
+  const handleStatusUpdate = async (offer: ClientOffer, updates: Partial<ClientOffer>) => {
+    const { id, updatedAt } = offer;
     try {
-      const updated = await onUpdateOffer(id, { ...updates, updatedAt });
+      const updated = await saveEdit(offer, id, { ...updates, updatedAt });
       if (editingOffer?.id === id && updates.status === 'draft') {
         applyOfferDraftLocally(updated || editingOffer);
       }
@@ -638,7 +649,12 @@ const useClientOffersController = ({
     dispatch({ type: 'setIsReverting', value: true });
     try {
       const reason = revertReason.trim();
-      const updated = await onRevertOfferToDraft(offerToRevert.id, reason || undefined);
+      const updated = await submitEdit(
+        offerToRevert,
+        JSON.stringify(['revert', reason]),
+        String(offerToRevert.updatedAt),
+        (intent) => onRevertOfferToDraft(offerToRevert.id, reason || undefined, intent),
+      );
       if (editingOffer?.id === offerToRevert.id) {
         applyOfferDraftLocally(updated || offerToRevert);
       }
@@ -1352,7 +1368,7 @@ const useClientOffersController = ({
       }
       dispatch({ type: 'setIsSubmitting', value: true });
       try {
-        await onUpdateOffer(editingOffer.id, {
+        await saveEdit(formData, editingOffer.id, {
           updatedAt: editingOffer.updatedAt,
           expirationDate: formData.expirationDate,
         });
@@ -1404,7 +1420,7 @@ const useClientOffersController = ({
     try {
       if (editingOffer) {
         const { status: _status, ...updates } = payload;
-        await onUpdateOffer(editingOffer.id, {
+        await saveEdit(formData, editingOffer.id, {
           ...updates,
           updatedAt: editingOffer.updatedAt,
           ...packageRemovalPatch(editingOffer.items, updates.items ?? []),
