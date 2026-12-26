@@ -189,16 +189,16 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 | POST | `/api/sales/quote-communication-channels/` | Intent verified across sessions and MCP, including retry after deletion (entry-flow.test.ts, channel intents) |
 | DELETE | `/api/sales/quote-communication-channels/{id}` | Intent and CAS verified with updatedAt query (entry-flow.test.ts, channel intents) |
 | PUT | `/api/sales/quote-communication-channels/{id}` | Intent and CAS verified with updatedAt body and competing edits (entry-flow.test.ts, channel intents) |
-| PATCH | `/api/sales/client-quotes/{id}/revisions/{revisionId}` | CAS |
-| POST | `/api/sales/client-quotes/{id}/revisions/{revisionId}/restore` | Transition |
+| PATCH | `/api/sales/client-quotes/{id}/revisions/{revisionId}` | Key + expectedTitle (null when untitled), desktop + REST + MCP |
+| POST | `/api/sales/client-quotes/{id}/revisions/{revisionId}/restore` | Key + expectedUpdatedAt query, desktop + REST + MCP, replay until document changes |
 | POST | `/api/sales/client-quotes/` | Intent |
 | DELETE | `/api/sales/client-quotes/{id}` | CAS |
 | PUT | `/api/sales/client-quotes/{id}` | CAS verified for stale family save and intervening edit (client-quotes.test.ts, desktop QA2-09). Retry pending |
 | POST | `/api/sales/client-quotes/{id}/promote` | Key + expectedVersion from quote.updatedAt and candidateId in body. Same-key replay and stale selection verified on PG18, desktop and MCP. |
 | POST | `/api/sales/client-quotes/{id}/promotion/rollback` | Key + expectedVersion, offerId, candidateId and offerVersion from quote.linkedOfferUpdatedAt. Edited draft and replacement protected on PG18, desktop and MCP. |
 | POST | `/api/sales/client-quotes/{id}/versions/{versionId}/restore` | expectedVersion (displayed updatedAt) required with key. REST + MCP replay, stale conflict and sent snapshot verified on PG18 (entry-flow, desktop). |
-| PATCH | `/api/sales/client-offers/{id}/revisions/{revisionId}` | CAS |
-| POST | `/api/sales/client-offers/{id}/revisions/{revisionId}/restore` | Transition |
+| PATCH | `/api/sales/client-offers/{id}/revisions/{revisionId}` | Key + expectedTitle (null when untitled), desktop + REST + MCP |
+| POST | `/api/sales/client-offers/{id}/revisions/{revisionId}/restore` | Key + expectedUpdatedAt query, desktop + REST + MCP, replay until document changes |
 | POST | `/api/sales/client-offers/` | Intent |
 | DELETE | `/api/sales/client-offers/{id}` | CAS |
 | PUT | `/api/sales/client-offers/{id}` | CAS verified for stale acceptance (desktop QA2-10). Retry pending |

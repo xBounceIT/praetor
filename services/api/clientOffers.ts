@@ -1,3 +1,4 @@
+import type { SupplierQuoteIntent } from '../../hooks/useSupplierIntent';
 import type {
   ClientOffer,
   ClientOfferUpdateResult,
@@ -65,18 +66,27 @@ export const clientOffersApi = {
     id: string,
     revisionId: string,
     title: string | null,
+    intent?: SupplierQuoteIntent,
   ): Promise<RevisionTitleUpdate> =>
     fetchApi<RevisionTitleUpdate>(
       `/sales/client-offers/${encodePathSegment(id)}/revisions/${encodePathSegment(revisionId)}`,
       {
         method: 'PATCH',
-        body: JSON.stringify({ title }),
+        ...intentHeaders(intent),
+        body: JSON.stringify({ title, expectedTitle: intent?.expectedTitle }),
       },
     ),
 
-  restoreRevision: (id: string, revisionId: string): Promise<ClientOffer> =>
+  restoreRevision: (
+    id: string,
+    revisionId: string,
+    intent?: SupplierQuoteIntent,
+  ): Promise<ClientOffer> =>
     fetchApi<ClientOffer>(
-      `/sales/client-offers/${encodePathSegment(id)}/revisions/${encodePathSegment(revisionId)}/restore`,
-      { method: 'POST' },
+      `/sales/client-offers/${encodePathSegment(id)}/revisions/${encodePathSegment(revisionId)}/restore` +
+        (intent?.expectedUpdatedAt === undefined
+          ? ''
+          : '?expectedUpdatedAt=' + intent.expectedUpdatedAt),
+      { method: 'POST', ...intentHeaders(intent) },
     ).then(normalizeClientOffer),
 };

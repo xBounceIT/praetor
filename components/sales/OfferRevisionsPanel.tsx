@@ -1,5 +1,6 @@
 import { clientOffersApi } from '@/services/api/clientOffers';
 import type { ClientOffer, OfferRevision } from '@/types';
+import { useSupplierIntent } from '../../hooks/useSupplierIntent';
 import { RevisionHistoryPanel } from '../shared/RevisionHistoryPanel';
 
 type OfferRevisionApi = Pick<
@@ -9,6 +10,7 @@ type OfferRevisionApi = Pick<
 
 export const OfferRevisionsPanel = (props: {
   offerId: string;
+  expectedUpdatedAt?: number;
   selectedRevisionId: string | null;
   onPreview: (revision: OfferRevision) => void;
   onClearPreview: () => void;
@@ -21,22 +23,43 @@ export const OfferRevisionsPanel = (props: {
     onClick: () => void;
   };
   className?: string;
-}) => (
-  <RevisionHistoryPanel
-    objectId={props.offerId}
-    translationPrefix="clientOffers"
-    confirmWithRestoreLabel
-    selectedRevisionId={props.selectedRevisionId}
-    list={(props.revisionApi ?? clientOffersApi).listRevisions}
-    get={(props.revisionApi ?? clientOffersApi).getRevision}
-    updateTitle={(props.revisionApi ?? clientOffersApi).updateRevisionTitle}
-    restore={(props.revisionApi ?? clientOffersApi).restoreRevision}
-    onPreview={props.onPreview}
-    onClearPreview={props.onClearPreview}
-    onRestored={props.onRestored}
-    canEditTitle={props.canEditTitle}
-    disabled={props.disabled}
-    secondaryAction={props.secondaryAction}
-    className={props.className}
-  />
-);
+}) => {
+  const titleIntent = useSupplierIntent(),
+    restoreIntent = useSupplierIntent();
+  return (
+    <RevisionHistoryPanel
+      objectId={props.offerId}
+      translationPrefix="clientOffers"
+      confirmWithRestoreLabel
+      selectedRevisionId={props.selectedRevisionId}
+      list={(props.revisionApi ?? clientOffersApi).listRevisions}
+      get={(props.revisionApi ?? clientOffersApi).getRevision}
+      compareTitle
+      updateTitle={async (id, rid, title, old) => {
+        const intent = titleIntent.forInput([id, rid, title, old]);
+        const value = await (props.revisionApi ?? clientOffersApi).updateRevisionTitle(
+          id,
+          rid,
+          title,
+          { ...intent, expectedTitle: old },
+        );
+        if (titleIntent.current(intent.key)) titleIntent.reset();
+        return value;
+      }}
+      restore={(id, rid) =>
+        (props.revisionApi ?? clientOffersApi).restoreRevision(
+          id,
+          rid,
+          restoreIntent.forInput([id, rid], props.expectedUpdatedAt),
+        )
+      }
+      onPreview={props.onPreview}
+      onClearPreview={props.onClearPreview}
+      onRestored={props.onRestored}
+      canEditTitle={props.canEditTitle}
+      disabled={props.disabled}
+      secondaryAction={props.secondaryAction}
+      className={props.className}
+    />
+  );
+};

@@ -114,7 +114,7 @@ import {
   parseLocalizedPositiveNumber,
   requireNonEmptyString,
 } from '../utils/validation.ts';
-import { registerRevisionHistoryRoutes } from './revision-history.ts';
+import { customerRevisionIntents, registerRevisionHistoryRoutes } from './revision-history.ts';
 
 const MAX_CANDIDATE_NAME_LENGTH = 100;
 const NON_DRAFT_READ_ONLY_ERROR = 'Non-draft quotes are read-only';
@@ -1213,6 +1213,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     list: revisionsRepo.listForQuote,
     find: revisionsRepo.findQuoteById,
     updateTitle: revisionsRepo.updateQuoteTitle,
+    intents: customerRevisionIntents(
+      'sales.client_quotes.view',
+      clientQuotesRepo.lockCurrentById,
+      revisionsRepo.findQuoteById,
+      (id, tx) => loadFamilyResponse(id, tx),
+    ),
     restore: async (quoteId, revision, userId, tx) => {
       const missingReference = await findMissingSnapshotReference(revision.snapshot, tx);
       if (missingReference) {

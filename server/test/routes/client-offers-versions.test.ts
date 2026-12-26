@@ -345,6 +345,10 @@ describe('client offer revision endpoints', () => {
     revisionsFindOfferByIdMock.mockResolvedValue(SAMPLE_REVISION);
     clientsExistsByIdMock.mockResolvedValue(true);
     productsGetSnapshotsMock.mockResolvedValue(new Map([['p-1', { id: 'p-1' }]]));
+    coFindFullForSnapshotMock.mockResolvedValue({
+      offer: { ...SAMPLE_OFFER, revisionNumber: 2, revisionCode: 'REV2' },
+      items: [SAMPLE_ITEM],
+    });
     restoreOfferRevisionMock.mockResolvedValue({
       ...SAMPLE_OFFER,
       revisionNumber: 2,

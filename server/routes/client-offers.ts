@@ -118,7 +118,7 @@ import {
   parseLocalizedPositiveNumber,
   requireNonEmptyString,
 } from '../utils/validation.ts';
-import { registerRevisionHistoryRoutes } from './revision-history.ts';
+import { customerRevisionIntents, registerRevisionHistoryRoutes } from './revision-history.ts';
 
 // Surfaced for both the gate-check inside the create-tx and the catch on the unique-index
 // violation; keep them identical so the error doesn't drift between paths.
@@ -675,6 +675,11 @@ const buildOrderItemsFromOfferItems = (
 export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.addHook('onRequest', authenticateToken);
 
+  const readRevisedOffer = async (id: string, tx: DbExecutor) => {
+    const data = await clientOffersRepo.findFullForSnapshot(id, tx);
+    return data ? projectOffer({ ...data.offer, items: data.items }) : null;
+  };
+
   registerRevisionHistoryRoutes(fastify, {
     entityType: 'client_offer',
     viewPermission: 'sales.client_offers.view',
@@ -683,6 +688,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     list: revisionsRepo.listForOffer,
     find: revisionsRepo.findOfferById,
     updateTitle: revisionsRepo.updateOfferTitle,
+    intents: customerRevisionIntents(
+      'sales.client_offers.view',
+      clientOffersRepo.lockExistingById,
+      revisionsRepo.findOfferById,
+      readRevisedOffer,
+    ),
     restore: async (offerId, revision, userId, tx) => {
       const missingReference = await findMissingSnapshotReference(revision.snapshot, tx);
       if (missingReference) {
@@ -690,10 +701,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
       const restored = await restoreOfferRevision(offerId, revision, userId, tx);
       if (!restored) return null;
-      return projectOffer({
-        ...restored,
-        items: await clientOffersRepo.findItemsForOffer(offerId, tx),
-      });
+      return readRevisedOffer(offerId, tx);
     },
     responseSchema: clientOfferSchema,
   });

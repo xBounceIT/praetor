@@ -3418,7 +3418,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const updateOffer = async (patch: object) => {
           const response = await send(offerUrl, patch, 'PUT');
           expect(response.status, JSON.stringify(response.body)).toBe(200);
-          return response.body as { revisionNumber: number };
+          return response.body as { revisionNumber: number; updatedAt: number };
         };
         await updateOffer({ description: 'Original' });
         expect((await updateOffer({ status: 'sent' })).revisionNumber).toBe(1);
@@ -3432,8 +3432,19 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         await updateOffer({ description: 'Updated' });
         const resent = await updateOffer({ status: 'sent' });
         await updateOffer({ status: 'draft' });
-        await updateOffer({ discount: 15 });
-        const restoredOffer = await send(firstUrl + '/restore', {});
+        const beforeRestore = await updateOffer({ discount: 15 });
+        const restoreRevision = (key: string) =>
+          request(firstUrl + '/restore?expectedUpdatedAt=' + beforeRestore.updatedAt, {
+            method: 'POST',
+            headers: { ...member, 'Idempotency-Key': key },
+          });
+        const restoreKey = crypto.randomUUID();
+        const [restoredOffer, replayedOffer] = await Promise.all([
+          restoreRevision(restoreKey),
+          restoreRevision(restoreKey),
+        ]);
+        expect(replayedOffer.body).toEqual(restoredOffer.body);
+        expect((await restoreRevision(crypto.randomUUID())).status).toBe(409);
         expect(restoredOffer.status, JSON.stringify(restoredOffer.body)).toBe(200);
         expect(restoredOffer.body).toMatchObject({
           description: 'Original',
