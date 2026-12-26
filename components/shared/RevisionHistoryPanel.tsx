@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RevisionRow, RevisionTitleUpdate } from '@/types';
 import { asyncRowsReducer, createInitialAsyncRowsState } from './asyncRowsState';
@@ -36,7 +36,13 @@ interface RevisionHistoryPanelProps<TRevision extends RevisionWithSnapshot, TRes
   className?: string;
 }
 
-export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRestored>({
+export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRestored>(
+  props: RevisionHistoryPanelProps<TRevision, TRestored>,
+) {
+  return <DocumentRevisionHistory key={props.objectId} {...props} />;
+}
+
+function DocumentRevisionHistory<TRevision extends RevisionWithSnapshot, TRestored>({
   objectId,
   translationPrefix,
   compareTitle,
@@ -60,7 +66,12 @@ export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRe
     asyncRowsReducer<RevisionRow>,
     createInitialAsyncRowsState<RevisionRow>(),
   );
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const mounted = useRef(false);
+  const previewRequest = useRef(0);
+  const [pendingRestore, setPendingRestore] = useState<{
+    revisionId: string;
+    restore: typeof restore;
+  } | null>(null);
   const [restoreInFlight, setRestoreInFlight] = useState(false);
   const [titleRow, setTitleRow] = useState<RevisionRow | null>(null);
   const [titleInFlight, setTitleInFlight] = useState(false);
@@ -84,13 +95,24 @@ export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRe
     reload();
   }, [reload]);
 
+  useLayoutEffect(() => {
+    mounted.current = true;
+    previewRequest.current++;
+    return () => {
+      mounted.current = false;
+    };
+  }, [selectedRevisionId]);
+
   const handleSelect = useCallback(
     async (row: RevisionRow) => {
-      if (row.id === selectedRevisionId) return;
+      if (pendingRestore || row.id === selectedRevisionId) return;
+      const request = ++previewRequest.current;
       try {
         dispatch({ type: 'setError', error: null });
-        onPreview(await get(objectId, row.id));
+        const revision = await get(objectId, row.id);
+        if (mounted.current && request === previewRequest.current) onPreview(revision);
       } catch {
+        if (!mounted.current || request !== previewRequest.current) return;
         dispatch({
           type: 'setError',
           error: t(`${translationPrefix}.revisionHistory.loadFailed`, {
@@ -99,16 +121,17 @@ export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRe
         });
       }
     },
-    [get, objectId, onPreview, selectedRevisionId, t, translationPrefix],
+    [get, objectId, onPreview, pendingRestore, selectedRevisionId, t, translationPrefix],
   );
 
-  const handleRestore = useCallback(async () => {
-    if (!selectedRevisionId) return;
+  const handleRestore = async () => {
+    if (!pendingRestore || disabled || restoreInFlight) return;
     setRestoreInFlight(true);
     try {
-      const restored = await restore(objectId, selectedRevisionId);
+      const restored = await pendingRestore.restore(objectId, pendingRestore.revisionId);
+      if (!mounted.current) return;
       onRestored(restored);
-      setConfirmOpen(false);
+      setPendingRestore(null);
       await reload();
     } catch (error) {
       dispatch({
@@ -123,7 +146,7 @@ export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRe
     } finally {
       setRestoreInFlight(false);
     }
-  }, [objectId, onRestored, reload, restore, selectedRevisionId, t, translationPrefix]);
+  };
 
   const handleTitleUpdate = useCallback(
     async (title: string) => {
@@ -169,7 +192,15 @@ export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRe
         layout="inline"
         separateCurrent={separateCurrent}
         className={className}
-        secondaryAction={secondaryAction}
+        secondaryAction={
+          secondaryAction && {
+            ...secondaryAction,
+            onClick: () => {
+              previewRequest.current++;
+              secondaryAction.onClick();
+            },
+          }
+        }
         rows={rows}
         selectedVersionId={selectedRevisionId}
         isLoading={state.isLoading}
@@ -224,8 +255,16 @@ export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRe
               }
             : undefined
         }
-        onClearPreview={onClearPreview}
-        onRestore={() => setConfirmOpen(true)}
+        onClearPreview={() => {
+          previewRequest.current++;
+          onClearPreview();
+        }}
+        onRestore={() => {
+          if (!selectedRevisionId || disabled || restoreInFlight) return;
+          previewRequest.current++;
+          // Capture the restore callback too: it owns the displayed document version.
+          setPendingRestore({ revisionId: selectedRevisionId, restore });
+        }}
       />
       <RevisionTitleDialog
         open={canEditTitle && Boolean(titleRow)}
@@ -241,8 +280,11 @@ export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRe
         onConfirm={(title) => void handleTitleUpdate(title)}
       />
       <DeleteConfirmModal
-        isOpen={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
+        isOpen={Boolean(pendingRestore)}
+        isDeleting={restoreInFlight}
+        onClose={() => {
+          if (!restoreInFlight) setPendingRestore(null);
+        }}
         onConfirm={handleRestore}
         zIndex={70}
         restoreLabel={confirmWithRestoreLabel ? restoreButton : undefined}

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { ClientOffer, OfferRevision, RevisionRow, RevisionTitleUpdate } from '../../types';
 import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
@@ -259,6 +259,131 @@ describe('<OfferRevisionsPanel />', () => {
       expect(updateRevisionTitleMock).toHaveBeenCalledWith('OFF_26_001', 'or-2', null),
     );
     expect(await screen.findAllByText(/clientOffers\.revisionHistory\.snapshot/)).toHaveLength(2);
+  });
+
+  test('only previews the latest choice when responses arrive out of order', async () => {
+    const slow = Promise.withResolvers<OfferRevision>();
+    getRevisionMock.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(FULL_REVISION);
+    const onPreview = mock(() => {});
+    render(<OfferRevisionsPanel {...baseProps} onPreview={onPreview} />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'REV1' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'REV2' }));
+    await waitFor(() => expect(onPreview).toHaveBeenCalledWith(FULL_REVISION));
+    await act(async () => slow.resolve({ ...FULL_REVISION, ...OLDER_REVISION_ROW }));
+    expect(onPreview).toHaveBeenCalledTimes(1);
+  });
+
+  test('opening confirmation invalidates pending previews even after cancellation', async () => {
+    const pending = Promise.withResolvers<OfferRevision>();
+    getRevisionMock.mockReturnValueOnce(pending.promise);
+    const onPreview = mock(() => {});
+    render(<OfferRevisionsPanel {...baseProps} selectedRevisionId="or-2" onPreview={onPreview} />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'REV1' }));
+    expect(getRevisionMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText('clientOffers.revisionHistory.restoreButton'));
+    fireEvent.click(screen.getByText('cancel-restore'));
+    await act(async () => pending.resolve({ ...FULL_REVISION, ...OLDER_REVISION_ROW }));
+    expect(onPreview).not.toHaveBeenCalled();
+    expect(restoreRevisionMock).not.toHaveBeenCalled();
+  });
+
+  test('confirmation retains its revision and original offer version across rerenders', async () => {
+    const restoreRevision = mock(async () => RESTORED_OFFER);
+    const props = { ...baseProps, revisionApi: { ...baseProps.revisionApi, restoreRevision } };
+    const view = render(
+      <OfferRevisionsPanel {...props} selectedRevisionId="or-2" expectedUpdatedAt={2} />,
+    );
+    fireEvent.click(await screen.findByText('clientOffers.revisionHistory.restoreButton'));
+    view.rerender(
+      <OfferRevisionsPanel {...props} selectedRevisionId="or-1" expectedUpdatedAt={3} />,
+    );
+    fireEvent.click(screen.getByTestId('confirm-restore'));
+    await waitFor(() => expect(listRevisionsMock).toHaveBeenCalledTimes(2));
+    expect(restoreRevision).toHaveBeenCalledWith(
+      'OFF_26_001',
+      'or-2',
+      expect.objectContaining({ expectedUpdatedAt: 2 }),
+    );
+  });
+
+  test('returning to current suppresses a late preview error', async () => {
+    const pending = Promise.withResolvers<OfferRevision>();
+    getRevisionMock.mockReturnValueOnce(pending.promise);
+    const onClearPreview = mock(() => {});
+    render(
+      <OfferRevisionsPanel
+        {...baseProps}
+        selectedRevisionId="or-2"
+        onClearPreview={onClearPreview}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('radio', { name: 'REV1' }));
+    fireEvent.click(screen.getByText('clientOffers.revisionHistory.backToCurrent'));
+    await act(async () => pending.reject(new Error('late')));
+    expect(onClearPreview).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('clientOffers.revisionHistory.loadFailed')).toBeNull();
+  });
+
+  test('a completed restore cannot replace a different offer after navigation', async () => {
+    const pending = Promise.withResolvers<ClientOffer>();
+    restoreRevisionMock.mockReturnValueOnce(pending.promise);
+    const onRestored = mock(() => {});
+    const view = render(
+      <OfferRevisionsPanel {...baseProps} selectedRevisionId="or-2" onRestored={onRestored} />,
+    );
+    fireEvent.click(await screen.findByText('clientOffers.revisionHistory.restoreButton'));
+    fireEvent.click(screen.getByTestId('confirm-restore'));
+    fireEvent.click(screen.getByTestId('confirm-restore'));
+    expect(restoreRevisionMock).toHaveBeenCalledTimes(1);
+    view.rerender(
+      <OfferRevisionsPanel {...baseProps} offerId="OFF_26_002" onRestored={onRestored} />,
+    );
+    await act(async () => pending.resolve(RESTORED_OFFER));
+    expect(onRestored).not.toHaveBeenCalled();
+    expect(listRevisionsMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('opening full history supersedes the pending revision preview', async () => {
+    const pending = Promise.withResolvers<OfferRevision>();
+    getRevisionMock.mockReturnValueOnce(pending.promise);
+    const onPreview = mock(() => {});
+    const onClick = mock(() => {});
+    render(
+      <OfferRevisionsPanel
+        {...baseProps}
+        onPreview={onPreview}
+        secondaryAction={{ label: 'History', onClick }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('radio', { name: 'REV1' }));
+    fireEvent.click(screen.getByText('History'));
+    await act(async () => pending.resolve({ ...FULL_REVISION, ...OLDER_REVISION_ROW }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onPreview).not.toHaveBeenCalled();
+  });
+
+  test('retrying the same confirmation reuses its key after an uncertain result', async () => {
+    const restoreRevision = mock(
+      async (_id: string, _revisionId: string, _intent?: { key: string }) => RESTORED_OFFER,
+    );
+    restoreRevision.mockRejectedValueOnce(new Error('response lost'));
+    const onRestored = mock(() => {});
+    render(
+      <OfferRevisionsPanel
+        {...baseProps}
+        selectedRevisionId="or-2"
+        onRestored={onRestored}
+        revisionApi={{ ...baseProps.revisionApi, restoreRevision }}
+      />,
+    );
+    fireEvent.click(await screen.findByText('clientOffers.revisionHistory.restoreButton'));
+    fireEvent.click(screen.getByTestId('confirm-restore'));
+    await screen.findByText('response lost');
+    expect(onRestored).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('confirm-restore'));
+    await waitFor(() => expect(onRestored).toHaveBeenCalledTimes(1));
+    expect(restoreRevision.mock.calls[0][2]?.key).toBeTruthy();
+    expect(restoreRevision.mock.calls[1]).toEqual(restoreRevision.mock.calls[0]);
   });
 
   test('restores the selected revision after confirmation and reloads the rail', async () => {
