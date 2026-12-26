@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../app.ts';
 import { authConfiguration, getAuth, provisionAuthUser } from '../../auth/betterAuth.ts';
@@ -56,6 +56,7 @@ import {
   userTasks,
 } from '../../db/schema/index.ts';
 import { findSsoUser } from '../../repositories/authRepo.ts';
+import { lockById } from '../../repositories/usersRepo.ts';
 import { runMutation } from '../../services/mutation.ts';
 import { formatLocalDateOnly } from '../../utils/date.ts';
 import { getPostgresTestConfig } from '../helpers/postgresTestConfig.ts';
@@ -5221,6 +5222,16 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           .where(and(eq(userTasks.userId, ownerId), eq(userTasks.taskId, taskId)));
       });
     }
+  });
+
+  test('entry owner lock allows notification foreign keys in a second transaction', async () => {
+    await db.transaction(async (tx) => {
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, ownerId)).for('key share');
+      await db.transaction(async (writer) => {
+        await writer.execute(sql`SET LOCAL lock_timeout = '500ms'`);
+        expect(await lockById(ownerId, writer, 'no key update')).toBe(true);
+      });
+    });
   });
 
   test('entry intents serialize retries, preserve distinct rows and reject stale deletes', async () => {

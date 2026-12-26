@@ -430,7 +430,8 @@ export const createTimeEntry = async (
     input: values,
     replay: (tx, id) => replayEntry(actor, 'create', tx, id),
     execute: async (tx) => {
-      await usersRepo.lockById(targetUserId, tx);
+      // Serialize per owner while allowing notification FK checks from other owners.
+      await usersRepo.lockById(targetUserId, tx, 'no key update');
       await checkOwner(actor, targetUserId, 'create', tx);
       await entriesRepo.lockCatalog(tx, projectId, undefined, taskId);
       const [resolvedTaskId, projectHeader] = await Promise.all([
@@ -547,7 +548,7 @@ export const updateTimeEntry = async (
     execute: async (tx) => {
       const context = await entriesRepo.findContext(entryId, tx);
       if (!context) return fail(404, 'Entry not found');
-      await usersRepo.lockById(context.userId, tx);
+      await usersRepo.lockById(context.userId, tx, 'no key update');
       await checkOwner(actor, context.userId, 'update', tx);
       await entriesRepo.lockCatalog(tx, context.projectId, projectId, taskId);
       const availability = await projectsRepo.findTimeEntryAvailabilityById(context.projectId, tx);

@@ -1092,6 +1092,10 @@ const TrackerView: React.FC<{
       const drafts = buildDuplicateTimeEntryDrafts(duplicatingEntry, dates, projectTasks);
       const keys = drafts.map((d) => duplicateIntents.current.key(d.date, d));
       const result = await onAddBulkEntries(drafts, { silent: true, keys });
+      const failedDates = new Set(result.failed.map(({ entry }) => entry.date));
+      drafts.forEach(({ date }, index) => {
+        if (!failedDates.has(date)) duplicateIntents.current.acknowledge(date, keys[index]);
+      });
       const createdCount = result.created.length;
       const failedCount = result.failed.length;
 

@@ -85,7 +85,13 @@ const getWeekStart = (date: Date, startOfWeek: 'Monday' | 'Sunday'): Date => {
   return start;
 };
 
-type DayCell = { duration: string; note: string; entryId?: string; version?: number };
+type DayCell = {
+  duration: string;
+  note: string;
+  entryId?: string;
+  version?: number;
+  source?: EntryRow;
+};
 type DayMap = Record<string, DayCell>;
 type EntryRow = {
   key: string;
@@ -349,10 +355,11 @@ const useWeeklyController = ({
   );
 
   const [intents] = useState(() => new EntryIntents());
-  const [pendingEditsWeekKey, setPendingEditsWeekKey] = useState(currentWeekStartKey);
+  const scope = JSON.stringify([viewingUserId, currentWeekStartKey]);
+  const [pendingEditsWeekKey, setPendingEditsWeekKey] = useState(scope);
 
-  if (pendingEditsWeekKey !== currentWeekStartKey) {
-    setPendingEditsWeekKey(currentWeekStartKey);
+  if (pendingEditsWeekKey !== scope) {
+    setPendingEditsWeekKey(scope);
     setPendingEdits({});
   }
 
@@ -371,13 +378,14 @@ const useWeeklyController = ({
     const comboKey = (cid: string, pid: string, task: string, id?: string | null) =>
       JSON.stringify([cid, pid, id ?? null, id ? null : task]);
 
-    const scopedEntries = userEntries.filter(
-      (entry) =>
-        clientById.has(entry.clientId) &&
-        projectById.has(entry.projectId) &&
-        (entry.taskId
-          ? tasksById.get(entry.taskId)?.projectId === entry.projectId
-          : taskSet.has(taskKey(entry.projectId, entry.task))),
+    const inScope = (clientId: string, projectId: string, task: string, taskId?: string | null) =>
+      clientById.has(clientId) &&
+      projectById.has(projectId) &&
+      (taskId
+        ? tasksById.get(taskId)?.projectId === projectId
+        : taskSet.has(taskKey(projectId, task)));
+    const scopedEntries = userEntries.filter((e) =>
+      inScope(e.clientId, e.projectId, e.task, e.taskId),
     );
 
     const scopedInWeek = scopedEntries
@@ -452,7 +460,19 @@ const useWeeklyController = ({
       .filter((g, index) => index < 5 || pendingEdits[g.row.key])
       .map((g) => g.row);
 
-    return [...phase1, ...phase2];
+    const rows = [...phase1, ...phase2];
+    const present = new Set(rows.map((row) => row.key));
+    // A successful deletion can remove the only source row of a failed addition.
+    for (const [key, days] of Object.entries(pendingEdits)) {
+      if (present.has(key)) continue;
+      const source = Object.values(days).find(
+        (edit) => !edit.entryId && parseDuration(edit.duration) > 0,
+      )?.source;
+      if (source && inScope(source.clientId, source.projectId, source.taskName, source.taskId)) {
+        rows.push({ ...source, baseDays: EMPTY_DAY_MAP });
+      }
+    }
+    return rows;
   }, [
     userEntries,
     pendingEdits,
@@ -508,6 +528,7 @@ const useWeeklyController = ({
         note: patch.note ?? seed.note,
         entryId: seed.entryId,
         version: seed.version,
+        source: seed.source ?? entryRows.find((row) => row.key === rowKey),
       };
       return { ...prev, [rowKey]: { ...rowEdits, [dateStr]: nextCell } };
     });
@@ -552,15 +573,15 @@ const useWeeklyController = ({
 
     const submitRow = (
       rowKey: string,
-      meta: Omit<EntryRow, 'key' | 'clientName' | 'projectName'>,
+      row: Omit<EntryRow, 'key' | 'clientName' | 'projectName'>,
     ) => {
-      const client = clients.find((c) => c.id === meta.clientId);
-      const project = projects.find((p) => p.id === meta.projectId);
       const rowEdits = pendingEdits[rowKey] ?? {};
       for (const day of weekDays) {
-        const base = meta.baseDays[day.dateStr];
         const edit = rowEdits[day.dateStr];
         if (!edit) continue;
+        // A refreshed row may have moved to another day. Preserve the original operation.
+        const meta = edit.source ?? row;
+        const base = meta.baseDays[day.dateStr];
         const action = classifyEdit(base, edit);
         if (action === 'noop') continue;
         if (action === 'delete' && base?.entryId) {
@@ -593,6 +614,8 @@ const useWeeklyController = ({
           hasMissingNotes = true;
           continue;
         }
+        const client = clients.find((c) => c.id === meta.clientId);
+        const project = projects.find((p) => p.id === meta.projectId);
         additions.push({
           edit,
           slot: JSON.stringify([rowKey, day.dateStr]),
@@ -733,7 +756,8 @@ const useWeeklyController = ({
       const edits = pendingEdits[rowKey];
       if (!edits) return false;
       return Object.entries(edits).some(
-        ([dateStr, edit]) => classifyEdit(baseDays[dateStr], edit) !== 'noop',
+        ([dateStr, edit]) =>
+          classifyEdit((edit.source?.baseDays ?? baseDays)[dateStr], edit) !== 'noop',
       );
     };
     if (rowHasChange(FORM_ROW_KEY, EMPTY_DAY_MAP)) return true;
@@ -1148,7 +1172,7 @@ const WeeklyEditableCell: React.FC<{
   >
     <WeeklyDayCellInputs
       rowKey={rowKey}
-      day={day}
+      day={{ ...day, isForbidden: day.isForbidden || controller.isLoading }}
       cell={cell}
       baseCell={baseCell}
       notePlaceholder={controller.t('weekly.note')}

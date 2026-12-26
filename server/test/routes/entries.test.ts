@@ -1326,7 +1326,7 @@ describe('PUT /api/entries/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(lockUserByIdMock).toHaveBeenCalledWith('u1', TX_SENTINEL);
+    expect(lockUserByIdMock).toHaveBeenCalledWith('u1', TX_SENTINEL, 'no key update');
     expect(entriesUpdateMock).toHaveBeenCalledWith(
       'te-1',
       expect.objectContaining({ date: '2025-06-03', hourlyCost: 55 }),
@@ -1362,7 +1362,7 @@ describe('PUT /api/entries/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(lockUserByIdMock).toHaveBeenCalledWith('u1', TX_SENTINEL);
+    expect(lockUserByIdMock).toHaveBeenCalledWith('u1', TX_SENTINEL, 'no key update');
     expect(entriesUpdateMock).toHaveBeenCalledWith(
       'te-1',
       expect.objectContaining({

@@ -386,6 +386,87 @@ describe('<WeeklyView /> submit mutations', () => {
     });
   });
 
+  test('never turns an edit into an addition after another session moved the entry', async () => {
+    const entry = entryBOn(todayDateOnly());
+    const updates: number[] = [];
+    const renderWeek = (item: TimeEntry) => (
+      <WeeklyView
+        {...twoComboCatalog}
+        {...sharedProps}
+        entries={[item]}
+        onUpdateEntry={(_, patch) => {
+          updates.push(patch.version);
+        }}
+      />
+    );
+    const { rerender } = render(renderWeek(entry));
+    const input = findDurationInputWithValue('3,5');
+    if (!input) throw new Error('missing source cell');
+    setDurationInput(input, '4');
+    rerender(renderWeek({ ...entry, date: sameWeekSiblingDay(entry.date), version: 8 }));
+    clickSubmit();
+    await waitFor(() => expect(updates).toEqual([7]));
+  });
+
+  test('locks submitted cells until their version is acknowledged', async () => {
+    let finish!: () => void;
+    const saved = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    render(
+      <WeeklyView
+        {...twoComboCatalog}
+        {...sharedProps}
+        entries={[entryBOn(todayDateOnly())]}
+        onUpdateEntry={() => saved}
+      />,
+    );
+    const input = findDurationInputWithValue('3,5');
+    if (!input) throw new Error('missing source cell');
+    setDurationInput(input, '4');
+    clickSubmit();
+    expect(input.disabled).toBe(true);
+    finish();
+    await waitFor(() => expect(input.disabled).toBe(false));
+  });
+
+  test('retains a failed addition after its source row was deleted in the same save', async () => {
+    const requests: string[][] = [];
+    const entry = entryBOn(todayDateOnly());
+    const renderWeek = (entries: TimeEntry[]) => (
+      <WeeklyView
+        {...twoComboCatalog}
+        {...sharedProps}
+        entries={entries}
+        onAddBulkEntries={async (items, options) => {
+          requests.push(options?.keys ?? []);
+          return {
+            created: [],
+            failed: items.map((item) => ({ entry: item, error: new Error('503') })),
+          };
+        }}
+      />
+    );
+    const { rerender } = render(renderWeek([entry]));
+    const original = findDurationInputWithValue('3,5');
+    const row = original?.closest('tr');
+    if (!row || !original) throw new Error('missing source row');
+    const target = Array.from(
+      row.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"]'),
+    ).find((input) => !input.value && !input.disabled);
+    if (!target) throw new Error('missing target cell');
+    setDurationInput(original, '');
+    setDurationInput(target, '2');
+    fireEvent.change(screen.getByPlaceholderText('weekly.weekNotePlaceholder'), {
+      target: { value: 'Copy' },
+    });
+    clickSubmit();
+    await waitFor(() => expect((getSubmitButton() as HTMLButtonElement).disabled).toBe(false));
+    rerender(renderWeek([]));
+    expect(findDurationInputWithValue('2')?.value).toBe('2');
+    clickSubmit();
+    await waitFor(() => expect(requests[1]).toEqual(requests[0]));
+  });
   test('keeps only failed cells and retries them with the same intent', async () => {
     const calls: string[][] = [];
     render(
