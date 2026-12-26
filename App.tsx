@@ -94,7 +94,12 @@ import { useAuth } from './hooks/useAuth';
 import { useInbox } from './hooks/useInbox';
 import { useLatestRef } from './hooks/useLatestRef';
 import { listRequest, useModuleLoader } from './hooks/useModuleLoader';
-import api, { type McpTokenScope, type PersonalAccessToken, type Settings } from './services/api';
+import api, {
+  ApiError,
+  type McpTokenScope,
+  type PersonalAccessToken,
+  type Settings,
+} from './services/api';
 import type {
   QuoteCommunicationChannel,
   ChannelIntent,
