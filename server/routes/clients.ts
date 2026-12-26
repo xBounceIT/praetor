@@ -12,7 +12,7 @@ import * as clientsRepo from '../repositories/clientsRepo.ts';
 import * as userAssignmentsRepo from '../repositories/userAssignmentsRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import {
-  CLIENT_NAME_MAX_LENGTH,
+  validateClientLengths,
   type ClientCreateValidationError,
   type ClientProfileOptionMaps,
   createClientWithAssignments,
@@ -21,6 +21,7 @@ import {
 } from '../services/clientCreation.ts';
 import { logAudit } from '../utils/audit.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
+import { CLIENT_LIMITS } from '../utils/clientLimits.ts';
 import { mapWithConcurrency } from '../utils/concurrency.ts';
 import { getForeignKeyViolation } from '../utils/db-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
@@ -41,7 +42,7 @@ const PROFILE_OPTION_CATEGORIES = clientProfileOptionsRepo.PROFILE_OPTION_CATEGO
 type ProfileOptionCategory = clientProfileOptionsRepo.ProfileOptionCategory;
 const PROFILE_OPTION_CATEGORY_SET = new Set<string>(PROFILE_OPTION_CATEGORIES);
 const BULK_CLIENT_CREATE_CONCURRENCY = 10;
-const CLIENT_WRITE_DESCRIPTION = `Client names allow up to ${CLIENT_NAME_MAX_LENGTH} characters after trimming. New or changed client codes must be unique ignoring case. Existing codes can be kept when updating other fields.`;
+const CLIENT_WRITE_DESCRIPTION = `Client names allow up to ${CLIENT_LIMITS.name} characters after trimming. New or changed client codes must be unique ignoring case. Existing codes can be kept when updating other fields.`;
 
 const loadClientProfileOptionMaps = async (): Promise<ClientProfileOptionMaps> => {
   const maps = {
@@ -249,7 +250,6 @@ const bulkClientCreateItemSchema = {
     officeCountRange: { type: 'string' },
     description: { type: 'string' },
   },
-  required: [],
   additionalProperties: false,
 } as const;
 
@@ -849,8 +849,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (hasName) {
         const nameResult = requireNonEmptyString(body.name, 'name');
         if (!nameResult.ok) return badRequest(reply, nameResult.message);
-        if (nameResult.value.length > CLIENT_NAME_MAX_LENGTH)
-          return badRequest(reply, `name must be at most ${CLIENT_NAME_MAX_LENGTH} characters`);
         nameValue = nameResult.value;
       }
 
@@ -909,6 +907,21 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const optionalFields = parseOptionalStringFields(body, PATCH_OPTIONAL_STRING_FIELDS);
       if (!optionalFields.ok) return badRequest(reply, optionalFields.message);
       const opt = optionalFields.values;
+      const lengthErrors: ClientCreateValidationError[] = [];
+      validateClientLengths(
+        {
+          ...opt,
+          name: nameValue,
+          type: body.type as string | null | undefined,
+          email: emailResult.value,
+          fiscalCode: fiscalCodeValue,
+          vatNumber: vatNumberValue,
+          taxCode: taxCodeValue,
+        },
+        contactsResult.value,
+        (error) => lengthErrors.push(error),
+      );
+      if (lengthErrors.length) return badRequest(reply, lengthErrors[0].message);
 
       const [fiscalCodeConflict, current] = await Promise.all([
         resolvedFiscalCode
