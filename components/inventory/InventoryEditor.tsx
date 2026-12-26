@@ -230,17 +230,11 @@ export default function InventoryEditor({
           (kind !== 'type' || o.scope === register) &&
           (o.active || o.id === current),
       )
-      .map((o) => {
-        const name =
-          kind === 'recipient' && 'code' in initial && initial.recipientId === o.id
-            ? (initial.destination ?? o.name)
-            : o.name;
-        return {
-          id: o.id,
-          name: o.active ? name : name + ' · ' + t('inactiveOption'),
-          disabled: !o.active,
-        };
-      });
+      .map((o) => ({
+        id: o.id,
+        name: o.active ? o.name : o.name + ' · ' + t('inactiveOption'),
+        disabled: !o.active,
+      }));
   const grid = 'grid grid-cols-1 gap-4 sm:grid-cols-2';
   return (
     <InventoryDialog

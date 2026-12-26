@@ -155,7 +155,7 @@ export function registerInventoryTools(
     {
       title: 'List internal assets',
       description:
-        'Personal access returns current assignments only, without purchase data. Search visible equipment by code, model, brand, serial or destination. Type is a catalog ID. Set available=true for unassigned personal assets or false for assigned assets.',
+        'Personal access returns current assignments only, without purchase data. Search visible equipment by code, model, brand, serial, internal location or current recipientName. For transfers, destination retains the original name. Type is a catalog ID. Set available=true for unassigned personal assets or false for assigned assets.',
       annotations: read,
       inputSchema: z.strictObject({
         ...filters,
@@ -189,7 +189,7 @@ export function registerInventoryTools(
     {
       title: 'Get internal asset',
       description:
-        'Get one visible asset. Personal access omits version, people and purchase data.',
+        'Get one visible asset. For transfers, recipientName is current and destination retains the original name. Personal access omits version, people and purchase data.',
       annotations: read,
       inputSchema: z.strictObject({ id }),
     },
