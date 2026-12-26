@@ -19,6 +19,8 @@ In **Catalogo → Listino Interno**, fai clic destro sulla riga in **Prodotti** 
 
 Il modulo propone un nome distinto e un nuovo codice con suffisso `-COPY`. Puoi cambiarli prima di salvare. Se manca un codice valido, inseriscilo. Per un pacchetto, controlla i prodotti collegati e sostituisci o rimuovi i prodotti non disponibili. La copia usa gli stessi prodotti del listino. Il salvataggio crea una nuova voce e lascia invariato l’originale. Con **Annulla** scarti la copia.
 
+Se un altro utente modifica un prodotto, una tipologia, una categoria o una sottocategoria, il sistema blocca il salvataggio o l’eliminazione della versione precedente. Annota le modifiche e ricarica il listino. Se manca solo la conferma, riprova nella stessa finestra con gli stessi valori.
+
 ## Pacchetti del listino
 
 Se un altro utente ha modificato il pacchetto dopo che lo hai aperto, il sistema blocca il salvataggio o l’eliminazione. Annota le modifiche, ricarica il listino e controlla i collegamenti prima di riprovare. Se manca solo la conferma di salvataggio, riprova nella stessa finestra senza cambiare la bozza.
@@ -194,3 +196,11 @@ Se un documento deriva da un ordine o da un'offerta, usa il collegamento automat
 ## Modifiche simultanee
 
 Se un’altra persona modifica un preventivo o un’offerta cliente mentre lo stai consultando, il salvataggio o il cambio di stato può essere bloccato. Conserva le tue modifiche, ricarica l’elenco e verifica variante, revisione e importi prima di riprovare. Un’accettazione bloccata non genera un ordine.
+
+### Canali di comunicazione
+
+Se il salvataggio di un canale non riceve risposta, riprova nella stessa finestra senza cambiare i dati. Entro 24 ore il sistema riconosce il tentativo e restituisce il canale corrente, se ancora disponibile. Se qualcuno ha modificato il canale prima del tuo salvataggio o della tua eliminazione, ricarica l’elenco prima di decidere come procedere.
+
+## Modifiche simultanee a ordini e fatture cliente
+
+Se un altro utente modifica il documento o lo sostituisce riutilizzando il codice, il salvataggio, il cambio di stato, il ripristino o l'eliminazione dalla versione precedente vengono bloccati. Copia gli eventuali appunti prima di ricaricare e controlla la versione corrente. Se la risposta si interrompe, riprova dalla stessa finestra senza cambiare i dati. Entro 24 ore il sistema riconosce la stessa operazione. Riaprire il modulo di creazione avvia una nuova operazione.

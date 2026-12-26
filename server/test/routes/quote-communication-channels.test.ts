@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import * as drizzle from '../../db/drizzle.ts';
 import * as realChannelsRepo from '../../repositories/quoteCommunicationChannelsRepo.ts';
 import * as realRolesRepo from '../../repositories/rolesRepo.ts';
 import * as realUsersRepo from '../../repositories/usersRepo.ts';
@@ -12,6 +13,8 @@ import {
 import { buildRouteTestApp } from '../helpers/buildRouteTestApp.ts';
 import { sessionFixture } from '../helpers/sessionFixture.ts';
 
+const drizzleSnap = { ...drizzle };
+const tx = {};
 const usersRepoSnap = { ...realUsersRepo };
 const rolesRepoSnap = { ...realRolesRepo };
 const permissionsSnap = { ...realPermissions };
@@ -23,7 +26,7 @@ const userHasRoleMock = mock();
 const getRolePermissionsMock = mock();
 
 const listAllWithCountsMock = mock();
-const findByIdMock = mock();
+const lockChannelMock = mock();
 const existsByNameMock = mock();
 const createMock = mock();
 const updateMock = mock();
@@ -36,6 +39,10 @@ let routePlugin: FastifyPluginAsync;
 
 beforeAll(async () => {
   installAuthMiddlewareMock();
+  mock.module('../../db/drizzle.ts', () => ({
+    ...drizzleSnap,
+    withDbTransaction: (run: (tx: object) => unknown) => run(tx),
+  }));
 
   mock.module('../../repositories/usersRepo.ts', () => ({
     ...usersRepoSnap,
@@ -52,7 +59,8 @@ beforeAll(async () => {
   mock.module('../../repositories/quoteCommunicationChannelsRepo.ts', () => ({
     ...channelsRepoSnap,
     listAllWithCounts: listAllWithCountsMock,
-    findById: findByIdMock,
+    lockChannel: lockChannelMock,
+    lockChannelDeletions: async () => undefined,
     existsByName: existsByNameMock,
     create: createMock,
     update: updateMock,
@@ -71,6 +79,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   restoreAuthMiddlewareMock();
+  mock.module('../../db/drizzle.ts', () => drizzleSnap);
   mock.module('../../repositories/usersRepo.ts', () => usersRepoSnap);
   mock.module('../../repositories/rolesRepo.ts', () => rolesRepoSnap);
   mock.module('../../utils/permissions.ts', () => permissionsSnap);
@@ -119,7 +128,7 @@ const allMocks = [
   userHasRoleMock,
   getRolePermissionsMock,
   listAllWithCountsMock,
-  findByIdMock,
+  lockChannelMock,
   existsByNameMock,
   createMock,
   updateMock,
@@ -137,7 +146,7 @@ beforeEach(async () => {
   userHasRoleMock.mockResolvedValue(true);
   getRolePermissionsMock.mockResolvedValue(FULL_PERMS);
   listAllWithCountsMock.mockResolvedValue([CHANNEL]);
-  findByIdMock.mockResolvedValue(CHANNEL);
+  lockChannelMock.mockResolvedValue(CHANNEL);
   existsByNameMock.mockResolvedValue(false);
   createMock.mockResolvedValue({
     ...CHANNEL,
@@ -249,8 +258,8 @@ describe('/api/sales/quote-communication-channels', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(updateMock).toHaveBeenCalledWith('qcc_email', 'PEC', 'video');
-    expect(listAllWithCountsMock).toHaveBeenCalled();
+    expect(updateMock).toHaveBeenCalledWith('qcc_email', 'PEC', 'video', tx);
+    expect(countReferencesMock).toHaveBeenCalledWith('qcc_email', tx);
   });
 
   test('PUT preserves the current icon when older clients omit it', async () => {
@@ -262,7 +271,7 @@ describe('/api/sales/quote-communication-channels', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(updateMock).toHaveBeenCalledWith('qcc_email', 'PEC', 'envelope');
+    expect(updateMock).toHaveBeenCalledWith('qcc_email', 'PEC', 'envelope', tx);
   });
 
   test('PUT returns 400 when a concurrent case-insensitive rename wins the update race', async () => {
@@ -285,12 +294,12 @@ describe('/api/sales/quote-communication-channels', () => {
     expect(JSON.parse(res.body)).toEqual({
       error: 'Communication channel with this name already exists',
     });
-    expect(existsByNameMock).toHaveBeenCalledWith('EMAIL', 'qcc_email');
+    expect(existsByNameMock).toHaveBeenCalledWith('EMAIL', 'qcc_email', tx);
     expect(logAuditMock).not.toHaveBeenCalled();
   });
 
   test('PUT blocks changes to default channels', async () => {
-    findByIdMock.mockResolvedValue({ ...CHANNEL, isDefault: true });
+    lockChannelMock.mockResolvedValue({ ...CHANNEL, isDefault: true });
 
     const res = await testApp.inject({
       method: 'PUT',
@@ -311,11 +320,11 @@ describe('/api/sales/quote-communication-channels', () => {
     });
 
     expect(res.statusCode).toBe(204);
-    expect(deleteByIdMock).toHaveBeenCalledWith('qcc_email');
+    expect(deleteByIdMock).toHaveBeenCalledWith('qcc_email', tx);
   });
 
   test('DELETE blocks default channels', async () => {
-    findByIdMock.mockResolvedValue({ ...CHANNEL, isDefault: true });
+    lockChannelMock.mockResolvedValue({ ...CHANNEL, isDefault: true });
 
     const res = await testApp.inject({
       method: 'DELETE',

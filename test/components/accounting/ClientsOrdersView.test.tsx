@@ -510,16 +510,16 @@ describe('<ClientsOrdersView />', () => {
     expectSourceContainsAll(source, [
       "import { toastError } from '../../utils/toast';",
       'const handleSubmit = async (e: React.FormEvent)',
-      'await onUpdateClientsOrder(editingOrder.id, payload);',
+      'onUpdateClientsOrder(editingOrder.id, payload, intent)',
       'const handleDelete = async () =>',
-      'await onDeleteClientsOrder(orderToDelete.id);',
+      'onDeleteClientsOrder(orderToDelete.id, intent)',
       'const handleStatusUpdate = useCallback(',
-      'await onUpdateClientsOrder(id, updates);',
+      'onUpdateClientsOrder(row.id, updates, intent)',
       "t('accounting:clientsOrders.failedToSave')",
       "t('accounting:clientsOrders.failedToDelete')",
       "t('accounting:clientsOrders.failedToUpdateStatus')",
-      "void handleStatusUpdate(row.id, { status: 'confirmed' });",
-      "void handleStatusUpdate(row.id, { status: 'denied' });",
+      "void handleStatusUpdate(row, { status: 'confirmed' });",
+      "void handleStatusUpdate(row, { status: 'denied' });",
     ]);
   });
 });

@@ -4,6 +4,7 @@ import * as realDrizzle from '../../db/drizzle.ts';
 import * as realClientOffersRepo from '../../repositories/clientOffersRepo.ts';
 import * as realClientsOrdersRepo from '../../repositories/clientsOrdersRepo.ts';
 import * as realClientsRepo from '../../repositories/clientsRepo.ts';
+import * as stampModule from '../../repositories/customerDocumentsRepo.ts';
 import * as realOrderVersionsRepo from '../../repositories/orderVersionsRepo.ts';
 import * as realProductsRepo from '../../repositories/productsRepo.ts';
 import * as realRolesRepo from '../../repositories/rolesRepo.ts';
@@ -20,6 +21,7 @@ import { sessionFixture } from '../helpers/sessionFixture.ts';
 import { TX_SENTINEL } from '../helpers/txSentinel.ts';
 import { makeWithDbTransactionMock } from '../helpers/withDbTransactionMock.ts';
 
+const stampRepo = { ...stampModule };
 const usersRepoSnap = { ...realUsersRepo };
 const rolesRepoSnap = { ...realRolesRepo };
 const permissionsSnap = { ...realPermissions };
@@ -67,6 +69,9 @@ const { withDbTransactionMock, resetWithDbTransactionMock } = makeWithDbTransact
 let routePlugin: FastifyPluginAsync;
 
 beforeAll(async () => {
+  mock.module('../../repositories/customerDocumentsRepo.ts', () => ({
+    lockDocument: mock(async () => 'fixture-version'),
+  }));
   installAuthMiddlewareMock();
 
   mock.module('../../repositories/usersRepo.ts', () => ({
@@ -134,6 +139,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
+  mock.module('../../repositories/customerDocumentsRepo.ts', () => stampRepo);
   restoreAuthMiddlewareMock();
   mock.module('../../repositories/usersRepo.ts', () => usersRepoSnap);
   mock.module('../../repositories/rolesRepo.ts', () => rolesRepoSnap);
@@ -339,7 +345,7 @@ describe('DELETE /api/clients-orders/:id', () => {
     });
 
     expect(res.statusCode).toBe(204);
-    expect(coDeleteDraftByIdMock).toHaveBeenCalledWith('o-1');
+    expect(coDeleteDraftByIdMock).toHaveBeenCalledWith('o-1', TX_SENTINEL);
     expect(coFindStatusAndClientNameMock).not.toHaveBeenCalled();
     expect(logAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -364,7 +370,7 @@ describe('DELETE /api/clients-orders/:id', () => {
 
     expect(res.statusCode).toBe(409);
     expect(JSON.parse(res.body).error).toContain('Only draft clients_orders can be deleted');
-    expect(coDeleteDraftByIdMock).toHaveBeenCalledWith('o-1');
+    expect(coDeleteDraftByIdMock).toHaveBeenCalledWith('o-1', TX_SENTINEL);
     expect(logAuditMock).not.toHaveBeenCalledWith(
       expect.objectContaining({ action: 'client_order.deleted' }),
     );
@@ -381,7 +387,7 @@ describe('DELETE /api/clients-orders/:id', () => {
     });
 
     expect(res.statusCode).toBe(404);
-    expect(coDeleteDraftByIdMock).toHaveBeenCalledWith('o-1');
+    expect(coDeleteDraftByIdMock).toHaveBeenCalledWith('o-1', TX_SENTINEL);
     expect(logAuditMock).not.toHaveBeenCalledWith(
       expect.objectContaining({ action: 'client_order.deleted' }),
     );
@@ -416,8 +422,8 @@ describe('PUT /api/clients-orders/:id document discount validation', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(coFindExistingMock).toHaveBeenCalledWith(legacyId);
-    expect(coFindIdConflictMock).toHaveBeenCalledWith(legacyId, legacyId);
+    expect(coFindExistingMock).toHaveBeenCalledWith(legacyId, TX_SENTINEL);
+    expect(coFindIdConflictMock).toHaveBeenCalledWith(legacyId, legacyId, TX_SENTINEL);
     expect(coRenameMock).not.toHaveBeenCalled();
   });
 
@@ -798,8 +804,8 @@ describe('POST /api/clients-orders/:id/versions/:versionId/restore', () => {
       TX_SENTINEL,
     );
     // Order and items applied
-    expect(clientsExistsByIdMock).toHaveBeenCalledWith('c1');
-    expect(productsGetSnapshotsMock).toHaveBeenCalledWith(['p-1']);
+    expect(clientsExistsByIdMock).toHaveBeenCalledWith('c1', TX_SENTINEL);
+    expect(productsGetSnapshotsMock).toHaveBeenCalledWith(['p-1'], TX_SENTINEL);
     expect(coRestoreSnapshotOrderMock).toHaveBeenCalledWith(
       'o-1',
       expect.objectContaining({ clientId: 'c1', notes: null }),
@@ -1000,7 +1006,7 @@ describe('POST /api/clients-orders/:id/versions/:versionId/restore', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(productsGetSnapshotsMock).not.toHaveBeenCalledWith(['p-old']);
+    expect(productsGetSnapshotsMock).not.toHaveBeenCalledWith(['p-old'], TX_SENTINEL);
     expect(coReplaceItemsMock.mock.calls[0]?.[1]?.[0].productId).toBe('p-1');
   });
 
@@ -1073,7 +1079,7 @@ describe('POST /api/clients-orders/:id/versions/:versionId/restore', () => {
     expect(JSON.parse(res.body).error).toContain(
       'references a supplier quote item that no longer exists',
     );
-    expect(sqGetQuoteItemSnapshotsMock).toHaveBeenCalledWith(['sqi-gone']);
+    expect(sqGetQuoteItemSnapshotsMock).toHaveBeenCalledWith(['sqi-gone'], TX_SENTINEL);
     expect(coRestoreSnapshotOrderMock).not.toHaveBeenCalled();
     expect(coReplaceItemsMock).not.toHaveBeenCalled();
   });
@@ -1107,7 +1113,7 @@ describe('POST /api/clients-orders/:id/versions/:versionId/restore', () => {
     expect(JSON.parse(res.body).error).toContain(
       'references a supplier quote item that no longer exists',
     );
-    expect(sqGetQuoteItemSnapshotsMock).toHaveBeenCalledWith(['sqi-gone']);
+    expect(sqGetQuoteItemSnapshotsMock).toHaveBeenCalledWith(['sqi-gone'], TX_SENTINEL);
     expect(coRestoreSnapshotOrderMock).not.toHaveBeenCalled();
     expect(coReplaceItemsMock).not.toHaveBeenCalled();
   });
@@ -1268,7 +1274,7 @@ describe('POST /api/clients-orders/:id/versions/:versionId/restore', () => {
 
     expect(res.statusCode).toBe(404);
     // findById should be scoped on (orderId, versionId) so a foreign versionId returns null
-    expect(ovFindByIdMock).toHaveBeenCalledWith('o-1', 'ov-other');
+    expect(ovFindByIdMock).toHaveBeenCalledWith('o-1', 'ov-other', TX_SENTINEL);
     expect(coRestoreSnapshotOrderMock).not.toHaveBeenCalled();
   });
 
@@ -1292,7 +1298,7 @@ describe('POST /api/clients-orders/:id/versions/:versionId/restore', () => {
       cause: undefined,
     });
     Object.setPrototypeOf(fkError, (await import('pg')).DatabaseError.prototype);
-    withDbTransactionMock.mockImplementationOnce(async () => {
+    coRestoreSnapshotOrderMock.mockImplementationOnce(async () => {
       throw fkError;
     });
 
@@ -1319,7 +1325,7 @@ describe('POST /api/clients-orders/:id/versions/:versionId/restore', () => {
       cause: undefined,
     });
     Object.setPrototypeOf(uniqueError, (await import('pg')).DatabaseError.prototype);
-    withDbTransactionMock.mockImplementationOnce(async () => {
+    coRestoreSnapshotOrderMock.mockImplementationOnce(async () => {
       throw uniqueError;
     });
 
@@ -2194,7 +2200,7 @@ describe('PUT /api/clients-orders/:id source-linked editability', () => {
       TX_SENTINEL,
     );
     expect(coReplaceItemsMock).toHaveBeenCalled();
-    expect(coFindOfferDetailsMock).toHaveBeenCalledWith('off-1');
+    expect(coFindOfferDetailsMock).toHaveBeenCalledWith('off-1', TX_SENTINEL);
     expect(clientOfferLockExistingByIdMock).toHaveBeenCalledWith('off-1', TX_SENTINEL);
     expect(ovInsertMock).toHaveBeenCalledWith(
       expect.objectContaining({ orderId: 'o-1', reason: 'update' }),

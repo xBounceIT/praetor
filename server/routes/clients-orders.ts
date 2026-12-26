@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
+import { type DbExecutor, runAtomically, withDbTransaction } from '../db/drizzle.ts';
 import {
   guardDocumentFields,
   requireAction,
@@ -27,6 +27,7 @@ import {
   logClientOrderCreated,
 } from '../services/clientOrderCreation.ts';
 import { resolveProductCosts, type CostSource } from '../services/clientProductCost.ts';
+import { customerMutation, customerWriteSchema } from '../services/customerMutation.ts';
 import { reserveDocumentCodeCounterFromCode } from '../services/documentCodes.ts';
 import { logAudit } from '../utils/audit.ts';
 import { withCalculatedClientLineMol } from '../utils/client-line-pricing.ts';
@@ -199,6 +200,7 @@ const clientOrderItemSchema = {
 const clientOrderSchema = {
   type: 'object',
   properties: {
+    version: { type: 'string' },
     id: { type: 'string' },
     description: { type: ['string', 'null'] },
     linkedQuoteId: { type: ['string', 'null'] },
@@ -470,7 +472,8 @@ type SupplierQuoteResolutionOptions = {
 const resolveSupplierQuoteRefs = async (
   items: NormalizedOrderItem[],
   reply: FastifyReply,
-  options: SupplierQuoteResolutionOptions = {},
+  options: SupplierQuoteResolutionOptions,
+  scope: DbExecutor,
 ): Promise<NormalizedOrderItem[] | null> => {
   const lineIdCounts = new Map<string, number>();
   for (const item of items) {
@@ -509,7 +512,7 @@ const resolveSupplierQuoteRefs = async (
 
   const snapshots =
     referencedItemIds.length > 0
-      ? await supplierQuotesRepo.getQuoteItemSnapshots(referencedItemIds)
+      ? await supplierQuotesRepo.getQuoteItemSnapshots(referencedItemIds, scope)
       : new Map<string, supplierQuotesRepo.QuoteItemSnapshot>();
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -720,6 +723,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
   const validateSnapshotReferences = async (
     snapshot: orderVersionsRepo.OrderVersionSnapshot,
+    scope: DbExecutor,
   ): Promise<{
     error: string | null;
     supplierQuoteItems: Map<string, supplierQuotesRepo.QuoteItemSnapshot>;
@@ -740,10 +744,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       normalizeNullableString(item.supplierQuoteItemId),
     );
     const [clientExists, products, supplierQuoteItems] = await Promise.all([
-      clientsRepo.existsById(snapshot.order.clientId),
-      productIds.size > 0 ? productsRepo.getSnapshots([...productIds]) : Promise.resolve(new Map()),
+      clientsRepo.existsById(snapshot.order.clientId, scope),
+      productIds.size > 0
+        ? productsRepo.getSnapshots([...productIds], scope)
+        : Promise.resolve(new Map()),
       supplierQuoteItemIds.length > 0
-        ? supplierQuotesRepo.getQuoteItemSnapshots(supplierQuoteItemIds)
+        ? supplierQuotesRepo.getQuoteItemSnapshots(supplierQuoteItemIds, scope)
         : Promise.resolve(new Map<string, supplierQuotesRepo.QuoteItemSnapshot>()),
     ]);
     if (!clientExists) {
@@ -825,9 +831,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     },
     async (request: FastifyRequest, _reply: FastifyReply) => {
       const user = request.user;
-      const [orders, items, projectCounts] = await Promise.all([
-        clientsOrdersRepo.listAll(),
-        clientsOrdersRepo.listAllItems(),
+      const [[orders, items], projectCounts] = await Promise.all([
+        withDbTransaction(
+          (tx) => Promise.all([clientsOrdersRepo.listAll(tx), clientsOrdersRepo.listAllItems(tx)]),
+          { isolationLevel: 'repeatable read' },
+        ),
         user && canViewProjectDetails(user.permissions)
           ? projectsRepo.countByLinkedOrder(
               requestHasPermission(request, 'projects.manage_all.view') ? null : user.id,
@@ -856,6 +864,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       preHandler: guardDocumentFields('accounting.clients_orders'),
       onRequest: [requirePermission('accounting.clients_orders.create')],
       schema: {
+        ...customerWriteSchema,
         tags: ['clients-orders'],
         summary: 'Create client order',
         body: clientOrderCreateBodySchema,
@@ -865,7 +874,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    customerMutation('sales', 'create', async (request, reply, scope, afterCommit) => {
       const {
         id: nextId,
         description,
@@ -929,7 +938,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       let costSources: readonly CostSource[] = [];
       const sourceOfferSupplierQuoteItemCounts = new Map<string, number>();
       if (linkedOfferIdResult.value) {
-        const offer = await clientsOrdersRepo.findOfferDetails(linkedOfferIdResult.value);
+        await clientOffersRepo.lockExistingById(linkedOfferIdResult.value, scope);
+        const offer = await clientsOrdersRepo.findOfferDetails(linkedOfferIdResult.value, scope);
         if (!offer) {
           return replyError(request, reply, {
             statusCode: 404,
@@ -965,7 +975,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           });
         }
 
-        if (await clientsOrdersRepo.findExistingForOffer(linkedOfferIdResult.value)) {
+        if (await clientsOrdersRepo.findExistingForOffer(linkedOfferIdResult.value, null, scope)) {
           return replyError(request, reply, {
             statusCode: 409,
             message: 'A sale order already exists for this offer',
@@ -993,6 +1003,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         linkedQuoteIdValue = offer.linkedQuoteId || null;
         const sourceOfferItems = await clientOffersRepo.findItemsForOffer(
           linkedOfferIdResult.value,
+          scope,
         );
         itemsForResolution = inheritPricingSemanticsVersions(parsedItems, sourceOfferItems);
         if (requestHasPermission(request, 'sales.client_offers.view')) {
@@ -1017,6 +1028,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           itemsForResolution,
           costSources,
           hasAnyPermission(request.user?.permissions, PRODUCT_LIST_PERMISSIONS),
+          scope,
         ),
         reply,
         {
@@ -1025,6 +1037,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             : sourceOfferSupplierQuoteItemCounts,
           preservePricingSemanticsVersion: linkedOfferIdResult.value !== null,
         },
+        scope,
       );
       if (!normalizedItems) return;
       const trustedSupplierQuoteItemIds = new Set(
@@ -1044,7 +1057,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       let createdOrder: clientsOrdersRepo.ClientOrder;
       let insertedItems: clientsOrdersRepo.ClientOrderItem[];
       try {
-        const result = await withDbTransaction(async (tx): Promise<CreateOutcome> => {
+        const result = await runAtomically(scope, async (tx): Promise<CreateOutcome> => {
           // Lock the source offer so a concurrent offer-restore (which gates on
           // "no linked sale exists") serializes against this insert.
           if (linkedOfferIdResult.value) {
@@ -1162,11 +1175,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         createdOrder,
         insertedItems,
         trustedSupplierQuoteItemIds,
-        withDbTransaction,
+        (fn) => scope.transaction(fn),
+        scope,
+        afterCommit,
       );
 
-      await logClientOrderCreated(request, createdOrder);
-      return reply.code(201).send({
+      afterCommit(() => logClientOrderCreated(request, createdOrder));
+      return {
         ...createdOrder,
         items: supplierOrderResult.items,
         ...(supplierOrderResult.supplierOrders.length > 0
@@ -1175,8 +1190,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         ...(supplierOrderResult.warnings.length > 0
           ? { warnings: supplierOrderResult.warnings }
           : {}),
-      });
-    },
+      };
+    }),
   );
 
   // PUT /:id - Update order
@@ -1186,6 +1201,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       preHandler: guardDocumentFields('accounting.clients_orders'),
       onRequest: [requirePermission('accounting.clients_orders.update')],
       schema: {
+        ...customerWriteSchema,
         tags: ['clients-orders'],
         summary: 'Update client order',
         params: idParamSchema,
@@ -1196,7 +1212,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    customerMutation('sales', 'update', async (request, reply, scope, afterCommit) => {
       const { id } = request.params as { id: string };
       const {
         id: nextId,
@@ -1235,7 +1251,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         if (!nextIdResult.ok) return badRequest(reply, nextIdResult.message);
         nextIdValue = nextIdResult.value;
         if (nextIdResult.value) {
-          if (await clientsOrdersRepo.findIdConflict(nextIdResult.value, idResult.value)) {
+          if (await clientsOrdersRepo.findIdConflict(nextIdResult.value, idResult.value, scope)) {
             return replyError(request, reply, {
               statusCode: 409,
               message: 'Order ID already exists',
@@ -1286,7 +1302,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         if (!parsedItemsForUpdate) return;
       }
 
-      const existingOrder = await clientsOrdersRepo.findExisting(idResult.value);
+      const existingOrder = await clientsOrdersRepo.findExisting(idResult.value, scope);
       if (!existingOrder) {
         return replyError(request, reply, {
           statusCode: 404,
@@ -1394,7 +1410,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           request,
           'accounting.supplier_orders.create',
         );
-        existingItems = await clientsOrdersRepo.findItemsForOrder(idResult.value);
+        existingItems = await clientsOrdersRepo.findItemsForOrder(idResult.value, scope);
         const versionedItems = inheritPricingSemanticsVersions(parsedItemsForUpdate, existingItems);
         const hasSupplierQuoteRefs = versionedItems.some(
           (item) => item.supplierQuoteItemId !== null,
@@ -1412,6 +1428,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             versionedItems,
             existingItems,
             hasAnyPermission(request.user?.permissions, PRODUCT_LIST_PERMISSIONS),
+            scope,
           ),
           reply,
           {
@@ -1419,6 +1436,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             retainedSupplierItemsByLineId,
             preservePricingSemanticsVersion: true,
           },
+          scope,
         );
         if (!normalizedItems) return;
       }
@@ -1479,7 +1497,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
 
         if (items !== undefined) {
-          existingItems = await clientsOrdersRepo.findItemsForOrder(idResult.value);
+          existingItems = await clientsOrdersRepo.findItemsForOrder(idResult.value, scope);
           const normalizedExistingItems = normalizeItemsForComparison(
             existingItems as unknown as Array<Record<string, unknown>>,
           );
@@ -1517,7 +1535,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       // discount / note), other lines and additions all stay editable.
       if (isSourceLinkedOrder && allowSourceLinkedEdit && items !== undefined) {
         if (existingItems === null) {
-          existingItems = await clientsOrdersRepo.findItemsForOrder(idResult.value);
+          existingItems = await clientsOrdersRepo.findItemsForOrder(idResult.value, scope);
         }
         const supplierBackedItems = existingItems.filter((it) => it.supplierSaleItemId);
         if (supplierBackedItems.length > 0) {
@@ -1575,7 +1593,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           ? existingOrder.linkedOfferId
           : null);
       if (offerLinkIdToValidate !== null) {
-        const offer = await clientsOrdersRepo.findOfferDetails(offerLinkIdToValidate);
+        const offer = await clientsOrdersRepo.findOfferDetails(offerLinkIdToValidate, scope);
         if (!offer) {
           return replyError(request, reply, {
             statusCode: 404,
@@ -1623,7 +1641,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
         if (
           nextLinkedOfferId !== null &&
-          (await clientsOrdersRepo.findExistingForOffer(nextLinkedOfferId, idResult.value))
+          (await clientsOrdersRepo.findExistingForOffer(nextLinkedOfferId, idResult.value, scope))
         ) {
           return replyError(request, reply, {
             statusCode: 409,
@@ -1667,7 +1685,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
         if (!hasContentChanges && items !== undefined) {
           if (existingItems === null) {
-            existingItems = await clientsOrdersRepo.findItemsForOrder(idResult.value);
+            existingItems = await clientsOrdersRepo.findItemsForOrder(idResult.value, scope);
           }
           if (itemsChangedForSnapshot(existingItems, normalizedItems ?? [])) {
             hasContentChanges = true;
@@ -1684,7 +1702,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         offerLinkConflict?: 'not_found' | 'not_accepted' | 'quote_mismatch';
       };
       try {
-        result = await withDbTransaction(async (tx) => {
+        result = await runAtomically(scope, async (tx) => {
           let orderForClientValidation = existingOrder;
           if (requiresStatusLock || willReplaceItems) {
             const lockedOrder = await clientsOrdersRepo.lockExistingById(idResult.value, tx);
@@ -1885,20 +1903,22 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const nextStatus = requestedStatus ?? updatedOrder.status;
       const didStatusChange = requestedStatus !== undefined && existingOrder.status !== nextStatus;
 
-      await logAudit({
-        request,
-        action: 'client_order.updated',
-        entityType: 'client_order',
-        entityId: updatedOrderId,
-        details: {
-          targetLabel: updatedOrderId,
-          secondaryLabel: updatedOrder.clientName,
-          fromValue: didStatusChange ? existingOrder.status : undefined,
-          toValue: didStatusChange ? nextStatus : undefined,
-        },
-      });
+      afterCommit(() =>
+        logAudit({
+          request,
+          action: 'client_order.updated',
+          entityType: 'client_order',
+          entityId: updatedOrderId,
+          details: {
+            targetLabel: updatedOrderId,
+            secondaryLabel: updatedOrder.clientName,
+            fromValue: didStatusChange ? existingOrder.status : undefined,
+            toValue: didStatusChange ? nextStatus : undefined,
+          },
+        }),
+      );
       return { ...updatedOrder, items: updatedItems };
-    },
+    }),
   );
 
   const versionParamSchema = {
@@ -2014,6 +2034,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       preHandler: requireAction('accounting.clients_orders.restore'),
       onRequest: [requirePermission('accounting.clients_orders.update')],
       schema: {
+        ...customerWriteSchema,
         tags: ['clients-orders'],
         summary: 'Restore a client order to a prior version',
         params: versionParamSchema,
@@ -2023,7 +2044,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    customerMutation('sales', 'restore', async (request, reply, scope, afterCommit) => {
       const { id, versionId } = request.params as { id: string; versionId: string };
       const idResult = requirePathSegment(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
@@ -2031,8 +2052,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!versionIdResult.ok) return badRequest(reply, versionIdResult.message);
 
       const [current, version] = await Promise.all([
-        clientsOrdersRepo.findExisting(idResult.value),
-        orderVersionsRepo.findById(idResult.value, versionIdResult.value),
+        clientsOrdersRepo.findExisting(idResult.value, scope),
+        orderVersionsRepo.findById(idResult.value, versionIdResult.value, scope),
       ]);
 
       if (!current) {
@@ -2083,7 +2104,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           details: { secondaryLabel: 'snapshot_discount_invalid' },
         });
       }
-      const snapshotReferenceValidation = await validateSnapshotReferences(version.snapshot);
+      const snapshotReferenceValidation = await validateSnapshotReferences(version.snapshot, scope);
       if (snapshotReferenceValidation.error) {
         return replyError(request, reply, {
           statusCode: 409,
@@ -2122,7 +2143,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         items: clientsOrdersRepo.ClientOrderItem[];
       };
       try {
-        restored = await withDbTransaction(async (tx) => {
+        restored = await runAtomically(scope, async (tx) => {
           if (version.snapshot.order.status !== 'draft')
             requireDocumentStatus(
               request,
@@ -2205,20 +2226,23 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await logAudit({
-        request,
-        action: 'client_order.restored',
-        entityType: 'client_order',
-        entityId: restored.order.id,
-        details: {
-          targetLabel: restored.order.id,
-          secondaryLabel: restored.order.clientName,
-          toValue: versionIdResult.value,
-        },
-      });
+      const restoredOrder = restored.order;
+      afterCommit(() =>
+        logAudit({
+          request,
+          action: 'client_order.restored',
+          entityType: 'client_order',
+          entityId: restoredOrder.id,
+          details: {
+            targetLabel: restoredOrder.id,
+            secondaryLabel: restoredOrder.clientName,
+            toValue: versionIdResult.value,
+          },
+        }),
+      );
 
       return { ...restored.order, items: restored.items };
-    },
+    }),
   );
 
   // DELETE /:id - Delete order (only allowed for draft status)
@@ -2227,6 +2251,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [requirePermission('accounting.clients_orders.delete')],
       schema: {
+        ...customerWriteSchema,
         tags: ['clients-orders'],
         summary: 'Delete client order',
         params: idParamSchema,
@@ -2236,14 +2261,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    customerMutation('sales', 'delete', async (request, reply, scope, afterCommit) => {
       const { id } = request.params as unknown as { id: string };
       const idResult = requirePathSegment(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
 
-      const deleted = await clientsOrdersRepo.deleteDraftById(idResult.value);
+      const deleted = await clientsOrdersRepo.deleteDraftById(idResult.value, scope);
       if (!deleted) {
-        const current = await clientsOrdersRepo.findStatusAndClientName(idResult.value);
+        const current = await clientsOrdersRepo.findStatusAndClientName(idResult.value, scope);
         if (current && current.status !== 'draft') {
           return replyError(request, reply, {
             statusCode: 409,
@@ -2264,17 +2289,19 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await logAudit({
-        request,
-        action: 'client_order.deleted',
-        entityType: 'client_order',
-        entityId: idResult.value,
-        details: {
-          targetLabel: idResult.value,
-          secondaryLabel: deleted.clientName,
-        },
-      });
-      return reply.code(204).send();
-    },
+      afterCommit(() =>
+        logAudit({
+          request,
+          action: 'client_order.deleted',
+          entityType: 'client_order',
+          entityId: idResult.value,
+          details: {
+            targetLabel: idResult.value,
+            secondaryLabel: deleted.clientName,
+          },
+        }),
+      );
+      return true;
+    }),
   );
 }

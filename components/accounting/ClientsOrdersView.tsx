@@ -13,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useAction } from '@/contexts/actionContext';
 import { packageRemovalPatch } from '@/utils/productPackages';
 import { isTimeCostUnit } from '../../server/utils/cost-unit';
+import { customerActions, type CustomerIntent } from '../../services/api/customerIntent';
 import type {
   Client,
   ClientOffer,
@@ -102,8 +103,12 @@ export interface ClientsOrdersViewProps {
   products: Product[];
   // Supplier orders behind supplier-quoted lines (only ids are read; see buildSupplierOrderQuickViewHref).
   supplierOrders?: SupplierSaleOrder[];
-  onUpdateClientsOrder: (id: string, updates: Partial<ClientsOrder>) => Promise<void>;
-  onDeleteClientsOrder: (id: string) => Promise<void>;
+  onUpdateClientsOrder: (
+    id: string,
+    updates: Partial<ClientsOrder>,
+    intent?: CustomerIntent,
+  ) => Promise<void>;
+  onDeleteClientsOrder: (id: string, intent?: CustomerIntent) => Promise<void>;
   onOrderRestored?: (order: ClientsOrder) => void;
   onViewOffer?: (offerId: string) => void;
   getCreateProjectFromOrderAction?: (order: ClientsOrder) => (() => void) | undefined;
@@ -139,6 +144,14 @@ type ClientsOrdersViewState = {
 };
 
 type ClientsOrdersViewAction =
+  | { type: 'saved'; draft: Partial<ClientsOrder> }
+  | { type: 'deleted'; order: ClientsOrder }
+  | {
+      type: 'restored';
+      draft: Partial<ClientsOrder>;
+      order: ClientsOrder;
+      form: Partial<ClientsOrder>;
+    }
   | { type: 'setIsModalOpen'; value: React.SetStateAction<boolean> }
   | { type: 'setEditingOrder'; value: React.SetStateAction<ClientsOrder | null> }
   | { type: 'setIsDeleteConfirmOpen'; value: React.SetStateAction<boolean> }
@@ -177,6 +190,21 @@ const clientsOrdersViewReducer = (
   action: ClientsOrdersViewAction,
 ): ClientsOrdersViewState => {
   switch (action.type) {
+    case 'saved':
+      if (state.formData !== action.draft) return state;
+      return { ...state, isModalOpen: false, previewVersion: null, productRowToDelete: null };
+    case 'deleted':
+      if (state.orderToDelete !== action.order) return state;
+      return { ...state, isDeleteConfirmOpen: false, orderToDelete: null };
+    case 'restored':
+      if (state.formData !== action.draft) return state;
+      return {
+        ...state,
+        editingOrder: action.order,
+        formData: action.form,
+        previewVersion: null,
+        errors: {},
+      };
     case 'setIsModalOpen':
       return { ...state, isModalOpen: resolveStateAction(action.value, state.isModalOpen) };
     case 'setEditingOrder':
@@ -359,15 +387,18 @@ const useClientsOrdersController = ({
 
   const handleVersionRestored = useCallback(
     (updated: ClientsOrder) => {
-      setErrors({});
-      setEditingOrder(updated);
-      setFormData(orderToFormData(updated));
-      setPreviewVersion(null);
+      dispatchViewState({
+        type: 'restored',
+        draft: formData,
+        order: updated,
+        form: orderToFormData(updated),
+      });
       onOrderRestored?.(updated);
     },
-    [onOrderRestored, orderToFormData, setErrors, setEditingOrder, setFormData, setPreviewVersion],
+    [formData, onOrderRestored, orderToFormData],
   );
 
+  const submit = useMemo(customerActions, []);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingOrder || previewVersion) return;
@@ -412,8 +443,10 @@ const useClientsOrdersController = ({
     };
 
     try {
-      await onUpdateClientsOrder(editingOrder.id, payload);
-      closeEditModal();
+      await submit(formData, 'save', editingOrder.version, (intent) =>
+        onUpdateClientsOrder(editingOrder.id, payload, intent),
+      );
+      dispatchViewState({ type: 'saved', draft: formData });
     } catch (err) {
       toastError((err as Error).message || t('accounting:clientsOrders.failedToSave'));
     }
@@ -430,23 +463,26 @@ const useClientsOrdersController = ({
   const handleDelete = async () => {
     if (!orderToDelete) return;
     try {
-      await onDeleteClientsOrder(orderToDelete.id);
-      setIsDeleteConfirmOpen(false);
-      setOrderToDelete(null);
+      await submit(orderToDelete, 'delete', orderToDelete.version, (intent) =>
+        onDeleteClientsOrder(orderToDelete.id, intent),
+      );
+      dispatchViewState({ type: 'deleted', order: orderToDelete });
     } catch (err) {
       toastError((err as Error).message || t('accounting:clientsOrders.failedToDelete'));
     }
   };
 
   const handleStatusUpdate = useCallback(
-    async (id: string, updates: Partial<ClientsOrder>) => {
+    async (row: ClientsOrder, updates: Partial<ClientsOrder>) => {
       try {
-        await onUpdateClientsOrder(id, updates);
+        await submit(row, String(updates.status), row.version, (intent) =>
+          onUpdateClientsOrder(row.id, updates, intent),
+        );
       } catch (err) {
         toastError((err as Error).message || t('accounting:clientsOrders.failedToUpdateStatus'));
       }
     },
-    [onUpdateClientsOrder, t],
+    [onUpdateClientsOrder, submit, t],
   );
 
   const handleClientChange = (clientId: string) => {
@@ -880,7 +916,7 @@ const useClientsOrdersController = ({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            void handleStatusUpdate(row.id, { status: 'confirmed' });
+                            void handleStatusUpdate(row, { status: 'confirmed' });
                           }}
                           aria-label={t('accounting:clientsOrders.markAsConfirmed')}
                           className="p-2 text-emerald-700 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
@@ -900,7 +936,7 @@ const useClientsOrdersController = ({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            void handleStatusUpdate(row.id, { status: 'denied' });
+                            void handleStatusUpdate(row, { status: 'denied' });
                           }}
                           aria-label={t('accounting:clientsOrders.markAsDenied')}
                           className="p-2 text-red-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
@@ -1090,6 +1126,7 @@ const ClientsOrderModal: React.FC<{ controller: ClientsOrdersController }> = ({ 
               <OrderVersionsPanel
                 className="min-w-0 lg:justify-self-stretch"
                 orderId={controller.editingOrder.id}
+                version={controller.editingOrder.version}
                 selectedVersionId={controller.previewVersion?.id ?? null}
                 onPreview={controller.handleVersionPreview}
                 onClearPreview={controller.handleClearPreview}

@@ -13,6 +13,54 @@ import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { replyError } from '../utils/replyError.ts';
 import { badRequest } from '../utils/validation.ts';
 
+// An old tab may share a cookie jar with a newly signed-in account.
+// This optional precondition can only reject a request, never identify the actor.
+const inboxHeaders = {
+  type: 'object',
+  properties: {
+    'x-praetor-inbox-owner': {
+      type: 'string',
+      description: 'URL-encoded expected account ID. A different active account returns 409.',
+    },
+  },
+} as const;
+const inboxMutationHeaders = {
+  type: 'object',
+  properties: { ...inboxHeaders.properties, ...mutationHeaders.properties },
+} as const;
+
+class MissingNotification extends Error {}
+
+async function changeNotification(
+  userId: string,
+  id: string,
+  action: 'read' | 'delete',
+  key: unknown,
+) {
+  const write =
+    action === 'read' ? notificationsRepo.markReadForUser : notificationsRepo.deleteForUser;
+  if (typeof key !== 'string') return write(id, userId);
+  try {
+    await runMutation({
+      userId,
+      key,
+      action: 'notifications.' + action,
+      input: { id },
+      execute: async (tx) => {
+        if (!(await write(id, userId, tx))) throw new MissingNotification();
+        return { value: true };
+      },
+      // The receipt belongs to this account and immutable notification ID.
+      // The permission hook has run again. Never return content or recreate a deleted row.
+      replay: async () => true,
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof MissingNotification) return false;
+    throw error;
+  }
+}
+
 const idParamSchema = {
   type: 'object',
   properties: {
@@ -49,6 +97,17 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
   // All notifications routes require authentication
   fastify.addHook('onRequest', authenticateToken);
 
+  fastify.addHook('preHandler', async (request, reply) => {
+    const expected = request.headers['x-praetor-inbox-owner'];
+    if (
+      expected !== undefined &&
+      request.user &&
+      expected !== encodeURIComponent(request.user.id)
+    ) {
+      return reply.code(409).send({ error: 'Inbox account changed' });
+    }
+  });
+
   // GET / - Fetch notifications for current user
   fastify.get(
     '/',
@@ -61,6 +120,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['notifications'],
         summary: 'Fetch notifications',
+        headers: inboxHeaders,
         response: {
           200: notificationsResponseSchema,
           ...standardRateLimitedErrorResponses,
@@ -71,12 +131,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!assertAuthenticated(request, reply)) return;
       const userId = request.user.id;
 
-      const [notifications, unreadCount] = await Promise.all([
-        notificationsRepo.listForUser(userId),
-        notificationsRepo.countUnreadForUser(userId),
-      ]);
-
-      return { notifications, unreadCount };
+      return notificationsRepo.inboxForUser(userId);
     },
   );
 
@@ -89,6 +144,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['notifications'],
         summary: 'Mark notification as read',
         params: idParamSchema,
+        headers: inboxMutationHeaders,
         response: {
           200: successResponseSchema,
           ...standardErrorResponses,
@@ -102,7 +158,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const idResult = requirePathSegment(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
 
-      const found = await notificationsRepo.markReadForUser(idResult.value, request.user.id);
+      const found = await changeNotification(
+        request.user.id,
+        idResult.value,
+        'read',
+        request.headers['idempotency-key'],
+      );
 
       if (!found) {
         return replyError(request, reply, {
@@ -126,7 +187,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['notifications'],
         summary: 'Mark all notifications as read',
-        headers: mutationHeaders,
+        headers: inboxMutationHeaders,
         response: {
           200: successResponseSchema,
           ...standardErrorResponses,
@@ -167,6 +228,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['notifications'],
         summary: 'Delete notification',
         params: idParamSchema,
+        headers: inboxMutationHeaders,
         response: {
           204: { type: 'null' },
           ...standardErrorResponses,
@@ -180,7 +242,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const idResult = requirePathSegment(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
 
-      const found = await notificationsRepo.deleteForUser(idResult.value, request.user.id);
+      const found = await changeNotification(
+        request.user.id,
+        idResult.value,
+        'delete',
+        request.headers['idempotency-key'],
+      );
 
       if (!found) {
         return replyError(request, reply, {

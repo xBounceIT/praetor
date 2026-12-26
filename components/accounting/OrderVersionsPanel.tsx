@@ -1,7 +1,8 @@
 import type React from 'react';
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useMemo, useEffect, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { clientsOrdersApi } from '../../services/api/clientsOrders';
+import { customerActions } from '../../services/api/customerIntent';
 import type { ClientsOrder, OrderVersion, OrderVersionRow } from '../../types';
 import { asyncRowsReducer, createInitialAsyncRowsState } from '../shared/asyncRowsState';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
@@ -9,6 +10,7 @@ import { VersionHistoryPanel } from '../shared/VersionHistoryPanel';
 
 interface OrderVersionsPanelProps {
   orderId: string;
+  version?: string;
   selectedVersionId: string | null;
   onPreview: (version: OrderVersion) => void;
   onClearPreview: () => void;
@@ -20,6 +22,7 @@ interface OrderVersionsPanelProps {
 
 const OrderVersionsPanel: React.FC<OrderVersionsPanelProps> = ({
   orderId,
+  version,
   selectedVersionId,
   onPreview,
   onClearPreview,
@@ -36,6 +39,8 @@ const OrderVersionsPanel: React.FC<OrderVersionsPanelProps> = ({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [restoreInFlight, setRestoreInFlight] = useState(false);
 
+  const restoreOwner = useRef({}).current;
+  const submit = useMemo(customerActions, []);
   const previewRequest = useRef(0);
   const invalidatePreview = useCallback(() => {
     previewRequest.current++;
@@ -78,11 +83,18 @@ const OrderVersionsPanel: React.FC<OrderVersionsPanelProps> = ({
     if (!selectedVersionId) return;
     setRestoreInFlight(true);
     try {
-      const updated = await clientsOrdersApi.restoreVersion(orderId, selectedVersionId);
-      dispatchHistory({ type: 'setError', error: null });
-      onRestored(updated);
-      setConfirmOpen(false);
-      await reload();
+      await submit(
+        restoreOwner,
+        JSON.stringify([orderId, version, selectedVersionId]),
+        version,
+        async (intent) => {
+          const updated = await clientsOrdersApi.restoreVersion(orderId, selectedVersionId, intent);
+          dispatchHistory({ type: 'setError', error: null });
+          onRestored(updated);
+          setConfirmOpen(false);
+          await reload();
+        },
+      );
     } catch (e) {
       dispatchHistory({
         type: 'setError',
@@ -94,7 +106,7 @@ const OrderVersionsPanel: React.FC<OrderVersionsPanelProps> = ({
     } finally {
       setRestoreInFlight(false);
     }
-  }, [selectedVersionId, orderId, onRestored, reload, t]);
+  }, [submit, restoreOwner, version, selectedVersionId, orderId, onRestored, reload, t]);
 
   return (
     <>

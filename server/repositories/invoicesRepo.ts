@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { getTableColumns, and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { type DbExecutor, db, executeRows, runAtomically } from '../db/drizzle.ts';
 import { invoiceItems, invoices } from '../db/schema/invoices.ts';
 import { requireDateOnly } from '../utils/date.ts';
@@ -14,6 +14,7 @@ import {
 } from '../utils/pricing-semantics.ts';
 
 export type Invoice = {
+  version?: string;
   id: string;
   linkedSaleId: string | null;
   clientId: string;
@@ -52,6 +53,7 @@ export type InvoiceItem = {
 export type InvoiceWithItems = Invoice & { items: InvoiceItem[] };
 
 const mapInvoice = (row: typeof invoices.$inferSelect): Invoice => ({
+  ...(row.writeVersion ? { version: row.writeVersion } : {}),
   id: row.id,
   linkedSaleId: row.linkedSaleId,
   clientId: row.clientId,
@@ -107,7 +109,10 @@ export const LIST_ALL_LIMIT = 1000;
 
 export const listAll = async (exec: DbExecutor = db): Promise<Invoice[]> => {
   const rows = await exec
-    .select()
+    .select({
+      ...getTableColumns(invoices),
+      writeVersion: sql<string>`coalesce(write_version, instance_id, md5('invoices:' || id)::uuid)`,
+    })
     .from(invoices)
     .orderBy(desc(invoices.createdAt))
     .limit(LIST_ALL_LIMIT);
@@ -437,3 +442,8 @@ export const deleteDraftById = async (
     .returning({ id: invoices.id, clientName: invoices.clientName });
   return rows[0] ?? null;
 };
+
+export async function findWithItems(id: string, tx: DbExecutor) {
+  const [row] = await tx.select().from(invoices).where(eq(invoices.id, id));
+  return row ? { ...mapInvoice(row), items: await findItemsForInvoice(id, tx) } : null;
+}

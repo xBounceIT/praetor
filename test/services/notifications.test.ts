@@ -88,15 +88,15 @@ describe('notificationsApi', () => {
     await expect(notificationsApi.delete('1')).rejects.toThrow('network down');
   });
 
-  test('id segments are interpolated literally (no URL encoding)', async () => {
-    // The current implementation embeds the id directly; this test pins that
-    // behaviour so future refactors are intentional.
-    fetchMock.mockImplementation(async () => respondWith({ success: true }));
-
-    await notificationsApi.markAsRead('id with spaces');
-    await notificationsApi.delete('id/with/slashes');
-
-    expect(String(fetchMock.mock.calls[0][0])).toContain('/notifications/id with spaces/read');
-    expect(String(fetchMock.mock.calls[1][0])).toContain('/notifications/id/with/slashes');
+  test('single actions carry the intent key and encode the ID as one segment', async () => {
+    const key = crypto.randomUUID();
+    await notificationsApi.markAsRead('id with spaces', key, 'owner 1');
+    await notificationsApi.delete('id/with/slashes', key, 'owner 1');
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/notifications/id%20with%20spaces/read');
+    expect(String(fetchMock.mock.calls[1][0])).toContain('/notifications/id%2Fwith%2Fslashes');
+    for (const [, options] of fetchMock.mock.calls)
+      expect(options).toMatchObject({
+        headers: { 'Idempotency-Key': key, 'X-Praetor-Inbox-Owner': 'owner%201' },
+      });
   });
 });

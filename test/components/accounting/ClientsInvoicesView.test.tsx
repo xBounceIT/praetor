@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Client, Invoice, Product } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { LineDeleteConfirmStub } from '../../helpers/lineItemDeleteConfirm';
@@ -63,14 +63,14 @@ const buildInvoice = (id: string, durationUnit: 'months' | 'years'): Invoice => 
   updatedAt: Date.UTC(2026, 0, 1),
 });
 
-const openEditModal = async (invoice: Invoice) => {
+const openEditModal = async (invoice: Invoice, onUpdateInvoice = () => Promise.resolve()) => {
   render(
     <ClientsInvoicesView
       invoices={[invoice]}
       clients={clients}
       products={[]}
       onAddInvoice={mock(() => {})}
-      onUpdateInvoice={mock(() => {})}
+      onUpdateInvoice={onUpdateInvoice}
       onDeleteInvoice={mock(() => {})}
       currency="EUR"
     />,
@@ -131,6 +131,30 @@ describe('<ClientsInvoicesView /> duration unit (issue #757)', () => {
     expect(within(dialog).getAllByText('0,03 EUR').length).toBeGreaterThan(0);
     expect(within(dialog).getByText('0,01 EUR')).toBeInTheDocument();
     expect(within(dialog).getByText('0,04 EUR')).toBeInTheDocument();
+  });
+
+  test('a delayed save leaves a reopened invoice draft intact', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const save = mock(() => pending);
+    const dialog = await openEditModal(buildInvoice('INV-SLOW', 'months'), save);
+    fireEvent.submit(
+      within(dialog).getByText('common:buttons.save').closest('form') as HTMLFormElement,
+    );
+    expect(save).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByText('common:buttons.cancel'));
+    fireEvent.click(screen.getByText('Helios Energy Services').closest('tr') as HTMLElement);
+    const reopened = await screen.findByRole('dialog');
+    fireEvent.change(reopened.querySelector('#client-invoice-notes') as HTMLElement, {
+      target: { value: 'new draft' },
+    });
+    await act(async () => {
+      finish();
+      await pending;
+    });
+    expect(within(screen.getByRole('dialog')).getByDisplayValue('new draft')).toBeInTheDocument();
   });
 
   test('normalizes a blank years duration to the canonical month unit before saving', async () => {

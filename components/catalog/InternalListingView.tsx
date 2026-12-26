@@ -14,9 +14,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useAction } from '@/contexts/actionContext';
 import { usePageTab } from '@/contexts/PageHeaderOutletContext';
 import { PRODUCT_TYPE_MAX_LENGTH, PRODUCT_CATEGORY_MAX_LENGTH } from '@/server/utils/catalogLimits';
+import { createBrowserUuid } from '@/utils/browserUuid';
 import { copyName, copyCatalogCode } from '@/utils/catalogCopy';
 import { useLatestRef } from '../../hooks/useLatestRef';
 import api from '../../services/api';
+import type { CatalogIntent } from '../../services/api/products';
 import type {
   InternalProductCategory,
   InternalProductSubcategory,
@@ -51,39 +53,60 @@ import StandardTable from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
 import { PackagesTab } from './PackagesTab';
+import { productEditBaseline } from './productEditBaseline';
 
 export interface InternalListingViewProps {
   products: Product[];
   // When set (via a quick-view deep link), the products table opens pre-filtered
   // to this product id so the referenced record is the only row shown.
   productFilterId?: string | null;
-  onAddProduct: (productData: Partial<Product>) => Promise<void>;
-  onUpdateProduct: (id: string, updates: Partial<Product>) => Promise<void>;
-  onDeleteProduct: (id: string) => void;
+  onAddProduct: (productData: Partial<Product>, intent?: CatalogIntent) => Promise<void>;
+  onUpdateProduct: (id: string, updates: Partial<Product>, intent?: CatalogIntent) => Promise<void>;
+  onDeleteProduct: (id: string, intent?: CatalogIntent) => void;
   currency: string;
   // Product Type management (mutations only - reads use api directly)
-  onCreateProductType: (typeData: { name: string; costUnit: Product['costUnit'] }) => Promise<void>;
+  onCreateProductType: (
+    typeData: { name: string; costUnit: Product['costUnit'] },
+    intent?: CatalogIntent,
+  ) => Promise<void>;
   onUpdateProductType: (
     id: string,
     updates: Partial<{ name: string; costUnit: Product['costUnit'] }>,
+    intent?: CatalogIntent,
   ) => Promise<void>;
-  onDeleteProductType: (id: string) => Promise<void>;
+  onDeleteProductType: (id: string, intent?: CatalogIntent) => Promise<void>;
   // Category/Subcategory management (mutations only - reads use api directly)
-  onCreateInternalCategory: (categoryData: { name: string; type: string }) => Promise<void>;
-  onUpdateInternalCategory: (id: string, updates: Partial<{ name: string }>) => Promise<void>;
-  onDeleteInternalCategory: (id: string) => Promise<void>;
-  onCreateInternalSubcategory: (subcategoryData: {
-    name: string;
-    type: string;
-    category: string;
-  }) => Promise<void>;
+  onCreateInternalCategory: (
+    categoryData: { name: string; type: string },
+    intent?: CatalogIntent,
+  ) => Promise<void>;
+  onUpdateInternalCategory: (
+    id: string,
+    updates: Partial<{ name: string }>,
+    intent?: CatalogIntent,
+  ) => Promise<void>;
+  onDeleteInternalCategory: (id: string, intent?: CatalogIntent) => Promise<void>;
+  onCreateInternalSubcategory: (
+    subcategoryData: {
+      name: string;
+      type: string;
+      category: string;
+    },
+    intent?: CatalogIntent,
+  ) => Promise<void>;
   onRenameInternalSubcategory: (
     oldName: string,
     newName: string,
     type: string,
     category: string,
+    intent?: CatalogIntent,
   ) => Promise<void>;
-  onDeleteInternalSubcategory: (name: string, type: string, category: string) => Promise<void>;
+  onDeleteInternalSubcategory: (
+    name: string,
+    type: string,
+    category: string,
+    intent?: CatalogIntent,
+  ) => Promise<void>;
 }
 
 const calcMargine = (costo: number, molPercentage: number) =>
@@ -373,7 +396,52 @@ const useInternalListingController = ({
     [formDataRef, loadSubcategories],
   );
 
+  // Keep the same key after a lost response. New dialogs start a fresh intent.
+  const retries = useRef(
+    new Map<string, { signature: string; intent: CatalogIntent; pending?: Promise<void> }>(),
+  );
+  function submit<A extends unknown[]>(
+    action: string,
+    version: string | undefined,
+    send: (...args: [...A, CatalogIntent]) => Promise<void> | void,
+    ...data: A
+  ) {
+    const signature = JSON.stringify([version, data]);
+    const previous = retries.current.get(action);
+    if (previous?.pending && previous.signature === signature) return previous.pending;
+    const intent =
+      previous?.signature === signature
+        ? previous.intent
+        : { key: createBrowserUuid(), expectedVersion: version };
+    const pending = Promise.resolve(send(...data, intent)).then(
+      () => {
+        if (retries.current.get(action)?.intent === intent) retries.current.delete(action);
+      },
+      (error) => {
+        if (retries.current.get(action)?.intent === intent)
+          retries.current.set(action, { signature, intent });
+        throw error;
+      },
+    );
+    retries.current.set(action, { signature, intent, pending });
+    return pending;
+  }
+  // A local rename or removal also updates matching products on the server.
+  // Track only its predicted effects, never overwrite unsaved form values.
+  const propagated = useRef<Product | null>(null);
+  function propagate(match: Partial<Product>, changes: Partial<Product>) {
+    if (!editingProduct || editingProduct.supplierId) return;
+    const base = propagated.current ?? editingProduct;
+    if (
+      base.id === editingProduct.id &&
+      Object.entries(match).every(([key, value]) => base[key as keyof Product] === value)
+    ) {
+      propagated.current = { ...base, ...changes };
+    }
+  }
   const openAddModal = () => {
+    retries.current.delete('onAddProduct');
+
     dispatch({
       type: 'merge',
       patch: {
@@ -399,6 +467,9 @@ const useInternalListingController = ({
   };
 
   const openProductModal = (product: Product, mode: 'edit' | 'clone') => {
+    retries.current.delete('onUpdateProduct');
+    retries.current.delete('onAddProduct');
+    propagated.current = null;
     const clone = mode === 'clone';
     // Look up cost unit from product types, fallback to the product's current value
     const typeData = productTypes.find((t) => t.name === product.type);
@@ -489,15 +560,22 @@ const useInternalListingController = ({
     try {
       const { costUnit: _costUnit, ...productPayload } = { ...formData, costo, molPercentage };
       if (editingProduct) {
+        const baseline = productEditBaseline(editingProduct, propagated.current, products);
         // Do not resubmit unchanged fields from a potentially stale dialog.
         const changes = Object.fromEntries(
           Object.entries(productPayload).filter(
-            ([key, value]) => value !== (editingProduct[key as keyof Product] ?? ''),
+            ([key, value]) => value !== (baseline[key as keyof Product] ?? ''),
           ),
         );
-        await onUpdateProduct(editingProduct.id, changes);
+        await submit(
+          'onUpdateProduct',
+          baseline.version,
+          onUpdateProduct,
+          editingProduct.id,
+          changes,
+        );
       } else {
-        await onAddProduct(productPayload);
+        await submit('onAddProduct', undefined, onAddProduct, productPayload);
       }
       dispatch({ type: 'merge', patch: { isModalOpen: false } });
     } catch (err: unknown) {
@@ -537,9 +615,19 @@ const useInternalListingController = ({
     });
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (productToDelete) {
-      onDeleteProduct(productToDelete.id);
+      try {
+        await submit(
+          'delete:' + productToDelete.id,
+          productToDelete.version,
+          onDeleteProduct,
+          productToDelete.id,
+        );
+      } catch (err) {
+        window.alert(String(err));
+        return;
+      }
       dispatch({
         type: 'merge',
         patch: { isDeleteConfirmOpen: false, productToDelete: null },
@@ -549,6 +637,7 @@ const useInternalListingController = ({
 
   // Category Management Handlers
   const handleOpenManageCategories = () => {
+    retries.current.delete('onCreateInternalCategory');
     dispatch({
       type: 'merge',
       patch: {
@@ -588,11 +677,19 @@ const useInternalListingController = ({
 
     try {
       if (editingCategory) {
-        await onUpdateInternalCategory(editingCategory.id, {
-          name,
-        });
+        await submit(
+          'onUpdateInternalCategory',
+          editingCategory.version,
+          onUpdateInternalCategory,
+          editingCategory.id,
+          { name },
+        );
+        propagate(
+          { type: editingCategory.type, category: editingCategory.name },
+          { category: name },
+        );
       } else {
-        await onCreateInternalCategory({
+        await submit('onCreateInternalCategory', undefined, onCreateInternalCategory, {
           name,
           type: selectedType,
         });
@@ -644,8 +741,17 @@ const useInternalListingController = ({
     }
 
     try {
-      await onDeleteInternalCategory(category.id);
+      await submit(
+        'onDeleteInternalCategory',
+        category.version,
+        onDeleteInternalCategory,
+        category.id,
+      );
 
+      propagate(
+        { type: category.type, category: category.name },
+        { category: undefined, subcategory: undefined },
+      );
       // If the deleted category was selected, clear it
       if (formData.category === category.name && formData.type === category.type) {
         dispatch({ type: 'patchForm', patch: { category: '', subcategory: '' } });
@@ -671,6 +777,7 @@ const useInternalListingController = ({
 
   // Product Type Management Handlers
   const handleOpenManageTypes = () => {
+    retries.current.delete('onCreateProductType');
     dispatch({
       type: 'merge',
       patch: {
@@ -699,12 +806,16 @@ const useInternalListingController = ({
 
     try {
       if (editingType) {
-        await onUpdateProductType(editingType.id, {
-          name,
-          costUnit: newTypeCostUnit,
-        });
+        await submit(
+          'onUpdateProductType',
+          editingType.version,
+          onUpdateProductType,
+          editingType.id,
+          { name, costUnit: newTypeCostUnit },
+        );
+        propagate({ type: editingType.name }, { type: name, costUnit: newTypeCostUnit });
       } else {
-        await onCreateProductType({
+        await submit('onCreateProductType', undefined, onCreateProductType, {
           name,
           costUnit: newTypeCostUnit,
         });
@@ -766,7 +877,7 @@ const useInternalListingController = ({
 
     try {
       dispatch({ type: 'merge', patch: { typeError: null } });
-      await onDeleteProductType(type.id);
+      await submit('onDeleteProductType', type.version, onDeleteProductType, type.id);
 
       // If the deleted type was selected, clear it
       if (formData.type === type.name) {
@@ -808,6 +919,7 @@ const useInternalListingController = ({
 
   // Subcategory Management Handlers
   const handleOpenManageSubcategories = () => {
+    retries.current.delete('onCreateInternalSubcategory');
     if (!formData.category) return;
     dispatch({
       type: 'merge',
@@ -842,14 +954,21 @@ const useInternalListingController = ({
 
     try {
       if (editingSubcategory) {
-        await onRenameInternalSubcategory(
+        await submit(
+          'onRenameInternalSubcategory',
+          editingSubcategory.version,
+          onRenameInternalSubcategory,
           editingSubcategory.name,
           name,
           selectedType,
           formData.category || '',
         );
+        propagate(
+          { type: selectedType, category: formData.category, subcategory: editingSubcategory.name },
+          { subcategory: name },
+        );
       } else {
-        await onCreateInternalSubcategory({
+        await submit('onCreateInternalSubcategory', undefined, onCreateInternalSubcategory, {
           name,
           type: selectedType,
           category: formData.category || '',
@@ -907,8 +1026,19 @@ const useInternalListingController = ({
     }
 
     try {
-      await onDeleteInternalSubcategory(subcategory.name, selectedType, formData.category || '');
+      await submit(
+        'onDeleteInternalSubcategory',
+        subcategory.version,
+        onDeleteInternalSubcategory,
+        subcategory.name,
+        selectedType,
+        formData.category || '',
+      );
 
+      propagate(
+        { type: selectedType, category: formData.category, subcategory: subcategory.name },
+        { subcategory: undefined },
+      );
       // If the deleted subcategory was selected, clear it
       if (formData.subcategory === subcategory.name) {
         dispatch({ type: 'patchForm', patch: { subcategory: '' } });
@@ -1043,7 +1173,10 @@ const useInternalListingController = ({
     newSubcategoryName,
     newTypeCostUnit,
     newTypeName,
-    onUpdateProduct,
+    toggleProduct: (product: Product) =>
+      submit('toggle:' + product.id, product.version, onUpdateProduct, product.id, {
+        isDisabled: !product.isDisabled,
+      }).catch((err) => window.alert(String(err))),
     openAddModal,
     openEditModal: (product: Product) => openProductModal(product, 'edit'),
     openCloneModal: (product: Product) => openProductModal(product, 'clone'),
@@ -2286,7 +2419,7 @@ const renderInternalListingProductActions = (
         type="button"
         variant="ghost"
         size="icon-sm"
-        onClick={() => controller.onUpdateProduct(product.id, { isDisabled: !product.isDisabled })}
+        onClick={() => controller.toggleProduct(product)}
         aria-label={
           product.isDisabled
             ? controller.t('crm:internalListing.enableProduct')

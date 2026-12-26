@@ -233,6 +233,8 @@ Sign-in, active browser role selection and credential management require an inte
 
 Time-entry update tools require the `version` field returned by `praetor_list_time_entries`. If the entry changed after it was read, the update returns a conflict error and the agent should read the entry list again before retrying.
 
+For time-entry creation, updates and deletion, supply a new UUID v4 as `idempotencyKey` per item. Reuse it only for the same action within 24 hours, including retries through the REST gateway. Keep the key with its item if you reorder a batch. For bulk deletion, `ids` accepts objects such as `{"id":"te-1","version":3,"idempotencyKey":"2fe06bfd-8168-4225-8d8d-1b13cbb62e0e"}` or legacy string IDs. Include the original version to prevent stale deletes. Without a key, retries can create additional entries.
+
 Time-entry results, including single and bulk write responses, include `hourlyCost` and `cost` only when the role bound to the token grants `reports.cost.view`, matching the REST routes.
 
 Security notes:
@@ -250,3 +252,7 @@ Security notes:
 ### Retrying an inbox update
 
 For `praetor_mark_all_notifications_read` or the corresponding `praetor_mutate` request, send a fresh UUID v4 as `idempotencyKey` per action. In `praetor_bulk_mutate`, set it per item. REST accepts `Idempotency-Key` on `PUT /api/notifications/read-all`. Retry with the same key within 24 hours to preserve later deliveries, even from another authorized session of the same account. Without a key each request marks the current inbox. Other routes need explicit support in their API documentation. The bell retries an uncertain action in the open page and refreshes the inbox.
+
+For individual notifications, use the same rule with `praetor_mark_notification_read` or `praetor_delete_notification`, or send `Idempotency-Key` on `PUT /api/notifications/{id}/read` and `DELETE /api/notifications/{id}`. An authorized retry of a successful action returns an acknowledgment even after deletion. A separate request for a missing item returns 404. The bell refreshes after a change, including when another tab removes an item. Browsers without BroadcastChannel refresh on focus or at the next poll.
+
+The bell sends the URL-encoded account ID in `X-Praetor-Inbox-Owner`. If a different account signs in through another tab, the server rejects stale requests with HTTP 409.

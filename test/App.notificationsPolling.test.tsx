@@ -1,18 +1,7 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { useEffect, useState } from 'react';
+import { useInbox } from '../hooks/useInbox';
 import type { Notification } from '../types';
-import { ApiErrorStub } from './helpers/apiErrorStub';
-import { clearSpyStateAfterAll } from './helpers/mockCleanup.ts';
-
-/**
- * App.tsx is too tangled to mount the full tree, so we mirror the
- * notifications-polling `useEffect` here 1:1. The test pins the regression
- * from issue #618: when `currentUser` becomes null (logout) while an
- * `api.notifications.list()` call is in flight, the cleanup must mark the
- * effect as cancelled so the late-resolving promise cannot overwrite the
- * cleared state with stale notifications from the previous session.
- */
 
 type NotificationsListResult = { notifications: Notification[]; unreadCount: number };
 
@@ -24,57 +13,17 @@ const apiList = mock(
     }),
 );
 
-mock.module('../services/api', () => ({
-  default: {
-    notifications: {
-      list: () => apiList(),
-    },
-  },
-  ApiError: ApiErrorStub,
-  getAuthToken: () => null,
-  setAuthToken: () => {},
-}));
-
-clearSpyStateAfterAll();
-
-type NotificationsState = { items: Notification[]; unreadCount: number };
-
-/** Mirrors the App.tsx notifications-polling effect 1:1. */
-const useNotificationsPolling = (
-  currentUser: { id: string } | null,
-): { state: NotificationsState } => {
-  const [state, setState] = useState<NotificationsState>({ items: [], unreadCount: 0 });
-
-  useEffect(() => {
-    if (!currentUser) {
-      setState({ items: [], unreadCount: 0 });
-      return;
-    }
-
-    let isCancelled = false;
-
-    const loadNotifications = async () => {
-      try {
-        const { default: api } = await import('../services/api');
-        const data = await api.notifications.list();
-        if (isCancelled) return;
-        setState({ items: data.notifications, unreadCount: data.unreadCount });
-      } catch (err) {
-        if (isCancelled) return;
-        console.error('Failed to load notifications:', err);
-      }
-    };
-
-    loadNotifications();
-    const interval = setInterval(loadNotifications, 60000);
-    return () => {
-      isCancelled = true;
-      clearInterval(interval);
-    };
-  }, [currentUser]);
-
-  return { state };
+const api = {
+  list: apiList,
+  markAsRead: async () => ({ success: true }),
+  markAllAsRead: async () => ({ success: true }),
+  delete: async () => {},
 };
+
+function useNotificationsPolling(currentUser: { id: string } | null) {
+  const { notifications, unreadCount } = useInbox(currentUser?.id, api, () => {});
+  return { state: { items: notifications, unreadCount } };
+}
 
 const makeNotification = (id: string, isRead = false): Notification => ({
   id,

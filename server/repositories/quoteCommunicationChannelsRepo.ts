@@ -156,6 +156,22 @@ export const existsByName = async (
   return rows.length > 0;
 };
 
+export async function lockChannel(id: string, tx: DbExecutor) {
+  const [row] = await tx
+    .select()
+    .from(quoteCommunicationChannels)
+    .where(eq(quoteCommunicationChannels.id, id))
+    .for('update');
+  return row ? mapChannel(row) : null;
+}
+
+// Serialize the last-channel check even for deletes of different rows.
+export async function lockChannelDeletions(tx: DbExecutor) {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended('quote_channel_deletions',0))`,
+  );
+}
+
 export const create = async (
   id: string,
   name: string,
@@ -177,7 +193,11 @@ export const update = async (
 ): Promise<QuoteCommunicationChannel | null> => {
   const [row] = await exec
     .update(quoteCommunicationChannels)
-    .set({ name, icon, updatedAt: sql`CURRENT_TIMESTAMP` })
+    .set({
+      name,
+      icon,
+      updatedAt: sql`GREATEST(clock_timestamp(), ${quoteCommunicationChannels.updatedAt} + interval '1 millisecond')`,
+    })
     .where(
       and(eq(quoteCommunicationChannels.id, id), eq(quoteCommunicationChannels.isDefault, false)),
     )

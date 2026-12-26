@@ -141,6 +141,13 @@
       "when": 1798286060912,
       "tag": "0019_inventory_flag_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798288586019,
+      "tag": "0020_customer_document_versions",
+      "breakpoints": true
     }
   ]
 }

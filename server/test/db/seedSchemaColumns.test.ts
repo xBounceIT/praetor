@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getTableColumns } from 'drizzle-orm';
 import { COMPATIBILITY_DEFAULT_CLIENTS, DEMO_ASSET_SCOPES } from '../../db/demoSeedManifest.ts';
+import { sales, invoices } from '../../db/schema/index.ts';
 import {
   internalAssets,
   internalSubscriptions,
@@ -90,5 +91,19 @@ test('demo compatibility clients use the stable classification default', () => {
     expect(rows.find((row) => row.id === client.id)?.classification_id).toBe(
       client.classificationId,
     );
+  }
+});
+
+test('customer demo documents rely on fresh DB-generated identities and versions', () => {
+  for (const [name, table] of [
+    ['sales', sales],
+    ['invoices', invoices],
+  ] as const) {
+    const rows = parseInsertValuesBlocks(SEED_SQL, name);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const column of [table.instanceId, table.writeVersion]) {
+      expect(column.hasDefault).toBe(true);
+      expect(rows.some((row) => Object.hasOwn(row, column.name))).toBe(false);
+    }
   }
 });

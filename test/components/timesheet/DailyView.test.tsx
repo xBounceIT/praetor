@@ -335,7 +335,7 @@ describe('<DailyView /> RBAC catalog sync', () => {
 
   test('keeps rejected hours and skips repeat until the entry is saved', async () => {
     const onMakeRecurring = mock(async () => false);
-    const onAdd = mock(async () => false);
+    const onAdd = mock(async (_draft: unknown, _key?: string) => false);
     const props = {
       ...alphaCatalog,
       ...defaultModalProps,
@@ -363,6 +363,8 @@ describe('<DailyView /> RBAC catalog sync', () => {
     onAdd.mockResolvedValueOnce(true);
     fireEvent.click(submit);
     await waitFor(() => expect(onMakeRecurring).toHaveBeenCalledTimes(1));
+    expect(onAdd.mock.calls[0][1]).toBeTruthy();
+    expect(onAdd.mock.calls[1][1]).toBe(onAdd.mock.calls[0][1]);
     expect(notes).toHaveValue('');
   });
 

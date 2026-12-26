@@ -39,8 +39,7 @@ const listHourlyCostsForDateMock = mock();
 const workUnitsListAllMock = mock();
 const workUnitsListManagedByMock = mock();
 const workUnitsListUserIdsByUnitIdsMock = mock();
-const notificationsListForUserMock = mock();
-const notificationsCountUnreadForUserMock = mock();
+const inboxForUserMock = mock();
 const markNotificationReadForUserMock = mock();
 const deleteNotificationForUserMock = mock();
 const listTimeEntriesMock = mock();
@@ -128,8 +127,7 @@ beforeAll(async () => {
   }));
   mock.module('../../repositories/notificationsRepo.ts', () => ({
     ...notificationsRepoSnap,
-    listForUser: notificationsListForUserMock,
-    countUnreadForUser: notificationsCountUnreadForUserMock,
+    inboxForUser: inboxForUserMock,
     markReadForUser: markNotificationReadForUserMock,
     deleteForUser: deleteNotificationForUserMock,
   }));
@@ -180,8 +178,7 @@ beforeEach(async () => {
     workUnitsListAllMock,
     workUnitsListManagedByMock,
     workUnitsListUserIdsByUnitIdsMock,
-    notificationsListForUserMock,
-    notificationsCountUnreadForUserMock,
+    inboxForUserMock,
     markNotificationReadForUserMock,
     deleteNotificationForUserMock,
     listTimeEntriesMock,
@@ -238,8 +235,7 @@ beforeEach(async () => {
       userCount: 2,
     },
   ]);
-  notificationsListForUserMock.mockResolvedValue([]);
-  notificationsCountUnreadForUserMock.mockResolvedValue(0);
+  inboxForUserMock.mockResolvedValue({ notifications: [], unreadCount: 0 });
   markNotificationReadForUserMock.mockResolvedValue(true);
   deleteNotificationForUserMock.mockResolvedValue(true);
   listTimeEntriesMock.mockResolvedValue({ entries: [], nextCursor: null });
@@ -1679,6 +1675,7 @@ describe('/api/mcp', () => {
       1,
       expect.objectContaining({ id: 'u1' }),
       makeCreateTimeEntryArgs('Task One'),
+      undefined,
     );
   });
 
@@ -1771,6 +1768,7 @@ describe('/api/mcp', () => {
     expect(createTimeEntryMock).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'u1' }),
       entryWithoutNotes,
+      undefined,
     );
   });
 
@@ -1849,12 +1847,14 @@ describe('/api/mcp', () => {
       expect.objectContaining({ id: 'u1' }),
       'te-1',
       { version: 1, duration: 2, notes: 'Done' },
+      undefined,
     );
     expect(updateTimeEntryMock).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ id: 'u1' }),
       'missing',
       { version: 4, duration: 3 },
+      undefined,
     );
   });
 

@@ -14,7 +14,7 @@ import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import type {
   QuoteCommunicationChannel,
-  QuoteCommunicationChannelIcon,
+  ChannelActions,
 } from '../../services/api/quoteCommunicationChannels';
 import { supplierQuotesApi } from '../../services/api/supplierQuotes';
 import type {
@@ -181,15 +181,10 @@ export interface SupplierQuotesViewProps {
   communicationChannels?: QuoteCommunicationChannel[];
   canManageCommunicationChannels?: boolean;
   canEditRevisionTitles?: boolean;
-  onCreateCommunicationChannel?: (data: {
-    name: string;
-    icon: QuoteCommunicationChannelIcon;
-  }) => Promise<void>;
-  onUpdateCommunicationChannel?: (
-    id: string,
-    updates: { name: string; icon: QuoteCommunicationChannelIcon },
-  ) => Promise<void>;
-  onDeleteCommunicationChannel?: (id: string) => Promise<void>;
+  onCreateCommunicationChannel?: ChannelActions['onCreate'];
+  onUpdateCommunicationChannel?: ChannelActions['onUpdate'];
+  onDeleteCommunicationChannel?: ChannelActions['onDelete'];
+
   // Resolves to the created quote so the modal can upload any files staged during creation.
   onAddQuote: (quoteData: Partial<SupplierQuote>) => Promise<SupplierQuote>;
   onUpdateQuote: (id: string, updates: Partial<SupplierQuote>) => void | Promise<void>;

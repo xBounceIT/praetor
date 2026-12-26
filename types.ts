@@ -625,6 +625,7 @@ export type TrackerViewMode = 'daily' | 'weekly';
 export type { ProductPackage } from './server/utils/packageGroup';
 
 export interface Product {
+  version?: string;
   id: string;
   name: string;
   productCode: string;
@@ -951,6 +952,7 @@ export interface ClientsOrderItem extends ProductCostSnapshot {
 }
 
 export interface ClientsOrder {
+  version?: string;
   id: string;
   description?: string | null;
   linkedProjectCount?: number; // Live count returned by the Orders list API
@@ -1228,6 +1230,8 @@ export interface ReportChatTechnicalInfo {
 }
 
 export interface WorkUnit {
+  detailsVersion?: string;
+  version?: string;
   id: string;
   name: string;
   managers: { id: string; name: string }[];
@@ -1238,6 +1242,7 @@ export interface WorkUnit {
 }
 
 export interface WorkUnitMutationPayload {
+  expectedDetailsVersion?: string;
   name?: string;
   managerIds?: string[];
   expectedManagerIds?: string[];
@@ -1264,6 +1269,7 @@ export interface InvoiceItem {
 }
 
 export interface Invoice {
+  version?: string;
   id: string;
   linkedOrderId?: string;
   linkedSaleId?: string;

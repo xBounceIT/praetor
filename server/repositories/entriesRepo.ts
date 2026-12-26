@@ -591,8 +591,39 @@ export const reassignInternalProjectClients = async (
   await reassignEntryClients(client, inArray(timeEntries.projectId, internalProjectIds), exec);
 };
 
-export const deleteById = async (id: string, exec: DbExecutor = db): Promise<void> => {
-  await exec.delete(timeEntries).where(eq(timeEntries.id, id));
+// Keep project status, client and explicit task identity stable until the write commits.
+// Order both projects consistently for moves in opposite directions.
+export async function lockCatalog(
+  tx: DbExecutor,
+  current: string,
+  destination: string | undefined,
+  taskId: string | null,
+) {
+  await tx.execute(
+    sql`SELECT id FROM projects WHERE id IN (${current},${destination ?? current}) ORDER BY id FOR SHARE`,
+  );
+  if (taskId) await tx.execute(sql`SELECT id FROM tasks WHERE id=${taskId} FOR SHARE`);
+}
+
+export const findById = async (id: string, exec: DbExecutor = db) => {
+  const [row] = await exec.select().from(timeEntries).where(eq(timeEntries.id, id));
+  return row ? mapBuilderRow(row) : null;
+};
+
+export const deleteById = async (
+  id: string,
+  exec: DbExecutor = db,
+  version?: number,
+): Promise<boolean> => {
+  const result = await exec
+    .delete(timeEntries)
+    .where(
+      and(
+        eq(timeEntries.id, id),
+        version === undefined ? undefined : eq(timeEntries.version, version),
+      ),
+    );
+  return result.rowCount === 1;
 };
 
 export type BulkDeleteFilters = {

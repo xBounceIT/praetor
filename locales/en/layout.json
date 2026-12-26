@@ -109,6 +109,7 @@
   },
   "notifications": {
     "title": "Notifications",
+    "updateFailed": "Could not update notifications. Please try again.",
     "noNotifications": "No notifications",
     "markAllAsRead": "Mark all as read",
     "newProjects": "{{count}} new projects available",

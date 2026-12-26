@@ -55,6 +55,7 @@ export type GenerateRecurringResponse = {
 type CreateTimeEntryInput = TimeEntryDraft & { userId?: string };
 type UpdateTimeEntryInput = Partial<Omit<TimeEntry, 'version'>> & Pick<TimeEntry, 'version'>;
 
+const intentHeaders = (key?: string) => (key ? { 'Idempotency-Key': key } : undefined);
 export const entriesApi = {
   listPage: async (
     options: {
@@ -82,19 +83,25 @@ export const entriesApi = {
     return { entries: page.entries.map(normalizeTimeEntry), nextCursor: page.nextCursor };
   },
 
-  create: (entry: CreateTimeEntryInput): Promise<TimeEntry> =>
+  create: (entry: CreateTimeEntryInput, key?: string): Promise<TimeEntry> =>
     fetchApi<TimeEntry>('/entries', {
       method: 'POST',
+      headers: intentHeaders(key),
       body: JSON.stringify(entry),
     }).then(normalizeTimeEntry),
 
-  update: (id: string, updates: UpdateTimeEntryInput): Promise<TimeEntry> =>
+  update: (id: string, updates: UpdateTimeEntryInput, key?: string): Promise<TimeEntry> =>
     fetchApi<TimeEntry>(`/entries/${id}`, {
       method: 'PUT',
+      headers: intentHeaders(key),
       body: JSON.stringify(updates),
     }).then(normalizeTimeEntry),
 
-  delete: (id: string): Promise<void> => fetchApi(`/entries/${id}`, { method: 'DELETE' }),
+  delete: (id: string, version?: number, key?: string): Promise<void> =>
+    fetchApi(`/entries/${id}${version === undefined ? '' : '?version=' + version}`, {
+      method: 'DELETE',
+      headers: intentHeaders(key),
+    }),
 
   bulkDelete: (
     projectId: string,

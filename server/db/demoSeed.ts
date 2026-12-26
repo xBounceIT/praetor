@@ -739,6 +739,7 @@ export const cleanupDemoNamespace = async (
   seedYear = getDemoSeedYear(),
 ) => {
   const demoIds = buildDemoIds(seedYear);
+  // Recreated customer documents receive fresh stamps even when demo codes are reused.
   const cleanupInvoiceIds = [...demoIds.invoices, ...LEGACY_DEMO_INVOICE_IDS];
   const cleanupSupplierInvoiceIds = [
     ...demoIds.supplierInvoices,

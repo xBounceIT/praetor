@@ -95,7 +95,7 @@ describe('Competence center selection', () => {
     expect(button(/manageMembers: Beta/)).toBeVisible();
     await user.click(screen.getByRole('button', { name: /delete: Beta/ }));
     await user.click(screen.getByRole('button', { name: /yesDelete/ }));
-    expect(remove).toHaveBeenCalledWith('b');
+    expect(remove).toHaveBeenCalledWith('b', undefined, expect.any(String));
   });
 
   test('editing does not imply the separate member assignment grant', () => {
@@ -127,7 +127,7 @@ describe('Competence center selection', () => {
     expect(screen.getByText('Test Manager')).toBeVisible();
     await user.click(screen.getByRole('button', { name: /delete: Alpha/ }));
     await user.click(screen.getByRole('button', { name: /yesDelete/ }));
-    expect(remove).toHaveBeenCalledWith('b');
+    expect(remove).toHaveBeenCalledWith('b', undefined, expect.any(String));
   });
 
   test('does not retarget an open dialog after the selected center leaves the list', () => {

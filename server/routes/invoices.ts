@@ -1,11 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { withDbTransaction } from '../db/drizzle.ts';
+import { runAtomically, withDbTransaction } from '../db/drizzle.ts';
 import { guardDocumentFields } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as clientsOrdersRepo from '../repositories/clientsOrdersRepo.ts';
 import * as invoicesRepo from '../repositories/invoicesRepo.ts';
 import { clientUnitPriceSchema } from '../schemas/clientUnitPrice.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
+import { customerMutation, customerWriteSchema } from '../services/customerMutation.ts';
 import {
   allocateDocumentCode,
   compactDocumentCodeSources,
@@ -119,6 +120,7 @@ const invoiceItemSchema = {
 const invoiceSchema = {
   type: 'object',
   properties: {
+    version: { type: 'string' },
     id: { type: 'string' },
     linkedSaleId: { type: ['string', 'null'] },
     clientId: { type: 'string' },
@@ -396,7 +398,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       },
     },
     async (_request: FastifyRequest, _reply: FastifyReply) => {
-      return invoicesRepo.listAllWithItems();
+      return withDbTransaction((tx) => invoicesRepo.listAllWithItems(tx), {
+        isolationLevel: 'repeatable read',
+      });
     },
   );
 
@@ -407,6 +411,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       preHandler: guardDocumentFields('accounting.clients_invoices'),
       onRequest: [requirePermission('accounting.clients_invoices.create')],
       schema: {
+        ...customerWriteSchema,
         tags: ['invoices'],
         summary: 'Create invoice',
         body: invoiceCreateBodySchema,
@@ -416,7 +421,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    customerMutation('invoices', 'create', async (request, reply, scope, afterCommit) => {
       const {
         id: nextId,
         linkedSaleId,
@@ -466,8 +471,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const linkedSaleIdResult = optionalNonEmptyString(linkedSaleId, 'linkedSaleId');
       if (!linkedSaleIdResult.ok) return badRequest(reply, linkedSaleIdResult.message);
       if (linkedSaleIdResult.value) {
+        await clientsOrdersRepo.lockExistingById(linkedSaleIdResult.value, scope);
         const sourceOrderItems = await clientsOrdersRepo.findItemsForOrder(
           linkedSaleIdResult.value,
+          scope,
         );
         normalizedItems = inheritPricingSemanticsVersions(normalizedItems, sourceOrderItems);
         if (requestHasPermission(request, 'accounting.clients_orders.view')) {
@@ -501,7 +508,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       let result: { invoice: invoicesRepo.Invoice; items: invoicesRepo.InvoiceItem[] } | null =
         null;
       try {
-        result = await withDbTransaction(async (tx) => {
+        result = await runAtomically(scope, async (tx) => {
           let invoiceId: string;
           if (nextIdResult.value) {
             await reserveDocumentCodeCounterFromCode('client_invoice', nextIdResult.value, tx);
@@ -582,18 +589,20 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const invoice = result.invoice;
       const createdItems = result.items;
 
-      await logAudit({
-        request,
-        action: 'invoice.created',
-        entityType: 'invoice',
-        entityId: invoice.id,
-        details: {
-          targetLabel: invoice.id,
-          secondaryLabel: clientNameResult.value,
-        },
-      });
-      return reply.code(201).send({ ...invoice, items: createdItems });
-    },
+      afterCommit(() =>
+        logAudit({
+          request,
+          action: 'invoice.created',
+          entityType: 'invoice',
+          entityId: invoice.id,
+          details: {
+            targetLabel: invoice.id,
+            secondaryLabel: clientNameResult.value,
+          },
+        }),
+      );
+      return { ...invoice, items: createdItems };
+    }),
   );
 
   // PUT /:id - Update invoice
@@ -603,6 +612,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       preHandler: guardDocumentFields('accounting.clients_invoices'),
       onRequest: [requirePermission('accounting.clients_invoices.update')],
       schema: {
+        ...customerWriteSchema,
         tags: ['invoices'],
         summary: 'Update invoice',
         params: idParamSchema,
@@ -613,7 +623,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    customerMutation('invoices', 'update', async (request, reply, scope, afterCommit) => {
       const { id } = request.params as { id: string };
       const {
         id: nextId,
@@ -639,7 +649,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const idResult = requirePathSegment(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
 
-      const existingStatus = await invoicesRepo.findStatus(idResult.value);
+      const existingStatus = await invoicesRepo.findStatus(idResult.value, scope);
       if (existingStatus === null) {
         return replyError(request, reply, {
           statusCode: 404,
@@ -684,7 +694,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             : validateOptionalDocumentCode(nextId, 'id');
         if (!nextIdResult.ok) return badRequest(reply, nextIdResult.message);
         if (nextIdResult.value) {
-          if (await invoicesRepo.findIdConflict(nextIdResult.value, idResult.value)) {
+          if (await invoicesRepo.findIdConflict(nextIdResult.value, idResult.value, scope)) {
             return replyError(request, reply, {
               statusCode: 409,
               message: 'Invoice ID already exists',
@@ -722,7 +732,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         let effectiveIssueDate = nextIssueDate;
         let effectiveDueDate = nextDueDate;
         if (effectiveIssueDate === undefined || effectiveDueDate === undefined) {
-          const persisted = await invoicesRepo.findDates(idResult.value);
+          const persisted = await invoicesRepo.findDates(idResult.value, scope);
           if (!persisted) {
             return replyError(request, reply, {
               statusCode: 404,
@@ -757,7 +767,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
         normalizedItemsForUpdate = validateAndNormalizeItems(items, reply);
         if (!normalizedItemsForUpdate) return;
-        const existingItems = await invoicesRepo.findItemsForInvoice(idResult.value);
+        const existingItems = await invoicesRepo.findItemsForInvoice(idResult.value, scope);
         normalizedItemsForUpdate = inheritPricingSemanticsVersions(
           normalizedItemsForUpdate,
           existingItems,
@@ -774,14 +784,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const getTotalForPaymentCheck = async () => {
         if (patch.total !== undefined) return patch.total;
         if (persistedTotal === undefined) {
-          persistedTotal = await invoicesRepo.findTotal(idResult.value);
+          persistedTotal = await invoicesRepo.findTotal(idResult.value, scope);
         }
         return persistedTotal;
       };
       const getAmountPaidForPaymentCheck = async () => {
         if (amountPaidValue !== undefined) return amountPaidValue;
         if (persistedAmountPaid === undefined) {
-          persistedAmountPaid = await invoicesRepo.findAmountPaid(idResult.value);
+          persistedAmountPaid = await invoicesRepo.findAmountPaid(idResult.value, scope);
         }
         return persistedAmountPaid;
       };
@@ -847,7 +857,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         items: invoicesRepo.InvoiceItem[];
       };
       try {
-        result = await withDbTransaction(async (tx) => {
+        result = await runAtomically(scope, async (tx) => {
           let renamedInvoice: invoicesRepo.Invoice | null = null;
           if (nextIdValue && nextIdValue !== idResult.value) {
             renamedInvoice = await invoicesRepo.renameDraft(idResult.value, nextIdValue, tx);
@@ -894,7 +904,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const invoice = result.invoice;
       const updatedItems = result.items;
       if (!invoice) {
-        const currentStatus = await invoicesRepo.findStatus(idResult.value);
+        const currentStatus = await invoicesRepo.findStatus(idResult.value, scope);
         if (currentStatus && currentStatus !== 'draft') {
           return replyError(request, reply, {
             statusCode: 409,
@@ -915,18 +925,20 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await logAudit({
-        request,
-        action: 'invoice.updated',
-        entityType: 'invoice',
-        entityId: invoice.id,
-        details: {
-          targetLabel: invoice.id,
-          secondaryLabel: invoice.clientName,
-        },
-      });
+      afterCommit(() =>
+        logAudit({
+          request,
+          action: 'invoice.updated',
+          entityType: 'invoice',
+          entityId: invoice.id,
+          details: {
+            targetLabel: invoice.id,
+            secondaryLabel: invoice.clientName,
+          },
+        }),
+      );
       return { ...invoice, items: updatedItems };
-    },
+    }),
   );
 
   // DELETE /:id - Delete invoice
@@ -935,6 +947,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [requirePermission('accounting.clients_invoices.delete')],
       schema: {
+        ...customerWriteSchema,
         tags: ['invoices'],
         summary: 'Delete invoice',
         params: idParamSchema,
@@ -944,12 +957,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       },
     },
-    async (request: FastifyRequest, reply: FastifyReply) => {
+    customerMutation('invoices', 'delete', async (request, reply, scope, afterCommit) => {
       const { id } = request.params as { id: string };
       const idResult = requirePathSegment(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
 
-      const existing = await invoicesRepo.findStatusAndClientName(idResult.value);
+      const existing = await invoicesRepo.findStatusAndClientName(idResult.value, scope);
       if (!existing) {
         return replyError(request, reply, {
           statusCode: 404,
@@ -972,10 +985,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       // Invoice items will be deleted automatically via CASCADE
       try {
-        const result = await invoicesRepo.deleteDraftById(idResult.value);
+        const result = await invoicesRepo.deleteDraftById(idResult.value, scope);
 
         if (!result) {
-          const currentStatus = await invoicesRepo.findStatus(idResult.value);
+          const currentStatus = await invoicesRepo.findStatus(idResult.value, scope);
           if (currentStatus && currentStatus !== 'draft') {
             return replyError(request, reply, {
               statusCode: 409,
@@ -995,17 +1008,19 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           });
         }
 
-        await logAudit({
-          request,
-          action: 'invoice.deleted',
-          entityType: 'invoice',
-          entityId: idResult.value,
-          details: {
-            targetLabel: idResult.value,
-            secondaryLabel: existing.clientName,
-          },
-        });
-        return reply.code(204).send();
+        afterCommit(() =>
+          logAudit({
+            request,
+            action: 'invoice.deleted',
+            entityType: 'invoice',
+            entityId: idResult.value,
+            details: {
+              targetLabel: idResult.value,
+              secondaryLabel: existing.clientName,
+            },
+          }),
+        );
+        return true;
       } catch (err) {
         if (getForeignKeyViolation(err)) {
           return replyError(request, reply, {
@@ -1019,6 +1034,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
         throw err;
       }
-    },
+    }),
   );
 }

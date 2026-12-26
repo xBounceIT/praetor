@@ -58,6 +58,8 @@ Senza i permessi HR corretti, i campi HR non vengono restituiti dalle API utenti
 
 ## Competence Center
 
+Se la risposta non arriva, riprova dalla stessa finestra senza modificare i dati. Praetor riconosce il tentativo per 24 ore. Se nel frattempo qualcuno ha modificato nome, descrizione o stato, il salvataggio si interrompe. Copia le modifiche che vuoi conservare, chiudi la finestra e riaprila sui dati aggiornati. Anche un cambio di responsabili o membri interrompe una cancellazione già aperta.
+
 Se un altro operatore modifica le assegnazioni nel frattempo, il dialogo ricarica l’elenco e riapplica le tue aggiunte e rimozioni. Verifica la bozza e salva di nuovo per confermare.
 
 I Competence Center collegano persone, costi e assegnazioni. Mantieni aggiornate le membership dei Competence Center perché alimentano il campo **Dipartimento** mostrato nelle anagrafiche HR, oltre alle analisi su costi, disponibilità e composizione dei team sui progetti.

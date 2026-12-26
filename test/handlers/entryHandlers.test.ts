@@ -355,7 +355,7 @@ describe('makeEntryHandlers', () => {
     expect(entries.get()).toEqual([{ id: 'e2', createdAt: 2 }]);
   });
 
-  test('delete swallows errors', async () => {
+  test('delete propagates errors without removing the entry', async () => {
     apiMocks.entriesDelete.mockImplementation(() => Promise.reject(new Error('nope')));
     const entries = makeStubSetter<EntryLike>([{ id: 'e1', createdAt: 1 }]);
     const handlers = makeEntryHandlers({
@@ -366,7 +366,7 @@ describe('makeEntryHandlers', () => {
 
     const restore = silenceConsole();
     try {
-      await handlers.delete('e1');
+      await expect(handlers.delete('e1')).rejects.toThrow('nope');
       expect(entries.get()).toEqual([{ id: 'e1', createdAt: 1 }]);
     } finally {
       restore();

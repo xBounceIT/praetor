@@ -1,3 +1,4 @@
+import type { DbExecutor } from '../db/drizzle.ts';
 import * as productsRepo from '../repositories/productsRepo.ts';
 import { clientUnitPriceSchema } from '../schemas/clientUnitPrice.ts';
 import {
@@ -117,6 +118,7 @@ export async function resolveProductCosts<T extends CostSource>(
   items: T[],
   sources: readonly CostSource[],
   canReadProducts: boolean,
+  scope?: DbExecutor,
 ) {
   const byId = new Map(sources.map((source) => [source.id, source]));
   const ids = new Set<string>();
@@ -131,7 +133,7 @@ export async function resolveProductCosts<T extends CostSource>(
     return undefined;
   });
   const products =
-    canReadProducts && ids.size ? await productsRepo.getSnapshots([...ids]) : undefined;
+    canReadProducts && ids.size ? await productsRepo.getSnapshots([...ids], scope) : undefined;
   return items.map((item, index) => ({
     ...item,
     ...resolveProductCost(item, retained[index], products?.get(item.productId ?? '')),

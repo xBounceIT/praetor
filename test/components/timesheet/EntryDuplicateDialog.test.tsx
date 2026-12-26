@@ -96,7 +96,7 @@ describe('<EntryDuplicateDialog />', () => {
     });
   });
 
-  test('closes after onDuplicate resolves even when some days failed upstream', async () => {
+  test('closes after all selected dates succeed', async () => {
     const onDuplicate = mock(async () => {});
     const onClose = mock(() => {});
 
@@ -116,6 +116,21 @@ describe('<EntryDuplicateDialog />', () => {
     });
   });
 
+  test('keeps only failed dates selected after partial duplication', async () => {
+    const onDuplicate = mock(async (_dates: string[]) => ['2024-03-15']);
+    const onClose = mock(() => {});
+    render(
+      <EntryDuplicateDialog entry={sampleEntry} onClose={onClose} onDuplicate={onDuplicate} />,
+    );
+    fireEvent.click(screen.getByText('12'));
+    fireEvent.click(screen.getByText('15'));
+    const submit = screen.getByRole('button', { name: /entry\.duplicateToDays/ });
+    fireEvent.click(submit);
+    await waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(submit);
+    await waitFor(() => expect(onDuplicate.mock.calls[1][0]).toEqual(['2024-03-15']));
+    expect(onClose).not.toHaveBeenCalled();
+  });
   test('keeps the dialog open when onDuplicate rejects', async () => {
     const onDuplicate = mock(async () => {
       throw new Error('failed');

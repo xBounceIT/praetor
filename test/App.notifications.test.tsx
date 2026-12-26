@@ -1,240 +1,120 @@
 import { describe, expect, mock, test } from 'bun:test';
-import { act, renderHook } from '@testing-library/react';
-import { StrictMode, useCallback, useState } from 'react';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { useInbox } from '../hooks/useInbox';
+import { ApiError } from '../services/api/client';
 import type { Notification } from '../types';
-import { ApiErrorStub } from './helpers/apiErrorStub';
-import { clearSpyStateAfterAll } from './helpers/mockCleanup.ts';
 
-/**
- * App.tsx is too tangled to mount the full tree, so we mirror
- * `handleDeleteNotification` here. The tests pin: stable callback identity
- * across updates (empty deps), and that the single-state updater inspects
- * and mutates items + unreadCount atomically — a previous ref-based read
- * lagged polling-queued state and drifted the counter downward (#513).
- */
+function item(id: string, isRead = false, userId = 'u1'): Notification {
+  return { id, userId, type: 'test', title: id, isRead, createdAt: 1 };
+}
 
-const apiDelete = mock((_id: string): Promise<void> => Promise.resolve());
+function page(...notifications: Notification[]) {
+  return { notifications, unreadCount: notifications.filter((n) => !n.isRead).length };
+}
 
-// Mirror the project convention (see NotificationBell.test.tsx): mock the full
-// `services/api` surface so the global mock doesn't leak a partial module into
-// other test files that import `ApiError` / `getAuthToken` / `setAuthToken`.
-mock.module('../services/api', () => ({
-  default: {
-    notifications: {
-      delete: (id: string) => apiDelete(id),
-    },
-  },
-  ApiError: ApiErrorStub,
-  getAuthToken: () => null,
-  setAuthToken: () => {},
-}));
-
-clearSpyStateAfterAll();
-
-type NotificationsState = { items: Notification[]; unreadCount: number };
-
-type NotificationsHookResult = {
-  handleDelete: (id: string) => Promise<void>;
-  notifications: Notification[];
-  unread: number;
-  setState: (next: NotificationsState) => void;
-};
-
-/** Mirrors the App.tsx implementation of `handleDeleteNotification` 1:1. */
-const useNotificationsCallback = (initial: Notification[]): NotificationsHookResult => {
-  const [state, setState] = useState<NotificationsState>({
-    items: initial,
-    unreadCount: initial.filter((n) => !n.isRead).length,
-  });
-
-  const handleDelete = useCallback(async (id: string) => {
-    try {
-      const { default: api } = await import('../services/api');
-      await api.notifications.delete(id);
-      setState((prev) => {
-        const target = prev.items.find((n) => n.id === id);
-        const wasUnread = !!target && !target.isRead;
-        return {
-          items: prev.items.filter((n) => n.id !== id),
-          unreadCount: wasUnread ? Math.max(0, prev.unreadCount - 1) : prev.unreadCount,
-        };
-      });
-    } catch (err) {
-      console.error('Failed to delete notification:', err);
-    }
-  }, []);
-
-  return {
-    handleDelete,
-    notifications: state.items,
-    unread: state.unreadCount,
-    setState,
+function fixture() {
+  const api = {
+    list: mock(async () => page(item('read', true), item('first'), item('second'))),
+    delete: mock(async (_id: string, _key?: string): Promise<void> => {}),
+    markAsRead: mock(async (_id: string, _key?: string) => ({ success: true })),
+    markAllAsRead: mock(async (_key: string) => ({ success: true })),
   };
-};
+  const failure = mock(() => {});
+  const hook = renderHook(
+    ({ user }: { user: string | undefined }) => useInbox(user, api, failure),
+    { initialProps: { user: 'u1' as string | undefined }, wrapper: StrictMode },
+  );
+  return { ...hook, api, failure };
+}
 
-const makeNotification = (id: string, isRead = false): Notification => ({
-  id,
-  userId: 'u1',
-  type: 'generic',
-  title: `notification ${id}`,
-  isRead,
-  createdAt: 0,
-});
-
-describe('App handleDeleteNotification', () => {
-  test('callback identity is stable across notifications updates', async () => {
-    const { result, rerender } = renderHook(
-      ({ initial }: { initial: Notification[] }) => {
-        // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- renderHook callback invokes the hook under test; it is not a state updater.
-        return useNotificationsCallback(initial);
-      },
-      { initialProps: { initial: [makeNotification('n1'), makeNotification('n2')] } },
-    );
-
-    const firstIdentity = result.current.handleDelete;
-
-    // Simulate the 60s polling refresh replacing the notifications array
-    // entirely. The handler returned to consumers must remain the same
-    // function reference.
-    act(() => {
-      result.current.setState({
-        items: [makeNotification('n1'), makeNotification('n2'), makeNotification('n3')],
-        unreadCount: 3,
-      });
-    });
-    expect(result.current.handleDelete).toBe(firstIdentity);
-
-    // A parent rerender with a fresh initial array (e.g. switching users)
-    // also must not change identity, because the callback's deps are [].
-    rerender({ initial: [makeNotification('n9')] });
-    expect(result.current.handleDelete).toBe(firstIdentity);
+describe('App inbox', () => {
+  test('stable delete reconciles the badge with concurrent reads and newly delivered rows (#513)', async () => {
+    const { result, api, rerender } = fixture();
+    const remove = result.current.handleDeleteNotification;
+    await waitFor(() => expect(result.current.unreadCount).toBe(2));
+    api.list.mockResolvedValue(page(item('first'), item('second')));
+    await act(() => remove('read'));
+    expect(result.current.unreadCount).toBe(2);
+    api.list.mockResolvedValue(page(item('second'), item('new')));
+    await act(() => remove('first'));
+    expect(result.current.notifications.map((n) => n.id)).toEqual(['second', 'new']);
+    expect(result.current.unreadCount).toBe(2);
+    api.list.mockResolvedValue(page(item('new')));
+    await act(() => remove('second'));
+    expect(result.current.unreadCount).toBe(1);
+    rerender({ user: 'u1' });
+    expect(result.current.handleDeleteNotification).toBe(remove);
   });
 
-  test('handler decrements unread count only for unread notifications', async () => {
-    apiDelete.mockClear();
-    const { result } = renderHook(() =>
-      useNotificationsCallback([
-        makeNotification('unread1', false),
-        makeNotification('read1', true),
-      ]),
-    );
-
-    expect(result.current.unread).toBe(1);
-
-    // Deleting a read notification leaves unread count unchanged.
+  test('double click and lost response keep one UUID until the retry completes', async () => {
+    const { result, api, failure } = fixture();
+    const pending = Promise.withResolvers<void>();
+    api.delete.mockImplementationOnce(() => pending.promise);
     await act(async () => {
-      await result.current.handleDelete('read1');
+      const first = result.current.handleDeleteNotification('first');
+      await result.current.handleDeleteNotification('first');
+      expect(api.delete).toHaveBeenCalledTimes(1);
+      pending.reject(new Error('timeout'));
+      await first;
     });
-    expect(result.current.unread).toBe(1);
-    expect(result.current.notifications.map((n) => n.id)).toEqual(['unread1']);
+    expect(failure).toHaveBeenCalledTimes(1);
+    await act(() => result.current.handleDeleteNotification('first'));
+    await act(() => result.current.handleDeleteNotification('second'));
+    const keys = api.delete.mock.calls.map(([, key]) => key);
+    expect(keys[0]).toBeString();
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
 
-    // Deleting an unread one decrements.
+  test('a 404 from another tab removing a notification reconciles the stale row', async () => {
+    const { result, api, failure } = fixture();
+    await waitFor(() => expect(result.current.unreadCount).toBe(2));
+    api.delete.mockRejectedValueOnce(new ApiError('Gone', 404));
+    api.list.mockResolvedValue(page(item('second')));
+    await act(() => result.current.handleDeleteNotification('first'));
+    expect(result.current.notifications.map((n) => n.id)).toEqual(['second']);
+    expect(result.current.unreadCount).toBe(1);
+    expect(failure).not.toHaveBeenCalled();
+  });
+
+  test('read-all keeps later deliveries unread and new user actions get fresh keys', async () => {
+    const { result, api } = fixture();
+    api.markAllAsRead.mockRejectedValueOnce(new Error('lost'));
+    api.list.mockResolvedValue(page(item('later')));
+    await act(() => result.current.handleMarkAllNotificationsAsRead());
+    await act(() => result.current.handleMarkAllNotificationsAsRead());
+    expect(result.current.unreadCount).toBe(1);
+    await act(() => result.current.handleMarkAllNotificationsAsRead());
+    const keys = api.markAllAsRead.mock.calls.map(([key]) => key);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  test('a delayed list cannot undo a newer update or repopulate a logged-out session (#618)', async () => {
+    const { result, api, rerender, failure } = fixture();
+    const stale = Promise.withResolvers<ReturnType<typeof page>>();
+    api.list.mockImplementationOnce(() => stale.promise);
+    const first = result.current.handleMarkNotificationAsRead('first');
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(3));
+    api.list.mockResolvedValue(page(item('first', true)));
+    await act(() => result.current.handleDeleteNotification('second'));
     await act(async () => {
-      await result.current.handleDelete('unread1');
+      stale.resolve(page(item('first'), item('second')));
+      await first;
     });
-    expect(result.current.unread).toBe(0);
+    expect(result.current.unreadCount).toBe(0);
+    expect(failure).not.toHaveBeenCalled();
+    const late = Promise.withResolvers<ReturnType<typeof page>>();
+    api.list.mockImplementationOnce(() => late.promise);
+    const read = result.current.handleMarkNotificationAsRead('first');
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(5));
+    rerender({ user: undefined });
+    await act(async () => {
+      late.resolve(page(item('private')));
+      await read;
+    });
     expect(result.current.notifications).toEqual([]);
-    expect(apiDelete).toHaveBeenCalledTimes(2);
-  });
-
-  test('handler reads the latest notifications (no stale closure)', async () => {
-    apiDelete.mockClear();
-    const { result } = renderHook(() =>
-      useNotificationsCallback([makeNotification('initial', false)]),
-    );
-
-    const initialHandler = result.current.handleDelete;
-
-    // Replace the array AFTER the handler closure was captured. The handler
-    // must observe the new array via the functional updater's `prev` and
-    // correctly find/remove the new id.
-    act(() => {
-      result.current.setState({
-        items: [makeNotification('new-id', false)],
-        unreadCount: 1,
-      });
-    });
-
-    await act(async () => {
-      await initialHandler('new-id');
-    });
-
-    expect(result.current.notifications).toEqual([]);
-    expect(result.current.unread).toBe(0);
-  });
-
-  // Regression for issue #513: the previous implementation read the deleted
-  // notification's `isRead` from a render-synced ref, then called two separate
-  // setters (`setNotifications` + `setUnreadNotificationCount`). When the 60s
-  // polling refresh applied a state update that already accounted for the
-  // notification being read (e.g. from another tab), the ref could lag — the
-  // delete handler would see the notification as unread, decrement again on
-  // top of polling's already-applied decrement, and drift the counter
-  // downward. The fix collapses both values into a single state object so
-  // the delete updater inspects polling's latest applied state inside `prev`
-  // and updates atomically.
-  test('handler does not double-decrement when polling already marked as read', async () => {
-    apiDelete.mockClear();
-
-    const { result } = renderHook(() =>
-      useNotificationsCallback([makeNotification('n1', false), makeNotification('n2', false)]),
-    );
-
-    expect(result.current.unread).toBe(2);
-
-    // Polling refresh applies: n1 is now read server-side, unreadCount=1.
-    act(() => {
-      result.current.setState({
-        items: [makeNotification('n1', true), makeNotification('n2', false)],
-        unreadCount: 1,
-      });
-    });
-    expect(result.current.unread).toBe(1);
-
-    await act(async () => {
-      await result.current.handleDelete('n1');
-    });
-
-    expect(result.current.notifications.map((n) => n.id)).toEqual(['n2']);
-    expect(result.current.unread).toBe(1);
-  });
-
-  // Guards against the regression fix over-correcting and skipping valid decrements.
-  test('handler decrements when no polling race has occurred', async () => {
-    apiDelete.mockClear();
-    const { result } = renderHook(() =>
-      useNotificationsCallback([makeNotification('n1', false), makeNotification('n2', false)]),
-    );
-
-    expect(result.current.unread).toBe(2);
-
-    await act(async () => {
-      await result.current.handleDelete('n1');
-    });
-
-    expect(result.current.notifications.map((n) => n.id)).toEqual(['n2']);
-    expect(result.current.unread).toBe(1);
-  });
-
-  // Regression: StrictMode invokes state updaters twice in development to
-  // surface side effects. A correct implementation must remain idempotent
-  // under that double invocation — items and unreadCount are derived purely
-  // from `prev` in the single setState call, so both invocations return the
-  // same new state and the decrement applies exactly once.
-  test('deleting one unread notification decrements unread by exactly 1 under StrictMode', async () => {
-    apiDelete.mockClear();
-    const { result } = renderHook(
-      () => useNotificationsCallback([makeNotification('only-unread', false)]),
-      { wrapper: StrictMode },
-    );
-
-    expect(result.current.unread).toBe(1);
-
-    await act(async () => {
-      await result.current.handleDelete('only-unread');
-    });
-
-    expect(result.current.unread).toBe(0);
-    expect(result.current.notifications).toEqual([]);
+    expect(failure).not.toHaveBeenCalled();
   });
 });

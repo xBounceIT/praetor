@@ -459,6 +459,7 @@ export const buildDemoDocumentSeedManifest = (seedYear = getDemoSeedYear()) => {
       },
       { id: code('client_order', 5), description: 'Ordine storico Helios', linkedOfferId: null },
     ],
+    // Keep database-generated document stamps out of the deterministic seed manifest.
     invoices: [
       { id: code('client_invoice', 1), linkedSaleId: null },
       { id: code('client_invoice', 2), linkedSaleId: null },

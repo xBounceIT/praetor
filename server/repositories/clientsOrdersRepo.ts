@@ -20,6 +20,7 @@ import { normalizeUnitType, type UnitType } from '../utils/unit-type.ts';
 import { lockClientDocumentSupplierReferences } from './supplierQuotesRepo.ts';
 
 export type ClientOrder = {
+  version?: string;
   id: string;
   description?: string | null;
   linkedQuoteId: string | null;
@@ -69,6 +70,7 @@ type ClientOrderReadRow = typeof sales.$inferSelect & {
 };
 
 const mapOrder = (row: ClientOrderReadRow): ClientOrder => ({
+  ...(row.writeVersion ? { version: row.writeVersion } : {}),
   id: row.id,
   description: row.description,
   linkedQuoteId: row.linkedQuoteId,
@@ -122,6 +124,7 @@ export const listAll = async (exec: DbExecutor = db): Promise<ClientOrder[]> => 
   const rows = await exec
     .select({
       ...getTableColumns(sales),
+      writeVersion: sql<string>`coalesce(write_version, instance_id, md5('sales:' || id)::uuid)`,
       linkedQuoteRevisionCode: sql<string | null>`(
         SELECT ${quotes.revisionCode}
           FROM ${quotes}

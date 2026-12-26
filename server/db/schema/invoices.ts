@@ -10,6 +10,7 @@ import {
   text,
   timestamp,
   varchar,
+  uuid,
 } from 'drizzle-orm/pg-core';
 import type { PackageGroup } from '../../utils/packageGroup.ts';
 import type { PricingSemanticsVersion } from '../../utils/pricing-semantics.ts';
@@ -44,6 +45,8 @@ export const invoices = pgTable(
     notes: text('notes'),
     createdAt: timestamp('created_at').default(sql`CURRENT_TIMESTAMP`),
     updatedAt: timestamp('updated_at').default(sql`CURRENT_TIMESTAMP`),
+    instanceId: uuid('instance_id').defaultRandom(),
+    writeVersion: uuid('write_version').defaultRandom(),
   },
   (table) => [
     index('idx_invoices_client_id').on(table.clientId),

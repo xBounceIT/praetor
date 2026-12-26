@@ -34,7 +34,7 @@ import { ApiError } from '../../services/api/client';
 import { normalizeQuote, normalizeQuoteItem } from '../../services/api/normalizers';
 import type {
   QuoteCommunicationChannel,
-  QuoteCommunicationChannelIcon,
+  ChannelActions,
 } from '../../services/api/quoteCommunicationChannels';
 import type {
   Client,
@@ -164,15 +164,10 @@ export interface ClientQuotesViewProps {
   communicationChannels?: QuoteCommunicationChannel[];
   canManageCommunicationChannels?: boolean;
   canEditRevisionTitles?: boolean;
-  onCreateCommunicationChannel?: (data: {
-    name: string;
-    icon: QuoteCommunicationChannelIcon;
-  }) => Promise<void>;
-  onUpdateCommunicationChannel?: (
-    id: string,
-    updates: { name: string; icon: QuoteCommunicationChannelIcon },
-  ) => Promise<void>;
-  onDeleteCommunicationChannel?: (id: string) => Promise<void>;
+  onCreateCommunicationChannel?: ChannelActions['onCreate'];
+  onUpdateCommunicationChannel?: ChannelActions['onUpdate'];
+  onDeleteCommunicationChannel?: ChannelActions['onDelete'];
+
   onAddQuote: (quoteData: QuoteMutation) => void | Promise<void>;
   onUpdateQuote: (id: string, updates: QuoteMutation) => void | Promise<Quote | void>;
   onQuoteRestored?: (quote: Quote) => void;

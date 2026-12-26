@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, tes
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import * as realDrizzle from '../../db/drizzle.ts';
 import * as realClientsOrdersRepo from '../../repositories/clientsOrdersRepo.ts';
+import * as stampModule from '../../repositories/customerDocumentsRepo.ts';
 import * as realInvoicesRepo from '../../repositories/invoicesRepo.ts';
 import * as realRolesRepo from '../../repositories/rolesRepo.ts';
 import * as realUsersRepo from '../../repositories/usersRepo.ts';
@@ -18,6 +19,7 @@ import { sessionFixture } from '../helpers/sessionFixture.ts';
 import { TX_SENTINEL } from '../helpers/txSentinel.ts';
 import { makeWithDbTransactionMock } from '../helpers/withDbTransactionMock.ts';
 
+const stampRepo = { ...stampModule };
 const usersRepoSnap = { ...realUsersRepo };
 const rolesRepoSnap = { ...realRolesRepo };
 const permissionsSnap = { ...realPermissions };
@@ -57,6 +59,9 @@ const { withDbTransactionMock, resetWithDbTransactionMock } = makeWithDbTransact
 let invoicesRoutePlugin: FastifyPluginAsync;
 
 beforeAll(async () => {
+  mock.module('../../repositories/customerDocumentsRepo.ts', () => ({
+    lockDocument: mock(async () => 'fixture-version'),
+  }));
   installAuthMiddlewareMock();
 
   mock.module('../../repositories/usersRepo.ts', () => ({
@@ -94,6 +99,7 @@ beforeAll(async () => {
   }));
   mock.module('../../repositories/clientsOrdersRepo.ts', () => ({
     ...clientsOrdersRepoSnap,
+    lockExistingById: mock(async () => null),
     findExisting: findClientOrderExistingMock,
     findItemsForOrder: findClientOrderItemsMock,
   }));
@@ -115,6 +121,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
+  mock.module('../../repositories/customerDocumentsRepo.ts', () => stampRepo);
   restoreAuthMiddlewareMock();
   mock.module('../../repositories/usersRepo.ts', () => usersRepoSnap);
   mock.module('../../repositories/rolesRepo.ts', () => rolesRepoSnap);
@@ -1059,7 +1066,7 @@ describe('PUT /api/invoices/:id', () => {
 
     expect(res.statusCode).toBe(200);
     expect(replaceItemsMock).toHaveBeenCalled();
-    expect(findItemsForInvoiceMock).toHaveBeenCalledWith('inv-1');
+    expect(findItemsForInvoiceMock).toHaveBeenCalledWith('inv-1', TX_SENTINEL);
     // 2 * 50 = 100
     expect(updateMock).toHaveBeenCalledWith(
       'inv-1',
@@ -1171,7 +1178,7 @@ describe('PUT /api/invoices/:id', () => {
 
     expect(res.statusCode).toBe(400);
     expect(JSON.parse(res.body)).toEqual({ error: 'amountPaid cannot exceed total' });
-    expect(findAmountPaidMock).toHaveBeenCalledWith('inv-1');
+    expect(findAmountPaidMock).toHaveBeenCalledWith('inv-1', TX_SENTINEL);
     expect(updateMock).not.toHaveBeenCalled();
   });
 
@@ -1206,7 +1213,7 @@ describe('PUT /api/invoices/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(findAmountPaidMock).toHaveBeenCalledWith('inv-1');
+    expect(findAmountPaidMock).toHaveBeenCalledWith('inv-1', TX_SENTINEL);
   });
 
   test('200 partial update without items leaves totals untouched in patch', async () => {
@@ -1271,7 +1278,7 @@ describe('PUT /api/invoices/:id', () => {
 
     expect(res.statusCode).toBe(400);
     expect(JSON.parse(res.body)).toEqual({ error: 'amountPaid cannot exceed total' });
-    expect(findTotalMock).toHaveBeenCalledWith('inv-1');
+    expect(findTotalMock).toHaveBeenCalledWith('inv-1', TX_SENTINEL);
     expect(updateMock).not.toHaveBeenCalled();
   });
 
@@ -1302,7 +1309,7 @@ describe('PUT /api/invoices/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(findTotalMock).toHaveBeenCalledWith('inv-1');
+    expect(findTotalMock).toHaveBeenCalledWith('inv-1', TX_SENTINEL);
     const patch = updateMock.mock.calls[0][1] as Record<string, unknown>;
     expect(patch.amountPaid).toBe(50);
   });
@@ -1322,8 +1329,8 @@ describe('PUT /api/invoices/:id', () => {
     expect(JSON.parse(res.body)).toEqual({
       error: 'amountPaid must be at least total when status is paid',
     });
-    expect(findTotalMock).toHaveBeenCalledWith('inv-1');
-    expect(findAmountPaidMock).toHaveBeenCalledWith('inv-1');
+    expect(findTotalMock).toHaveBeenCalledWith('inv-1', TX_SENTINEL);
+    expect(findAmountPaidMock).toHaveBeenCalledWith('inv-1', TX_SENTINEL);
     expect(updateMock).not.toHaveBeenCalled();
   });
 
@@ -1340,8 +1347,8 @@ describe('PUT /api/invoices/:id', () => {
 
     expect(res.statusCode).toBe(400);
     expect(JSON.parse(res.body)).toEqual({ error: 'amountPaid cannot exceed total' });
-    expect(findTotalMock).toHaveBeenCalledWith('inv-1');
-    expect(findAmountPaidMock).toHaveBeenCalledWith('inv-1');
+    expect(findTotalMock).toHaveBeenCalledWith('inv-1', TX_SENTINEL);
+    expect(findAmountPaidMock).toHaveBeenCalledWith('inv-1', TX_SENTINEL);
     expect(updateMock).not.toHaveBeenCalled();
   });
 
@@ -1531,8 +1538,8 @@ describe('DELETE /api/invoices/:id', () => {
     });
 
     expect(res.statusCode).toBe(204);
-    expect(findStatusAndClientNameMock).toHaveBeenCalledWith(legacyId);
-    expect(deleteByIdMock).toHaveBeenCalledWith(legacyId);
+    expect(findStatusAndClientNameMock).toHaveBeenCalledWith(legacyId, TX_SENTINEL);
+    expect(deleteByIdMock).toHaveBeenCalledWith(legacyId, TX_SENTINEL);
   });
 
   test('404 not found', async () => {

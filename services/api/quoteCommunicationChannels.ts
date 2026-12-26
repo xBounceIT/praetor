@@ -22,28 +22,40 @@ export interface QuoteCommunicationChannel {
   totalQuoteCount: number;
 }
 
-export const quoteCommunicationChannelsApi = {
-  list: (): Promise<QuoteCommunicationChannel[]> =>
-    fetchApi<QuoteCommunicationChannel[]>('/sales/quote-communication-channels'),
+export interface ChannelIntent {
+  key: string;
+  updatedAt?: number;
+}
+export type ChannelInput = Pick<QuoteCommunicationChannel, 'name' | 'icon'>;
+export interface ChannelActions {
+  onCreate: (data: ChannelInput, intent: ChannelIntent) => Promise<void>;
+  onUpdate: (id: string, data: ChannelInput, intent: ChannelIntent) => Promise<void>;
+  onDelete: (id: string, intent: ChannelIntent) => Promise<void>;
+}
 
-  create: (data: {
-    name: string;
-    icon: QuoteCommunicationChannelIcon;
-  }): Promise<QuoteCommunicationChannel> =>
-    fetchApi<QuoteCommunicationChannel>('/sales/quote-communication-channels', {
+const base = '/sales/quote-communication-channels';
+const options = (intent?: ChannelIntent) =>
+  intent ? { headers: { 'Idempotency-Key': intent.key } } : {};
+export const quoteCommunicationChannelsApi = {
+  list: () => fetchApi<QuoteCommunicationChannel[]>(base),
+  create: (data: ChannelInput, intent?: ChannelIntent) =>
+    fetchApi<QuoteCommunicationChannel>(base, {
       method: 'POST',
+      ...options(intent),
       body: JSON.stringify(data),
     }),
-
-  update: (
-    id: string,
-    updates: { name: string; icon: QuoteCommunicationChannelIcon },
-  ): Promise<QuoteCommunicationChannel> =>
-    fetchApi<QuoteCommunicationChannel>(`/sales/quote-communication-channels/${id}`, {
+  update: (id: string, data: ChannelInput, intent?: ChannelIntent) =>
+    fetchApi<QuoteCommunicationChannel>(base + '/' + encodeURIComponent(id), {
       method: 'PUT',
-      body: JSON.stringify(updates),
+      ...options(intent),
+      body: JSON.stringify({ ...data, updatedAt: intent?.updatedAt }),
     }),
-
-  delete: (id: string): Promise<void> =>
-    fetchApi(`/sales/quote-communication-channels/${id}`, { method: 'DELETE' }),
+  delete: (id: string, intent?: ChannelIntent) =>
+    fetchApi<void>(
+      base +
+        '/' +
+        encodeURIComponent(id) +
+        (intent?.updatedAt === undefined ? '' : '?updatedAt=' + intent.updatedAt),
+      { method: 'DELETE', ...options(intent) },
+    ),
 };

@@ -19,6 +19,8 @@ In **Catalog → Internal Listing**, right-click a row under **Products** or **P
 
 The form suggests a unique name and a new code with the `-COPY` suffix. You can change both before saving. Enter a code if there is no valid suggestion. For a package, review the linked products and replace or remove unavailable products. The copy references the same catalog products. Saving creates a new entry and leaves the original unchanged. Select **Cancel** to discard the copy.
 
+When another user changes a product, type, category or subcategory, an outdated save or deletion is blocked. Keep a copy of your edits and reload the catalog. If you lost the confirmation, retry in the same dialog with the same values.
+
 ## Catalog packages
 
 If someone changes the package after you open it, saving or deleting it will be blocked. Note your changes, reload the catalog and check the links before trying again. If you just lost the save confirmation, retry in the same dialog without changing the draft.
@@ -194,3 +196,11 @@ If a document comes from an order or offer, use the automatic link to preserve t
 ## Concurrent changes
 
 If someone changes a customer quote or offer while you are viewing it, saving or changing its status may be blocked. Keep a copy of your edits, reload the list and check the variant, revision and amounts before trying again. A blocked acceptance creates no order.
+
+### Communication channels
+
+If a channel save receives no response, retry in the same dialog without changing the values. Within 24 hours, Praetor recognizes the retry and returns the current channel if still available. If someone else edited the channel before you saved or deleted it, reload the list before deciding how to proceed.
+
+## Concurrent changes to customer orders and invoices
+
+If someone edits a document or replaces it under the same code, Praetor blocks saves, transitions, restores and deletions from the older version. Copy any unsaved notes before reloading and checking the current version. If the response is lost, retry in the same open form without changing its contents. Praetor recognizes the same action for 24 hours. Opening a fresh creation form starts a separate action.

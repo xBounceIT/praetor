@@ -15,6 +15,7 @@ import { packageRemovalPatch } from '@/utils/productPackages';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import { isTimeCostUnit } from '../../server/utils/cost-unit';
+import { customerActions, type CustomerIntent } from '../../services/api/customerIntent';
 import { normalizeClientOfferItem } from '../../services/api/normalizers';
 import type {
   Client,
@@ -136,7 +137,7 @@ export interface ClientOffersViewProps {
   onRevertOfferToDraft?: (id: string, reason?: string) => void | Promise<ClientOffer | void>;
   onDeleteOffer: (id: string) => void | Promise<void>;
   onOfferRestored?: (offer: ClientOffer) => void;
-  onCreateClientsOrder?: (offer: ClientOffer) => void | Promise<void>;
+  onCreateClientsOrder?: (offer: ClientOffer, intent?: CustomerIntent) => void | Promise<void>;
   onViewOrder?: (orderId: string) => void;
   onViewQuote?: (quoteId: string) => void;
   canRevertTerminalStatus?: boolean;
@@ -324,6 +325,7 @@ const useClientOffersController = ({
   quoteFilterId,
   offerFilterId,
 }: ClientOffersViewProps) => {
+  const submitOrder = useMemo(customerActions, []);
   const { t, i18n } = useTranslation(['sales', 'crm', 'common', 'form']);
   const paymentTermsOptions = useMemo(() => getPaymentTermsOptions(t), [t]);
   const STATUS_OPTIONS = useMemo(
@@ -1081,7 +1083,9 @@ const useClientOffersController = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onCreateClientsOrder(row);
+                        void submitOrder(row, 'order', undefined, (intent) =>
+                          onCreateClientsOrder(row, intent),
+                        ).catch((error) => toastError(error.message));
                       }}
                       aria-label={t('sales:clientOffers.createOrder', {
                         defaultValue: 'Create sale order',
