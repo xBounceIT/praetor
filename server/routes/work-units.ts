@@ -71,7 +71,12 @@ const workUnitUpdateBodySchema = {
   type: 'object',
   properties: {
     name: { type: 'string' },
-    managerIds: { type: 'array', items: { type: 'string' } },
+    managerIds: {
+      type: 'array',
+      items: { type: 'string' },
+      description:
+        'Only newly appointed managers are automatically added as members. Retained and removed managers keep their current membership.',
+    },
     description: { type: 'string' },
     isDisabled: { type: 'boolean' },
     expectedManagerIds: expectedIdsSchema,
@@ -329,11 +334,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           );
 
           if (managerIdsResult?.ok) {
-            await workUnitsRepo.clearManagers(idResult.value, tx);
-            await Promise.all([
-              workUnitsRepo.addManagers(idResult.value, managerIdsResult.value, tx),
-              workUnitsRepo.addUsersToUnit(idResult.value, managerIdsResult.value, tx),
-            ]);
+            const previousIds = current.managers.map((manager) => manager.id);
+            if (!sameAssignmentIds(previousIds, managerIdsResult.value)) {
+              const previous = new Set(previousIds);
+              const added = managerIdsResult.value.filter((id) => !previous.has(id));
+              await workUnitsRepo.clearManagers(idResult.value, tx);
+              await Promise.all([
+                workUnitsRepo.addManagers(idResult.value, managerIdsResult.value, tx),
+                workUnitsRepo.addUsersToUnit(idResult.value, added, tx),
+              ]);
+            }
           }
 
           return workUnitsRepo.findById(idResult.value, tx);
