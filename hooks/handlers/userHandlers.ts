@@ -220,6 +220,7 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
     try {
       const wu = await api.workUnits.list();
       setWorkUnits(wu);
+      return wu;
     } catch (err) {
       console.error('Failed to refresh work units', err);
     }

@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { withDbTransaction } from '../db/drizzle.ts';
+import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
 import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requireScopedPermission } from '../middleware/auth.ts';
 import * as workUnitsRepo from '../repositories/workUnitsRepo.ts';
@@ -11,6 +11,7 @@ import { generatePrefixedId } from '../utils/order-ids.ts';
 import { requestHasPermission as hasPermission, makeAccessChecker } from '../utils/permissions.ts';
 import { replyError } from '../utils/replyError.ts';
 import {
+  sameAssignmentIds,
   badRequest,
   ensureArrayOfStrings,
   optionalNonEmptyString,
@@ -59,6 +60,13 @@ const workUnitCreateBodySchema = {
   required: ['name', 'managerIds'],
 } as const;
 
+const expectedIdsSchema = {
+  type: 'array',
+  items: { type: 'string' },
+  description:
+    'IDs originally loaded for this list. A changed set returns 409 stale_assignments before any writes.',
+} as const;
+
 const workUnitUpdateBodySchema = {
   type: 'object',
   properties: {
@@ -66,16 +74,63 @@ const workUnitUpdateBodySchema = {
     managerIds: { type: 'array', items: { type: 'string' } },
     description: { type: 'string' },
     isDisabled: { type: 'boolean' },
+    expectedManagerIds: expectedIdsSchema,
+    expectedUserIds: expectedIdsSchema,
   },
 } as const;
 
 const workUnitUsersBodySchema = {
   type: 'object',
   properties: {
+    expectedUserIds: expectedIdsSchema,
     userIds: { type: 'array', items: { type: 'string' } },
   },
   required: ['userIds'],
 } as const;
+
+type AssignmentSnapshot = { expectedManagerIds?: string[]; expectedUserIds?: string[] };
+
+// Both writers lock the parent before reading the lists. Changing managers can also add members.
+const lockForUpdate = async (request: FastifyRequest, id: string, tx: DbExecutor) => {
+  if (!(await workUnitsRepo.lockById(id, tx))) return null;
+  const { expectedManagerIds, expectedUserIds } = request.body as AssignmentSnapshot;
+  const current = await workUnitsRepo.findById(id, tx);
+  if (!current) return null;
+  if (
+    !hasPermission(request, 'hr.work_units_all.update') &&
+    !current.managers.some((manager) => manager.id === request.user?.id)
+  )
+    return 'denied';
+  if (
+    (expectedManagerIds &&
+      !sameAssignmentIds(
+        current.managers.map((m) => m.id),
+        expectedManagerIds,
+      )) ||
+    (expectedUserIds &&
+      !sameAssignmentIds(
+        current.members.map((m) => m.id),
+        expectedUserIds,
+      ))
+  )
+    return 'stale';
+  return current;
+};
+
+const assignmentError = (
+  request: FastifyRequest,
+  reply: FastifyReply,
+  id: string,
+  reason: 'denied' | 'stale',
+) =>
+  replyError(request, reply, {
+    statusCode: reason === 'stale' ? 409 : 403,
+    errorCode: reason === 'stale' ? 'stale_assignments' : undefined,
+    message: reason === 'stale' ? 'Assignments changed since they were loaded' : 'Access denied',
+    action: reason === 'stale' ? 'work_unit.assignments.conflict' : 'work_unit.assignments.denied',
+    entityType: 'work_unit',
+    entityId: id,
+  });
 
 const canAccessWorkUnit = makeAccessChecker(
   (userId, unitId) => workUnitsRepo.isUserManagerOfUnit(userId, unitId),
@@ -256,11 +311,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      let w: workUnitsRepo.WorkUnit | null;
+      let w: workUnitsRepo.WorkUnit | null | 'stale' | 'denied';
       try {
         w = await withDbTransaction(async (tx) => {
-          const exists = await workUnitsRepo.lockById(idResult.value, tx);
-          if (!exists) throw new NotFoundError('Work unit');
+          const current = await lockForUpdate(request, idResult.value, tx);
+          if (typeof current === 'string') return current;
+          if (!current) throw new NotFoundError('Work unit');
 
           await workUnitsRepo.updateFields(
             idResult.value,
@@ -295,6 +351,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         throw err;
       }
 
+      if (typeof w === 'string') return assignmentError(request, reply, idResult.value, w);
       if (!w) {
         return replyError(request, reply, {
           statusCode: 404,
@@ -463,8 +520,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const userIdsResult = ensureArrayOfStrings(userIds, 'userIds');
       if (!userIdsResult.ok) return badRequest(reply, userIdsResult.message);
 
-      const unitName = await workUnitsRepo.findNameById(idResult.value);
-      if (unitName === null) {
+      const unit = await withDbTransaction(async (tx) => {
+        const current = await lockForUpdate(request, idResult.value, tx);
+        if (!current || typeof current === 'string') return current;
+        await workUnitsRepo.clearUsers(idResult.value, tx);
+        await workUnitsRepo.addUsersToUnit(idResult.value, userIdsResult.value, tx);
+        return current;
+      });
+      if (typeof unit === 'string') return assignmentError(request, reply, idResult.value, unit);
+      if (!unit) {
         return replyError(request, reply, {
           statusCode: 404,
           message: 'Work unit not found',
@@ -474,18 +538,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await withDbTransaction(async (tx) => {
-        await workUnitsRepo.clearUsers(idResult.value, tx);
-        await workUnitsRepo.addUsersToUnit(idResult.value, userIdsResult.value, tx);
-      });
-
       await logAudit({
         request,
         action: 'work_unit.users_updated',
         entityType: 'work_unit',
         entityId: idResult.value,
         details: {
-          targetLabel: unitName,
+          targetLabel: unit.name,
           counts: { users: userIdsResult.value.length },
         },
       });

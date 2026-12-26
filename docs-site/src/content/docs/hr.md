@@ -58,6 +58,8 @@ Senza i permessi HR corretti, i campi HR non vengono restituiti dalle API utenti
 
 ## Competence Center
 
+Se un altro operatore modifica le assegnazioni nel frattempo, il dialogo ricarica l’elenco e riapplica le tue aggiunte e rimozioni. Verifica la bozza e salva di nuovo per confermare.
+
 I Competence Center collegano persone, costi e assegnazioni. Mantieni aggiornate le membership dei Competence Center perché alimentano il campo **Dipartimento** mostrato nelle anagrafiche HR, oltre alle analisi su costi, disponibilità e composizione dei team sui progetti.
 
 I permessi Competence Center senza ambito **All** restano limitati ai centri gestiti dall'utente: modifica, eliminazione e gestione dei membri richiedono che l'utente sia responsabile del centro. Durante la creazione o la modifica dei responsabili, l'utente deve mantenere sé stesso tra i responsabili e può aggiungere come ulteriori responsabili solo persone già comprese nel proprio ambito HR gestito. Il permesso **All** della singola azione abilita invece l'operazione trasversale.

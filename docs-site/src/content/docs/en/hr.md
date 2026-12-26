@@ -58,6 +58,8 @@ Without the matching HR permissions, HR fields are omitted from user API respons
 
 ## Competence centers
 
+If someone else changes assignments while you edit, the dialog reloads the list and reapplies your additions and removals. Review the draft and save again to confirm.
+
 Competence centers connect people, costs, and assignments. Keep competence-center memberships current because they feed the **Department** field shown in HR profiles, as well as cost, availability, and project team composition analysis.
 
 Competence-center permissions without the **All** scope remain limited to centers the user manages: updating, deleting, and managing members require the user to be a center manager. When creating a center or changing its managers, the user must keep themselves as a manager and may add only people already in their managed HR scope as additional managers. The matching **All** action permission enables the operation across scopes.

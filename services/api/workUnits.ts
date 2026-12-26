@@ -21,9 +21,9 @@ export const workUnitsApi = {
   getUsers: (id: string, signal?: AbortSignal): Promise<string[]> =>
     fetchApi(`/work-units/${id}/users`, { signal }),
 
-  updateUsers: (id: string, userIds: string[]): Promise<void> =>
+  updateUsers: (id: string, userIds: string[], expectedUserIds: string[]): Promise<void> =>
     fetchApi(`/work-units/${id}/users`, {
       method: 'POST',
-      body: JSON.stringify({ userIds }),
+      body: JSON.stringify({ userIds, expectedUserIds }),
     }),
 };

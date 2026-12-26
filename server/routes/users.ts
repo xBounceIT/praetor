@@ -61,6 +61,7 @@ import {
   optionalNonEmptyString,
   requireNonEmptyString,
   validateEnum,
+  sameAssignmentIds,
 } from '../utils/validation.ts';
 
 const idParamSchema = {
@@ -377,11 +378,6 @@ const assignmentsUpdateBodySchema = {
 
 type AssignmentGroups = Partial<Record<keyof typeof assignmentIdProperties, string[]>>;
 const assignmentGroupKeys = ['clientIds', 'projectIds', 'taskIds'] as const;
-
-const sameAssignmentIds = (current: string[], expected: string[]) => {
-  const expectedIds = new Set(expected);
-  return current.length === expectedIds.size && current.every((id) => expectedIds.has(id));
-};
 
 const parseRoleAssignment = (ids: unknown, primary: unknown) => {
   const roles = ensureArrayOfStrings(ids, 'roleIds');

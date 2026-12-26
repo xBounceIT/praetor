@@ -1236,6 +1236,8 @@ export interface WorkUnit {
 export interface WorkUnitMutationPayload {
   name?: string;
   managerIds?: string[];
+  expectedManagerIds?: string[];
+  expectedUserIds?: string[];
   description?: string;
   isDisabled?: boolean;
 }

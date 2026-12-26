@@ -152,6 +152,7 @@
     "createDescription": "Definisci identità e responsabili del nuovo team.",
     "editDescription": "Aggiorna nome e descrizione del team.",
     "saveChanges": "Salva Modifiche",
+    "assignmentConflict": "Assegnazioni cambiate. Elenco aggiornato con le tue modifiche. Verifica e salva di nuovo.",
     "failedToSaveManagers": "Impossibile salvare i manager",
     "failedToSaveAssignments": "Impossibile salvare le assegnazioni",
     "failedToLoadUnitUsers": "Impossibile caricare i membri del Competence Center. Salvare ora potrebbe rimuovere i membri esistenti — chiudi e riprova.",

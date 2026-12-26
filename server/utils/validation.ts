@@ -675,3 +675,8 @@ export function isWeekendDate(dateString: string): boolean {
   const dayOfWeek = date.getUTCDay();
   return dayOfWeek === 0 || dayOfWeek === 6;
 }
+
+export const sameAssignmentIds = (current: string[], expected: string[]) => {
+  const expectedIds = new Set(expected);
+  return current.length === expectedIds.size && current.every((id) => expectedIds.has(id));
+};
