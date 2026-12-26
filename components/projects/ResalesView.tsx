@@ -279,6 +279,8 @@ export interface ResalesViewProps {
   onDeleteCategory: (id: string, intent: ResaleIntent) => void | Promise<void>;
 }
 
+const MAX_ACTIVITY_COST = 9_999_999_999_999.99;
+
 const parseMoney = (value: string) => {
   if (!value.trim()) return null;
   const amount = Number(value);
@@ -576,6 +578,10 @@ const useResalesController = ({
         errors.activities = t('resales.validation.activityRows');
         break;
       }
+      if (cost > MAX_ACTIVITY_COST) {
+        errors.activities = t('resales.validation.costLimit');
+        break;
+      }
       activityInputs.push({
         name: activity.name.trim(),
         billingFrequency: activity.billingFrequency,
@@ -665,6 +671,7 @@ const useResalesController = ({
         ? t('resales.validation.nonNegative')
         : t('common:validation.required');
     }
+    if (cost !== null && cost > MAX_ACTIVITY_COST) errors.cost = t('resales.validation.costLimit');
     if (revenue === null) {
       errors.revenue = activityForm.revenue.trim()
         ? t('resales.validation.nonNegative')
@@ -698,6 +705,10 @@ const useResalesController = ({
     const trimmedName = categoryName.trim();
     if (!trimmedName) {
       setCategoryError(t('resales.validation.categoryName'));
+      return;
+    }
+    if (Array.from(trimmedName).length > 100) {
+      setCategoryError(t('resales.validation.categoryLimit'));
       return;
     }
     const wasEditing = Boolean(editingCategoryId);
