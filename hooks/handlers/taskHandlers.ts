@@ -15,9 +15,12 @@ export type TaskHandlersDeps = {
   reconcileLegacyEntries?: () => void;
 };
 
-type TaskWrite = { lineage: Set<string>; version: string } | undefined;
+type TaskWrite =
+  | { lineage: Map<string, number>; modified: Map<string, number>; version: string }
+  | undefined;
 export type TaskUpdateQueueState = {
   generation: number;
+  confirmed: Map<string, TaskWrite>;
   queuedSignatures: Map<string, string>;
   pending: Map<string, { key: string; signature: string }>;
   queuedTaskUpdates: Map<string, Promise<TaskWrite>>;
@@ -29,6 +32,7 @@ const taskUpdateFieldKey = (taskId: string, field: string): string => `${taskId}
 
 export const createTaskUpdateQueueState = (): TaskUpdateQueueState => ({
   generation: 0,
+  confirmed: new Map(),
   queuedSignatures: new Map(),
   pending: new Map(),
   queuedTaskUpdates: new Map(),
@@ -54,6 +58,7 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
     const { generation, pending, queuedTaskUpdates, latestTaskUpdateSeqByField, queuedSignatures } =
       taskUpdateQueueState;
     const priorUpdate = queuedTaskUpdates.get(id);
+    const confirmed = taskUpdateQueueState.confirmed.get(id);
     const queuedSignature = JSON.stringify([base, updates, formKey]);
     if (!formKey && priorUpdate && queuedSignatures.get(id) === queuedSignature) {
       await priorUpdate.catch(() => undefined);
@@ -79,7 +84,20 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
       if (updateFields.length > 0 && Object.keys(activeUpdates).length === 0) return previous;
 
       // An inline edit may start on any confirmed render in this queue. Forms keep their opening revision.
-      const chain = !formKey && base && previous?.lineage.has(base) ? previous : undefined;
+      // A second field can blur after the queue drains. Never carry an old draft
+      // over a later save of its own field or over a different actor's revision.
+      const history = previous ?? confirmed;
+      const snapshot = base ? history?.lineage.get(base) : undefined;
+      const chain =
+        !formKey &&
+        history &&
+        snapshot !== undefined &&
+        (previous ||
+          Object.keys(activeUpdates).every(
+            (field) => (history.modified.get(field) ?? 0) <= snapshot,
+          ))
+          ? history
+          : undefined;
       const expected = chain?.version ?? base;
       const signature = JSON.stringify([expected, activeUpdates]);
       const prior = pending.get(id);
@@ -96,11 +114,19 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
       setProjectTasks((prev) => prev.map((t) => (t.id === id ? updated : t)));
       // Replay returns current data which could include another editor's changes.
       if (!retry && !formKey && expected && updated.version) {
-        const lineage = chain?.lineage ?? new Set<string>();
-        lineage.add(expected);
-        lineage.add(updated.version);
-        return { lineage, version: updated.version };
+        const lineage = chain?.lineage ?? new Map([[expected, 0]]);
+        const modified = chain?.modified ?? new Map<string, number>();
+        for (const field of Object.keys(activeUpdates)) modified.set(field, updateSeq);
+        lineage.set(updated.version, updateSeq);
+        if (lineage.size > 64) {
+          const oldest = lineage.keys().next();
+          if (!oldest.done) lineage.delete(oldest.value);
+        }
+        const write = { lineage, modified, version: updated.version };
+        taskUpdateQueueState.confirmed.set(id, write);
+        return write;
       }
+      taskUpdateQueueState.confirmed.delete(id);
     };
     const updateRequest = priorUpdate
       ? priorUpdate.catch(() => undefined).then(runUpdate)
@@ -247,5 +273,11 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
     }
   };
 
-  return { update, makeRecurring, recurringAction };
+  const actor = taskUpdateQueueState.generation;
+  const refreshAssignments = async (taskId: string) => {
+    const original = projectTasks.find((row) => row.id === taskId);
+    if (original && actor === taskUpdateQueueState.generation)
+      await refreshDeleteVersion(original, actor);
+  };
+  return { update, makeRecurring, recurringAction, refreshAssignments };
 };

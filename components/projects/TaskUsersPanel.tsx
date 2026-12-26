@@ -104,11 +104,13 @@ function AddUserDialog({
 
 export default function TaskUsersPanel({
   taskId,
+  onAssignmentsSaved,
   directory,
   assignableUsers,
   canAdd,
 }: {
   taskId: string;
+  onAssignmentsSaved?: (id: string) => Promise<void>;
   directory: User[];
   assignableUsers: User[];
   canAdd: boolean;
@@ -207,6 +209,7 @@ export default function TaskUsersPanel({
           onRestoreFocus={() => addButton.current?.focus()}
           onAdd={async (userId) => {
             await tasksApi.addUser(taskId, userId);
+            await onAssignmentsSaved?.(taskId);
             setAssignedIds((current) =>
               current && !current.includes(userId) ? [...current, userId] : current,
             );

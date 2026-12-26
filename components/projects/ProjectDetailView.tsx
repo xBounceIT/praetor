@@ -216,6 +216,7 @@ export interface ProjectDetailViewProps {
     key?: string,
   ) => Promise<ProjectTask>;
   onUpdateTask: (id: string, updates: Partial<ProjectTask>, key?: string) => void | Promise<void>;
+  onTaskAssignmentsSaved?: (id: string) => Promise<void>;
   onDeleteTask: (
     id: string,
     deleteVersion: string | undefined,
@@ -354,6 +355,7 @@ const useProjectDetailController = ({
   onDeleteProject,
   onAddTask,
   onUpdateTask,
+  onTaskAssignmentsSaved,
   onDeleteTask,
   onViewOrder,
 }: ProjectDetailViewProps) => {
@@ -1250,6 +1252,7 @@ const useProjectDetailController = ({
     permissions,
     currency,
     onBack,
+    onTaskAssignmentsSaved,
     onUpdateTask,
     onViewOrder,
     canUpdateProjects,
@@ -2922,7 +2925,11 @@ const ProjectDetailModals: React.FC<{ controller: ProjectDetailController }> = (
         loadAssignedUserIds={(signal) =>
           tasksApi.getEditableUsers(managingTaskId as string, signal)
         }
-        saveAssignedUserIds={(ids) => tasksApi.updateUsers(managingTaskId as string, ids)}
+        saveAssignedUserIds={async (ids) => {
+          if (!managingTaskId) return;
+          await tasksApi.updateUsers(managingTaskId, ids);
+          await controller.onTaskAssignmentsSaved?.(managingTaskId);
+        }}
         entityLabel={t('common:labels.task')}
         entityName={managingTask?.name || ''}
         disabled={!controller.canManageTaskAssignments}

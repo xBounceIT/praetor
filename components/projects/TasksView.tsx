@@ -125,6 +125,7 @@ export interface TasksViewProps {
     key?: string,
   ) => Promise<ProjectTask>;
   onUpdateTask: (id: string, updates: Partial<ProjectTask>, key?: string) => void | Promise<void>;
+  onTaskAssignmentsSaved?: (id: string) => Promise<void>;
   onDeleteTask: (
     id: string,
     deleteVersion: string | undefined,
@@ -586,6 +587,7 @@ const TasksView: React.FC<TasksViewProps> = ({
   currency,
   onAddTask,
   onUpdateTask,
+  onTaskAssignmentsSaved,
   onDeleteTask,
   onViewOrder,
   actionOutlet,
@@ -675,9 +677,12 @@ const TasksView: React.FC<TasksViewProps> = ({
     (task?: ProjectTask) => {
       if (!canDeleteTasks) return;
       deleteKey.current = createBrowserUuid();
-      dispatch({ type: 'confirmDelete', task });
+      const current =
+        task ??
+        tasks.find((row) => row.id === editingTask?.id && row.version === editingTask?.version);
+      dispatch({ type: 'confirmDelete', task: current });
     },
-    [canDeleteTasks],
+    [canDeleteTasks, tasks, editingTask],
   );
 
   const openAssignments = useCallback(
@@ -775,7 +780,11 @@ const TasksView: React.FC<TasksViewProps> = ({
         loadAssignedUserIds={(signal) =>
           tasksApi.getEditableUsers(managingTaskId as string, signal)
         }
-        saveAssignedUserIds={(ids) => tasksApi.updateUsers(managingTaskId as string, ids)}
+        saveAssignedUserIds={async (ids) => {
+          if (!managingTaskId) return;
+          await tasksApi.updateUsers(managingTaskId, ids);
+          await onTaskAssignmentsSaved?.(managingTaskId);
+        }}
         entityLabel={t('common:labels.task')}
         entityName={managingTask?.name || ''}
         disabled={!canManageAssignments}
@@ -805,6 +814,7 @@ const TasksView: React.FC<TasksViewProps> = ({
           canViewAssignments && (
             <TaskUsersPanel
               taskId={editingTask.id}
+              onAssignmentsSaved={onTaskAssignmentsSaved}
               directory={users}
               assignableUsers={assignableUsers}
               canAdd={canManageAssignments}

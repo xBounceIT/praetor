@@ -3207,6 +3207,7 @@ const useAppContentController = () => {
       taskUpdateQueueState.queuedTaskUpdates.clear();
       taskUpdateQueueState.latestTaskUpdateSeqByField.clear();
       taskUpdateQueueState.pending.clear();
+      taskUpdateQueueState.confirmed.clear();
       taskUpdateQueueState.queuedSignatures.clear();
     },
     [taskUpdateQueueState, currentUser?.id, currentUser?.role],
@@ -3236,6 +3237,7 @@ const useAppContentController = () => {
   const handleDeleteEntry = entryHandlers.delete;
   const handleUpdateEntry = entryHandlers.update;
 
+  const handleTaskAssignmentsSaved = taskHandlers.refreshAssignments;
   const handleUpdateTask = taskHandlers.update;
   const handleMakeRecurring = taskHandlers.makeRecurring;
   const handleRecurringAction = taskHandlers.recurringAction;
@@ -3249,6 +3251,8 @@ const useAppContentController = () => {
       try {
         await api.tasks.delete(id, deleteVersion, key);
         if (actor !== taskUpdateQueueState.generation) return false;
+        taskUpdateQueueState.confirmed.delete(id);
+        taskUpdateQueueState.pending.delete(id);
         setProjectTasks((prev) => prev.filter((task) => task.id !== id));
         setEntries((prev) =>
           prev.map((entry) => (entry.taskId === id ? { ...entry, taskId: null } : entry)),
@@ -3581,6 +3585,7 @@ const useAppContentController = () => {
     handleAddBulkEntries,
     handleDeleteEntry,
     handleUpdateEntry,
+    handleTaskAssignmentsSaved,
     handleUpdateTask,
     handleMakeRecurring,
     handleRecurringAction,
@@ -4607,6 +4612,7 @@ const ProjectsListRoute: React.FC<{
     handleDeleteProject,
     handleDeleteProjectTask,
     handleUpdateProject,
+    handleTaskAssignmentsSaved,
     handleUpdateTask,
     initialProjectOrder,
     projectTasks,
@@ -4638,6 +4644,7 @@ const ProjectsListRoute: React.FC<{
       onUpdateProject={handleUpdateProject}
       onDeleteProject={handleDeleteProject}
       onAddTask={addProjectTask}
+      onTaskAssignmentsSaved={handleTaskAssignmentsSaved}
       onUpdateTask={handleUpdateTask}
       onDeleteTask={handleDeleteProjectTask}
       activeTab={activeTab}
@@ -4674,6 +4681,7 @@ const ProjectDetailRoute: React.FC<{ controller: AuthenticatedAppContentControll
     handleDeleteProject,
     handleDeleteProjectTask,
     handleUpdateProject,
+    handleTaskAssignmentsSaved,
     handleUpdateTask,
     projectTasks,
     roles,
@@ -4746,6 +4754,7 @@ const ProjectDetailRoute: React.FC<{ controller: AuthenticatedAppContentControll
         onUpdateProject={updateLoadedProject}
         onDeleteProject={handleDeleteProject}
         onAddTask={addProjectTask}
+        onTaskAssignmentsSaved={handleTaskAssignmentsSaved}
         onUpdateTask={handleUpdateTask}
         onDeleteTask={handleDeleteProjectTask}
         onViewOrder={(orderId) => {

@@ -567,3 +567,45 @@ test('stopping a schedule refreshes task revisions after clearing placeholders',
   await handlers.recurringAction('t1', 'stop');
   expect(tasks.get()[0]).toMatchObject({ version: 'v2', deleteVersion: 'd3', isRecurring: false });
 });
+
+test('a draft opened during a completed request advances only across locally confirmed unrelated edits', async () => {
+  const task = { id: 't1', name: 'A', projectId: 'p1', version: 'v1', deleteVersion: 'd1' };
+  const tasks = makeStubSetter([task]);
+  const queue = createTaskUpdateQueueState();
+  const render = () =>
+    makeTaskHandlers({
+      projectTasks: tasks.get() as never,
+      setProjectTasks: tasks.setter,
+      setEntries: makeStubSetter<EntryLike>([]).setter,
+      generateRecurringEntries: () => {},
+      taskUpdateQueueState: queue,
+    });
+  let seq = 1;
+  apiMocks.tasksUpdate.mockImplementation(async () => ({ ...task, version: 'v' + ++seq }));
+  await render().update('t1', { name: 'new name', version: 'v1' });
+  await render().update('t1', { notes: 'note', version: 'v1' });
+  await render().update('t1', { name: 'stale', version: 'v1' });
+  expect(
+    apiMocks.tasksUpdate.mock.calls.map(([, patch]) => (patch as { version: string }).version),
+  ).toEqual(['v1', 'v2', 'v1']);
+});
+
+test('assignment refresh updates only the deletion snapshot on the original task revision', async () => {
+  const task = { id: 't1', name: 'A', projectId: 'p1', version: 'v1', deleteVersion: 'd1' };
+  const tasks = makeStubSetter([task]);
+  const handlers = makeTaskHandlers({
+    projectTasks: tasks.get() as never,
+    setProjectTasks: tasks.setter,
+    setEntries: makeStubSetter<EntryLike>([]).setter,
+    generateRecurringEntries: () => {},
+    taskUpdateQueueState: createTaskUpdateQueueState(),
+  });
+  apiMocks.tasksList.mockImplementation(async () => [{ ...task, deleteVersion: 'd2' }]);
+  await handlers.refreshAssignments('t1');
+  expect(tasks.get()[0].deleteVersion).toBe('d2');
+  apiMocks.tasksList.mockImplementation(async () => [
+    { ...task, version: 'v3', deleteVersion: 'd3' },
+  ]);
+  await handlers.refreshAssignments('t1');
+  expect(tasks.get()[0].deleteVersion).toBe('d2');
+});
