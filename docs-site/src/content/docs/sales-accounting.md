@@ -193,6 +193,10 @@ Se un documento deriva da un ordine o da un'offerta, usa il collegamento automat
 
 Se un’altra persona modifica un preventivo o un’offerta cliente mentre lo stai consultando, il salvataggio o il cambio di stato può essere bloccato. Conserva le tue modifiche, ricarica l’elenco e verifica variante, revisione e importi prima di riprovare. Un’accettazione bloccata non genera un ordine.
 
+### Canali di comunicazione
+
+Se il salvataggio di un canale non riceve risposta, riprova nella stessa finestra senza cambiare i dati. Entro 24 ore il sistema riconosce il tentativo e restituisce il canale corrente, se ancora disponibile. Se qualcuno ha modificato il canale prima del tuo salvataggio o della tua eliminazione, ricarica l’elenco prima di decidere come procedere.
+
 ## Modifiche simultanee a ordini e fatture cliente
 
 Se un altro utente modifica il documento o lo sostituisce riutilizzando il codice, il salvataggio, il cambio di stato, il ripristino o l'eliminazione dalla versione precedente vengono bloccati. Copia gli eventuali appunti prima di ricaricare e controlla la versione corrente. Se la risposta si interrompe, riprova dalla stessa finestra senza cambiare i dati. Entro 24 ore il sistema riconosce la stessa operazione. Riaprire il modulo di creazione avvia una nuova operazione.

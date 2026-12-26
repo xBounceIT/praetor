@@ -181,9 +181,9 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 
 | Method | Path | Test |
 |---|---|---|
-| POST | `/api/sales/quote-communication-channels/` | Intent |
-| DELETE | `/api/sales/quote-communication-channels/{id}` | CAS |
-| PUT | `/api/sales/quote-communication-channels/{id}` | CAS |
+| POST | `/api/sales/quote-communication-channels/` | Intent verified across sessions and MCP, including retry after deletion (entry-flow.test.ts, channel intents) |
+| DELETE | `/api/sales/quote-communication-channels/{id}` | Intent and CAS verified with updatedAt query (entry-flow.test.ts, channel intents) |
+| PUT | `/api/sales/quote-communication-channels/{id}` | Intent and CAS verified with updatedAt body and competing edits (entry-flow.test.ts, channel intents) |
 | PATCH | `/api/sales/client-quotes/{id}/revisions/{revisionId}` | CAS |
 | POST | `/api/sales/client-quotes/{id}/revisions/{revisionId}/restore` | Transition |
 | POST | `/api/sales/client-quotes/` | Intent |
