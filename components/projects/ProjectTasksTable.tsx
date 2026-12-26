@@ -55,7 +55,9 @@ const ProjectTaskAddButton: React.FC<{
 }> = ({ label, onAddTask }) => (
   <Button
     type="button"
-    onClick={() => onAddTask()}
+    onClick={(event) => {
+      if (event.detail <= 1) void onAddTask();
+    }}
     size="sm"
     className={TABLE_CONTROL_BUTTON_CLASSNAME}
   >
@@ -78,7 +80,7 @@ interface ProjectTaskColumnsParams {
   canViewAssignments: boolean;
   hoursState: ProjectTaskHoursState;
   getTaskFieldValue: (taskId: string, field: string, fallback: string) => string;
-  setTaskFieldValue: (taskId: string, field: string, value: string) => void;
+  setTaskFieldValue: (row: ProjectTask, field: string, value: string) => void;
   commitTaskField: (
     row: ProjectTask,
     field: keyof ProjectTask,
@@ -121,7 +123,7 @@ const useProjectTaskColumns = ({
             value={getTaskFieldValue(row.id, 'name', row.name)}
             disabled={!canUpdate}
             placeholder={t('projects:projects.taskName')}
-            onChange={(e) => setTaskFieldValue(row.id, 'name', e.target.value)}
+            onChange={(e) => setTaskFieldValue(row, 'name', e.target.value)}
             onBlur={() => commitTaskField(row, 'name', (v) => v.trim() || row.name)}
             className="h-8 min-w-[120px] text-xs"
           />
@@ -138,7 +140,9 @@ const useProjectTaskColumns = ({
           <SelectControl
             options={translatedBillingTypeOptions}
             value={row.billingType ?? DEFAULT_BILLING_TYPE}
-            onChange={(val) => onUpdateTask(row.id, { billingType: val as StoredBillingType })}
+            onChange={(val) =>
+              onUpdateTask(row.id, { version: row.version, billingType: val as StoredBillingType })
+            }
             disabled={!canUpdate}
             buttonClassName="h-8 px-2 text-xs"
             searchable={false}
@@ -154,7 +158,12 @@ const useProjectTaskColumns = ({
           <SelectControl
             options={translatedBillingFrequencyOptions}
             value={row.billingFrequency ?? DEFAULT_BILLING_FREQUENCY}
-            onChange={(val) => onUpdateTask(row.id, { billingFrequency: val as BillingFrequency })}
+            onChange={(val) =>
+              onUpdateTask(row.id, {
+                version: row.version,
+                billingFrequency: val as BillingFrequency,
+              })
+            }
             disabled={!canUpdate}
             className="min-w-[120px]"
             buttonClassName="h-8 px-2 text-xs"
@@ -178,7 +187,7 @@ const useProjectTaskColumns = ({
             onKeyDown={(e) => {
               if (['e', 'E', '+', '-', '.'].includes(e.key)) e.preventDefault();
             }}
-            onChange={(e) => setTaskFieldValue(row.id, 'monthlyEffort', e.target.value)}
+            onChange={(e) => setTaskFieldValue(row, 'monthlyEffort', e.target.value)}
             onBlur={() => commitTaskField(row, 'monthlyEffort', (v) => (v ? parseFloat(v) : 0))}
             className="h-8 min-w-[80px] text-xs"
           />
@@ -195,7 +204,7 @@ const useProjectTaskColumns = ({
             disabled={!canUpdate}
             value={getTaskFieldValue(row.id, 'duration', String(row.duration ?? 1))}
             placeholder="1"
-            onValueChange={(value) => setTaskFieldValue(row.id, 'duration', value)}
+            onValueChange={(value) => setTaskFieldValue(row, 'duration', value)}
             onBlur={() => commitTaskField(row, 'duration', (v) => (v ? parseFloat(v) : 1))}
             className="h-8 min-w-[80px] text-xs"
           />
@@ -227,7 +236,7 @@ const useProjectTaskColumns = ({
             disabled={!canUpdate || !canEditRevenue}
             value={getTaskFieldValue(row.id, 'revenue', String(row.revenue ?? ''))}
             placeholder="0,00"
-            onValueChange={(value) => setTaskFieldValue(row.id, 'revenue', value)}
+            onValueChange={(value) => setTaskFieldValue(row, 'revenue', value)}
             onBlur={() => commitTaskField(row, 'revenue', (v) => (v ? parseFloat(v) : 0))}
             className="h-8 min-w-[80px] text-xs"
           />
@@ -259,7 +268,7 @@ const useProjectTaskColumns = ({
             disabled={!canUpdate}
             value={getTaskFieldValue(row.id, 'notes', row.notes ?? '')}
             placeholder="-"
-            onChange={(e) => setTaskFieldValue(row.id, 'notes', e.target.value)}
+            onChange={(e) => setTaskFieldValue(row, 'notes', e.target.value)}
             onBlur={() => commitTaskField(row, 'notes', (v) => v.trim())}
             className="h-8 min-w-[120px] text-xs"
           />
@@ -424,7 +433,11 @@ const ProjectTasksTable: React.FC<ProjectTasksTableProps> = ({
   const getTaskFieldValue = (taskId: string, field: string, fallback: string): string =>
     taskEdits[taskId]?.[field] ?? fallback;
 
-  const setTaskFieldValue = (taskId: string, field: string, value: string) => {
+  const snapshots = useRef(new Map<string, string | undefined>());
+  const setTaskFieldValue = (row: ProjectTask, field: string, value: string) => {
+    const taskId = row.id;
+    const key = taskId + ':' + field;
+    if (!snapshots.current.has(key)) snapshots.current.set(key, row.version);
     setTaskEdits((prev) => ({ ...prev, [taskId]: { ...prev[taskId], [field]: value } }));
   };
 
@@ -436,8 +449,16 @@ const ProjectTasksTable: React.FC<ProjectTasksTableProps> = ({
     const edited = taskEdits[row.id]?.[field];
     if (edited === undefined) return;
     const parsed = parseValue(edited);
+    const key = row.id + ':' + field;
+    const version = snapshots.current.get(key);
+    if (!snapshots.current.delete(key)) return;
+    setTaskEdits((prev) => {
+      const fields = { ...prev[row.id] };
+      delete fields[field];
+      return { ...prev, [row.id]: fields };
+    });
     if (parsed === row[field]) return;
-    onUpdateTask(row.id, { [field]: parsed });
+    onUpdateTask(row.id, { version, [field]: parsed });
   };
 
   const parseTaskNumber = (

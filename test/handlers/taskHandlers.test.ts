@@ -3,7 +3,7 @@ import { ApiErrorStub } from '../helpers/apiErrorStub';
 import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 
 const apiMocks = {
-  tasksUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
+  tasksUpdate: mock((id: string, updates: unknown, _key?: string): Promise<unknown> =>
     Promise.resolve({ id, name: 'task', projectId: 'p1', ...(updates as object) }),
   ),
   entriesBulkDelete: mock((..._args: unknown[]): Promise<void> => Promise.resolve()),
@@ -12,7 +12,7 @@ const apiMocks = {
 mock.module('../../services/api', () => ({
   default: {
     tasks: {
-      update: (id: string, updates: unknown) => apiMocks.tasksUpdate(id, updates),
+      update: (...args: Parameters<typeof apiMocks.tasksUpdate>) => apiMocks.tasksUpdate(...args),
     },
     entries: {
       bulkDelete: (...args: unknown[]) => apiMocks.entriesBulkDelete(...args),
@@ -81,6 +81,34 @@ afterEach(() => {
 });
 
 describe('makeTaskHandlers.update', () => {
+  test('chains confirmed inline edits, coalesces repeats and preserves the form snapshot', async () => {
+    const tasks = makeStubSetter([{ id: 't1', name: 'A', projectId: 'p1', version: 'v1' }]);
+    const handlers = makeTaskHandlers({
+      projectTasks: tasks.get() as never,
+      setProjectTasks: tasks.setter,
+      setEntries: makeStubSetter<EntryLike>([]).setter,
+      generateRecurringEntries: () => {},
+      taskUpdateQueueState: createTaskUpdateQueueState(),
+    });
+    let seq = 1;
+    apiMocks.tasksUpdate.mockImplementation(async () => ({
+      ...tasks.get()[0],
+      version: 'v' + ++seq,
+    }));
+    await Promise.all([
+      handlers.update('t1', { name: 'B' }),
+      handlers.update('t1', { name: 'B' }),
+      handlers.update('t1', { revenue: 1 }),
+      handlers.update('t1', { description: 'C', version: 'v1' }, 'form'),
+    ]);
+    expect(apiMocks.tasksUpdate.mock.calls.map(([, patch]) => patch)).toEqual([
+      { name: 'B', version: 'v1' },
+      { revenue: 1, version: 'v2' },
+      { description: 'C', version: 'v1' },
+    ]);
+    expect(new Set(apiMocks.tasksUpdate.mock.calls.map((call) => call[2])).size).toBe(3);
+  });
+
   test('serializes same-task revenue edits so the latest value wins locally and on the server', async () => {
     const requests: Array<{
       id: string;

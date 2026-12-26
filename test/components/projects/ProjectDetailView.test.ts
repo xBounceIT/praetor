@@ -19,7 +19,7 @@ describe('ProjectDetailView wiring', () => {
     const source = await readProjectTasksTableSource();
     expect(source).toContain("header: t('projects:projects.duration')");
     expect(source).toContain(
-      "onValueChange={(value) => setTaskFieldValue(row.id, 'duration', value)}",
+      "onValueChange={(value) => setTaskFieldValue(row, 'duration', value)}",
     );
     expect(source).not.toContain("commitTaskField(row, 'expectedEffort'");
     expect(source).toContain(

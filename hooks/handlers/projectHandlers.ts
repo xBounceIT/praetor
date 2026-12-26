@@ -68,6 +68,7 @@ export const makeProjectHandlers = (deps: ProjectHandlersDeps) => {
     }
   };
 
+  let taskActor = 0;
   const addTask = async (
     name: string,
     projectId: string,
@@ -77,7 +78,9 @@ export const makeProjectHandlers = (deps: ProjectHandlersDeps) => {
       ProjectTask,
       'monthlyEffort' | 'duration' | 'revenue' | 'notes' | 'billingType' | 'billingFrequency'
     >,
+    key = createBrowserUuid(),
   ): Promise<ProjectTask> => {
+    const actor = taskActor;
     try {
       const task = await api.tasks.create(
         name,
@@ -91,8 +94,10 @@ export const makeProjectHandlers = (deps: ProjectHandlersDeps) => {
         details?.billingType,
         details?.billingFrequency,
         details?.duration,
+        key,
       );
-      setProjectTasks((prev) => [...prev, task]);
+      if (actor === taskActor)
+        setProjectTasks((prev) => [...prev.filter((t) => t.id !== task.id), task]);
       return task;
     } catch (err) {
       console.error('Failed to add task:', err);
@@ -105,7 +110,10 @@ export const makeProjectHandlers = (deps: ProjectHandlersDeps) => {
     string,
     { signature: string; key: string; busy: boolean; draft?: symbol }
   >();
-  const clearPendingEdits = () => pendingEdits.clear();
+  const clearPendingEdits = () => {
+    taskActor++;
+    pendingEdits.clear();
+  };
   const update = async (
     id: string,
     updates: Partial<Project>,

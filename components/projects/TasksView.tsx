@@ -10,6 +10,7 @@ import { useBillingFrequencyOptions, useBillingTypeOptions } from '../../hooks/u
 import { canEditEconomics, canReadEconomics } from '../../server/utils/actionCatalog';
 import { tasksApi } from '../../services/api/tasks';
 import type { BillingFrequency, Client, Project, ProjectTask, Role, User } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { formatInsertDate } from '../../utils/date';
 import { formatNumber } from '../../utils/numbers';
 import { canEditTaskAssignments, hasScopedActionPermission } from '../../utils/permissions';
@@ -121,9 +122,14 @@ export interface TasksViewProps {
       ProjectTask,
       'monthlyEffort' | 'duration' | 'revenue' | 'notes' | 'billingType' | 'billingFrequency'
     >,
+    key?: string,
   ) => Promise<ProjectTask>;
-  onUpdateTask: (id: string, updates: Partial<ProjectTask>) => void | Promise<void>;
-  onDeleteTask: (id: string) => void | Promise<void>;
+  onUpdateTask: (id: string, updates: Partial<ProjectTask>, key?: string) => void | Promise<void>;
+  onDeleteTask: (
+    id: string,
+    deleteVersion: string | undefined,
+    key: string,
+  ) => void | Promise<boolean | void>;
   onViewOrder?: (orderId: string) => void;
 }
 
@@ -137,7 +143,7 @@ type TaskColumnsInput = {
   currency: string;
   taskHours: Record<string, Record<string, number>> | null;
   hoursLoadState: TaskHoursLoadState;
-  onUpdateTask: (id: string, updates: Partial<ProjectTask>) => void | Promise<void>;
+  onUpdateTask: (id: string, updates: Partial<ProjectTask>, key?: string) => void | Promise<void>;
   onOpenAssignments: (taskId: string) => void;
   onOpenEdit: (task: ProjectTask) => void;
   onConfirmDelete: (task?: ProjectTask) => void;
@@ -498,7 +504,10 @@ const useTaskColumns = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onUpdateTask(row.id, { isDisabled: !isTaskDisabled });
+                              onUpdateTask(row.id, {
+                                version: row.version,
+                                isDisabled: !isTaskDisabled,
+                              });
                             }}
                             aria-label={
                               isTaskDisabled ? t('tasks.enableTask') : t('tasks.disableTask')
@@ -661,9 +670,11 @@ const TasksView: React.FC<TasksViewProps> = ({
     [canUpdateTasks, canViewAssignments],
   );
 
+  const deleteKey = useRef('');
   const confirmDelete = useCallback(
     (task?: ProjectTask) => {
       if (!canDeleteTasks) return;
+      deleteKey.current = createBrowserUuid();
       dispatch({ type: 'confirmDelete', task });
     },
     [canDeleteTasks],
@@ -715,7 +726,10 @@ const TasksView: React.FC<TasksViewProps> = ({
     if (!editingTask) return;
     dispatch({ type: 'deleteStart' });
     try {
-      await onDeleteTask(editingTask.id);
+      if (
+        (await onDeleteTask(editingTask.id, editingTask.deleteVersion, deleteKey.current)) === false
+      )
+        return;
       closeModal();
     } finally {
       dispatch({ type: 'deleteDone' });

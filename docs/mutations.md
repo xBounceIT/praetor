@@ -113,9 +113,9 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | POST | `/api/projects/resales/{id}/activities` | Verified · resale intents |
 | DELETE | `/api/projects/resales/{id}/activities/{activityId}` | Verified · resale intents |
 | PUT | `/api/projects/resales/{id}/activities/{activityId}` | Verified · resale intents |
-| POST | `/api/tasks/` | Intent |
-| DELETE | `/api/tasks/{id}` | CAS |
-| PUT | `/api/tasks/{id}` | CAS |
+| POST | `/api/tasks/` | Intent verified in `task metadata intents` (PostgreSQL). Keyed retries replay the current task. |
+| DELETE | `/api/tasks/{id}` | CAS verified in the same test. Keyed requests require query `deleteVersion` covering assignments and entry links. |
+| PUT | `/api/tasks/{id}` | CAS verified for metadata. Keyed clients send body `version`. Unkeyed clients retain legacy behavior. Recurrence refresh is separate. |
 | POST | `/api/tasks/{id}/users` | Transition |
 | PUT | `/api/tasks/{id}/users/{userId}` | Transition |
 

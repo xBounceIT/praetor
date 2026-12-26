@@ -1,7 +1,10 @@
+import i18next from 'i18next';
 import type React from 'react';
-import api from '../../services/api';
+import api, { ApiError } from '../../services/api';
 import type { ProjectTask, TimeEntry } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { getLocalDateString } from '../../utils/date';
+import { toastError } from '../../utils/toast';
 
 export type TaskHandlersDeps = {
   projectTasks: ProjectTask[];
@@ -12,8 +15,12 @@ export type TaskHandlersDeps = {
   reconcileLegacyEntries?: () => void;
 };
 
+type TaskWrite = { base?: string; version?: string } | undefined;
 export type TaskUpdateQueueState = {
-  queuedTaskUpdates: Map<string, Promise<void>>;
+  generation: number;
+  queuedSignatures: Map<string, string>;
+  pending: Map<string, { key: string; signature: string }>;
+  queuedTaskUpdates: Map<string, Promise<TaskWrite>>;
   latestTaskUpdateSeqByField: Map<string, number>;
   nextTaskUpdateSeq: number;
 };
@@ -21,6 +28,9 @@ export type TaskUpdateQueueState = {
 const taskUpdateFieldKey = (taskId: string, field: string): string => `${taskId}\u0000${field}`;
 
 export const createTaskUpdateQueueState = (): TaskUpdateQueueState => ({
+  generation: 0,
+  queuedSignatures: new Map(),
+  pending: new Map(),
   queuedTaskUpdates: new Map(),
   latestTaskUpdateSeqByField: new Map(),
   nextTaskUpdateSeq: 0,
@@ -35,17 +45,30 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
     taskUpdateQueueState,
   } = deps;
 
-  const update = async (id: string, updates: Partial<ProjectTask>) => {
-    const { queuedTaskUpdates, latestTaskUpdateSeqByField } = taskUpdateQueueState;
+  const update = async (
+    id: string,
+    { version, ...updates }: Partial<ProjectTask>,
+    formKey?: string,
+  ) => {
+    const base = version ?? projectTasks.find((task) => task.id === id)?.version;
+    const { generation, pending, queuedTaskUpdates, latestTaskUpdateSeqByField, queuedSignatures } =
+      taskUpdateQueueState;
+    const priorUpdate = queuedTaskUpdates.get(id);
+    const queuedSignature = JSON.stringify([base, updates, formKey]);
+    if (!formKey && priorUpdate && queuedSignatures.get(id) === queuedSignature) {
+      await priorUpdate.catch(() => undefined);
+      return;
+    }
+    queuedSignatures.set(id, queuedSignature);
     const updateFields = Object.keys(updates);
     const updateSeq = ++taskUpdateQueueState.nextTaskUpdateSeq;
     for (const field of updateFields) {
       latestTaskUpdateSeqByField.set(taskUpdateFieldKey(id, field), updateSeq);
     }
-    const priorUpdate = queuedTaskUpdates.get(id) ?? Promise.resolve();
-    const runUpdate = async () => {
+    const runUpdate = async (previous?: TaskWrite): Promise<TaskWrite> => {
+      if (taskUpdateQueueState.generation !== generation) return;
       const activeUpdates =
-        updateFields.length === 0
+        formKey || updateFields.length === 0
           ? updates
           : (Object.fromEntries(
               Object.entries(updates).filter(
@@ -53,22 +76,46 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
                   latestTaskUpdateSeqByField.get(taskUpdateFieldKey(id, field)) === updateSeq,
               ),
             ) as Partial<ProjectTask>);
-      if (updateFields.length > 0 && Object.keys(activeUpdates).length === 0) return;
+      if (updateFields.length > 0 && Object.keys(activeUpdates).length === 0) return previous;
 
-      const updated = await api.tasks.update(id, activeUpdates);
+      // Only chain inline edits issued against the same snapshot. A form owns its original version.
+      const expected = !formKey && previous && previous.base === base ? previous.version : base;
+      const signature = JSON.stringify([expected, activeUpdates]);
+      const prior = pending.get(id);
+      const retry = prior?.signature === signature && (!formKey || formKey === prior.key);
+      const key = formKey ?? (retry ? prior.key : createBrowserUuid());
+      pending.set(id, { key, signature });
+      const updated = await api.tasks.update(
+        id,
+        expected ? { ...activeUpdates, version: expected } : activeUpdates,
+        key,
+      );
+      if (taskUpdateQueueState.generation !== generation) return;
+      pending.delete(id);
       setProjectTasks((prev) => prev.map((t) => (t.id === id ? updated : t)));
+      // Replay returns current data which could include another editor's changes.
+      if (!retry && !formKey) return { base, version: updated.version };
     };
-    const updateRequest = queuedTaskUpdates.has(id)
+    const updateRequest = priorUpdate
       ? priorUpdate.catch(() => undefined).then(runUpdate)
       : runUpdate();
     queuedTaskUpdates.set(id, updateRequest);
     try {
       await updateRequest;
     } catch (err) {
-      console.error('Failed to update task:', err);
+      if (taskUpdateQueueState.generation === generation) {
+        console.error('Failed to update task:', err);
+        toastError(
+          err instanceof ApiError && err.status === 409
+            ? i18next.t('projects:tasks.conflict')
+            : 'Failed to update task',
+        );
+      }
+      if (formKey) throw err;
     } finally {
       if (queuedTaskUpdates.get(id) === updateRequest) {
         queuedTaskUpdates.delete(id);
+        queuedSignatures.delete(id);
       }
       for (const field of updateFields) {
         const key = taskUpdateFieldKey(id, field);
