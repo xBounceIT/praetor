@@ -378,6 +378,20 @@ describe('updateIfCodeAvailable', () => {
     expect(exec.calls[1].params).toContain(null);
   });
 
+  test('guarded edits lock the code before the supplier row and reject stale changes', async () => {
+    exec.enqueue({ rows: [] });
+    exec.enqueue({ rows: [makeRow(SUPPLIER_ROW)] });
+    expect(
+      await suppliersRepo.updateIfCodeAvailable('s-1', { supplierCode: 'New' }, testDb, {
+        supplierCode: 'OLD',
+      }),
+    ).toEqual({ ok: false, reason: 'stale' });
+    expect(exec.calls[0].sql).toContain('pg_advisory_xact_lock');
+    expect(exec.calls[0].params).toContain('new');
+    expect(exec.calls[1].sql.toLowerCase()).toContain('for update');
+    expect(exec.calls).toHaveLength(2);
+  });
+
   test('locks and excludes the current supplier when changing code', async () => {
     exec.enqueue({ rows: [] });
     exec.enqueue({ rows: [] });

@@ -194,6 +194,13 @@ const bulkSupplierResponseSchema = {
 const supplierUpdateBodySchema = {
   type: 'object',
   properties: {
+    expected: {
+      type: 'object',
+      description:
+        'Original values for every field being changed. For contacts include contacts, contactName, email and phone. A mismatch returns 409 without applying any changes. Omit for legacy unconditional updates.',
+      properties: supplierSchema.properties,
+      additionalProperties: false,
+    },
     name: { type: 'string' },
     isDisabled: { type: 'boolean' },
     supplierCode: supplierCodeSchema,
@@ -708,8 +715,23 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (Object.hasOwn(body, 'paymentTerms')) patch.paymentTerms = paymentTermsResult.value;
       if (Object.hasOwn(body, 'notes')) patch.notes = notesResult.value;
 
-      const updateResult = await suppliersRepo.updateIfCodeAvailable(idResult.value, patch);
+      const updateResult = await suppliersRepo.updateIfCodeAvailable(
+        idResult.value,
+        patch,
+        undefined,
+        body.expected as suppliersRepo.SupplierUpdate | undefined,
+      );
       if (!updateResult.ok) {
+        if (updateResult.reason === 'stale') {
+          return replyError(request, reply, {
+            statusCode: 409,
+            message: 'Supplier fields changed. Reload before saving.',
+            errorCode: 'supplier_fields_changed',
+            action: 'supplier.update.conflict',
+            entityType: 'supplier',
+            entityId: idResult.value,
+          });
+        }
         if (updateResult.reason === 'duplicate_code') {
           return replyError(request, reply, {
             statusCode: 409,

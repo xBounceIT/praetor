@@ -4367,7 +4367,15 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           });
           expect(await byId()).toEqual([stored]);
         }
-        const change = { resource, id, record: { name: prefix + ' updated', website: null } };
+        const change = {
+          resource,
+          id,
+          record: {
+            name: prefix + ' updated',
+            website: null,
+            expected: { name: row.name, website: row.website },
+          },
+        };
         expect(
           (await callTool(writer, 'praetor_save_crm_record', change)).body.result.structuredContent
             .status,
@@ -6283,6 +6291,60 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           );
       }
     }, 15000);
+
+    test('supplier form merges disjoint edits and rejects competing saves atomically', async () => {
+      const id = prefix + '-edit';
+      const permission = 'crm.suppliers_all.update';
+      const path = '/api/suppliers/' + id;
+      const save = (payload: object, headers = member) =>
+        request(path, { method: 'PUT', headers, payload });
+      try {
+        await db.insert(rolePermissions).values({ roleId: memberRole, permission });
+        await db.insert(suppliers).values({ id, name: prefix, paymentTerms: '30' });
+        expect((await save({ paymentTerms: '60', expected: { paymentTerms: '30' } })).status).toBe(
+          200,
+        );
+        const code = { supplierCode: prefix };
+        const [legacy, guarded] = await Promise.all([
+          save(code),
+          save({ ...code, expected: { supplierCode: null } }, secondMemberSession),
+        ]);
+        expect(legacy.status).toBe(200);
+        expect([200, 409]).toContain(guarded.status);
+        const edit = (notes: string) => ({ notes, expected: { notes: null } });
+        const results = await Promise.all([save(edit('A')), save(edit('B'), secondMemberSession)]);
+        expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+        const winner = results[0].status === 200 ? 'A' : 'B';
+        expect(await save(edit(winner))).toMatchObject({
+          status: 409,
+          body: { errorCode: 'supplier_fields_changed' },
+        });
+        const before = { contacts: [], contactName: null, email: null, phone: null };
+        const contacts = [{ fullName: 'Ada' }];
+        expect((await save({ contacts, expected: before })).status).toBe(200);
+        expect((await save({ contacts: [], expected: before })).status).toBe(409);
+        expect(
+          (await save({ contacts: [], expected: { ...before, contacts, contactName: 'Ada' } }))
+            .status,
+        ).toBe(200);
+        const stale = await save({
+          notes: 'C',
+          address: 'lost',
+          expected: { notes: null, address: null },
+        });
+        expect(stale.status).toBe(409);
+        const [row] = await db.select().from(suppliers).where(eq(suppliers.id, id));
+        expect(row).toMatchObject({ ...code, notes: winner, paymentTerms: '60', address: null });
+        expect((await save({ notes: '', expected: { notes: winner } })).status).toBe(200);
+      } finally {
+        await db.delete(suppliers).where(eq(suppliers.id, id));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, permission)),
+          );
+      }
+    });
 
     test('supplier writes enforce the same identity fields via REST and MCP without partial edits', async () => {
       const grants = ['crm.suppliers.create', 'crm.suppliers_all.update', 'crm.suppliers.import'];

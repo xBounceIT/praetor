@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { type DbExecutor, db, runAtomically } from '../db/drizzle.ts';
 import { suppliers } from '../db/schema/suppliers.ts';
@@ -276,26 +277,42 @@ export const update = async (
 
 export type SupplierCodeUpdateResult =
   | { ok: true; supplier: Supplier }
-  | { ok: false; reason: 'not_found' | 'duplicate_code' };
+  | { ok: false; reason: 'not_found' | 'duplicate_code' | 'stale' };
 
 export const updateIfCodeAvailable = async (
   id: string,
   patch: SupplierUpdate,
   exec: DbExecutor = db,
+  expected?: SupplierUpdate,
 ): Promise<SupplierCodeUpdateResult> => {
   const nextCode = patch.supplierCode;
   // Omit / clear / blank codes skip the uniqueness lock; only non-empty codes need it.
-  if (!nextCode) {
+  if (!nextCode && !expected) {
     const supplier = await update(id, patch, exec);
     return supplier ? { ok: true, supplier } : { ok: false, reason: 'not_found' };
   }
 
-  const normalizedCode = nextCode.toLowerCase();
+  const normalizedCode = nextCode?.toLowerCase();
   return runAtomically(exec, async (tx) => {
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext(${SUPPLIER_CODE_LOCK_NAMESPACE}), hashtext(${normalizedCode}))`,
-    );
-    if ((await findExistingCodes([normalizedCode], tx, id)).has(normalizedCode)) {
+    // All writers take the code lock before locking the supplier row.
+    if (normalizedCode) {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${SUPPLIER_CODE_LOCK_NAMESPACE}), hashtext(${normalizedCode}))`,
+      );
+    }
+    if (expected) {
+      const [row] = await tx.select().from(suppliers).where(eq(suppliers.id, id)).for('update');
+      if (!row) return { ok: false, reason: 'not_found' };
+      const current = mapRow(row);
+      for (const field of Object.keys(patch) as (keyof SupplierUpdate)[]) {
+        const previous =
+          field === 'contacts' ? parseContactsFromDb(expected.contacts) : expected[field];
+        if (!Object.hasOwn(expected, field) || !isDeepStrictEqual(current[field], previous)) {
+          return { ok: false, reason: 'stale' };
+        }
+      }
+    }
+    if (normalizedCode && (await findExistingCodes([normalizedCode], tx, id)).has(normalizedCode)) {
       return { ok: false, reason: 'duplicate_code' };
     }
     try {

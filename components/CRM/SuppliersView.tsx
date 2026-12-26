@@ -142,7 +142,6 @@ type SuppliersViewState = {
   contactDraft: SupplierContact | null;
   editingContactIndex: number | null;
   contactDraftError: string | null;
-  contactsTouched: boolean;
   isDeleteConfirmOpen: boolean;
   isBulkCreateModalOpen: boolean;
   isWorkbookImportModalOpen: boolean;
@@ -179,7 +178,6 @@ const createSuppliersViewState = (): SuppliersViewState => ({
   contactDraft: null,
   editingContactIndex: null,
   contactDraftError: null,
-  contactsTouched: false,
   isDeleteConfirmOpen: false,
   isBulkCreateModalOpen: false,
   isWorkbookImportModalOpen: false,
@@ -202,7 +200,6 @@ const suppliersViewReducer = (
         contactDraft: null,
         editingContactIndex: null,
         contactDraftError: null,
-        contactsTouched: false,
         errors: {},
         formData: createEmptySupplierForm(),
       };
@@ -216,7 +213,6 @@ const suppliersViewReducer = (
         contactDraft: null,
         editingContactIndex: null,
         contactDraftError: null,
-        contactsTouched: false,
         errors: {},
         formData,
       };
@@ -272,7 +268,6 @@ const suppliersViewReducer = (
       return {
         ...state,
         formData: { ...state.formData, contacts: action.contacts },
-        contactsTouched: true,
       };
     case 'removeContact':
       return {
@@ -283,7 +278,6 @@ const suppliersViewReducer = (
             (_, index) => index !== action.index,
           ),
         },
-        contactsTouched: true,
         contactDraft: null,
         editingContactIndex: null,
         contactDraftError: null,
@@ -947,7 +941,6 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
     contactDraft,
     editingContactIndex,
     contactDraftError,
-    contactsTouched,
     isDeleteConfirmOpen,
     isBulkCreateModalOpen,
     isWorkbookImportModalOpen,
@@ -1036,24 +1029,17 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
       return;
     }
 
-    const payload: Partial<Supplier> = {
+    const payload: Partial<Supplier> & { expected?: Record<string, unknown> } = {
       ...formData,
       name: trimmedName,
       supplierCode: trimmedSupplierCode,
       vatNumber: trimmedVatNumber,
     };
-    if (editingSupplier) {
-      if (!editingSupplier.vatNumber && !trimmedVatNumber) delete payload.vatNumber;
-      for (const field of supplierDetailFields) {
-        if ((editingSupplier[field] ?? null) === details.values[field]) delete payload[field];
-      }
-    }
+    const original = editingSupplier
+      ? createSupplierForm(editingSupplier)
+      : createEmptySupplierForm();
     delete payload.contacts;
-    delete payload.contactName;
-    delete payload.email;
-    delete payload.phone;
-
-    if (normalizedContacts.length > 0 || contactsTouched) {
+    if (JSON.stringify(normalizedContacts) !== JSON.stringify(original.contacts)) {
       const primaryContact = normalizedContacts[0];
       payload.contacts = normalizedContacts;
       payload.contactName = primaryContact?.fullName || '';
@@ -1063,13 +1049,33 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
 
     try {
       if (editingSupplier) {
+        for (const field of Object.keys(original) as (keyof Supplier)[]) {
+          if (field !== 'contacts' && formData[field] === original[field]) delete payload[field];
+        }
+        for (const field of supplierDetailFields) {
+          if ((editingSupplier[field] ?? null) === details.values[field]) delete payload[field];
+        }
+        const fields = Object.keys(payload) as (keyof Supplier)[];
+        if (!fields.length) {
+          dispatch({ type: 'submitSuccess' });
+          return;
+        }
+        payload.expected = Object.fromEntries(
+          fields.map((field) => [
+            field,
+            editingSupplier[field] ?? (field === 'contacts' ? [] : null),
+          ]),
+        );
         await onUpdateSupplier(editingSupplier.id, payload);
       } else {
         await onAddSupplier(payload);
       }
       dispatch({ type: 'submitSuccess' });
     } catch (err) {
-      const message = (err as Error).message;
+      const message =
+        (err as { errorCode?: string }).errorCode === 'supplier_fields_changed'
+          ? t('crm:suppliers.staleEdit')
+          : (err as Error).message;
       const fallback = t('crm:suppliers.failedToSave');
       if (message.toLowerCase().includes('supplier code')) {
         dispatch({

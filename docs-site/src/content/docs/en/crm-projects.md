@@ -7,6 +7,8 @@ sidebar:
 
 ## Customers and suppliers
 
+When you edit a supplier, Praetor saves only the fields you change. If someone else has changed the same fields, the form stays open and none of your edits are saved. Copy your edits, reload the page and compare them with the updated record. Contacts count as a single list.
+
 CRM records store the data used in commercial and accounting workflows. Keep names, contacts, addresses, and tax details updated before creating offers, orders, or invoices.
 
 Avoid duplicates: before creating a new record, search for the customer or supplier first.

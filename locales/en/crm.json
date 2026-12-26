@@ -510,6 +510,7 @@
     },
     "editSupplier": "Edit Supplier",
     "deleteSupplier": "Delete Supplier?",
+    "staleEdit": "Some fields you edited have changed. Copy your edits and reload the page before trying again.",
     "failedToSave": "Failed to save the supplier. Please retry.",
     "failedToDelete": "Failed to delete the supplier. Please retry.",
     "failedToUpdateStatus": "Failed to update the supplier status. Please retry.",

@@ -469,6 +469,34 @@ describe('<SuppliersView /> multiple contacts', () => {
     expect(payload).not.toHaveProperty('phone');
   }, 15_000);
 
+  test('submits only changed supplier fields and their original values', async () => {
+    const props = renderSuppliersView({
+      suppliers: [{ ...supplier, notes: 'old', paymentTerms: '30 days' }],
+      permissions: ['crm.suppliers_all.view', 'crm.suppliers_all.update'],
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByText(supplier.name));
+    await user.clear(await screen.findByDisplayValue('old'));
+    await user.click(screen.getByRole('button', { name: 'common:buttons.update' }));
+    await waitFor(() =>
+      expect(props.onUpdateSupplier).toHaveBeenCalledWith(supplier.id, {
+        notes: '',
+        expected: { notes: 'old' },
+      }),
+    );
+  }, 15_000);
+
+  test('closing an unchanged edit sends no stale values', async () => {
+    const props = renderSuppliersView({
+      permissions: ['crm.suppliers_all.view', 'crm.suppliers_all.update'],
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByText(supplier.name));
+    await user.click(await screen.findByRole('button', { name: 'common:buttons.update' }));
+    await waitFor(() => expect(screen.queryByText('crm:suppliers.editSupplier')).toBeNull());
+    expect(props.onUpdateSupplier).not.toHaveBeenCalled();
+  });
+
   test('preserves unnamed legacy email and phone when contacts remain untouched', async () => {
     const legacySupplier: Supplier = {
       ...supplier,
@@ -488,6 +516,7 @@ describe('<SuppliersView /> multiple contacts', () => {
 
     await user.click(screen.getByText('Legacy Supplier'));
     await screen.findByText('crm:suppliers.editSupplier');
+    await user.type(screen.getByPlaceholderText('crm:suppliers.notesPlaceholder'), 'new');
     await user.click(screen.getByRole('button', { name: 'common:buttons.update' }));
 
     await waitFor(() => expect(props.onUpdateSupplier).toHaveBeenCalledTimes(1));

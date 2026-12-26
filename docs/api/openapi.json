@@ -53948,6 +53948,102 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "expected": {
+                    "type": "object",
+                    "description": "Original values for every field being changed. For contacts include contacts, contactName, email and phone. A mismatch returns 409 without applying any changes. Omit for legacy unconditional updates.",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "isDisabled": {
+                        "type": "boolean"
+                      },
+                      "supplierCode": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "contacts": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "fullName": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "email": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "phone": {
+                              "type": "string",
+                              "nullable": true
+                            }
+                          },
+                          "required": [
+                            "fullName"
+                          ]
+                        }
+                      },
+                      "contactName": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "email": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "phone": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "pec": {
+                        "type": "string",
+                        "description": "Certified email address (PEC)",
+                        "nullable": true
+                      },
+                      "iban": {
+                        "type": "string",
+                        "description": "Valid IBAN, optionally grouped with spaces",
+                        "nullable": true
+                      },
+                      "website": {
+                        "type": "string",
+                        "description": "Absolute HTTP or HTTPS website URL without credentials",
+                        "nullable": true
+                      },
+                      "address": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "vatNumber": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "taxCode": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "paymentTerms": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "notes": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "createdAt": {
+                        "type": "number"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
                   "name": {
                     "type": "string"
                   },

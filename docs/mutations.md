@@ -91,7 +91,7 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | POST | `/api/suppliers/` | Intent |
 | POST | `/api/suppliers/bulk` | Batch |
 | DELETE | `/api/suppliers/{id}` | CAS |
-| PUT | `/api/suppliers/{id}` | CAS |
+| PUT | `/api/suppliers/{id}` | Field CAS via optional body `expected` (original values of all patched fields, including primary aliases for contacts). Verified by `supplier form merges` in PostgreSQL HTTP/MCP tests. No receipt replay. |
 
 ### Projects
 
