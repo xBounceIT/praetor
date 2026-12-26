@@ -25,6 +25,7 @@ export const OfferRevisionsPanel = (props: {
   <RevisionHistoryPanel
     objectId={props.offerId}
     translationPrefix="clientOffers"
+    confirmWithRestoreLabel
     selectedRevisionId={props.selectedRevisionId}
     list={(props.revisionApi ?? clientOffersApi).listRevisions}
     get={(props.revisionApi ?? clientOffersApi).getRevision}

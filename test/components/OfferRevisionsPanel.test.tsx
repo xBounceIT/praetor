@@ -34,16 +34,30 @@ mock.module('../../components/shared/DeleteConfirmModal', () => ({
   default: ({
     isOpen,
     onConfirm,
+    onClose,
+    restoreLabel,
     zIndex,
   }: {
     isOpen: boolean;
     onConfirm: () => void;
+    onClose: () => void;
+    restoreLabel?: string;
     zIndex?: number;
   }) =>
     isOpen ? (
-      <button type="button" data-z-index={zIndex} onClick={onConfirm}>
-        confirm-restore
-      </button>
+      <>
+        <button type="button" onClick={onClose}>
+          cancel-restore
+        </button>
+        <button
+          type="button"
+          data-testid="confirm-restore"
+          data-z-index={zIndex}
+          onClick={onConfirm}
+        >
+          {restoreLabel ?? 'buttons.yesDelete'}
+        </button>
+      </>
     ) : null,
 }));
 
@@ -249,7 +263,14 @@ describe('<OfferRevisionsPanel />', () => {
       expect(screen.getByText('clientOffers.revisionHistory.restoreButton')).toBeInTheDocument(),
     );
     fireEvent.click(screen.getByText('clientOffers.revisionHistory.restoreButton'));
-    const confirmButton = await screen.findByText('confirm-restore');
+    fireEvent.click(await screen.findByText('cancel-restore'));
+    expect(screen.queryByTestId('confirm-restore')).not.toBeInTheDocument();
+    expect(restoreRevisionMock).not.toHaveBeenCalled();
+    expect(onRestored).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText('clientOffers.revisionHistory.restoreButton'));
+    const confirmButton = await screen.findByTestId('confirm-restore');
+    expect(confirmButton).toHaveTextContent('clientOffers.revisionHistory.restoreButton');
     expect(confirmButton).toHaveAttribute('data-z-index', '70');
     fireEvent.click(confirmButton);
 

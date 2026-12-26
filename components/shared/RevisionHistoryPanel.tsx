@@ -24,6 +24,7 @@ interface RevisionHistoryPanelProps<TRevision extends RevisionWithSnapshot, TRes
   onClearPreview: () => void;
   onRestored: (restored: TRestored) => void;
   canEditTitle?: boolean;
+  confirmWithRestoreLabel?: boolean;
   disabled?: boolean;
   secondaryAction?: {
     label: string;
@@ -44,6 +45,7 @@ export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRe
   onClearPreview,
   onRestored,
   canEditTitle = false,
+  confirmWithRestoreLabel = false,
   disabled,
   secondaryAction,
   className,
@@ -147,6 +149,9 @@ export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRe
     [canEditTitle, objectId, state.rows, t, titleRow, updateTitle],
   );
 
+  const restoreButton = t(`${translationPrefix}.revisionHistory.restoreButton`, {
+    defaultValue: 'Ripristina revisione',
+  });
   const rows = state.rows.map((row) => ({ ...row, reason: 'update' as const }));
   return (
     <>
@@ -175,9 +180,7 @@ export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRe
           backToCurrent: t(`${translationPrefix}.revisionHistory.backToCurrent`, {
             defaultValue: 'Torna alla versione corrente',
           }),
-          restoreButton: t(`${translationPrefix}.revisionHistory.restoreButton`, {
-            defaultValue: 'Ripristina revisione',
-          }),
+          restoreButton,
           searchPlaceholder: t(`${translationPrefix}.revisionHistory.searchPlaceholder`, {
             defaultValue: 'Cerca revisione…',
           }),
@@ -231,6 +234,7 @@ export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRe
         onClose={() => setConfirmOpen(false)}
         onConfirm={handleRestore}
         zIndex={70}
+        restoreLabel={confirmWithRestoreLabel ? restoreButton : undefined}
         title={t(`${translationPrefix}.revisionHistory.restoreConfirmTitle`, {
           defaultValue: 'Ripristinare la revisione?',
         })}
