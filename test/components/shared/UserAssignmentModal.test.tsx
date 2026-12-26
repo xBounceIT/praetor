@@ -43,6 +43,21 @@ const renderModal = () =>
     />,
   );
 
+test('exposes selection on both sides and clears it after transfer', async () => {
+  renderModal();
+  const person = () => screen.getByRole('button', { name: /Marco Bianchi/ });
+  await screen.findByText('Marco Bianchi');
+  expect(person().getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(person());
+  expect(person().getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByText('assignment.assignSelected'));
+  expect(person().getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(person());
+  expect(person().getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(person());
+  expect(person().getAttribute('aria-pressed')).toBe('false');
+});
+
 describe('<UserAssignmentModal /> dark-mode contrast', () => {
   test('renders role chips through the shared StatusBadge', async () => {
     renderModal();

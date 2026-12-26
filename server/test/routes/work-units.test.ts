@@ -367,6 +367,36 @@ describe('PUT /api/work-units/:id', () => {
     );
   });
 
+  for (const added of [[], ['u3']]) {
+    test(`retaining a manager outside the roster adds only new managers (${added.length}) as members`, async () => {
+      lockByIdMock.mockResolvedValue(true);
+      findByIdMock.mockResolvedValue({
+        ...SAMPLE_UNIT,
+        members: [SAMPLE_UNIT.members[1]],
+        userCount: 1,
+      });
+
+      const res = await testApp.inject({
+        method: 'PUT',
+        url: '/api/work-units/wu-1',
+        headers: authHeader(),
+        payload: {
+          managerIds: ['u1', ...added],
+          expectedManagerIds: ['u1'],
+          expectedUserIds: ['u2'],
+        },
+      });
+
+      expect(res.statusCode).toBe(200);
+      if (added.length) {
+        expect(addUsersToUnitMock).toHaveBeenCalledWith('wu-1', added, TX_SENTINEL);
+      } else {
+        expect(clearManagersMock).not.toHaveBeenCalled();
+        expect(addUsersToUnitMock).not.toHaveBeenCalled();
+      }
+    });
+  }
+
   test('200 with managerIds calls clearManagers + addManagers + addUsersToUnit', async () => {
     lockByIdMock.mockResolvedValue(true);
     updateFieldsMock.mockResolvedValue(undefined);

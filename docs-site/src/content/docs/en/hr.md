@@ -69,3 +69,5 @@ Choose a competence center from the selector at the top left. The actions availa
 The **Managers** column is on the left and **Members** is on the right. Each column shows one person per row and the total beside its heading. Type a name to search all pages in that column. The counter shows the number of matches alongside the total. If more than seven people match, use the arrows at the bottom to change pages. Searching or changing pages in one column leaves the other unchanged. Switching centers clears both searches and returns both lists to the first page.
 
 In **Manage Managers**, search for users and move them between columns by double-clicking or using the selection buttons. Confirm with **Save Managers**. They appear in the same order on the page and in the dialog. To add or remove members, choose **Manage Members** and confirm with **Save Assignments**. This action also requires permission to assign members.
+
+New managers are also added as members. If you remove a manager from the members list, they remain a manager and saving the manager list again leaves them off the members list. Removing the manager role leaves membership unchanged.

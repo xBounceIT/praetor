@@ -220,6 +220,7 @@ const UserRow: React.FC<{
   return (
     <button
       type="button"
+      aria-pressed={isSelected}
       onClick={onSelect}
       onDoubleClick={onDoubleClick}
       className={`flex w-full items-center gap-3 p-3 rounded-xl border text-left cursor-pointer transition-colors ${
