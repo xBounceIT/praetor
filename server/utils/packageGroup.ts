@@ -4,6 +4,7 @@ export const PACKAGE_CODE_PATTERN = /^[a-zA-Z0-9_-]+$/;
 export const PACKAGE_NOTES_MAX_LENGTH = 2000;
 
 export type ProductPackage = {
+  version?: string;
   id: string;
   name: string;
   packageCode?: string | null;

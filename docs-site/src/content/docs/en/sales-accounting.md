@@ -21,6 +21,8 @@ The form suggests a unique name and a new code with the `-COPY` suffix. You can 
 
 ## Catalog packages
 
+If someone changes the package after you open it, saving or deleting it will be blocked. Note your changes, reload the catalog and check the links before trying again. If you just lost the save confirmation, retry in the same dialog without changing the draft.
+
 Go to **Catalog → Internal Listing → Packages**, choose **New package**, enter a name and a **Package code**. Codes are unique among packages and case-sensitive. Use up to 50 unaccented Latin letters, digits, hyphens and underscores. You can still edit older packages without a code. A new copy requires a code.
 
 Choose **Add product**. Search by name and select a product. Repeat for each row. A product can belong to multiple packages and can appear once per package. In the **Products** table, you can filter by product or code and move between pages. **Add product** takes you to the new row even when filters are active. The trash button removes only the link. Use the row actions to edit or delete a package. Replace or remove a disabled product before using the package again. You cannot delete a product while a package still uses it.

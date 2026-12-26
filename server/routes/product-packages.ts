@@ -3,8 +3,11 @@ import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken } from '../middleware/auth.ts';
 import * as packagesRepo from '../repositories/productPackagesRepo.ts';
 import { standardRateLimitedErrorResponses } from '../schemas/common.ts';
-import { logAudit } from '../utils/audit.ts';
+import { mutationHeaders, runMutation } from '../services/mutation.ts';
+import { stageAudit } from '../utils/audit.ts';
+import { assertAuthenticated } from '../utils/auth-assert.ts';
 import { getUniqueViolation } from '../utils/db-errors.ts';
+import { NotFoundError } from '../utils/http-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import {
   PACKAGE_CODE_MAX_LENGTH,
@@ -92,9 +95,22 @@ async function validatePackage(request: FastifyRequest, reply: FastifyReply) {
     return badRequest(reply, 'Package notes must be valid text or null');
 }
 
-async function save(request: FastifyRequest, reply: FastifyReply, legacy: boolean) {
-  const creating = request.method === 'POST';
-  const id = creating ? generatePrefixedId('pkg') : (request.params as { id: string }).id;
+const version = {
+  type: 'string',
+  pattern: '^[a-f0-9]{64}$',
+  description: 'Current aggregate version, shared by both API variants.',
+};
+const precondition = {
+  type: 'object',
+  properties: {
+    expectedVersion: {
+      ...version,
+      description: 'Required on keyed replacement and deletion. Read with GET ?withVersion=true.',
+    },
+  },
+};
+
+function parseEntry(request: FastifyRequest, legacy: boolean) {
   const data = request.body as Omit<packagesRepo.CatalogEntry, 'id'>;
   const items = data.items.map(({ productId, quantity }) => ({
     productId: productId.trim(),
@@ -104,23 +120,84 @@ async function save(request: FastifyRequest, reply: FastifyReply, legacy: boolea
     legacy &&
     items.some(({ quantity }) => quantity === undefined || Number(quantity.toFixed(2)) !== quantity)
   )
-    return badRequest(reply, 'Use quantities with at most two decimals');
+    throw Object.assign(new Error('Use quantities with at most two decimals'), { statusCode: 400 });
   if (new Set(items.map((item) => item.productId)).size !== items.length)
-    return badRequest(reply, 'Use distinct products');
+    throw Object.assign(new Error('Use distinct products'), { statusCode: 400 });
   const notes = legacy || data.notes === undefined ? undefined : data.notes?.trim() || null;
   const name = data.name.trim();
   const packageCode = legacy ? undefined : data.packageCode;
-  let result;
+  return {
+    name,
+    items,
+    ...(packageCode !== undefined && { packageCode }),
+    ...(notes !== undefined && { notes }),
+  };
+}
+
+async function mutate(request: FastifyRequest, reply: FastifyReply, legacy: boolean) {
+  if (!assertAuthenticated(request, reply)) return;
+  const key = request.headers['idempotency-key'];
+  if (Array.isArray(key)) return badRequest(reply, 'Invalid Idempotency-Key');
+  const creating = request.method === 'POST';
+  const deleting = request.method === 'DELETE';
+  const target = creating ? null : (request.params as { id: string }).id;
+  const expected = creating
+    ? null
+    : ((request.query as { expectedVersion?: string }).expectedVersion ?? null);
+  if (key && !creating && !expected) return badRequest(reply, 'expectedVersion is required');
+  const entry = deleting ? null : parseEntry(request, legacy);
+  let publish: (() => Promise<void>) | undefined;
   try {
-    result = await packagesRepo.save(
-      { id, name, packageCode, notes, items },
-      { create: creating, legacy },
-    );
-    if (result === 'missing') return reply.code(404).send({ error: 'Package not found' });
-    if (result === 'unavailable') return badRequest(reply, 'One or more products are unavailable');
+    const { value, replayed } = await runMutation<packagesRepo.CatalogEntry | null>({
+      userId: request.user.id,
+      key,
+      action: 'product_package.' + request.method,
+      input: { legacy, target, expected, entry },
+      execute: async (tx) => {
+        const id = target ?? generatePrefixedId('pkg');
+        if (expected) await packagesRepo.checkVersion(id, expected, tx);
+        const saved = entry
+          ? await packagesRepo.save({ id, ...entry }, { create: creating, legacy }, tx)
+          : await packagesRepo.remove(id, tx);
+        if (!saved || saved === 'missing') throw new NotFoundError('Package');
+        if (saved === 'unavailable')
+          throw Object.assign(new Error('One or more products are unavailable'), {
+            statusCode: 400,
+          });
+        publish = await stageAudit(tx, {
+          request,
+          action: deleting
+            ? 'product_package.deleted'
+            : creating
+              ? 'product_package.created'
+              : 'product_package.updated',
+          entityType: 'product_package',
+          entityId: id,
+          details: {
+            targetLabel: saved.name,
+            secondaryLabel: saved.packageCode ?? undefined,
+            ...(entry && { counts: { items: entry.items.length } }),
+          },
+        });
+        const value = deleting ? null : await packagesRepo.readPackage(id, legacy, tx);
+        return { value, resourceId: id };
+      },
+      replay: async (tx, id) => {
+        if (deleting) return null;
+        if (!id) throw new NotFoundError('Package');
+        return packagesRepo.readPackage(id, legacy, tx);
+      },
+    });
+    if (!replayed) await publish?.();
+    if (!value) return reply.code(204).send();
+    if (!key && !expected) delete value.version;
+    return reply.code(creating ? 201 : 200).send(value);
   } catch (error) {
     const conflict = getUniqueViolation(error);
-    if (conflict)
+    if (
+      conflict?.constraint === 'idx_product_packages_code' ||
+      conflict?.constraint === 'idx_product_packages_name'
+    )
       return reply.code(409).send({
         error:
           conflict.constraint === 'idx_product_packages_code'
@@ -129,18 +206,6 @@ async function save(request: FastifyRequest, reply: FastifyReply, legacy: boolea
       });
     throw error;
   }
-  await logAudit({
-    request,
-    action: creating ? 'product_package.created' : 'product_package.updated',
-    entityType: 'product_package',
-    entityId: id,
-    details: {
-      targetLabel: name,
-      secondaryLabel: result.packageCode ?? undefined,
-      counts: { items: items.length },
-    },
-  });
-  return reply.code(creating ? 201 : 200).send(legacy ? { id, name, items } : result);
 }
 
 export default async function productPackageRoutes(
@@ -152,6 +217,7 @@ export default async function productPackageRoutes(
     ...body,
     properties: {
       id,
+      version,
       ...body.properties,
       ...(!legacy && { packageCode: { ...code, type: ['string', 'null'] } }),
     },
@@ -166,7 +232,7 @@ export default async function productPackageRoutes(
     }),
   };
   const preValidation = legacy ? undefined : validatePackage;
-  const handler = (request: FastifyRequest, reply: FastifyReply) => save(request, reply, legacy);
+  const handler = (request: FastifyRequest, reply: FastifyReply) => mutate(request, reply, legacy);
   app.addHook('onRequest', authenticateToken);
   app.addHook('onRequest', requireAction('catalog.internal_listing.view'));
   app.addHook('onRequest', requireAction('catalog.internal_listing.view_packages'));
@@ -176,11 +242,17 @@ export default async function productPackageRoutes(
     {
       schema: {
         ...common,
+        querystring: { type: 'object', properties: { withVersion: { type: 'boolean' } } },
         summary: 'List product packages in selection order without prices',
         response: { 200: { type: 'array', items: entry }, ...errors },
       },
     },
-    async () => packagesRepo.list(legacy),
+    async (request) =>
+      packagesRepo.list(
+        legacy,
+        undefined,
+        (request.query as { withVersion?: boolean }).withVersion,
+      ),
   );
   app.post(
     '/',
@@ -189,6 +261,7 @@ export default async function productPackageRoutes(
       preValidation,
       schema: {
         ...common,
+        headers: mutationHeaders,
         summary: 'Create product package',
         body: legacy ? body : { ...body, required: [...body.required, 'packageCode'] },
         response: { 201: entry, ...errors },
@@ -203,6 +276,8 @@ export default async function productPackageRoutes(
       preValidation,
       schema: {
         ...common,
+        headers: mutationHeaders,
+        querystring: precondition,
         summary: 'Replace product package',
         params,
         body,
@@ -217,22 +292,13 @@ export default async function productPackageRoutes(
       onRequest: [requireAction('catalog.internal_listing.remove_package')],
       schema: {
         ...common,
+        headers: mutationHeaders,
+        querystring: precondition,
         summary: 'Delete product package',
         params,
         response: { 204: { type: 'null' }, ...errors },
       },
     },
-    async (request, reply) => {
-      const removed = await packagesRepo.remove((request.params as { id: string }).id);
-      if (!removed) return reply.code(404).send({ error: 'Package not found' });
-      await logAudit({
-        request,
-        action: 'product_package.deleted',
-        entityType: 'product_package',
-        entityId: removed.id,
-        details: { targetLabel: removed.name, secondaryLabel: removed.packageCode ?? undefined },
-      });
-      return reply.code(204).send();
-    },
+    handler,
   );
 }
