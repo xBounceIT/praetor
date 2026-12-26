@@ -5,6 +5,8 @@ description: Track assignments, transfers, user flags, warranties and subscripti
 
 Use the column header filters to search and select values across all pages. **Alerts** groups warranty and subscription dates by urgency. The **Flags** column opens all selections for that person. On small screens, scroll horizontally within the table and use **Configuration** (settings icon) to manage catalogs. Tap a shortened text value or activate it using the keyboard to read it in full.
 
+If you restore the original location, assignee or recipient before saving, the original date returns and history stays unchanged. If you select a different date yourself, saving records a movement on that date.
+
 ## User assets
 
 Open **Inventory → User assets** and select **New asset**. Enter a unique asset ID. PCs, phones, SIMs, monitors and Office licenses share one register. Use **Configuration → User asset types** to add more categories. Search by ID, model or serial number and filter by type, assignee or warranty date.

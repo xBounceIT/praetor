@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   inventoryApi,
@@ -45,6 +45,8 @@ export default function InventoryEditor({
 }) {
   const { t } = useTranslation('inventory');
   const [draft, setDraft] = useState(initial);
+  const dateChosen = useRef(false);
+
   const [amount, setAmount] = useState(initial.amount?.toString() ?? '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -106,6 +108,20 @@ export default function InventoryEditor({
       disabled={disabled}
     />
   );
+  function updatePlacement(next: Asset) {
+    if (dateChosen.current || !('code' in initial)) {
+      setDraft(next);
+      return;
+    }
+    // Transfers use the recipient ID. The server preserves its historical label.
+    const unchanged =
+      next.placement === initial.placement &&
+      next.userId === initial.userId &&
+      next.recipientId === initial.recipientId &&
+      (next.placement !== 'internal' || (next.destination?.trim() || null) === initial.destination);
+    setDraft({ ...next, effectiveOn: unchanged ? initial.effectiveOn : getLocalDateString() });
+  }
+
   function input(
     key:
       | 'brand'
@@ -134,16 +150,9 @@ export default function InventoryEditor({
           disabled={disabled}
           onChange={(e) => {
             const value = e.target.value;
-            const relocation =
-              key === 'destination' &&
-              'code' in draft &&
-              'code' in initial &&
-              draft.destination === initial.destination;
-            setDraft({
-              ...draft,
-              [key]: value,
-              ...(relocation ? { effectiveOn: getLocalDateString() } : {}),
-            });
+            if (key === 'destination' && 'code' in draft)
+              updatePlacement({ ...draft, destination: value });
+            else setDraft({ ...draft, [key]: value });
           }}
         />
       </Field>
@@ -162,7 +171,10 @@ export default function InventoryEditor({
         <DateField
           id={'edit-' + key}
           value={value}
-          onChange={(v) => setDraft({ ...draft, [key]: v || null })}
+          onChange={(v) => {
+            if (key === 'effectiveOn') dateChosen.current = true;
+            setDraft({ ...draft, [key]: v || null });
+          }}
           required={required}
           aria-label={t(key)}
           disabled={disabled}
@@ -310,7 +322,7 @@ export default function InventoryEditor({
                       const switchRegister =
                         (v === 'personal') !== (draft.placement === 'personal');
                       setError('');
-                      setDraft({
+                      updatePlacement({
                         ...draft,
                         placement: v as Asset['placement'],
                         type: switchRegister
@@ -321,7 +333,6 @@ export default function InventoryEditor({
                         userId: null,
                         recipientId: null,
                         destination: null,
-                        effectiveOn: getLocalDateString(),
                       });
                     }
                   },
@@ -339,8 +350,7 @@ export default function InventoryEditor({
                         disabled: !p.enabled,
                       })),
                     ],
-                    (v) =>
-                      setDraft({ ...draft, userId: v || null, effectiveOn: getLocalDateString() }),
+                    (v) => updatePlacement({ ...draft, userId: v || null }),
                     false,
                     true,
                   )}
@@ -350,12 +360,7 @@ export default function InventoryEditor({
                     'recipient',
                     draft.recipientId ?? '',
                     activeOptions('recipient', draft.recipientId),
-                    (v) =>
-                      setDraft({
-                        ...draft,
-                        recipientId: v || null,
-                        effectiveOn: getLocalDateString(),
-                      }),
+                    (v) => updatePlacement({ ...draft, recipientId: v || null }),
                     true,
                     true,
                   )}

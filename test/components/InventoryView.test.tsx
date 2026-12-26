@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn } from 'bun:test';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AssetDirectory, Asset, Subscription } from '../../services/api/inventory';
+import { getLocalDateString } from '../../utils/date';
 import { installI18nMock } from '../helpers/i18n';
 import { reactTest as test } from '../helpers/reactTest';
 import { render } from '../helpers/render';
@@ -572,3 +573,91 @@ test('pasting archive rows preserves empty dates and never sends current placeme
     save.mockRestore();
   }
 });
+
+for (const scenario of [
+  'location',
+  'available',
+  'assigned',
+  'recipient',
+  'explicit date',
+  'move',
+]) {
+  test('asset movement date on save: ' + scenario, async () => {
+    const personal = scenario === 'available' || scenario === 'assigned';
+    const scope = personal ? 'personal' : 'internal';
+    const view = personal ? 'inventory/personal' : 'inventory/internal';
+    const directory: AssetDirectory = {
+      assets: [],
+      people: [{ id: 'u', name: 'Example User', enabled: true, flagIds: [] }],
+      catalog: [{ id: 'pc', name: 'PC', active: true, kind: 'type', scope, version: 1 }],
+    };
+    const asset = {
+      ...(newItem(view, directory) as Asset),
+      id: 'asset',
+      code: 'A16',
+      version: 4,
+      destination: personal ? null : 'Room A',
+      userId: scenario === 'assigned' ? 'u' : null,
+      effectiveOn: '2019-03-01',
+    };
+    if (scenario === 'recipient') {
+      asset.placement = 'transferred';
+      asset.recipientId = 'a';
+      asset.destination = 'Historical label';
+      directory.catalog.push(
+        { id: 'a', name: 'Renamed', active: true, kind: 'recipient', version: 2 },
+        { id: 'b', name: 'Other', active: true, kind: 'recipient', version: 1 },
+      );
+    }
+    directory.assets.push(asset);
+    const load = spyOn(inventoryApi, 'assets').mockResolvedValue(directory);
+    const save = spyOn(inventoryApi, 'saveAsset').mockResolvedValue({ id: asset.id });
+    try {
+      render(
+        <InventoryView
+          view={view}
+          permissions={['inventory.assets.view', 'inventory.assets.update']}
+          currency="EUR"
+        />,
+      );
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'edit A16' }));
+      const modal = within(await screen.findByRole('dialog'));
+      if (personal || scenario === 'recipient') {
+        const choices = personal ? ['Example User', 'available'] : ['Other', 'Historical label'];
+        if (asset.userId) choices.reverse();
+        for (const name of choices) {
+          await user.click(modal.getByLabelText(personal ? /assignee/ : /recipient/));
+          await user.click(await screen.findByRole('option', { name }));
+        }
+      } else {
+        if (scenario === 'explicit date') {
+          await user.click(modal.getByLabelText(/effectiveOn/));
+          await user.click(await screen.findByRole('button', { name: '15' }));
+        }
+        const location = modal.getByLabelText(/destination/);
+        fireEvent.change(location, { target: { value: 'Room B' } });
+        if (scenario !== 'move') fireEvent.change(location, { target: { value: 'Room A ' } });
+      }
+      await user.type(modal.getByLabelText(/brand/), 'New');
+      await user.click(modal.getByRole('button', { name: 'save' }));
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save.mock.calls[0][0]).toMatchObject({
+        placement: asset.placement,
+        userId: asset.userId,
+        recipientId: asset.recipientId,
+        brand: 'New',
+        version: 4,
+        effectiveOn:
+          scenario === 'move'
+            ? getLocalDateString()
+            : scenario === 'explicit date'
+              ? '2019-03-15'
+              : asset.effectiveOn,
+      });
+    } finally {
+      save.mockRestore();
+      load.mockRestore();
+    }
+  });
+}
