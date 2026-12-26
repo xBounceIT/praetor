@@ -482,15 +482,13 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         await db
           .insert(supplierSaleItems)
           .values({ ...line, saleId: id, quantity: '1', unitPrice: '100' });
-        await db
-          .insert(saleItems)
-          .values({
-            id,
-            saleId: orderIds[0],
-            supplierSaleId: id,
-            supplierSaleItemId: id,
-            productName: prefix,
-          });
+        await db.insert(saleItems).values({
+          id,
+          saleId: orderIds[0],
+          supplierSaleId: id,
+          supplierSaleItemId: id,
+          productName: prefix,
+        });
         const row = (await request<Row[]>(path, { headers: member })).body.find((r) => r.id === id);
         if (!row) throw new Error('Missing supplier order');
         const edit = path + '/' + id + version(row),
