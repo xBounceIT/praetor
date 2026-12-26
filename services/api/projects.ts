@@ -65,9 +65,10 @@ export const projectsApi = {
       body: JSON.stringify(data),
     }).then(normalizeProject),
 
-  update: (id: string, updates: Partial<Project>): Promise<Project> =>
+  update: (id: string, updates: Partial<Project>, key?: string): Promise<Project> =>
     fetchApi<Project>(`/projects/${id}`, {
       method: 'PUT',
+      headers: key ? { 'Idempotency-Key': key } : undefined,
       body: JSON.stringify(updates),
     }).then(normalizeProject),
 

@@ -202,6 +202,7 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
         createdOffer ? refreshClientQuoteCachesBestEffort() : refreshClientQuoteFlow(),
         supplierRefreshNeeded ? refreshLinkedSupplierQuotes() : Promise.resolve(),
       ]);
+      return updated;
     } catch (err) {
       console.error('Failed to update quote:', err);
       throw err;

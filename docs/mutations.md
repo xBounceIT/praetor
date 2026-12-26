@@ -99,7 +99,7 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 |---|---|---|
 | POST | `/api/projects/` | Intent |
 | DELETE | `/api/projects/{id}` | CAS |
-| PUT | `/api/projects/{id}` | CAS |
+| PUT | `/api/projects/{id}` | Verified for versioned edits — `project edits serialize` in `server/test/postgres/entry-flow.test.ts`, `projectEditPatch.test.ts` and `projectHandlers.test.ts`. Send the opaque project `version` with the UUID. Legacy unversioned edits remain unconditional. |
 | POST | `/api/projects/{id}/users` | Transition |
 | POST | `/api/projects/{projectId}/rules` | Intent |
 | DELETE | `/api/projects/{projectId}/rules/{ruleId}` | CAS |
@@ -150,14 +150,18 @@ Verified² covers HTTP retries in `inventory retries preserve one intent` and th
 
 ### Catalog
 
+Package tests in `server/test/postgres/entry-flow.test.ts` cover both aliases, session and MCP replay, competing replacements, stale deletion, permissions and document snapshots. The desktop editor uses V2. See `test/components/catalog/InternalListingView.test.tsx` for draft retries and cloning.
+
+Use `GET ?withVersion=true` and pass the selected row’s `version` as query parameter `expectedVersion` for PUT and DELETE. Both aliases share one state digest covering identity, metadata, ordered links and quantities. PUT replaces all links. Use an Idempotency-Key UUID v4 per intent (MCP `idempotencyKey` per item). Keyed edits and deletes require the version (400 if missing, 409 if stale). Keyed creates and edits return the current authorized row on replay or 404 after deletion. Delete replays return 204. Keys expire after 24 hours. Omitting both parameters retains unconditional legacy behavior without replay or stale-write protection.
+
 | Method | Path | Test |
 |---|---|---|
-| POST | `/api/product-packages/` | Intent |
-| DELETE | `/api/product-packages/{id}` | CAS |
-| PUT | `/api/product-packages/{id}` | CAS |
-| POST | `/api/v2/product-packages/` | Intent |
-| DELETE | `/api/v2/product-packages/{id}` | CAS |
-| PUT | `/api/v2/product-packages/{id}` | CAS |
+| POST | `/api/product-packages/` | Verified · package intents |
+| DELETE | `/api/product-packages/{id}` | Verified · package intents |
+| PUT | `/api/product-packages/{id}` | Verified · package intents |
+| POST | `/api/v2/product-packages/` | Verified · package intents |
+| DELETE | `/api/v2/product-packages/{id}` | Verified · package intents |
+| PUT | `/api/v2/product-packages/{id}` | Verified · package intents |
 | POST | `/api/products/` | Intent |
 | DELETE | `/api/products/{id}` | CAS |
 | PUT | `/api/products/{id}` | CAS |
@@ -182,7 +186,7 @@ Verified² covers HTTP retries in `inventory retries preserve one intent` and th
 | POST | `/api/sales/client-quotes/{id}/revisions/{revisionId}/restore` | Transition |
 | POST | `/api/sales/client-quotes/` | Intent |
 | DELETE | `/api/sales/client-quotes/{id}` | CAS |
-| PUT | `/api/sales/client-quotes/{id}` | CAS |
+| PUT | `/api/sales/client-quotes/{id}` | CAS verified for stale family save and intervening edit (client-quotes.test.ts, desktop QA2-09). Retry pending |
 | POST | `/api/sales/client-quotes/{id}/promote` | Transition |
 | POST | `/api/sales/client-quotes/{id}/promotion/rollback` | Transition |
 | POST | `/api/sales/client-quotes/{id}/versions/{versionId}/restore` | Transition |
@@ -190,7 +194,7 @@ Verified² covers HTTP retries in `inventory retries preserve one intent` and th
 | POST | `/api/sales/client-offers/{id}/revisions/{revisionId}/restore` | Transition |
 | POST | `/api/sales/client-offers/` | Intent |
 | DELETE | `/api/sales/client-offers/{id}` | CAS |
-| PUT | `/api/sales/client-offers/{id}` | CAS |
+| PUT | `/api/sales/client-offers/{id}` | CAS verified for stale acceptance (desktop QA2-10). Retry pending |
 | POST | `/api/sales/client-offers/{id}/revert-to-draft` | Transition |
 | POST | `/api/sales/client-offers/{id}/versions/{versionId}/restore` | Transition |
 | POST | `/api/clients-orders/` | Intent |

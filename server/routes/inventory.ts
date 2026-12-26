@@ -159,7 +159,7 @@ async function mutate<T>(
         input,
         execute: async (tx) => {
           const { audit, ...receipt } = await write(tx);
-          if (audit) notify = await stageAudit({ ...audit, request }, tx);
+          if (audit) notify = await stageAudit(tx, { ...audit, request });
           return receipt;
         },
         replay: async (tx, id) => {

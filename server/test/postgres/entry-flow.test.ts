@@ -417,6 +417,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       });
 
     let member: Record<string, string>;
+    let secondMemberSession: Record<string, string>;
     let reader: string;
     let writer: string;
     let denied: string;
@@ -429,6 +430,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       process.env.UPLOAD_PATH = uploadRoot;
       process.env.ENCRYPTION_KEY ??= randomUUID();
       member = await signIn(ownerId);
+      // Share the second browser session across retry contracts within the login rate limit.
+      secondMemberSession = await signIn(ownerId);
       reader = await mcpToken(member, 'read_only');
       writer = await mcpToken(member, 'full');
       denied = await mcpToken(await signIn(reviewerId), 'full');
@@ -441,10 +444,111 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
     });
 
+    test('project edits serialize retries and reject stale transitions across HTTP and MCP', async () => {
+      const id = prefix + '-linked-assigned';
+      const path = '/api/projects/' + id;
+      const grants = ['projects.manage.update', 'projects.manage.transition'];
+      const otherSession = secondMemberSession;
+      type Snapshot = { version: string; status: string; description: string | null };
+      const read = async () => (await request<Snapshot>(path, { headers: member })).body;
+      const write = (payload: object, key: string = randomUUID(), headers = member) =>
+        request<Snapshot>(path, {
+          method: 'PUT',
+          headers: { ...headers, 'Idempotency-Key': key },
+          payload,
+        });
+      const changeGrants = async (enable: boolean) => {
+        if (enable)
+          await db
+            .insert(rolePermissions)
+            .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        else
+          await db
+            .delete(rolePermissions)
+            .where(
+              and(
+                eq(rolePermissions.roleId, memberRole),
+                inArray(rolePermissions.permission, grants),
+              ),
+            );
+      };
+      const original = await read();
+      expect(original.version).toMatch(/^[a-f0-9]{32}$/);
+      await changeGrants(true);
+      try {
+        const key = randomUUID();
+        const pause = { version: original.version, status: 'in_pausa' };
+        // An unrelated project update must not invalidate this editor.
+        await db
+          .update(projects)
+          .set({ description: 'independent' })
+          .where(eq(projects.id, prefix + '-linked-one'));
+        expect((await write({ description: 'missing version' })).status).toBe(400);
+        const [first, retry] = await Promise.all([
+          write(pause, key),
+          write(pause, key, otherSession),
+        ]);
+        expect([first.status, retry.status]).toEqual([200, 200]);
+        expect(first.body.version).not.toBe(original.version);
+        expect(retry.body.version).toBe(first.body.version);
+        expect(
+          await db
+            .select()
+            .from(auditLogs)
+            .where(and(eq(auditLogs.entityId, id), eq(auditLogs.action, 'project.updated'))),
+        ).toHaveLength(1);
+        expect((await write({ ...pause, status: 'in_corso' }, key)).status).toBe(409);
+        expect((await write({ ...pause, status: 'in_corso', description: 'stale' })).status).toBe(
+          409,
+        );
+        expect((await read()).status).toBe('in_pausa');
+        const edit = { version: first.body.version, description: 'current' };
+        const results = await Promise.all([write(edit), write({ ...edit, description: 'other' })]);
+        expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+        const current = await read();
+        expect(current.status).toBe('in_pausa');
+        const replay = await callTool<{ status: number; body: Snapshot }>(
+          writer,
+          'praetor_mutate',
+          { path, method: 'PUT', body: pause, idempotencyKey: key },
+        );
+        expect(replay.body.result.structuredContent.status).toBe(200);
+        expect(replay.body.result.structuredContent.body.version).toBe(current.version);
+        const invalidKey = randomUUID();
+        expect(
+          (
+            await write(
+              { version: current.version, startDate: '2026-05-02', endDate: '2026-05-01' },
+              invalidKey,
+            )
+          ).status,
+        ).toBe(400);
+        expect(
+          await db.select().from(mutationReceipts).where(eq(mutationReceipts.key, invalidKey)),
+        ).toHaveLength(0);
+        expect((await read()).version).toBe(current.version);
+        const toggle = await write({ version: current.version, isDisabled: true });
+        expect(toggle.status).toBe(200);
+        expect((await write({ version: current.version, isDisabled: false })).status).toBe(409);
+        await changeGrants(false);
+        expect((await write(pause, key)).status).toBe(403);
+      } finally {
+        await changeGrants(false);
+        await db
+          .update(projects)
+          .set({ status: 'da_fare', description: null, isDisabled: false })
+          .where(eq(projects.id, id));
+        await db
+          .update(projects)
+          .set({ description: null })
+          .where(eq(projects.id, prefix + '-linked-one'));
+      }
+    });
+
     test('read-all retries across sessions and MCP preserve later deliveries', async () => {
       const path = '/api/notifications/read-all';
       const key = randomUUID();
-      const session = await signIn(ownerId);
+      const session = secondMemberSession;
       const put = (headers: Record<string, string>, id: string = key) =>
         request(path, {
           method: 'PUT',
@@ -546,6 +650,157 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           );
       }
     });
+
+    for (const legacy of [false, true]) {
+      test(`package intents protect ordered links and audit across aliases (legacy=${legacy})`, async () => {
+        const path = legacy ? '/api/product-packages' : '/api/v2/product-packages';
+        const other = legacy ? '/api/v2/product-packages' : '/api/product-packages';
+        const name = prefix + '-kit-' + legacy;
+        const ids = Array.from({ length: 7 }, (_, i) => name + i);
+        const grants = [
+          'view',
+          'view_packages',
+          'add_package',
+          'edit_package',
+          'remove_package',
+        ].map((x) => 'catalog.internal_listing.' + x);
+        const session = secondMemberSession;
+        type Entry = { id: string; name: string; version: string; items: { productId: string }[] };
+        const send = (
+          method: 'POST' | 'PUT' | 'DELETE',
+          url: string,
+          key: string,
+          payload?: object,
+          headers = member,
+        ) =>
+          request<Entry>(url, { method, headers: { ...headers, 'idempotency-key': key }, payload });
+        const items = ids.map((productId) => ({ productId, ...(legacy && { quantity: 2.55 }) }));
+        const payload = {
+          name,
+          ...(!legacy && { packageCode: name, notes: 'private' }),
+          items: items.slice(0, 6),
+        };
+        const create = randomUUID();
+        try {
+          await db
+            .insert(rolePermissions)
+            .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+          await db.insert(products).values(ids.map((id) => ({ id, name: id, productCode: id })));
+          const [a, b] = await Promise.all([
+            send('POST', path, create, payload),
+            send('POST', path, create, payload, session),
+          ]);
+          expect([a.status, b.status]).toEqual([201, 201]);
+          expect(a.body).toEqual(b.body);
+          const { id, version } = a.body;
+          expect(version).toMatch(/^[a-f0-9]{64}$/);
+          const list = async () =>
+            (await request<Entry[]>(other + '?withVersion=true', { headers: member })).body.find(
+              (x) => x.id === id,
+            );
+          expect((await list())?.version).toBe(version);
+          const url = path + '/' + id;
+          const stale = url + '?expectedVersion=' + version;
+          const independent = await send('POST', path, randomUUID(), {
+            ...payload,
+            name: name + '-other',
+            ...(!legacy && { packageCode: name + '-other' }),
+          });
+          expect(independent.status).toBe(201);
+          expect(independent.body.id).not.toBe(id);
+          expect((await send('PUT', url, randomUUID(), payload)).status).toBe(400);
+          const update = randomUUID();
+          const links = { ...payload, items };
+          await db.update(products).set({ isDisabled: true }).where(eq(products.id, ids[6]));
+          expect((await send('PUT', stale, update, links)).status).toBe(400);
+          expect((await list())?.version).toBe(version);
+          await db.update(products).set({ isDisabled: false }).where(eq(products.id, ids[6]));
+          const changed = await send('PUT', stale, update, links);
+          expect(changed.status).toBe(200);
+          expect(
+            (await send('PUT', stale, randomUUID(), { ...payload, name: name + 'x' })).status,
+          ).toBe(409);
+          expect((await send('DELETE', stale, randomUUID())).status).toBe(409);
+          expect((await list())?.items).toHaveLength(7);
+          const remote = await callTool(writer, 'praetor_mutate', {
+            method: 'PUT',
+            path: url,
+            query: { expectedVersion: version },
+            body: links,
+            idempotencyKey: update,
+          });
+          expect(remote.body.result.structuredContent).toMatchObject({
+            status: 200,
+            body: changed.body,
+          });
+          expect((await send('PUT', stale, update, payload)).status).toBe(409);
+          const current = url + '?expectedVersion=' + changed.body.version;
+          const edits = await Promise.all(
+            ['a', 'b'].map((s) => send('PUT', current, randomUUID(), { ...links, name: name + s })),
+          );
+          expect(edits.map((x) => x.status).sort()).toEqual([200, 409]);
+          const latest = await list();
+          if (!latest) throw new Error('Missing package after simultaneous changes');
+          expect((await send('PUT', stale, update, links)).body.version).toBe(latest.version);
+          // A change visible only through the other projection also invalidates this draft.
+          const otherPayload = {
+            name,
+            ...(legacy && { notes: 'new' }),
+            items: ids.map((productId) => ({ productId, ...(!legacy && { quantity: 4.25 }) })),
+          };
+          const cross = await send(
+            'PUT',
+            other + '/' + id + '?expectedVersion=' + latest.version,
+            randomUUID(),
+            { ...otherPayload, name: edits.find((x) => x.status === 200)?.body.name },
+          );
+          expect(cross.status).toBe(200);
+          expect(cross.body.version).not.toBe(latest.version);
+          expect(
+            (await send('DELETE', url + '?expectedVersion=' + latest.version, randomUUID())).status,
+          ).toBe(409);
+          const del = randomUUID();
+          const target = url + '?expectedVersion=' + cross.body.version;
+          expect((await send('DELETE', target, del)).status).toBe(204);
+          expect((await send('DELETE', target, del)).status).toBe(204);
+          expect((await send('POST', path, create, payload)).status).toBe(404);
+          expect(await list()).toBeUndefined();
+          expect(await db.select().from(auditLogs).where(eq(auditLogs.entityId, id))).toHaveLength(
+            5,
+          );
+          await db
+            .delete(rolePermissions)
+            .where(
+              and(
+                eq(rolePermissions.roleId, memberRole),
+                eq(rolePermissions.permission, grants[4]),
+              ),
+            );
+          expect((await send('DELETE', target, del)).status).toBe(403);
+        } finally {
+          await db
+            .delete(productPackages)
+            .where(
+              inArray(productPackages.name, [
+                name,
+                name + 'a',
+                name + 'b',
+                name + 'x',
+                name + '-other',
+              ]),
+            );
+          await db.delete(products).where(inArray(products.id, ids));
+          await db
+            .delete(rolePermissions)
+            .where(
+              and(
+                eq(rolePermissions.roleId, memberRole),
+                inArray(rolePermissions.permission, grants),
+              ),
+            );
+        }
+      }, 30000);
+    }
 
     test('package grants apply to MCP and HTTP, with document-owned snapshots across the pipeline', async () => {
       const legacyRoute = '/api/product-packages';

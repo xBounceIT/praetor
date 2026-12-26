@@ -153,6 +153,7 @@ describe('findCurrent', () => {
     expect(result).toEqual({
       status: 'sent',
       discount: 15.5,
+      updatedAt: 0,
       discountType: 'currency',
       expirationDate: '2026-06-01',
       linkedSupplierQuoteId: null,
@@ -175,7 +176,7 @@ describe('findCurrent', () => {
 describe('lockCurrentById', () => {
   test('uses FOR UPDATE in the emitted SQL', async () => {
     exec.enqueue({
-      rows: [['sent', '0', 'percentage', '2026-06-01', null, null, 'client-1', 'Acme']],
+      rows: [['sent', '0', 'percentage', '2026-06-01', null, null, null, 'client-1', 'Acme']],
     });
     await clientQuotesRepo.lockCurrentById('cq-1', testDb);
     expect(exec.calls[0].sql.toLowerCase()).toContain('for update');
@@ -184,7 +185,9 @@ describe('lockCurrentById', () => {
 
   test('returns parsed row including linked supplier and client identity fields', async () => {
     exec.enqueue({
-      rows: [['draft', '7.25', 'currency', '2026-07-15', 'sq-9', '2026-05-01', 'client-1', 'Acme']],
+      rows: [
+        ['draft', '7.25', 'currency', '2026-07-15', 'sq-9', '2026-05-01', null, 'client-1', 'Acme'],
+      ],
     });
     const result = await clientQuotesRepo.lockCurrentById('cq-1', testDb);
     expect(result).toEqual({
@@ -194,6 +197,7 @@ describe('lockCurrentById', () => {
       expirationDate: '2026-07-15',
       linkedSupplierQuoteId: 'sq-9',
       linkedSupplierQuoteExpiration: '2026-05-01',
+      updatedAt: 0,
       clientId: 'client-1',
       clientName: 'Acme',
     });

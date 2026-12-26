@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { withDbTransaction } from '../db/drizzle.ts';
+import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
 import { guardProjectFields, requireAction } from '../middleware/actionGuard.ts';
 import {
   authenticateToken,
@@ -20,6 +20,7 @@ import {
   standardErrorResponses,
   standardRateLimitedErrorResponses,
 } from '../schemas/common.ts';
+import { mutationHeaders, runMutation } from '../services/mutation.ts';
 import { canReadEconomics } from '../utils/actionCatalog.ts';
 import { deriveToggleAction, getAuditChangedFields, logAudit } from '../utils/audit.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
@@ -30,7 +31,7 @@ import {
   normalizeBillingFrequency,
   STORED_BILLING_TYPES,
 } from '../utils/billing.ts';
-import { ForeignKeyError, NotFoundError } from '../utils/http-errors.ts';
+import { ConflictError, ForeignKeyError, NotFoundError } from '../utils/http-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import {
   canViewProjectDetails,
@@ -83,9 +84,11 @@ const projectsListQuerySchema = {
   },
 } as const;
 
+const versionSchema = { type: 'string', pattern: '^[a-f0-9]{32}$' } as const;
 const projectSchema = {
   type: 'object',
   properties: {
+    version: versionSchema,
     id: { type: 'string' },
     name: { type: 'string' },
     clientId: { type: 'string' },
@@ -204,7 +207,9 @@ const projectCreateBodySchema = {
 
 const projectUpdateBodySchema = {
   type: 'object',
+  additionalProperties: false,
   properties: {
+    version: versionSchema,
     name: { type: 'string' },
     clientId: { type: ['string', 'null'] },
     description: { type: ['string', 'null'] },
@@ -745,8 +750,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['projects'],
         summary: 'Update project',
+        headers: mutationHeaders,
         description:
-          'Omit restricted fields to preserve them. Setting or clearing revenue requires projects.economics.view and projects.economics.edit. Status changes require projects.manage.transition. Commercial links require projects.manage.link.',
+          'Send version from the read and one Idempotency-Key per edit. Keyed edits require version. A stale version returns 409. Legacy unversioned writes remain unconditional. Omit restricted fields to preserve them. Setting or clearing revenue requires projects.economics.view and projects.economics.edit. Status changes require projects.manage.transition. Commercial links require projects.manage.link.',
         params: idParamSchema,
         body: projectUpdateBodySchema,
         response: {
@@ -756,8 +762,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       },
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
+      if (!assertAuthenticated(request, reply)) return;
+      const userId = request.user.id;
+      const key = request.headers['idempotency-key'];
       const { id } = request.params as { id: string };
       const body = request.body as {
+        version?: string;
         name?: string;
         clientId?: string | null;
         description?: string | null;
@@ -852,180 +862,206 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!revenueResult.ok) return badRequest(reply, revenueResult.error);
       const revenuePatch = revenueResult.patch;
 
-      let updatedProject: {
-        updated: projectsRepo.Project;
-        clientChanged: boolean;
-        action: string;
+      if (key !== undefined && !body.version)
+        return badRequest(reply, 'version is required with Idempotency-Key');
+      const checkScope = async (tx: DbExecutor) => {
+        if (
+          !hasPermission(request, 'projects.manage_all.update') &&
+          !(await userAssignmentsRepo.isProjectAssignedToUser(userId, idResult.value, tx, true))
+        ) {
+          throw new PermissionError();
+        }
       };
+      const action = deriveToggleAction(
+        getAuditChangedFields(body, { exclude: ['version'] }),
+        'isDisabled',
+        'project.updated',
+        'project.disabled',
+        'project.enabled',
+        body.isDisabled,
+      );
 
-      try {
-        updatedProject = await withDbTransaction(async (tx) => {
-          const previousClientId = await projectsRepo.lockClientIdById(idResult.value, tx);
-          if (previousClientId === null) {
-            throw new NotFoundError('Project');
+      const execute = async (tx: DbExecutor) => {
+        const previousClientId = await projectsRepo.lockClientIdById(idResult.value, tx);
+        if (previousClientId === null) {
+          throw new NotFoundError('Project');
+        }
+
+        await checkScope(tx);
+        const existingLinks = await projectsRepo.findClientLinksById(idResult.value, tx);
+        if (!existingLinks) {
+          throw new NotFoundError('Project');
+        }
+        if (body.version !== undefined && existingLinks.version !== body.version) {
+          throw new ConflictError('Project has changed. Reload before saving.');
+        }
+        const previousTipo = existingLinks.tipo ?? DEFAULT_PROJECT_TIPO;
+        const finalTipo = tipoResult.value ?? previousTipo;
+        const isConvertingInternalToCommercial =
+          previousTipo === 'interno' && finalTipo !== 'interno';
+
+        // Validate the final date range against the locked row so a concurrent writer can't
+        // sneak past us. Converting an open-ended Internal project back to a commercial type,
+        // or leaving perpetuo without an end date, requires the commercial planning window.
+        const needsDateResolution =
+          startDatePatch.provided ||
+          endDatePatch.provided ||
+          isConvertingInternalToCommercial ||
+          (statusResult.value !== null && statusResult.value !== 'perpetuo');
+        if (needsDateResolution) {
+          const existing = await projectsRepo.findDateRangeById(idResult.value, tx);
+          const previousStatus = existing?.status ?? DEFAULT_PROJECT_STATUS;
+          const finalStatus = statusResult.value ?? previousStatus;
+          const isLeavingPerpetuo = previousStatus === 'perpetuo' && finalStatus !== 'perpetuo';
+          const nextStart = startDatePatch.provided
+            ? startDatePatch.value
+            : (existing?.startDate ?? null);
+          const nextEnd = endDatePatch.provided ? endDatePatch.value : (existing?.endDate ?? null);
+          if (isConvertingInternalToCommercial && (!nextStart || !nextEnd)) {
+            throw new DateRangeError(
+              'startDate and endDate are required when converting an internal project to a commercial type',
+            );
           }
-
-          const existingLinks = await projectsRepo.findClientLinksById(idResult.value, tx);
-          if (!existingLinks) {
-            throw new NotFoundError('Project');
-          }
-          const previousTipo = existingLinks.tipo ?? DEFAULT_PROJECT_TIPO;
-          const finalTipo = tipoResult.value ?? previousTipo;
-          const isConvertingInternalToCommercial =
-            previousTipo === 'interno' && finalTipo !== 'interno';
-
-          // Validate the final date range against the locked row so a concurrent writer can't
-          // sneak past us. Converting an open-ended Internal project back to a commercial type,
-          // or leaving perpetuo without an end date, requires the commercial planning window.
-          const needsDateResolution =
-            startDatePatch.provided ||
-            endDatePatch.provided ||
-            isConvertingInternalToCommercial ||
-            (statusResult.value !== null && statusResult.value !== 'perpetuo');
-          if (needsDateResolution) {
-            const existing = await projectsRepo.findDateRangeById(idResult.value, tx);
-            const previousStatus = existing?.status ?? DEFAULT_PROJECT_STATUS;
-            const finalStatus = statusResult.value ?? previousStatus;
-            const isLeavingPerpetuo = previousStatus === 'perpetuo' && finalStatus !== 'perpetuo';
-            const nextStart = startDatePatch.provided
-              ? startDatePatch.value
-              : (existing?.startDate ?? null);
-            const nextEnd = endDatePatch.provided
-              ? endDatePatch.value
-              : (existing?.endDate ?? null);
-            if (isConvertingInternalToCommercial && (!nextStart || !nextEnd)) {
-              throw new DateRangeError(
-                'startDate and endDate are required when converting an internal project to a commercial type',
-              );
-            }
-            if (
-              isLeavingPerpetuo &&
-              isProjectEndDateRequired({ tipo: finalTipo, status: finalStatus }) &&
-              (!nextStart || !nextEnd)
-            ) {
-              throw new DateRangeError(
-                'startDate and endDate are required when leaving perpetuo status on a commercial project',
-              );
-            }
-            if (nextStart && nextEnd && nextStart > nextEnd) {
-              throw new DateRangeError('startDate must be on or before endDate');
-            }
-          }
-
-          // Resolve the final commercial state from the locked row plus this patch.
-          const finalOrderId = orderIdPatch.provided ? orderIdPatch.value : existingLinks.orderId;
-          const finalOfferId = offerIdPatch.provided ? offerIdPatch.value : existingLinks.offerId;
-          if (finalTipo === 'interno' && (finalOrderId || finalOfferId)) {
-            throw new InternalProjectLinksError('internal projects cannot link an order or offer');
-          }
-
-          const ownCompanyClient =
-            finalTipo === 'interno'
-              ? await clientsRepo.ensureOwnCompanyClient(
-                  (await brandingRepo.get(tx))?.companyName ?? null,
-                  tx,
-                )
-              : null;
-          const requestedClientId =
-            ownCompanyClient?.id ??
-            (typeof clientId === 'string' && clientId !== '' ? clientId : previousClientId);
           if (
-            finalTipo !== 'interno' &&
-            requestedClientId !== previousClientId &&
-            !hasPermission(request, 'projects.manage_all.update') &&
-            !(await canAccessClient(request, requestedClientId))
+            isLeavingPerpetuo &&
+            isProjectEndDateRequired({ tipo: finalTipo, status: finalStatus }) &&
+            (!nextStart || !nextEnd)
           ) {
-            throw new PermissionError();
+            throw new DateRangeError(
+              'startDate and endDate are required when leaving perpetuo status on a commercial project',
+            );
           }
-          const clientChanged = requestedClientId !== previousClientId;
+          if (nextStart && nextEnd && nextStart > nextEnd) {
+            throw new DateRangeError('startDate must be on or before endDate');
+          }
+        }
 
-          if (finalTipo !== 'interno') {
-            if (!finalOrderId) {
-              throw new OrderRequiredError('orderId is required');
-            }
+        // Resolve the final commercial state from the locked row plus this patch.
+        const finalOrderId = orderIdPatch.provided ? orderIdPatch.value : existingLinks.orderId;
+        const finalOfferId = offerIdPatch.provided ? offerIdPatch.value : existingLinks.offerId;
+        if (finalTipo === 'interno' && (finalOrderId || finalOfferId)) {
+          throw new InternalProjectLinksError('internal projects cannot link an order or offer');
+        }
 
-            const orderLink = await clientsOrdersRepo.findProjectLinkById(finalOrderId, tx);
-            if (orderLink === null || orderLink.clientId !== requestedClientId) {
-              throw new OrderClientMismatchError(
-                'orderId does not belong to the specified clientId',
-              );
-            }
-            if (orderLink.status !== 'confirmed') {
-              throw new OrderStatusError('orderId must reference a confirmed client order');
-            }
-            const shouldValidateOffer = clientChanged || offerIdPatch.provided;
-            const offerClientId =
-              shouldValidateOffer && finalOfferId
-                ? await clientOffersRepo.findClientIdById(finalOfferId, tx)
-                : null;
-            if (finalOfferId && offerClientId !== null && offerClientId !== requestedClientId) {
-              throw new OfferClientMismatchError(
-                'offerId does not belong to the specified clientId',
-              );
-            }
+        const ownCompanyClient =
+          finalTipo === 'interno'
+            ? await clientsRepo.ensureOwnCompanyClient(
+                (await brandingRepo.get(tx))?.companyName ?? null,
+                tx,
+              )
+            : null;
+        const requestedClientId =
+          ownCompanyClient?.id ??
+          (typeof clientId === 'string' && clientId !== '' ? clientId : previousClientId);
+        if (
+          finalTipo !== 'interno' &&
+          requestedClientId !== previousClientId &&
+          !hasPermission(request, 'projects.manage_all.update') &&
+          !hasPermission(request, 'crm.clients_all.view') &&
+          !(await userAssignmentsRepo.isClientAssignedToUser(userId, requestedClientId, tx, true))
+        ) {
+          throw new PermissionError();
+        }
+        const clientChanged = requestedClientId !== previousClientId;
+
+        if (finalTipo !== 'interno') {
+          if (!finalOrderId) {
+            throw new OrderRequiredError('orderId is required');
           }
 
-          const updated = await projectsRepo.update(
+          const orderLink = await clientsOrdersRepo.findProjectLinkById(finalOrderId, tx);
+          if (orderLink === null || orderLink.clientId !== requestedClientId) {
+            throw new OrderClientMismatchError('orderId does not belong to the specified clientId');
+          }
+          if (orderLink.status !== 'confirmed') {
+            throw new OrderStatusError('orderId must reference a confirmed client order');
+          }
+          const shouldValidateOffer = clientChanged || offerIdPatch.provided;
+          const offerClientId =
+            shouldValidateOffer && finalOfferId
+              ? await clientOffersRepo.findClientIdById(finalOfferId, tx)
+              : null;
+          if (finalOfferId && offerClientId !== null && offerClientId !== requestedClientId) {
+            throw new OfferClientMismatchError('offerId does not belong to the specified clientId');
+          }
+        }
+
+        const updated = await projectsRepo.update(
+          idResult.value,
+          {
+            name: name || undefined,
+            clientId: clientChanged ? requestedClientId : undefined,
+            description: description === null ? null : description || undefined,
+            isDisabled,
+            orderId: orderIdPatch.provided ? orderIdPatch.value : undefined,
+            offerId: offerIdPatch.provided ? offerIdPatch.value : undefined,
+            startDate: startDatePatch.provided ? startDatePatch.value : undefined,
+            endDate: endDatePatch.provided ? endDatePatch.value : undefined,
+            revenue: revenuePatch.provided ? revenuePatch.value : undefined,
+            billingType: billingTypeResult.value ?? undefined,
+            billingFrequency: billingFrequencyResult.value ?? undefined,
+            tipo: tipoResult.value ?? undefined,
+            status: statusResult.value ?? undefined,
+          },
+          tx,
+          scopedTaskReader(request),
+        );
+
+        if (!updated) {
+          throw new NotFoundError('Project');
+        }
+
+        if (clientChanged) {
+          const updatedClientName =
+            ownCompanyClient?.name ?? (await clientsRepo.findName(updated.clientId, tx));
+          if (updatedClientName === null) {
+            throw new NotFoundError('Client');
+          }
+          await entriesRepo.reassignProjectClient(
             idResult.value,
-            {
-              name: name || undefined,
-              clientId: clientChanged ? requestedClientId : undefined,
-              description: description === null ? null : description || undefined,
-              isDisabled,
-              orderId: orderIdPatch.provided ? orderIdPatch.value : undefined,
-              offerId: offerIdPatch.provided ? offerIdPatch.value : undefined,
-              startDate: startDatePatch.provided ? startDatePatch.value : undefined,
-              endDate: endDatePatch.provided ? endDatePatch.value : undefined,
-              revenue: revenuePatch.provided ? revenuePatch.value : undefined,
-              billingType: billingTypeResult.value ?? undefined,
-              billingFrequency: billingFrequencyResult.value ?? undefined,
-              tipo: tipoResult.value ?? undefined,
-              status: statusResult.value ?? undefined,
-            },
+            { id: updated.clientId, name: updatedClientName },
             tx,
-            scopedTaskReader(request),
           );
 
-          if (!updated) {
-            throw new NotFoundError('Project');
-          }
+          const assignedUserIds = await projectsRepo.findNonTopManagerUserIds(idResult.value, tx);
+          await projectsRepo.ensureClientCascadeAssignments(assignedUserIds, updated.clientId, tx);
+          await projectsRepo.removeClientCascadeForUsersIfUnused(
+            assignedUserIds,
+            previousClientId,
+            tx,
+          );
+        }
 
-          if (clientChanged) {
-            const updatedClientName =
-              ownCompanyClient?.name ?? (await clientsRepo.findName(updated.clientId, tx));
-            if (updatedClientName === null) {
-              throw new NotFoundError('Client');
-            }
-            await entriesRepo.reassignProjectClient(
+        return { value: updated, resourceId: updated.id };
+      };
+      try {
+        const result = await runMutation({
+          userId,
+          key: typeof key === 'string' ? key : undefined,
+          action: 'project.update',
+          input: { id: idResult.value, body },
+          execute,
+          replay: async (tx) => {
+            await checkScope(tx);
+            const current = await projectsRepo.findById(
               idResult.value,
-              { id: updated.clientId, name: updatedClientName },
               tx,
+              scopedTaskReader(request),
             );
-
-            const assignedUserIds = await projectsRepo.findNonTopManagerUserIds(idResult.value, tx);
-            await projectsRepo.ensureClientCascadeAssignments(
-              assignedUserIds,
-              updated.clientId,
-              tx,
-            );
-            await projectsRepo.removeClientCascadeForUsersIfUnused(
-              assignedUserIds,
-              previousClientId,
-              tx,
-            );
-          }
-
-          const action = deriveToggleAction(
-            getAuditChangedFields(body),
-            'isDisabled',
-            'project.updated',
-            'project.disabled',
-            'project.enabled',
-            body.isDisabled,
-          );
-
-          return { updated, clientChanged, action };
+            if (!current) throw new NotFoundError('Project');
+            return current;
+          },
         });
+        if (!result.replayed) {
+          await logAudit({
+            request,
+            action,
+            entityType: 'project',
+            entityId: idResult.value,
+            details: { targetLabel: result.value.name, secondaryLabel: result.value.clientId },
+          });
+        }
+        return projectResponseForPermissions(result.value, request.user.permissions);
       } catch (err) {
         if (err instanceof PermissionError) {
           return replyError(request, reply, {
@@ -1118,18 +1154,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
         throw err;
       }
-
-      await logAudit({
-        request,
-        action: updatedProject.action,
-        entityType: 'project',
-        entityId: idResult.value,
-        details: {
-          targetLabel: updatedProject.updated.name,
-          secondaryLabel: updatedProject.updated.clientId,
-        },
-      });
-      return projectResponseForPermissions(updatedProject.updated, request.user?.permissions);
     },
   );
 
