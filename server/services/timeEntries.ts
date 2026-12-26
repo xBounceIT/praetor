@@ -784,7 +784,7 @@ export const generateRecurringEntries = async (
     skippedExistingCount: 0,
     range: { fromDate, toDate },
   };
-  const materialize = async (tx: DbExecutor): Promise<GenerateRecurringResult> => {
+  const authorizeTemplates = async (tx: DbExecutor) => {
     // The owner lock serializes concurrent trips through the absence check.
     await usersRepo.lockById(targetUserId, tx, 'no key update');
     const locked = await entriesRepo.lockRecurring(tx, targetUserId, refreshTaskId);
@@ -806,12 +806,7 @@ export const generateRecurringEntries = async (
         : null;
     if (recurringTasks.length === 0 && !unassignedTemplate) {
       if (refreshTaskId !== undefined) fail(403, 'Recurring task is unavailable');
-      return {
-        generated: [],
-        generatedCount: 0,
-        skippedExistingCount: 0,
-        range: { fromDate, toDate },
-      };
+      return null;
     }
 
     const treatSaturdayAsHoliday = settings?.treatSaturdayAsHoliday ?? true;
@@ -856,14 +851,27 @@ export const generateRecurringEntries = async (
     }
     if (allowedTasks.length === 0 && !unassignedTemplate) {
       if (refreshTaskId !== undefined) fail(403, 'Recurring task is unavailable');
-      return {
-        generated: [],
-        generatedCount: 0,
-        skippedExistingCount: 0,
-        range: { fromDate, toDate },
-      };
+      return null;
     }
 
+    return {
+      allowedTasks,
+      unassignedTemplate,
+      projectsByProjectId,
+      settings,
+      treatSaturdayAsHoliday,
+    };
+  };
+  const materialize = async (tx: DbExecutor): Promise<GenerateRecurringResult> => {
+    const context = await authorizeTemplates(tx);
+    if (!context) return empty;
+    const {
+      allowedTasks,
+      unassignedTemplate,
+      projectsByProjectId,
+      settings,
+      treatSaturdayAsHoliday,
+    } = context;
     const buildPendingEntry = (
       task: (typeof allowedTasks)[number],
       project: NonNullable<ReturnType<typeof projectsByProjectId.get>>,
@@ -1006,7 +1014,10 @@ export const generateRecurringEntries = async (
       action: refreshTaskId ? 'entries.refresh' : 'entries.generate',
       input: { targetUserId, fromDate, toDate, taskId: refreshTaskId ?? null },
       execute: async (tx) => ({ value: await materialize(tx) }),
-      replay: async () => ({ ...empty, replayed: true }),
+      replay: async (tx) => {
+        if (refreshTaskId) await authorizeTemplates(tx);
+        return { ...empty, replayed: true };
+      },
     }),
   );
   return result.value;

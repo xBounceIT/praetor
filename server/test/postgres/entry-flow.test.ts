@@ -4091,6 +4091,14 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             .select()
             .from(timeEntries)
             .where(and(eq(timeEntries.taskId, taskId), eq(timeEntries.date, date)));
+        await db
+          .delete(userTasks)
+          .where(and(eq(userTasks.userId, ownerId), eq(userTasks.taskId, taskId)));
+        try {
+          expect((await refresh(refreshKey)).status).toBe(403);
+        } finally {
+          await db.insert(userTasks).values({ userId: ownerId, taskId });
+        }
         expect(await read()).toMatchObject([{ id, notes: 'manual correction' }]);
         const deleteKey = randomUUID();
         const cleanup = () =>
