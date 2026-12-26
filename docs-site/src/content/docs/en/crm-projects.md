@@ -79,6 +79,8 @@ Creating a task in an assigned job requires both **Tasks - Create** (`projects.t
 
 The **Add Job** action opens a focused creation dialog. **Type** appears first: Active and Passive jobs include the client, client order, name, dates, optional offer, status, billing, optional revenue, and draft tasks; Internal jobs hide order and offer, automatically use the company name configured in Praetor as their client, and make both dates optional. After submission, users with advanced-data access are taken to the job detail page; other roles remain in the archive.
 
+The job and its draft tasks are saved together. If a task cannot be created, the dialog stays open and no job is saved. If the response is lost, retry from the same dialog with unchanged values within 24 hours. Closing and reopening the dialog starts a new creation.
+
 The jobs archive remains available through the **Projects** permission (`projects.manage.view`). Opening the **job detail page** by clicking a row or using **Row actions → Job Details** on the keyboard additionally requires **Advanced project data** (`projects.details.view`), granted to Managers and Top Managers by default. Without it, the table keeps all operational columns but rows are not interactive, and the linked order, offer, revenue, and internal detail fields are withheld from API responses. The detail page replaces the legacy edit dialog and is laid out in two areas:
 
 - The top section lays out the job fields horizontally (type, client, name, description, dates, status, billing, revenue, disabled toggle, plus order and offer for commercial jobs) next to the inline-editable job tasks table.
@@ -116,6 +118,8 @@ Resale categories are a dedicated catalog seeded with **Hardware**, **Sottoscriz
 Access is controlled by separate **Resales** permissions (`projects.resales.view/create/update/delete`), granted to the Manager and Top Manager profiles by default.
 
 ### Job rules
+
+If someone changes a rule while you are editing it, refresh the rules before saving, toggling or deleting it. Automatic evaluations leave the configuration version unchanged. If the response is lost, retry in the same dialog with unchanged values within 24 hours.
 
 The **Job rules** section on the detail page lets you create automatic controls from operational data that can evolve: name and description, enabled state, dates, revenue, billing type and frequency, lifecycle status, active/passive/internal classification, and type confirmation. Technical IDs and client, order, or offer links are not offered as conditions. Calculated metrics include logged cost and hours, budget percentage, days since start or until deadline, task counts, and planned effort. Hovering over a field in the selector shows a description of the value and how it is calculated. Text fields support equality, containment, prefix, and suffix; nullable text, date, and number fields also support **empty/not-empty** checks, while enums and booleans expose operators appropriate to their type. A condition can compare a field with a value or another compatible field, and multiple conditions can be combined with **AND** or **OR**.
 

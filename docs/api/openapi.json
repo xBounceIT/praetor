@@ -8761,7 +8761,57 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
+                  "draftTasks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "maxLength": 255,
+                          "pattern": "\\S"
+                        },
+                        "notes": {
+                          "type": "string"
+                        },
+                        "monthlyEffort": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 99999999.99
+                        },
+                        "duration": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 99999999.99
+                        },
+                        "revenue": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 9999999999999.99
+                        },
+                        "billingType": {
+                          "type": "string",
+                          "enum": [
+                            "retainer",
+                            "time_and_materials"
+                          ]
+                        },
+                        "billingFrequency": {
+                          "type": "string",
+                          "enum": [
+                            "monthly",
+                            "one_time"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  },
                   "name": {
                     "type": "string"
                   },
@@ -8836,6 +8886,18 @@
             }
           }
         },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
+          }
+        ],
         "responses": {
           "201": {
             "description": "Default Response",
@@ -10907,6 +10969,11 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "configVersion": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value."
+                      },
                       "id": {
                         "type": "string"
                       },
@@ -11455,6 +11522,16 @@
             "in": "path",
             "name": "projectId",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -11465,6 +11542,11 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "configVersion": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value."
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -11995,6 +12077,11 @@
                   },
                   "isEnabled": {
                     "type": "boolean"
+                  },
+                  "configVersion": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value."
                   }
                 },
                 "additionalProperties": false
@@ -12018,6 +12105,16 @@
             "in": "path",
             "name": "ruleId",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -12028,6 +12125,11 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "configVersion": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value."
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -12388,6 +12490,16 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "in": "query",
+            "name": "configVersion",
+            "required": false,
+            "description": "Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value."
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
@@ -12401,6 +12513,16 @@
             "in": "path",
             "name": "ruleId",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {

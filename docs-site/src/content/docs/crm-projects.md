@@ -79,6 +79,8 @@ Per creare un'attività in una commessa assegnata servono il permesso **Attivit�
 
 L'azione **Aggiungi Commessa** apre una finestra dedicata alla sola creazione. Il primo campo è **Tipo**: per una commessa **Attivo** o **Passivo** compili cliente, ordine cliente, nome, date, offerta facoltativa, stato, consuntivazione, ricavo facoltativo e attività iniziali; per una commessa **Interna** ordine e offerta sono nascosti, il cliente viene impostato automaticamente sul nome azienda configurato in Praetor e le date sono facoltative. Al salvataggio, chi dispone del permesso sui dati avanzati viene portato alla pagina di dettaglio; gli altri ruoli restano nell'archivio.
 
+La commessa e le attività in bozza vengono salvate insieme. Se un’attività non può essere creata, la finestra resta aperta e non viene salvata alcuna commessa. Se la risposta si perde, riprova dalla stessa finestra senza modificare i dati entro 24 ore. Chiudere la finestra e riaprirla avvia una nuova creazione.
+
 L'archivio commesse resta consultabile con il permesso **Progetti** (`projects.manage.view`). Per aprire la **pagina di dettaglio della commessa** con un clic sulla riga o da tastiera tramite **Azioni riga → Dettagli Commessa** serve anche **Dati avanzati commessa** (`projects.details.view`), assegnato per impostazione predefinita a Manager e Top Manager. Senza questo permesso la tabella conserva tutte le colonne operative, ma le righe non sono interattive e ordine collegato, offerta, ricavo e dati interni del dettaglio non vengono esposti dalle API. La pagina sostituisce la vecchia finestra di modifica ed è organizzata in due sezioni:
 
 - La sezione superiore dispone i campi della commessa orizzontalmente (tipo, cliente, nome, descrizione, date, stato, consuntivazione, ricavo, switch di disabilitazione e, per le commesse commerciali, ordine e offerta) accanto alla tabella attività modificabile inline.
@@ -116,6 +118,8 @@ Le categorie Rivendite sono un catalogo dedicato, inizializzato con **Hardware**
 L'accesso è governato dai permessi separati **Rivendite** (`projects.resales.view/create/update/delete`), assegnati per impostazione predefinita ai profili Manager e Top Manager.
 
 ### Regole commessa
+
+Se un altro utente ha modificato la regola, ricarica le regole prima di salvarla, attivarla o eliminarla. Le valutazioni automatiche non cambiano la versione della configurazione. Se la risposta si perde, riprova nella stessa finestra senza cambiare i dati entro 24 ore.
 
 La sezione **Regole della commessa** nella pagina di dettaglio permette di creare controlli automatici usando i dati operativi che possono evolvere: nome e descrizione, abilitazione, date, ricavo, tipo e frequenza di consuntivazione, stato, classificazione attivo/passivo/interno e conferma del tipo. Gli identificativi tecnici e i collegamenti a cliente, ordine e offerta non sono proposti come condizioni. Sono disponibili anche metriche calcolate come costi e ore consuntive, percentuale di budget, giorni dall'inizio o alla scadenza, numero di attività e impegno pianificato. Passando il puntatore su un campo nel selettore compare una descrizione del dato e di come viene calcolato. I campi di testo supportano uguaglianza, contenimento, prefisso e suffisso; testo, date e numeri nullable permettono anche controlli **vuoto/non vuoto**, mentre enum e booleani propongono operatori adatti al proprio tipo. Puoi confrontare un campo con un valore oppure con un altro campo compatibile e combinare più condizioni con **AND** o **OR**.
 
