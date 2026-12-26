@@ -35,6 +35,36 @@ const lockInternalCategoryReference = async (name: string, type: string, exec: D
     throw new ConflictError(
       'Product category no longer available for this type. Reload the catalog.',
     );
+  return id;
+};
+const validateClassification = async (
+  row: {
+    type: string;
+    category: string | null;
+    subcategory: string | null;
+    supplierId: string | null;
+  },
+  tx: DbExecutor,
+) => {
+  if (row.supplierId) return;
+  const id = row.category ? await lockInternalCategoryReference(row.category, row.type, tx) : null;
+  if (
+    row.subcategory &&
+    (!id ||
+      !(
+        await tx
+          .select({ id: productSubcategories.id })
+          .from(productSubcategories)
+          .where(
+            and(
+              eq(productSubcategories.categoryId, id),
+              eq(productSubcategories.name, row.subcategory),
+            ),
+          )
+          .for('share')
+      )[0])
+  )
+    throw new ConflictError('Product subcategory no longer available. Reload the catalog.');
 };
 
 // Transaction-item tables holding a `product_id` foreign key.
@@ -98,6 +128,7 @@ export const getSnapshots = async (
 // ===========================================================================
 
 export type ProductRow = {
+  version?: string;
   id: string;
   name: string;
   productCode: string;
@@ -148,9 +179,13 @@ export type ProductUpdateFields = Partial<{
   isDisabled: boolean;
 }>;
 
-type ProductSelectRow = typeof products.$inferSelect & { supplierName?: string | null };
+type ProductSelectRow = typeof products.$inferSelect & {
+  version?: string;
+  supplierName?: string | null;
+};
 
 const mapProductRow = (row: ProductSelectRow): ProductRow => ({
+  ...(row.version && { version: row.version }),
   id: row.id,
   name: row.name,
   productCode: row.productCode,
@@ -168,6 +203,7 @@ const mapProductRow = (row: ProductSelectRow): ProductRow => ({
 });
 
 const PRODUCT_COLUMNS = {
+  version: sql<string>`md5(to_jsonb(products)::text)`,
   id: products.id,
   name: products.name,
   productCode: products.productCode,
@@ -251,8 +287,7 @@ export const insertProduct = async (
 ): Promise<ProductRow> =>
   runAtomically(exec, async (tx) => {
     await lockProductTypeReference(product.type, tx);
-    if (product.category && !product.supplierId)
-      await lockInternalCategoryReference(product.category, product.type, tx);
+    await validateClassification(product, tx);
     const rows = await tx
       .insert(products)
       .values({
@@ -293,17 +328,16 @@ export const updateProductDynamic = async (
 
   if (Object.keys(setClause).length === 0) return null;
 
+  const classify = ['category', 'subcategory', 'supplierId', 'type'].some((key) => key in fields);
   const update = async (tx: DbExecutor): Promise<ProductRow | null> => {
     if (fields.type !== undefined) await lockProductTypeReference(fields.type, tx);
     const [row] = await tx.update(products).set(setClause).where(eq(products.id, id)).returning();
     // Rename and deletion lock products before categories. Follow that order and
     // validate against the actual type before commit, rolling back stale edits.
-    if (fields.category && row?.category && !row.supplierId) {
-      await lockInternalCategoryReference(row.category, row.type, tx);
-    }
+    if (classify && row) await validateClassification(row, tx);
     return row ? mapProductRow(row) : null;
   };
-  return fields.type === undefined && !fields.category ? update(exec) : runAtomically(exec, update);
+  return !classify ? update(exec) : runAtomically(exec, update);
 };
 
 export const deleteProductById = async (
@@ -322,6 +356,7 @@ export const deleteProductById = async (
 // ===========================================================================
 
 export type ProductTypeRow = {
+  version?: string;
   id: string;
   name: string;
   costUnit: CostUnit;
@@ -338,11 +373,13 @@ export type ProductTypeCore = {
 };
 
 type ProductTypeSelectRow = typeof productTypes.$inferSelect & {
+  version?: string;
   productCount?: string | number | null;
   categoryCount?: string | number | null;
 };
 
 const mapProductTypeRow = (row: ProductTypeSelectRow): ProductTypeRow => ({
+  ...(row.version && { version: row.version }),
   id: row.id,
   name: row.name,
   costUnit: row.costUnit,
@@ -358,7 +395,7 @@ export const listAllProductTypesWithCounts = async (
   const rows = await executeRows<ProductTypeSelectRow>(
     exec,
     sql`SELECT
-          t.id,
+          t.id, md5(to_jsonb(t)::text) AS version,
           t.name,
           t.cost_unit AS "costUnit",
           t.created_at AS "createdAt",
@@ -551,6 +588,7 @@ export const deleteProductTypeIfUnused = (
 // ===========================================================================
 
 export type InternalCategoryRow = {
+  version?: string;
   id: string;
   name: string;
   type: string;
@@ -562,11 +600,13 @@ export type InternalCategoryRow = {
 };
 
 type InternalCategorySelectRow = typeof productCategories.$inferSelect & {
+  version?: string;
   productCount?: string | number | null;
   hasLinkedProducts?: boolean | null;
 };
 
 const mapInternalCategoryRow = (row: InternalCategorySelectRow): InternalCategoryRow => ({
+  ...(row.version && { version: row.version }),
   id: row.id,
   name: row.name,
   type: row.type,
@@ -583,7 +623,7 @@ export const listInternalCategoriesByType = async (
 ): Promise<InternalCategoryRow[]> => {
   const rows = await executeRows<InternalCategorySelectRow>(
     exec,
-    sql`SELECT c.id, c.name, c.type,
+    sql`SELECT c.id, md5(to_jsonb(c)::text) AS version, c.name, c.type,
               c.cost_unit AS "costUnit",
               c.created_at AS "createdAt", c.updated_at AS "updatedAt",
               COALESCE(p.count, 0) AS "productCount",
@@ -750,6 +790,7 @@ export const countProductsForCategory = async (
 // ===========================================================================
 
 export type SubcategoryRow = {
+  version?: string;
   name: string;
   productCount: number;
   hasLinkedProducts: boolean;
@@ -760,12 +801,13 @@ export const listInternalSubcategoriesByType = async (
   exec: DbExecutor = db,
 ): Promise<SubcategoryRow[]> => {
   const rows = await executeRows<{
+    version: string;
     name: string;
     productCount: string | number | null;
     hasLinkedProducts: boolean | null;
   }>(
     exec,
-    sql`SELECT s.name,
+    sql`SELECT s.name, md5(to_jsonb(s)::text) AS version,
               COALESCE(p.count, 0) AS "productCount",
               COALESCE(lp.has_linked, false) AS "hasLinkedProducts"
         FROM internal_product_subcategories s
@@ -791,6 +833,7 @@ export const listInternalSubcategoriesByType = async (
         ORDER BY s.name ASC`,
   );
   return rows.map((row) => ({
+    version: row.version,
     name: row.name,
     productCount: parseDbNumber(row.productCount, 0),
     hasLinkedProducts: row.hasLinkedProducts ?? false,
@@ -972,3 +1015,65 @@ export const checkProductsLinkedToTransactions = async (
 
   return { linked: totalLinks > 0, count: totalLinks };
 };
+
+// Name-based references span four tables. Serialize catalog writes before the
+// first validation read so renames, propagation and case-folded checks agree.
+export async function lockCatalog(tx: DbExecutor) {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(1128354892, 1)`);
+}
+export type CatalogKind = 'products' | 'types' | 'categories' | 'subcategories';
+export async function catalogRow(
+  kind: CatalogKind,
+  id: string | undefined,
+  tx: DbExecutor,
+  name?: string,
+  scope?: Record<string, unknown>,
+) {
+  switch (kind) {
+    case 'products': {
+      if (!id) return;
+      const [row] = await tx
+        .select(PRODUCT_COLUMNS)
+        .from(products)
+        .where(eq(products.id, id))
+        .for('update');
+      if (!row) return;
+      const [supplier] = row.supplierId
+        ? await tx
+            .select({ name: suppliers.name })
+            .from(suppliers)
+            .where(eq(suppliers.id, row.supplierId))
+        : [];
+      return mapProductRow({ ...row, supplierName: supplier?.name });
+    }
+    case 'types':
+      return (await listAllProductTypesWithCounts(tx)).find((r) => r.id === id);
+    case 'categories': {
+      const category = id && (await findInternalCategoryById(id, tx));
+      if (!category) return;
+      return (await listInternalCategoriesByType(category.type, tx)).find((r) => r.id === id);
+    }
+    case 'subcategories': {
+      if (id) {
+        const [sub] = await tx
+          .select()
+          .from(productSubcategories)
+          .where(eq(productSubcategories.id, id));
+        if (!sub) return;
+        return (await listInternalSubcategoriesByType(sub.categoryId, tx)).find(
+          (r) => r.name === sub.name,
+        );
+      }
+      if (!name || typeof scope?.category !== 'string' || typeof scope.type !== 'string') return;
+      const categoryId = await findCategoryIdByNameAndType(
+        scope.category.trim(),
+        scope.type.trim(),
+        tx,
+      );
+      if (!categoryId) return;
+      return (await listInternalSubcategoriesByType(categoryId, tx)).find(
+        (r) => r.name === name.trim(),
+      );
+    }
+  }
+}

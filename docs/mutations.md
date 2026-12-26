@@ -152,6 +152,10 @@ Verified² covers HTTP retries in `inventory retries preserve one intent` and th
 
 ### Catalog
 
+The `product intents` test in `server/test/postgres/entry-flow.test.ts` covers products, types, categories and subcategories. Their lists include an opaque `version` for each row. Use one UUID v4 per action in `Idempotency-Key` (MCP `idempotencyKey` per item). PUT and DELETE with a key require `expectedVersion` in the query (400 if missing, 409 on a changed or missing target). Subcategories retain the type and category scope. Versions include stored identity and fields, excluding derived counts. They compare state, so changing a product and restoring all stored values may restore its version. A product PUT patches the submitted fields and validates changed internal classifications. Replaying a keyed write within 24 hours returns the current authorized row by original ID or 404 after removal. Replayed deletes return 204. Without a key, supplying the version still checks state. Without either parameter writes remain unconditional.
+
+#### Packages
+
 Package tests in `server/test/postgres/entry-flow.test.ts` cover both aliases, session and MCP replay, competing replacements, stale deletion, permissions and document snapshots. The desktop editor uses V2. See `test/components/catalog/InternalListingView.test.tsx` for draft retries and cloning.
 
 Use `GET ?withVersion=true` and pass the selected row’s `version` as query parameter `expectedVersion` for PUT and DELETE. Both aliases share one state digest covering identity, metadata, ordered links and quantities. PUT replaces all links. Use an Idempotency-Key UUID v4 per intent (MCP `idempotencyKey` per item). Keyed edits and deletes require the version (400 if missing, 409 if stale). Keyed creates and edits return the current authorized row on replay or 404 after deletion. Delete replays return 204. Keys expire after 24 hours. Omitting both parameters retains unconditional legacy behavior without replay or stale-write protection.
@@ -164,18 +168,18 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 | POST | `/api/v2/product-packages/` | Verified · package intents |
 | DELETE | `/api/v2/product-packages/{id}` | Verified · package intents |
 | PUT | `/api/v2/product-packages/{id}` | Verified · package intents |
-| POST | `/api/products/` | Intent |
-| DELETE | `/api/products/{id}` | CAS |
-| PUT | `/api/products/{id}` | CAS |
-| POST | `/api/products/internal-categories` | Intent |
-| DELETE | `/api/products/internal-categories/{id}` | CAS |
-| PUT | `/api/products/internal-categories/{id}` | CAS |
-| POST | `/api/products/internal-subcategories` | Intent |
-| DELETE | `/api/products/internal-subcategories/{name}` | CAS |
-| PUT | `/api/products/internal-subcategories/{name}` | CAS |
-| POST | `/api/products/internal-types` | Intent |
-| DELETE | `/api/products/internal-types/{id}` | CAS |
-| PUT | `/api/products/internal-types/{id}` | CAS |
+| POST | `/api/products/` | Verified · product intents |
+| DELETE | `/api/products/{id}` | Verified · product intents |
+| PUT | `/api/products/{id}` | Verified · product intents |
+| POST | `/api/products/internal-categories` | Verified · product intents |
+| DELETE | `/api/products/internal-categories/{id}` | Verified · product intents |
+| PUT | `/api/products/internal-categories/{id}` | Verified · product intents |
+| POST | `/api/products/internal-subcategories` | Verified · product intents |
+| DELETE | `/api/products/internal-subcategories/{name}` | Verified · product intents |
+| PUT | `/api/products/internal-subcategories/{name}` | Verified · product intents |
+| POST | `/api/products/internal-types` | Verified · product intents |
+| DELETE | `/api/products/internal-types/{id}` | Verified · product intents |
+| PUT | `/api/products/internal-types/{id}` | Verified · product intents |
 
 ### Sales
 

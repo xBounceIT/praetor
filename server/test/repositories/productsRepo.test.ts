@@ -103,9 +103,10 @@ describe('getSnapshots', () => {
 
 // `findProductById` projection order (shared base - also used by `listAllProducts` with
 // `supplier_name` appended at the end):
-// id, name, product_code, created_at, description, costo, mol_percentage, cost_unit,
+// version, id, name, product_code, created_at, description, costo, mol_percentage, cost_unit,
 // category, subcategory, type, supplier_id, is_disabled
 const DETAIL_PRODUCT_BASE: readonly unknown[] = [
+  'version',
   'p-1',
   'Widget',
   'WGT-001',
@@ -134,7 +135,7 @@ describe('listAllProducts', () => {
   });
 
   test('returns null createdAt when row.createdAt is null', async () => {
-    exec.enqueue({ rows: [makeRow(LIST_PRODUCT_BASE, { 3: null })] });
+    exec.enqueue({ rows: [makeRow(LIST_PRODUCT_BASE, { 4: null })] });
     const [row] = await productsRepo.listAllProducts(testDb);
     expect(row.createdAt).toBeNull();
   });
@@ -279,7 +280,7 @@ describe('updateProductDynamic', () => {
   });
 
   test('uses snake_case column names for camelCase keys', async () => {
-    exec.enqueue({ rows: [productRow()], rowCount: 1 });
+    exec.enqueue({ rows: [productRow({ 12: 's-2' })], rowCount: 1 });
     await productsRepo.updateProductDynamic(
       'p-1',
       { productCode: 'X-1', molPercentage: 10, supplierId: 's-2', costUnit: 'hours' },
@@ -317,7 +318,7 @@ describe('updateProductDynamic', () => {
 
   test('locks a new type reference through the product update', async () => {
     exec.enqueue({ rows: [['pt-1']] });
-    exec.enqueue({ rows: [productRow({ 7: 'service' })], rowCount: 1 });
+    exec.enqueue({ rows: [productRow({ 6: null, 7: 'service', 9: null })], rowCount: 1 });
     await productsRepo.updateProductDynamic('p-1', { type: 'service' }, testDb);
     expect(exec.calls[0].sql.toLowerCase()).toContain('for share');
     expect(exec.calls[1].sql.toLowerCase()).toContain('update "products"');

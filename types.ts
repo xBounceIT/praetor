@@ -625,6 +625,7 @@ export type TrackerViewMode = 'daily' | 'weekly';
 export type { ProductPackage } from './server/utils/packageGroup';
 
 export interface Product {
+  version?: string;
   id: string;
   name: string;
   productCode: string;
