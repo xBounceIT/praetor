@@ -350,6 +350,7 @@ export interface ClientProfileOptionsByCategory {
 
 export interface Project {
   version?: string;
+  deleteVersion?: string;
   hasHiddenTasks?: boolean;
   id: string;
   name: string;

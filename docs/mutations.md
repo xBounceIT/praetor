@@ -98,7 +98,7 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | Method | Path | Test |
 |---|---|---|
 | POST | `/api/projects/` | Verified keyed project creation with optional atomic `draftTasks` and assignments. See `project creation commits` in `server/test/postgres/entry-flow.test.ts` and `projectHandlers.test.ts`. A new key creates a distinct project. |
-| DELETE | `/api/projects/{id}` | CAS |
+| DELETE | `/api/projects/{id}` | Send the list/detail `deleteVersion` in the query with a key. See `project deletion compares` in `server/test/postgres/entry-flow.test.ts`. Unversioned legacy deletion remains unconditional. |
 | PUT | `/api/projects/{id}` | Verified for versioned edits — `project edits serialize` in `server/test/postgres/entry-flow.test.ts`, `projectEditPatch.test.ts` and `projectHandlers.test.ts`. Send the opaque project `version` with the UUID. Legacy unversioned edits remain unconditional. |
 | POST | `/api/projects/{id}/users` | Send expectedUserIds from GET users and a key. See `adds one task user` in `server/test/postgres/entry-flow.test.ts`. |
 | POST | `/api/projects/{projectId}/rules` | Create with a distinct key per rule. Verified by `rule intents serialize` in `server/test/postgres/entry-flow.test.ts`. |

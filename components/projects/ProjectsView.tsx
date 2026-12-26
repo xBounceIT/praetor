@@ -41,6 +41,7 @@ import type {
   User,
 } from '../../types';
 import { DEFAULT_PROJECT_STATUS, LEGACY_PROJECT_STATUS, PROJECT_TIPOS } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { formatDateOnlyForLocale, formatInsertDate } from '../../utils/date';
 import { formatDocumentCode } from '../../utils/document-code';
 import { formatNumber } from '../../utils/numbers';
@@ -172,7 +173,11 @@ export interface ProjectsViewProps {
   tasks: ProjectTask[];
   onAddProject: (input: AddProjectFormInput) => Promise<Project | null>;
   onUpdateProject: (id: string, updates: Partial<Project>) => void;
-  onDeleteProject: (id: string) => void;
+  onDeleteProject: (
+    id: string,
+    deleteVersion: string | undefined,
+    key: string,
+  ) => Promise<boolean> | void;
   onAddTask: (
     name: string,
     projectId: string,
@@ -499,9 +504,11 @@ const useProjectsController = ({
     dispatch({ type: 'openAddModal' });
   };
 
+  const deleteKey = useRef('');
   const creationDraft = useRef(Symbol());
   const closeModal = () => {
     creationDraft.current = Symbol();
+    deleteKey.current = '';
     dispatch({ type: 'closeModal' });
     onClearInitialOrder?.();
   };
@@ -581,13 +588,16 @@ const useProjectsController = ({
   };
 
   const promptDelete = (project: Project) => {
+    deleteKey.current = createBrowserUuid();
     dispatch({ type: 'promptDelete', project });
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!canDeleteProjects) return;
     if (projectToDelete) {
-      onDeleteProject(projectToDelete.id);
+      const key = deleteKey.current;
+      const removed = await onDeleteProject(projectToDelete.id, projectToDelete.deleteVersion, key);
+      if (!removed || deleteKey.current !== key) return;
       closeModal();
     }
   };

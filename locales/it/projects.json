@@ -152,6 +152,7 @@
     "createdOn": "Creato il {{date}}",
     "unsavedChanges": "Ci sono modifiche non salvate.",
     "newTaskDefaultName": "Nuova Attività",
+    "deleteConflict": "La commessa o i dati collegati sono cambiati. Ricarica e controlla la commessa prima di eliminarla.",
     "editConflict": "La commessa è cambiata. Copia le modifiche, riapri la commessa e controlla i dati aggiornati prima di salvare.",
     "loadFailed": "Impossibile caricare i dati avanzati della commessa.",
     "actions": {
