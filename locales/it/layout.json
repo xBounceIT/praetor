@@ -109,6 +109,7 @@
   },
   "notifications": {
     "title": "Notifiche",
+    "updateFailed": "Impossibile aggiornare le notifiche. Riprova.",
     "noNotifications": "Nessuna notifica",
     "markAllAsRead": "Segna tutte come lette",
     "newProjects": "{{count}} nuovi progetti disponibili",

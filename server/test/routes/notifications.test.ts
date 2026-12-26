@@ -22,8 +22,7 @@ const userHasRoleMock = mock();
 const getRolePermissionsMock = mock();
 
 // Notifications repo mocks
-const listForUserMock = mock();
-const countUnreadForUserMock = mock();
+const inboxForUserMock = mock();
 const markReadForUserMock = mock();
 const markAllReadForUserMock = mock();
 const deleteForUserMock = mock();
@@ -47,8 +46,7 @@ beforeAll(async () => {
   }));
   mock.module('../../repositories/notificationsRepo.ts', () => ({
     ...notificationsRepoSnap,
-    listForUser: listForUserMock,
-    countUnreadForUser: countUnreadForUserMock,
+    inboxForUser: inboxForUserMock,
     markReadForUser: markReadForUserMock,
     markAllReadForUser: markAllReadForUserMock,
     deleteForUser: deleteForUserMock,
@@ -94,8 +92,7 @@ const allMocks = [
   findAuthUserByIdMock,
   userHasRoleMock,
   getRolePermissionsMock,
-  listForUserMock,
-  countUnreadForUserMock,
+  inboxForUserMock,
   markReadForUserMock,
   markAllReadForUserMock,
   deleteForUserMock,
@@ -120,8 +117,7 @@ const authHeader = () => ({ authorization: `Bearer ${sessionFixture({ userId: 'u
 
 describe('GET /api/notifications', () => {
   test('200 returns notifications + unreadCount', async () => {
-    listForUserMock.mockResolvedValue([SAMPLE_NOTIFICATION]);
-    countUnreadForUserMock.mockResolvedValue(1);
+    inboxForUserMock.mockResolvedValue({ notifications: [SAMPLE_NOTIFICATION], unreadCount: 1 });
 
     const res = await testApp.inject({
       method: 'GET',
@@ -134,8 +130,7 @@ describe('GET /api/notifications', () => {
       notifications: [SAMPLE_NOTIFICATION],
       unreadCount: 1,
     });
-    expect(listForUserMock).toHaveBeenCalledWith('u1');
-    expect(countUnreadForUserMock).toHaveBeenCalledWith('u1');
+    expect(inboxForUserMock).toHaveBeenCalledWith('u1');
   });
 
   test('401 missing token', async () => {

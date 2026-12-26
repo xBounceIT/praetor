@@ -131,6 +131,7 @@ beforeAll(async () => {
     createActivity: createActivityMock,
     findById: findByIdMock,
     findForUpdate: findByIdMock,
+    findCategory: async () => SAMPLE_CATEGORY,
     existsCategoryByName: existsCategoryByNameMock,
     createCategory: createCategoryMock,
     updateCategory: updateCategoryMock,
@@ -410,8 +411,12 @@ describe('resale category routes', () => {
     });
 
     expect(res.statusCode).toBe(201);
-    expect(existsCategoryByNameMock).toHaveBeenCalledWith('Hardware');
-    expect(createCategoryMock).toHaveBeenCalledWith(expect.stringMatching(/^rvc-/), 'Hardware');
+    expect(existsCategoryByNameMock).toHaveBeenCalledWith('Hardware', null, txExecutor);
+    expect(createCategoryMock).toHaveBeenCalledWith(
+      expect.stringMatching(/^rvc-/),
+      'Hardware',
+      txExecutor,
+    );
     expect(logAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'resale_category.created' }),
     );
@@ -486,7 +491,7 @@ describe('resale category routes', () => {
 
     expect(res.statusCode).toBe(400);
     expect(JSON.parse(res.body)).toEqual({ error: 'Category name must be unique' });
-    expect(existsCategoryByNameMock).toHaveBeenCalledWith('LICENZA', 'rvc-1');
+    expect(existsCategoryByNameMock).toHaveBeenCalledWith('LICENZA', 'rvc-1', txExecutor);
     expect(logAuditMock).not.toHaveBeenCalled();
   });
 });
@@ -503,7 +508,7 @@ describe('DELETE /categories/:id', () => {
     });
 
     expect(res.statusCode).toBe(204);
-    expect(deleteCategoryIfUnusedMock).toHaveBeenCalledWith('rvc-1');
+    expect(deleteCategoryIfUnusedMock).toHaveBeenCalledWith('rvc-1', txExecutor);
     expect(logAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'resale_category.deleted', entityId: 'rvc-1' }),
     );

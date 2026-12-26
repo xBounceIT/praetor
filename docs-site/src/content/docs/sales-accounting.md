@@ -21,6 +21,8 @@ Il modulo propone un nome distinto e un nuovo codice con suffisso `-COPY`. Puoi 
 
 ## Pacchetti del listino
 
+Se un altro utente ha modificato il pacchetto dopo che lo hai aperto, il sistema blocca il salvataggio o l’eliminazione. Annota le modifiche, ricarica il listino e controlla i collegamenti prima di riprovare. Se manca solo la conferma di salvataggio, riprova nella stessa finestra senza cambiare la bozza.
+
 In **Catalogo → Listino Interno → Pacchetti**, scegli **Nuovo pacchetto**, inserisci il nome e il **Codice pacchetto**. Il codice deve essere univoco tra i pacchetti e può contenere fino a 50 lettere latine non accentate, numeri, trattini e trattini bassi. Le maiuscole e le minuscole sono distinte. I pacchetti esistenti senza codice restano modificabili. Per creare una copia occorre un codice.
 
 Premi **Aggiungi prodotto**. Cerca il prodotto per nome e selezionalo. Ripeti per ogni riga. Puoi collegare lo stesso prodotto a più pacchetti, una sola volta per pacchetto. Nella tabella **Prodotti** puoi filtrare per prodotto o codice e passare da una pagina all’altra. **Aggiungi prodotto** porta alla nuova riga anche con i filtri attivi. Il cestino rimuove solo il collegamento. Per modificare o eliminare un pacchetto usa le azioni della riga. Se un prodotto è disabilitato, sostituiscilo o rimuovilo prima di riutilizzare il pacchetto. Il listino non consente di eliminare prodotti ancora inclusi in un pacchetto.
@@ -190,3 +192,11 @@ Se un documento deriva da un ordine o da un'offerta, usa il collegamento automat
 ## Modifiche simultanee
 
 Se un’altra persona modifica un preventivo o un’offerta cliente mentre lo stai consultando, il salvataggio o il cambio di stato può essere bloccato. Conserva le tue modifiche, ricarica l’elenco e verifica variante, revisione e importi prima di riprovare. Un’accettazione bloccata non genera un ordine.
+
+### Canali di comunicazione
+
+Se il salvataggio di un canale non riceve risposta, riprova nella stessa finestra senza cambiare i dati. Entro 24 ore il sistema riconosce il tentativo e restituisce il canale corrente, se ancora disponibile. Se qualcuno ha modificato il canale prima del tuo salvataggio o della tua eliminazione, ricarica l’elenco prima di decidere come procedere.
+
+## Modifiche simultanee a ordini e fatture cliente
+
+Se un altro utente modifica il documento o lo sostituisce riutilizzando il codice, il salvataggio, il cambio di stato, il ripristino o l'eliminazione dalla versione precedente vengono bloccati. Copia gli eventuali appunti prima di ricaricare e controlla la versione corrente. Se la risposta si interrompe, riprova dalla stessa finestra senza cambiare i dati. Entro 24 ore il sistema riconosce la stessa operazione. Riaprire il modulo di creazione avvia una nuova operazione.

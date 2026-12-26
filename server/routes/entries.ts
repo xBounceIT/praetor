@@ -8,6 +8,7 @@ import {
 } from '../middleware/auth.ts';
 import { dailyDurationOwnerDateKey, type TimeEntry } from '../repositories/entriesRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
+import { mutationHeaders } from '../services/mutation.ts';
 import { evaluateOvertime } from '../services/overtimeNotifications.ts';
 import {
   bulkDeleteTimeEntries,
@@ -193,6 +194,11 @@ const entriesBulkDeleteQuerySchema = {
   required: ['projectId', 'task'],
 } as const;
 
+const entryMutationKey = (request: FastifyRequest) => {
+  const key = request.headers['idempotency-key'];
+  return typeof key === 'string' ? key : undefined;
+};
+
 const actorFromRequest = (request: FastifyRequest) => ({
   id: request.user?.id ?? '',
   permissions: request.user?.permissions ?? [],
@@ -307,6 +313,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         requireScopedPermission('timesheets.tracker', 'create'),
       ],
       schema: {
+        headers: mutationHeaders,
         tags: ['entries'],
         summary: 'Create time entry',
         description:
@@ -325,7 +332,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!assertAuthenticated(request, reply)) return;
 
       try {
-        const created = await createTimeEntry(actorFromRequest(request), request.body ?? {});
+        const created = await createTimeEntry(
+          actorFromRequest(request),
+          request.body ?? {},
+          entryMutationKey(request),
+        );
         return reply
           .code(201)
           .send(sanitizeTimeEntryCosts(created, canReadCosts(request.user?.permissions)));
@@ -341,10 +352,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [authenticateToken, requireScopedPermission('timesheets.tracker', 'update')],
       schema: {
+        headers: mutationHeaders,
         tags: ['entries'],
         summary: 'Update time entry',
         description:
-          'Updates one time entry. Returns 409 when the optimistic-lock version is stale.',
+          'Updates one time entry. Returns 409 for a stale version or conflicting key reuse.',
         params: idParamSchema,
         body: entryUpdateBodySchema,
         response: {
@@ -358,7 +370,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       const { id } = request.params as { id: string };
       try {
-        const updated = await updateTimeEntry(actorFromRequest(request), id, request.body ?? {});
+        const updated = await updateTimeEntry(
+          actorFromRequest(request),
+          id,
+          request.body ?? {},
+          entryMutationKey(request),
+        );
         return sanitizeTimeEntryCosts(updated, canReadCosts(request.user?.permissions));
       } catch (err) {
         return handleTimeEntryServiceError(err, reply);
@@ -372,8 +389,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [authenticateToken, requireScopedPermission('timesheets.tracker', 'delete')],
       schema: {
+        headers: mutationHeaders,
         tags: ['entries'],
         summary: 'Delete time entry',
+        description:
+          'Supply the original version to reject stale deletes. Legacy calls without a version delete the current row.',
+        querystring: { type: 'object', properties: { version: { type: 'integer', minimum: 1 } } },
         params: idParamSchema,
         response: {
           204: { type: 'null' },
@@ -388,7 +409,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       try {
         // Service still returns `{ message }` because the MCP tool surface relays it back to
         // the client; the REST route discards it and returns 204-no-body per REST norms.
-        await deleteTimeEntry(actorFromRequest(request), id);
+        await deleteTimeEntry(actorFromRequest(request), id, {
+          version: (request.query as { version?: number }).version,
+          idempotencyKey: entryMutationKey(request),
+        });
         return reply.code(204).send();
       } catch (err) {
         return handleTimeEntryServiceError(err, reply);

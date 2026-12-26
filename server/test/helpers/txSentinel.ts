@@ -9,6 +9,9 @@ import type { DbExecutor } from '../../db/drizzle.ts';
 // Keep the object intentionally tiny: it preserves identity assertions while supporting the
 // raw-SQL helpers that call `exec.execute(...)` inside mocked route transactions.
 export const TX_SENTINEL = {
+  async transaction(callback: (tx: DbExecutor) => Promise<unknown>) {
+    return callback(TX_SENTINEL);
+  },
   async execute(_query: SQL) {
     return { rows: [], rowCount: 0 };
   },

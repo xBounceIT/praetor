@@ -134,6 +134,20 @@
       "when": 1798285190804,
       "tag": "0018_mutation_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798286060912,
+      "tag": "0019_inventory_flag_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798288586019,
+      "tag": "0020_customer_document_versions",
+      "breakpoints": true
     }
   ]
 }

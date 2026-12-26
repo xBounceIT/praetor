@@ -41,6 +41,7 @@ import InternalEmployeesView from './components/HR/InternalEmployeesView';
 import Layout from './components/Layout';
 import Login from './components/Login';
 import NotFound from './components/NotFound';
+import { EntryIntents } from './utils/entryIntents';
 
 // Lazy-load the detail view so the recharts bundle (~150kB) only ships when a user
 // actually navigates to a project detail page — keeps the initial app bundle slim.
@@ -90,17 +91,14 @@ import {
 } from './hooks/handlers/taskHandlers';
 import { makeUserHandlers } from './hooks/handlers/userHandlers';
 import { useAuth } from './hooks/useAuth';
+import { useInbox } from './hooks/useInbox';
 import { useLatestRef } from './hooks/useLatestRef';
 import { listRequest, useModuleLoader } from './hooks/useModuleLoader';
-import api, {
-  ApiError,
-  type McpTokenScope,
-  type PersonalAccessToken,
-  type Settings,
-} from './services/api';
+import api, { type McpTokenScope, type PersonalAccessToken, type Settings } from './services/api';
 import type {
   QuoteCommunicationChannel,
-  QuoteCommunicationChannelIcon,
+  ChannelIntent,
+  ChannelInput,
 } from './services/api/quoteCommunicationChannels';
 import type {
   AppBranding,
@@ -110,7 +108,6 @@ import type {
   EmailConfig,
   GeneralSettings as IGeneralSettings,
   Invoice,
-  Notification,
   Product,
   Project,
   ProjectTask,
@@ -133,7 +130,6 @@ import type {
   WorkUnit,
 } from './types';
 import { bindAuthScopedSetter, clearAuthScopedState } from './utils/authScopedState';
-import { createBrowserUuid } from './utils/browserUuid';
 import { ensureClientOfferAvailable } from './utils/clientOfferNavigation';
 import { formatDateOnlyForLocale, getLocalDateString } from './utils/date';
 import { getTechnicalDocsViewFromPathname } from './utils/docsRoutes';
@@ -449,18 +445,12 @@ const appNavigationReducer = (
   }
 };
 
-type NotificationsState = {
-  items: Notification[];
-  unreadCount: number;
-};
-
 type AppLocalState = {
   generalSettings: GeneralSettingsState;
   branding: AppBranding;
   ssoProviders: PublicSsoProvider[];
   emailConfig: EmailConfig;
   roles: Role[];
-  notificationsState: NotificationsState;
   viewingUserCatalogState: TrackerCatalogState;
 };
 
@@ -470,7 +460,6 @@ const INITIAL_APP_LOCAL_STATE: AppLocalState = {
   ssoProviders: [],
   emailConfig: INITIAL_EMAIL_CONFIG,
   roles: [],
-  notificationsState: { items: [], unreadCount: 0 },
   viewingUserCatalogState: {
     userId: '',
     catalogs: null,
@@ -985,8 +974,8 @@ const TrackerView: React.FC<{
   clients: Client[];
   projects: Project[];
   projectTasks: ProjectTask[];
-  onAddEntry: (entry: TimeEntryDraft) => Promise<boolean>;
-  onDeleteEntry: (id: string) => void;
+  onAddEntry: (entry: TimeEntryDraft, key?: string) => Promise<boolean>;
+  onDeleteEntry: (id: string, version: number) => Promise<void>;
   onUpdateEntry: (
     id: string,
     updates: Partial<Omit<TimeEntry, 'version'>> & Pick<TimeEntry, 'version'>,
@@ -1009,7 +998,7 @@ const TrackerView: React.FC<{
   dailyGoal: number;
   onAddBulkEntries: (
     entries: TimeEntryDraft[],
-    options?: { silent?: boolean },
+    options?: { silent?: boolean; keys?: string[] },
   ) => Promise<AddBulkResult>;
   onRecurringAction: (taskId: string, action: 'stop' | 'delete_future' | 'delete_all') => void;
   defaultLocation?: TimeEntryLocation;
@@ -1093,6 +1082,7 @@ const TrackerView: React.FC<{
     [canCreateTrackerEntries, permissions, projectsById],
   );
 
+  const duplicateIntents = useRef(new EntryIntents());
   const handleDuplicateEntry = useCallback(
     async (dates: string[]) => {
       if (!duplicatingEntry) {
@@ -1100,25 +1090,28 @@ const TrackerView: React.FC<{
       }
       const sameTaskDayCount = countSelectedConflictDates(dates, duplicateConflictDates);
       const drafts = buildDuplicateTimeEntryDrafts(duplicatingEntry, dates, projectTasks);
-      const result = await onAddBulkEntries(drafts, { silent: true });
+      const keys = drafts.map((d) => duplicateIntents.current.key(d.date, d));
+      const result = await onAddBulkEntries(drafts, { silent: true, keys });
+      const failedDates = new Set(result.failed.map(({ entry }) => entry.date));
+      drafts.forEach(({ date }, index) => {
+        if (!failedDates.has(date)) duplicateIntents.current.acknowledge(date, keys[index]);
+      });
       const createdCount = result.created.length;
       const failedCount = result.failed.length;
 
       if (createdCount === 0) {
-        // Always-append creates are not idempotent: after a lost response the row may
-        // already exist, so close and ask the user to verify before trying again.
         toastError(t('entry.duplicateFailed'));
-        return;
+        return dates;
       }
       if (failedCount > 0) {
-        toastSuccess(
+        toastWarning(
           t('entry.duplicatePartial', {
             created: createdCount,
             total: dates.length,
             failed: failedCount,
           }),
         );
-        return;
+        return result.failed.map(({ entry }) => entry.date);
       }
       if (sameTaskDayCount > 0) {
         toastWarning(
@@ -1147,10 +1140,12 @@ const TrackerView: React.FC<{
         setPendingDeleteEntry(entry);
       } else {
         // Direct delete for normal entries
-        onDeleteEntry(entry.id);
+        void onDeleteEntry(entry.id, entry.version).catch(() =>
+          toastError(t('entry.entryUpdateFailed')),
+        );
       }
     },
-    [projectTasks, onDeleteEntry],
+    [projectTasks, onDeleteEntry, t],
   );
 
   const handleRecurringDelete = (action: 'stop' | 'delete_future' | 'delete_all') => {
@@ -1258,7 +1253,10 @@ const TrackerView: React.FC<{
 
       <EntryDuplicateDialog
         entry={duplicatingEntry}
-        onClose={() => setDuplicatingEntry(null)}
+        onClose={() => {
+          duplicateIntents.current = new EntryIntents();
+          setDuplicatingEntry(null);
+        }}
         onDuplicate={handleDuplicateEntry}
         existingConflictDates={duplicateConflictDates}
         startOfWeek={startOfWeek}
@@ -1399,15 +1397,8 @@ const useAppContentController = () => {
     appLocalStateReducer,
     INITIAL_APP_LOCAL_STATE,
   );
-  const {
-    generalSettings,
-    branding,
-    ssoProviders,
-    emailConfig,
-    roles,
-    notificationsState,
-    viewingUserCatalogState,
-  } = localState;
+  const { generalSettings, branding, ssoProviders, emailConfig, roles, viewingUserCatalogState } =
+    localState;
   const setGeneralSettings = useCallback<
     React.Dispatch<React.SetStateAction<GeneralSettingsState>>
   >((value) => dispatchLocalState({ type: 'set', key: 'generalSettings', value }), []);
@@ -1427,9 +1418,6 @@ const useAppContentController = () => {
     (value) => dispatchLocalState({ type: 'set', key: 'roles', value }),
     [],
   );
-  const setNotificationsState = useCallback<
-    React.Dispatch<React.SetStateAction<NotificationsState>>
-  >((value) => dispatchLocalState({ type: 'set', key: 'notificationsState', value }), []);
   const setViewingUserCatalogState = useCallback<
     React.Dispatch<React.SetStateAction<TrackerCatalogState>>
   >((value) => dispatchLocalState({ type: 'set', key: 'viewingUserCatalogState', value }), []);
@@ -1473,11 +1461,6 @@ const useAppContentController = () => {
     [setGeneralSettings],
   );
 
-  // Items and unread count share one state so handlers can derive both from
-  // `prev` in a single updater — splitting them races the 60s polling refresh
-  // (issue #513).
-  const notifications = notificationsState.items;
-  const unreadNotificationCount = notificationsState.unreadCount;
   const VALID_VIEWS: View[] = useMemo(
     () => [
       'timesheets/tracker',
@@ -3056,120 +3039,22 @@ const useAppContentController = () => {
     }
   }, [currentUser, setViewingUserId]);
 
-  const readAllIntent = useRef<{ key: string; busy: boolean; started: number } | null>(null);
-  const inboxRevision = useRef(0);
-  // Profile refreshes for the same account must preserve an uncertain intent.
-  useEffect(() => {
-    readAllIntent.current = null;
-    inboxRevision.current++;
-  }, [currentUser?.id]);
-
-  // Load notifications for permitted users
-  useEffect(() => {
-    if (
-      !currentUser ||
-      !hasPermission(currentUser.permissions, buildPermission('notifications', 'view'))
-    ) {
-      setNotificationsState({ items: [], unreadCount: 0 });
-      return;
-    }
-
-    let isCancelled = false;
-
-    const loadNotifications = async () => {
-      const revision = ++inboxRevision.current;
-      try {
-        const data = await api.notifications.list();
-        if (isCancelled || revision !== inboxRevision.current) return;
-        setNotificationsState({ items: data.notifications, unreadCount: data.unreadCount });
-      } catch (err) {
-        if (isCancelled) return;
-        console.error('Failed to load notifications:', err);
-      }
-    };
-
-    // Load immediately and then poll every 60 seconds
-    loadNotifications();
-    const interval = setInterval(loadNotifications, 60000);
-    return () => {
-      isCancelled = true;
-      clearInterval(interval);
-    };
-  }, [currentUser, setNotificationsState]);
-
-  // Notification handlers
-  const handleMarkNotificationAsRead = useCallback(
-    async (id: string) => {
-      try {
-        await api.notifications.markAsRead(id);
-        inboxRevision.current++;
-        setNotificationsState((prev) => {
-          const target = prev.items.find((n) => n.id === id);
-          const wasUnread = !!target && !target.isRead;
-          return {
-            items: prev.items.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
-            unreadCount: wasUnread ? Math.max(0, prev.unreadCount - 1) : prev.unreadCount,
-          };
-        });
-      } catch (err) {
-        console.error('Failed to mark notification as read:', err);
-      }
-    },
-    [setNotificationsState],
+  const onInboxFailure = useCallback(
+    () => toastError(tApp('layout:notifications.updateFailed')),
+    [tApp],
   );
-
-  const handleMarkAllNotificationsAsRead = useCallback(async () => {
-    const previous = readAllIntent.current;
-    if (previous?.busy) return;
-    const intent = previous ?? { key: createBrowserUuid(), busy: false, started: Date.now() };
-    readAllIntent.current = intent;
-    intent.busy = true;
-    try {
-      if (Date.now() - intent.started < 24 * 60 * 60 * 1000) {
-        await api.notifications.markAllAsRead(intent.key);
-      }
-      if (readAllIntent.current !== intent) return;
-      // A replay acknowledges the original set. Later deliveries may still be unread.
-      const revision = ++inboxRevision.current;
-      const data = await api.notifications.list();
-      if (revision === inboxRevision.current) {
-        setNotificationsState({ items: data.notifications, unreadCount: data.unreadCount });
-      }
-      if (readAllIntent.current === intent) readAllIntent.current = null;
-    } catch (err) {
-      if (
-        readAllIntent.current === intent &&
-        err instanceof ApiError &&
-        err.status >= 400 &&
-        err.status < 500 &&
-        err.status !== 408 &&
-        err.status !== 429
-      )
-        readAllIntent.current = null;
-      console.error('Failed to mark all notifications as read:', err);
-    } finally {
-      intent.busy = false;
-    }
-  }, [setNotificationsState]);
-
-  const handleDeleteNotification = useCallback(
-    async (id: string) => {
-      try {
-        await api.notifications.delete(id);
-        inboxRevision.current++;
-        setNotificationsState((prev) => {
-          const target = prev.items.find((n) => n.id === id);
-          const wasUnread = !!target && !target.isRead;
-          return {
-            items: prev.items.filter((n) => n.id !== id),
-            unreadCount: wasUnread ? Math.max(0, prev.unreadCount - 1) : prev.unreadCount,
-          };
-        });
-      } catch (err) {
-        console.error('Failed to delete notification:', err);
-      }
-    },
-    [setNotificationsState],
+  const {
+    notifications,
+    unreadCount: unreadNotificationCount,
+    handleDeleteNotification,
+    handleMarkNotificationAsRead,
+    handleMarkAllNotificationsAsRead,
+  } = useInbox(
+    currentUser && hasPermission(currentUser.permissions, buildPermission('notifications', 'view'))
+      ? currentUser.id
+      : undefined,
+    api.notifications,
+    onInboxFailure,
   );
 
   // `users` comes from GET /api/users, which is already scoped server-side to
@@ -3280,24 +3165,24 @@ const useAppContentController = () => {
   }, [setQuoteCommunicationChannels]);
 
   const handleCreateQuoteCommunicationChannel = useCallback(
-    async (data: { name: string; icon: QuoteCommunicationChannelIcon }) => {
-      await api.quoteCommunicationChannels.create(data);
+    async (data: ChannelInput, intent: ChannelIntent) => {
+      await api.quoteCommunicationChannels.create(data, intent);
       await refreshQuoteCommunicationChannels();
     },
     [refreshQuoteCommunicationChannels],
   );
 
   const handleUpdateQuoteCommunicationChannel = useCallback(
-    async (id: string, updates: { name: string; icon: QuoteCommunicationChannelIcon }) => {
-      await api.quoteCommunicationChannels.update(id, updates);
+    async (id: string, updates: ChannelInput, intent: ChannelIntent) => {
+      await api.quoteCommunicationChannels.update(id, updates, intent);
       await refreshQuoteCommunicationChannels();
     },
     [refreshQuoteCommunicationChannels],
   );
 
   const handleDeleteQuoteCommunicationChannel = useCallback(
-    async (id: string) => {
-      await api.quoteCommunicationChannels.delete(id);
+    async (id: string, intent: ChannelIntent) => {
+      await api.quoteCommunicationChannels.delete(id, intent);
       await refreshQuoteCommunicationChannels();
     },
     [refreshQuoteCommunicationChannels],
@@ -3952,6 +3837,7 @@ const TimesheetRoutes: React.FC<{ controller: AuthenticatedAppContentController 
     <>
       {activeView === 'timesheets/tracker' && (
         <TrackerView
+          key={JSON.stringify([currentUser.id, viewingUserId])}
           entries={entries.filter((e) => e.userId === viewingUserId)}
           clients={trackerCatalogs.clients}
           projects={trackerCatalogs.projects}

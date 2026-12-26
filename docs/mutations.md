@@ -104,43 +104,47 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | POST | `/api/projects/{projectId}/rules` | Intent |
 | DELETE | `/api/projects/{projectId}/rules/{ruleId}` | CAS |
 | PUT | `/api/projects/{projectId}/rules/{ruleId}` | CAS |
-| POST | `/api/projects/resales/categories` | Intent |
-| DELETE | `/api/projects/resales/categories/{id}` | CAS |
-| PUT | `/api/projects/resales/categories/{id}` | CAS |
-| POST | `/api/projects/resales/` | Intent |
-| DELETE | `/api/projects/resales/{id}` | CAS |
-| PUT | `/api/projects/resales/{id}` | CAS |
-| POST | `/api/projects/resales/{id}/activities` | Intent |
-| DELETE | `/api/projects/resales/{id}/activities/{activityId}` | CAS |
-| PUT | `/api/projects/resales/{id}/activities/{activityId}` | CAS |
+| POST | `/api/projects/resales/categories` | Verified · resale intents |
+| DELETE | `/api/projects/resales/categories/{id}` | Verified · resale intents |
+| PUT | `/api/projects/resales/categories/{id}` | Verified · resale intents |
+| POST | `/api/projects/resales/` | Verified · resale intents |
+| DELETE | `/api/projects/resales/{id}` | Verified · resale intents |
+| PUT | `/api/projects/resales/{id}` | Verified · resale intents |
+| POST | `/api/projects/resales/{id}/activities` | Verified · resale intents |
+| DELETE | `/api/projects/resales/{id}/activities/{activityId}` | Verified · resale intents |
+| PUT | `/api/projects/resales/{id}/activities/{activityId}` | Verified · resale intents |
 | POST | `/api/tasks/` | Intent |
 | DELETE | `/api/tasks/{id}` | CAS |
 | PUT | `/api/tasks/{id}` | CAS |
 | POST | `/api/tasks/{id}/users` | Transition |
 | PUT | `/api/tasks/{id}/users/{userId}` | Transition |
 
+**Resale intents** — `server/test/postgres/entry-flow.test.ts` covers all nine writes, two sessions, independent adds, rollback, stale writes, revoked permission and an MCP replay. `test/components/projects/ResalesView.test.ts` covers retry identity. Send one UUID v4 per intent as `Idempotency-Key` or MCP `idempotencyKey`. For keyed PUT/DELETE also send query `expectedUpdatedAt` from that row (0 for null). Each child change advances the parent delete version. Changed siblings keep their own versions. Authorized retries within 24 hours return live data, 404 for a missing resource or 204 for an acknowledged parent/category deletion. Without a key there is no replay protection. No dedicated job, import or webhook writes these records.
+
 ### Inventory
+
+Verified² covers HTTP retries in `inventory retries preserve one intent` and the existing inventory tests in `server/test/postgres/entry-flow.test.ts`. These exercise dedicated MCP writes, including a subscription replay across transports and a movement replay after another edit. Desktop response loss was checked on subscription creation. Flag writes require a supplied pair version for stale detection. Import receipts identify the immutable batch. The user deletion FK and placement trigger still release equipment independently.
 
 | Method | Path | Test |
 |---|---|---|
-| POST | `/api/inventory/archive` | Batch |
-| POST | `/api/inventory/assets` | Intent |
-| DELETE | `/api/inventory/options/{id}` | CAS |
-| PUT | `/api/inventory/options/{id}` | CAS |
-| POST | `/api/inventory/subscriptions` | Intent |
-| POST | `/api/inventory/options` | Intent |
-| PUT | `/api/inventory/assets/{id}` | CAS |
-| PUT | `/api/inventory/subscriptions/{id}` | CAS |
-| PUT | `/api/inventory/people/{userId}/flags/{flagId}` | CAS |
+| POST | `/api/inventory/archive` | Verified² Batch |
+| POST | `/api/inventory/assets` | Verified² Intent |
+| DELETE | `/api/inventory/options/{id}` | Verified² CAS |
+| PUT | `/api/inventory/options/{id}` | Verified² CAS |
+| POST | `/api/inventory/subscriptions` | Verified² Intent |
+| POST | `/api/inventory/options` | Verified² Intent |
+| PUT | `/api/inventory/assets/{id}` | Verified² CAS |
+| PUT | `/api/inventory/subscriptions/{id}` | Verified² CAS |
+| PUT | `/api/inventory/people/{userId}/flags/{flagId}` | Verified² CAS |
 
 ### Time
 
 | Method | Path | Test |
 |---|---|---|
 | DELETE | `/api/entries/` | CAS |
-| POST | `/api/entries/` | Intent |
-| DELETE | `/api/entries/{id}` | CAS |
-| PUT | `/api/entries/{id}` | CAS |
+| POST | `/api/entries/` | Verified in entry intents and entry MCP retries (entry-flow.test.ts), DailyView and WeeklyView |
+| DELETE | `/api/entries/{id}` | Verified in entry intents (entry-flow.test.ts) and WeeklyView. CAS requires version |
+| PUT | `/api/entries/{id}` | Verified in entry intents and entry MCP retries (entry-flow.test.ts) |
 | POST | `/api/entries/recurring/generate` | Batch |
 | POST | `/api/entries/recurring/refresh` | Transition |
 | DELETE | `/api/ril-drafts/{monthKey}` | CAS |
@@ -148,14 +152,18 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 
 ### Catalog
 
+Package tests in `server/test/postgres/entry-flow.test.ts` cover both aliases, session and MCP replay, competing replacements, stale deletion, permissions and document snapshots. The desktop editor uses V2. See `test/components/catalog/InternalListingView.test.tsx` for draft retries and cloning.
+
+Use `GET ?withVersion=true` and pass the selected row’s `version` as query parameter `expectedVersion` for PUT and DELETE. Both aliases share one state digest covering identity, metadata, ordered links and quantities. PUT replaces all links. Use an Idempotency-Key UUID v4 per intent (MCP `idempotencyKey` per item). Keyed edits and deletes require the version (400 if missing, 409 if stale). Keyed creates and edits return the current authorized row on replay or 404 after deletion. Delete replays return 204. Keys expire after 24 hours. Omitting both parameters retains unconditional legacy behavior without replay or stale-write protection.
+
 | Method | Path | Test |
 |---|---|---|
-| POST | `/api/product-packages/` | Intent |
-| DELETE | `/api/product-packages/{id}` | CAS |
-| PUT | `/api/product-packages/{id}` | CAS |
-| POST | `/api/v2/product-packages/` | Intent |
-| DELETE | `/api/v2/product-packages/{id}` | CAS |
-| PUT | `/api/v2/product-packages/{id}` | CAS |
+| POST | `/api/product-packages/` | Verified · package intents |
+| DELETE | `/api/product-packages/{id}` | Verified · package intents |
+| PUT | `/api/product-packages/{id}` | Verified · package intents |
+| POST | `/api/v2/product-packages/` | Verified · package intents |
+| DELETE | `/api/v2/product-packages/{id}` | Verified · package intents |
+| PUT | `/api/v2/product-packages/{id}` | Verified · package intents |
 | POST | `/api/products/` | Intent |
 | DELETE | `/api/products/{id}` | CAS |
 | PUT | `/api/products/{id}` | CAS |
@@ -173,9 +181,9 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 
 | Method | Path | Test |
 |---|---|---|
-| POST | `/api/sales/quote-communication-channels/` | Intent |
-| DELETE | `/api/sales/quote-communication-channels/{id}` | CAS |
-| PUT | `/api/sales/quote-communication-channels/{id}` | CAS |
+| POST | `/api/sales/quote-communication-channels/` | Intent verified across sessions and MCP, including retry after deletion (entry-flow.test.ts, channel intents) |
+| DELETE | `/api/sales/quote-communication-channels/{id}` | Intent and CAS verified with updatedAt query (entry-flow.test.ts, channel intents) |
+| PUT | `/api/sales/quote-communication-channels/{id}` | Intent and CAS verified with updatedAt body and competing edits (entry-flow.test.ts, channel intents) |
 | PATCH | `/api/sales/client-quotes/{id}/revisions/{revisionId}` | CAS |
 | POST | `/api/sales/client-quotes/{id}/revisions/{revisionId}/restore` | Transition |
 | POST | `/api/sales/client-quotes/` | Intent |
@@ -191,13 +199,15 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | PUT | `/api/sales/client-offers/{id}` | CAS verified for stale acceptance (desktop QA2-10). Retry pending |
 | POST | `/api/sales/client-offers/{id}/revert-to-draft` | Transition |
 | POST | `/api/sales/client-offers/{id}/versions/{versionId}/restore` | Transition |
-| POST | `/api/clients-orders/` | Intent |
-| DELETE | `/api/clients-orders/{id}` | CAS |
-| PUT | `/api/clients-orders/{id}` | CAS |
-| POST | `/api/clients-orders/{id}/versions/{versionId}/restore` | Transition |
-| POST | `/api/invoices/` | Intent |
-| DELETE | `/api/invoices/{id}` | CAS |
-| PUT | `/api/invoices/{id}` | CAS |
+| POST | `/api/clients-orders/` | Intent • Verified² |
+| DELETE | `/api/clients-orders/{id}` | CAS • Verified² |
+| PUT | `/api/clients-orders/{id}` | CAS • Verified² |
+| POST | `/api/clients-orders/{id}/versions/{versionId}/restore` | Transition • Verified² |
+| POST | `/api/invoices/` | Intent • Verified² |
+| DELETE | `/api/invoices/{id}` | CAS • Verified² |
+| PUT | `/api/invoices/{id}` | CAS • Verified² |
+
+² Customer orders and invoices — `customer documents serialize` in `server/test/postgres/entry-flow.test.ts` and `test/services/customerIntent.test.ts`. Read `version` from the current list or write response. Submit it as `?expectedVersion=…` on edits, status/payment changes, restores and deletes (MCP `query.expectedVersion`). Required with a key, optional on legacy calls. Without a version, a stale browser cannot be distinguished from a deliberate edit. Creates take a fresh UUID v4 per intent. Send `Idempotency-Key` or MCP `idempotencyKey` on each write. For 24 hours a matching retry under the same account rechecks permissions and returns the same document version if still current and readable, or 409 if superseded. Delete retries acknowledge with 204 even after code reuse. Replays omit one-time supplier warnings and notifications. Legacy calls without a key may execute again. Offer acceptance and quote restoration are separate sales operations.
 
 ### Purchases
 
@@ -221,11 +231,13 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 
 ### Inbox
 
+Verified¹ for single items — see `single inbox intents` and `distinct delete intents` in `server/test/postgres/entry-flow.test.ts`, plus `test/App.notifications.test.tsx`. A successful keyed retry acknowledges only the original action. A different delete of a missing item still returns 404 and the bell refreshes.
+
 | Method | Path | Test |
 |---|---|---|
-| PUT | `/api/notifications/{id}/read` | CAS |
+| PUT | `/api/notifications/{id}/read` | Verified¹ |
 | PUT | `/api/notifications/read-all` | Verified¹ |
-| DELETE | `/api/notifications/{id}` | CAS |
+| DELETE | `/api/notifications/{id}` | Verified¹ |
 
 ### Integrations
 
@@ -292,10 +304,10 @@ Hidden transport `POST /api/mcp` in `server/routes/mcp.ts`. GET and DELETE retur
 |---|---|
 | Infrastructure | `mutate`, `bulk_mutate` inject REST per item. Batch order is preserved, individual commits are independent. Keys only work on opted-in targets. |
 | CRM | `save_crm_record`, `delete_crm_record`, `import_crm` delegate to clients or suppliers including bulk. |
-| Inventory | `import_asset_archive`, `save_asset`, `move_asset`, `save_subscription`, `save_inventory_option`, `delete_asset_type`, `set_user_flag` in `inventory-mcp.ts`. |
-| Time | `create_time_entry`, `update_time_entry`, `delete_time_entry`, `bulk_create_time_entries`, `bulk_update_time_entries`, `bulk_delete_time_entries` call services directly. |
+| Inventory | `import_asset_archive`, `save_asset`, `move_asset`, `save_subscription`, `save_inventory_option`, `delete_asset_type`, `set_user_flag` in `inventory-mcp.ts` accept a key per operation. |
+| Time | `create_time_entry`, `update_time_entry`, `delete_time_entry`, `bulk_create_time_entries`, `bulk_update_time_entries`, `bulk_delete_time_entries` call services directly. Time entry keys are per item. See entry MCP retries in entry-flow.test.ts. |
 | Purchases and preferences | `upload_supplier_quote_attachment`, `upload_branding_logo` use multipart injection. |
-| Inbox | `mark_notification_read`, `delete_notification`, `mark_all_notifications_read` inject REST. Only the last accepts a key here. |
+| Inbox | `mark_notification_read`, `delete_notification`, `mark_all_notifications_read` inject REST. All three accept `idempotencyKey` per intent. |
 
 ## Other writers and handoffs
 

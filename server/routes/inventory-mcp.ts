@@ -5,10 +5,12 @@ import { RESALE_BILLING_FREQUENCIES } from '../db/schema/resales.ts';
 import type { McpAuthenticatedUser } from '../middleware/mcpAuth.ts';
 import * as inventory from '../repositories/inventoryRepo.ts';
 import { archiveImport } from '../schemas/inventoryArchive.ts';
+import { mutationKeyPattern } from '../services/mutation.ts';
 import { getUserVisibilityScope } from '../services/userVisibility.ts';
 import { encodePathSegment } from '../utils/path-segments.ts';
 import { hasPermission } from '../utils/permissions.ts';
 
+const idempotencyKey = z.string().regex(new RegExp(mutationKeyPattern)).optional();
 const id = z.string().trim().min(1).max(50);
 const text = (max = 255) => z.string().trim().min(1).max(max);
 const optional = (max = 255) => z.string().max(max).nullish();
@@ -59,6 +61,7 @@ type Gateway = {
     method: 'POST' | 'PUT' | 'DELETE',
     path: string,
     body: unknown,
+    idempotencyKey?: string,
   ) => Promise<CallToolResult>;
 };
 type Page = { limit: number; offset: number };
@@ -101,13 +104,20 @@ export function registerInventoryTools(
     resource: 'assets' | 'subscriptions' | 'options',
     record: object,
     current?: z.infer<typeof target>,
+    key?: string,
   ) =>
     current
-      ? mutate(ctx, 'PUT', resource + '/' + encodePathSegment(current.id), {
-          ...record,
-          version: current.version,
-        })
-      : mutate(ctx, 'POST', resource, record);
+      ? mutate(
+          ctx,
+          'PUT',
+          resource + '/' + encodePathSegment(current.id),
+          {
+            ...record,
+            version: current.version,
+          },
+          key,
+        )
+      : mutate(ctx, 'POST', resource, record, key);
 
   server.registerTool(
     'praetor_import_asset_archive',
@@ -116,9 +126,10 @@ export function registerInventoryTools(
       description:
         'Append up to 200 records without creating accounts or changing stock. Use employee names as historical labels. Missing dates are unknown. Requires full people visibility, asset view, history and create.',
       annotations: write,
-      inputSchema: archiveImport,
+      inputSchema: archiveImport.extend({ idempotencyKey }),
     },
-    async (args, ctx) => mutate(ctx, 'POST', 'archive', args),
+    async ({ idempotencyKey, ...args }, ctx) =>
+      mutate(ctx, 'POST', 'archive', args, idempotencyKey),
   );
   server.registerTool(
     'praetor_list_asset_archive',
@@ -220,6 +231,7 @@ export function registerInventoryTools(
       annotations: write,
       inputSchema: z.strictObject({
         target: saveTarget,
+        idempotencyKey,
         asset: z.strictObject({
           ...purchase,
           ...placement,
@@ -236,7 +248,8 @@ export function registerInventoryTools(
         }),
       }),
     },
-    async ({ target, asset }, ctx) => save(ctx, 'assets', asset, target),
+    async ({ idempotencyKey, target, asset }, ctx) =>
+      save(ctx, 'assets', asset, target, idempotencyKey),
   );
 
   server.registerTool(
@@ -246,9 +259,9 @@ export function registerInventoryTools(
       description:
         'Assign or reassign a person, release to personal stock, move to an internal location or transfer to a configured recipient. When switching registers, supply an active type ID from the destination (internal includes transfers). Other fields are preserved.',
       annotations: write,
-      inputSchema: z.strictObject({ target, ...placement, type: id.optional() }),
+      inputSchema: z.strictObject({ idempotencyKey, target, ...placement, type: id.optional() }),
     },
-    async ({ target, ...move }, ctx) => {
+    async ({ idempotencyKey, target, ...move }, ctx) => {
       if (readOnly(ctx)) return toolError('MCP token is read-only');
       const user = requireUser(ctx);
       if (
@@ -256,19 +269,7 @@ export function registerInventoryTools(
         !hasPermission(user.permissions, 'inventory.assets.update')
       )
         return toolError('Insufficient permissions');
-      const [current] = await inventory.findAssets(scopeFor(user), {
-        id: target.id,
-        offset: 0,
-        limit: 1,
-      });
-      if (!current) return toolError('Asset not found');
-      const { id: _id, version: _version, ...record } = current;
-      return save(
-        ctx,
-        'assets',
-        { ...record, userId: null, recipientId: null, destination: null, ...move },
-        target,
-      );
+      return save(ctx, 'assets', { ...move, placementOnly: true }, target, idempotencyKey);
     },
   );
 
@@ -301,6 +302,7 @@ export function registerInventoryTools(
       annotations: write,
       inputSchema: z.strictObject({
         target: saveTarget,
+        idempotencyKey,
         subscription: z.strictObject({
           ...purchase,
           product: text(),
@@ -312,7 +314,8 @@ export function registerInventoryTools(
         }),
       }),
     },
-    async ({ target, subscription }, ctx) => save(ctx, 'subscriptions', subscription, target),
+    async ({ idempotencyKey, target, subscription }, ctx) =>
+      save(ctx, 'subscriptions', subscription, target, idempotencyKey),
   );
 
   server.registerTool(
@@ -355,13 +358,15 @@ export function registerInventoryTools(
       annotations: write,
       inputSchema: z.strictObject({
         target: saveTarget,
+        idempotencyKey,
         kind: z.enum(['type', 'flag', 'recipient']),
         scope: z.enum(ASSET_SCOPES).optional(),
         name: text(100),
         active: z.boolean(),
       }),
     },
-    async ({ target, ...option }, ctx) => save(ctx, 'options', option, target),
+    async ({ idempotencyKey, target, ...option }, ctx) =>
+      save(ctx, 'options', option, target, idempotencyKey),
   );
 
   server.registerTool(
@@ -371,13 +376,19 @@ export function registerInventoryTools(
       description:
         'Permanently delete a type from one register after confirmation. In-use types cannot be deleted.',
       annotations: write,
-      inputSchema: z.strictObject({ target, scope: z.enum(ASSET_SCOPES) }),
+      inputSchema: z.strictObject({ idempotencyKey, target, scope: z.enum(ASSET_SCOPES) }),
     },
-    async ({ target, scope }, ctx) =>
-      mutate(ctx, 'DELETE', 'options/' + encodePathSegment(target.id), {
-        scope,
-        version: target.version,
-      }),
+    async ({ idempotencyKey, target, scope }, ctx) =>
+      mutate(
+        ctx,
+        'DELETE',
+        'options/' + encodePathSegment(target.id),
+        {
+          scope,
+          version: target.version,
+        },
+        idempotencyKey,
+      ),
   );
 
   server.registerTool(
@@ -385,16 +396,23 @@ export function registerInventoryTools(
     {
       title: 'Set inventory user flag',
       description:
-        'Set one active flag for a visible enabled Praetor account. Does not modify subscriptions.',
+        'Set an active flag for a visible enabled account. Send version from the person’s flagVersions entry or 0 when absent to reject stale updates.',
       annotations: write,
-      inputSchema: z.strictObject({ userId: id, flagId: id, enabled: z.boolean() }),
+      inputSchema: z.strictObject({
+        idempotencyKey,
+        userId: id,
+        flagId: id,
+        enabled: z.boolean(),
+        version: z.number().int().nonnegative().optional(),
+      }),
     },
-    async ({ userId, flagId, enabled }, ctx) =>
+    async ({ idempotencyKey, userId, flagId, enabled, version }, ctx) =>
       mutate(
         ctx,
         'PUT',
         'people/' + encodePathSegment(userId) + '/flags/' + encodePathSegment(flagId),
-        { enabled },
+        { enabled, version },
+        idempotencyKey,
       ),
   );
 }

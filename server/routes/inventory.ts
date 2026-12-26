@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { DbExecutor } from '../db/drizzle.ts';
 import {
   ASSET_SCOPES,
   type AssetScope,
@@ -11,9 +12,14 @@ import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as inventoryRepo from '../repositories/inventoryRepo.ts';
 import { standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import { archiveImport, type ArchiveImport } from '../schemas/inventoryArchive.ts';
+import { mutationHeaders, runMutation } from '../services/mutation.ts';
 import { getUserVisibilityScope } from '../services/userVisibility.ts';
-import { logAudit } from '../utils/audit.ts';
-import { getForeignKeyViolation, getUniqueViolation } from '../utils/db-errors.ts';
+import { stageAudit, type AuditLogParams } from '../utils/audit.ts';
+import {
+  getForeignKeyViolation,
+  getUniqueViolation,
+  isTransactionAborted,
+} from '../utils/db-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import { numericForDb } from '../utils/parse.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
@@ -118,38 +124,104 @@ const purchaseValues = (b: AssetInput | SubscriptionInput) => ({
 const invalidAmount = (amount?: number | null) =>
   amount != null && Number(amount.toFixed(2)) !== amount;
 const resultSchema = object({ id: identity.id });
+class Rejected extends Error {
+  constructor(readonly reason: 'missing' | 'stale' | 'ineligible' | 'duplicate' | 'typeInUse') {
+    super(reason);
+  }
+}
+const failures = {
+  missing: [404, 'Asset not found'],
+  stale: [409, 'Record changed, reload before saving'],
+  ineligible: [400, 'Selection unavailable'],
+  duplicate: [409, 'Name or code already in use'],
+  typeInUse: [409, 'This type is in use. Reassign all linked assets before deleting it.'],
+} as const;
+
+async function mutate<T>(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  write: (
+    tx: DbExecutor,
+  ) => Promise<{ value: T; resourceId: string; audit?: Omit<AuditLogParams, 'request'> }>,
+  acknowledge: (tx: DbExecutor, id: string) => Promise<T>,
+) {
+  const key = request.headers['idempotency-key'];
+  const userId = scope(request).viewerId;
+  // Fastify has already validated the JSON body and decoded the route parameters.
+  const input = [request.params, request.body] as Parameters<typeof runMutation>[0]['input'];
+  for (let attempt = 0; ; attempt++) {
+    let notify: (() => Promise<void>) | undefined;
+    try {
+      const result = await runMutation<T>({
+        userId,
+        key: typeof key === 'string' ? key : undefined,
+        action: request.method + ' ' + request.routeOptions.url,
+        input,
+        execute: async (tx) => {
+          const { audit, ...receipt } = await write(tx);
+          if (audit) notify = await stageAudit(tx, { ...audit, request });
+          return receipt;
+        },
+        replay: async (tx, id) => {
+          if (!id) throw new Error('Missing inventory receipt identifier');
+          return acknowledge(tx, id);
+        },
+      });
+      if (!result.replayed) await notify?.();
+      return reply.code(request.method === 'POST' ? 201 : 200).send(result.value);
+    } catch (error) {
+      if (error instanceof Rejected) {
+        const [status, message] = failures[error.reason];
+        return reply.code(status).send({ error: message, errorCode: error.reason });
+      }
+      if (!isTransactionAborted(error)) throw error;
+      if (attempt >= 2)
+        return reply.code(503).send({ error: 'Concurrent change, retry the operation' });
+      await new Promise((resolve) => setTimeout(resolve, 10 * (attempt + 1) + Math.random() * 20));
+    }
+  }
+}
+
 async function save(
   request: FastifyRequest,
   reply: FastifyReply,
   entityType: string,
   id: string,
-  write: () => Promise<inventoryRepo.WriteResult>,
+  write: (tx: DbExecutor) => Promise<inventoryRepo.WriteResult>,
   label?: string,
 ) {
-  let result;
-  try {
-    result = await write();
-  } catch (error) {
-    if (getUniqueViolation(error))
-      return reply.code(409).send({ error: 'Name or code already in use', errorCode: 'duplicate' });
-    throw error;
-  }
-  if (result === 'missing') return reply.code(404).send({ error: 'Asset not found' });
-  if (result === 'stale')
-    return reply
-      .code(409)
-      .send({ error: 'Record changed, reload before saving', errorCode: 'stale' });
-  if (result === 'ineligible')
-    return reply.code(400).send({ error: 'Selection unavailable', errorCode: 'ineligible' });
-  const created = request.method === 'POST';
-  await logAudit({
+  return mutate(
     request,
-    action: entityType + (created ? '.created' : '.updated'),
-    entityType,
-    entityId: id,
-    details: { targetLabel: label },
-  });
-  return reply.code(created ? 201 : 200).send({ id });
+    reply,
+    async (tx) => {
+      let result;
+      try {
+        result = await write(tx);
+      } catch (error) {
+        if (getUniqueViolation(error)) throw new Rejected('duplicate');
+        throw error;
+      }
+      if (result !== 'saved') throw new Rejected(result);
+      return {
+        value: { id },
+        resourceId: id,
+        audit: {
+          action: entityType + (request.method === 'POST' ? '.created' : '.updated'),
+          entityType,
+          entityId: id,
+          details: { targetLabel: label },
+        },
+      };
+    },
+    async (tx, id) => {
+      if (
+        entityType === 'internal_asset' &&
+        !(await inventoryRepo.canViewAsset(scope(request), id, tx))
+      )
+        throw new Rejected('missing');
+      return { id };
+    },
+  );
 }
 
 export default async function inventoryRoutes(fastify: FastifyInstance) {
@@ -181,6 +253,7 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
       },
       schema: {
         tags,
+        headers: mutationHeaders,
         summary:
           'Import historical records only. Omitted or null dates are unknown. Requires full people visibility.',
         body: object({
@@ -202,23 +275,37 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
         return badRequest(reply, 'Return precedes assignment');
       const id = generatePrefixedId('batch');
       const { viewerId } = scope(request);
-      const counts = await inventoryRepo.importArchive(
-        rows.map((row) => ({
-          ...row,
-          employee: optionalText(row.employee),
-          id: generatePrefixedId('arch'),
-          batchId: id,
-          actorId: viewerId,
-        })),
-      );
-      await logAudit({
+      return mutate(
         request,
-        action: 'asset_archive.imported',
-        entityType: 'internal_asset',
-        entityId: id,
-        details: { counts },
-      });
-      return reply.code(201).send({ id, ...counts });
+        reply,
+        async (tx) => {
+          const counts = await inventoryRepo.importArchive(
+            rows.map((row) => ({
+              ...row,
+              employee: optionalText(row.employee),
+              id: generatePrefixedId('arch'),
+              batchId: id,
+              actorId: viewerId,
+            })),
+            tx,
+          );
+
+          return {
+            resourceId: id,
+            value: { id, ...counts },
+            audit: {
+              action: 'asset_archive.imported',
+              entityType: 'internal_asset',
+              entityId: id,
+              details: { counts },
+            },
+          };
+        },
+        async (tx, id) => {
+          const inserted = await inventoryRepo.countBatch(id, tx);
+          return { id, inserted, duplicates: rows.length - inserted };
+        },
+      );
     },
   );
   fastify.get<{ Querystring: Parameters<typeof inventoryRepo.listArchive>[0] }>(
@@ -343,7 +430,13 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
             fullVisibility: bool,
             catalog: array(catalogItem),
             people: array(
-              object({ id: identity.id, name: text(), enabled: bool, flagIds: array(identity.id) }),
+              object({
+                id: identity.id,
+                name: text(),
+                enabled: bool,
+                flagIds: array(identity.id),
+                flagVersions: { type: 'object', additionalProperties: { type: 'integer' } },
+              }),
             ),
           }),
         ),
@@ -383,6 +476,7 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
       schema: {
         tags,
         params,
+        headers: mutationHeaders,
         summary: 'Delete an unused asset type in the specified register',
         description:
           'Returns 409 for an outdated version or scope, or typeInUse if any asset still references this type.',
@@ -393,29 +487,31 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
     async (request, reply) => {
       const { id } = request.params;
       const { scope, version } = request.body;
-      let deleted;
-      try {
-        deleted = await inventoryRepo.deleteType(id, scope, version);
-      } catch (error) {
-        if (getForeignKeyViolation(error))
-          return reply.code(409).send({
-            error: 'This type is in use. Reassign all linked assets before deleting it.',
-            errorCode: 'typeInUse',
-          });
-        throw error;
-      }
-      if (!deleted)
-        return reply
-          .code(409)
-          .send({ error: 'Type changed or unavailable in this catalog', errorCode: 'stale' });
-      await logAudit({
+      return mutate(
         request,
-        action: 'inventory_option.deleted',
-        entityType: 'inventory_option',
-        entityId: id,
-        details: { targetLabel: deleted.name },
-      });
-      return { id };
+        reply,
+        async (tx) => {
+          let deleted;
+          try {
+            deleted = await inventoryRepo.deleteType(id, scope, version, tx);
+          } catch (error) {
+            if (getForeignKeyViolation(error)) throw new Rejected('typeInUse');
+            throw error;
+          }
+          if (!deleted) throw new Rejected('stale');
+          return {
+            value: { id },
+            resourceId: id,
+            audit: {
+              action: 'inventory_option.deleted',
+              entityType: 'inventory_option',
+              entityId: id,
+              details: { targetLabel: deleted.name },
+            },
+          };
+        },
+        async (_tx, id) => ({ id }),
+      );
     },
   );
 
@@ -471,6 +567,7 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
       required = Object.keys(fields),
     ) => ({
       tags,
+      headers: mutationHeaders,
       summary: (editing ? 'Replace ' : 'Create ') + name,
       description: editing
         ? 'Send the current version and the complete record. A stale version returns HTTP 409.'
@@ -481,11 +578,20 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
         : object(fields, required),
       response: response(resultSchema, editing ? 200 : 201),
     });
-    fastify.route<Route<AssetInput>>({
+    fastify.route<Route<AssetInput & { placementOnly?: boolean }>>({
       method,
       url: '/assets' + suffix,
       onRequest: [requirePermission(viewAssets, `inventory.assets.${action}`)],
-      schema: schema('internal asset', asset, ['code', 'type', 'placement', 'effectiveOn']),
+      schema: editing
+        ? {
+            ...schema('internal asset', { ...asset, placementOnly: bool }, [
+              'placement',
+              'effectiveOn',
+            ]),
+            description:
+              'Send version and a complete record, or placementOnly=true with placement fields and optional type to preserve other fields.',
+          }
+        : schema('internal asset', asset, ['code', 'type', 'placement', 'effectiveOn']),
       handler: async (request, reply) => {
         const b = request.body;
         const userId = optionalText(b.userId);
@@ -498,31 +604,67 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
         )
           return badRequest(reply, 'Invalid asset placement or amount');
         const id = editing ? request.params.id : generatePrefixedId('ast');
+        const movement = {
+          id,
+          version: editing ? b.version : undefined,
+          type: b.type,
+          placement: b.placement,
+          userId,
+          recipientId,
+          effectiveOn: b.effectiveOn,
+          destination: b.placement === 'internal' ? optionalText(b.destination) : null,
+        };
+        if (editing && b.placementOnly) {
+          if (
+            Object.keys(b).some(
+              (k) =>
+                ![
+                  'placementOnly',
+                  'type',
+                  'userId',
+                  'recipientId',
+                  'destination',
+                  'placement',
+                  'effectiveOn',
+                  'version',
+                ].includes(k),
+            )
+          )
+            return badRequest(reply, 'Send placement fields only');
+          return save(request, reply, 'internal_asset', id, (tx) =>
+            inventoryRepo.saveAsset(
+              scope(request),
+              {
+                ...movement,
+                placementOnly: true,
+              },
+              tx,
+            ),
+          );
+        }
+        if (!b.code || !b.type) return badRequest(reply, 'Code and type are required');
         return save(
           request,
           reply,
           'internal_asset',
           id,
-          () =>
-            inventoryRepo.saveAsset(scope(request), {
-              ...purchaseValues(b),
-              id,
-              version: editing ? b.version : undefined,
-              code: b.code.trim(),
-              type: b.type,
-              placement: b.placement,
-              userId,
-              recipientId,
-              effectiveOn: b.effectiveOn,
-              destination: b.placement === 'internal' ? optionalText(b.destination) : null,
-              brand: optionalText(b.brand),
-              model: optionalText(b.model),
-              serial: optionalText(b.serial),
-              equipment: optionalText(b.equipment),
-              hasOsLicense: b.hasOsLicense ?? null,
-              hasOfficeLicense: b.hasOfficeLicense ?? null,
-              warrantyUntil: b.warrantyUntil ?? null,
-            }),
+          (tx) =>
+            inventoryRepo.saveAsset(
+              scope(request),
+              {
+                ...purchaseValues(b),
+                ...movement,
+                code: b.code.trim(),
+                brand: optionalText(b.brand),
+                model: optionalText(b.model),
+                serial: optionalText(b.serial),
+                equipment: optionalText(b.equipment),
+                hasOsLicense: b.hasOsLicense ?? null,
+                hasOfficeLicense: b.hasOfficeLicense ?? null,
+                warrantyUntil: b.warrantyUntil ?? null,
+              },
+              tx,
+            ),
           b.code.trim(),
         );
       },
@@ -559,15 +701,18 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
           reply,
           'inventory_option',
           id,
-          () =>
-            inventoryRepo.saveOption({
-              id,
-              version: editing ? version : undefined,
-              kind,
-              scope: scope ?? null,
-              active,
-              name: name.trim(),
-            }),
+          (tx) =>
+            inventoryRepo.saveOption(
+              {
+                id,
+                version: editing ? version : undefined,
+                kind,
+                scope: scope ?? null,
+                active,
+                name: name.trim(),
+              },
+              tx,
+            ),
           name.trim(),
         );
       },
@@ -599,25 +744,31 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
           reply,
           'internal_subscription',
           id,
-          () =>
-            inventoryRepo.saveSubscription({
-              ...purchaseValues(b),
-              id,
-              version: editing ? b.version : undefined,
-              product: b.product.trim(),
-              supplier: b.supplier.trim(),
-              type: b.type,
-              active: b.active,
-              expiresOn: b.expiresOn ?? null,
-              billingFrequency: b.billingFrequency,
-            }),
+          (tx) =>
+            inventoryRepo.saveSubscription(
+              {
+                ...purchaseValues(b),
+                id,
+                version: editing ? b.version : undefined,
+                product: b.product.trim(),
+                supplier: b.supplier.trim(),
+                type: b.type,
+                active: b.active,
+                expiresOn: b.expiresOn ?? null,
+                billingFrequency: b.billingFrequency,
+              },
+              tx,
+            ),
           b.product.trim(),
         );
       },
     });
   }
 
-  fastify.put<{ Params: { userId: string; flagId: string }; Body: { enabled: boolean } }>(
+  fastify.put<{
+    Params: { userId: string; flagId: string };
+    Body: { enabled: boolean; version?: number };
+  }>(
     '/people/:userId/flags/:flagId',
     {
       onRequest: [
@@ -625,25 +776,48 @@ export default async function inventoryRoutes(fastify: FastifyInstance) {
       ],
       schema: {
         tags,
+        headers: mutationHeaders,
         summary: 'Toggle an active flag for a visible account',
+        description:
+          'Send the current flagVersions[flagId] from the directory, or 0 if absent. Omitting version skips the stale-write check.',
         params: object({ userId: identity.id, flagId: identity.id }),
-        body: object({ enabled: bool }),
+        body: object({ enabled: bool, version: { ...version, minimum: 0 } }, ['enabled']),
         response: response(object({ enabled: bool })),
       },
     },
     async (request, reply) => {
       const { userId, flagId } = request.params;
       const { enabled } = request.body;
-      if ((await inventoryRepo.setFlag(scope(request), userId, flagId, enabled)) !== 'saved')
-        return reply.code(400).send({ error: 'Selection unavailable', errorCode: 'ineligible' });
-      await logAudit({
+      return mutate(
         request,
-        action: enabled ? 'inventory_flag.assigned' : 'inventory_flag.removed',
-        entityType: 'inventory_flag',
-        entityId: flagId,
-        details: { targetLabel: userId },
-      });
-      return { enabled };
+        reply,
+        async (tx) => {
+          const result = await inventoryRepo.setFlag(
+            scope(request),
+            userId,
+            flagId,
+            enabled,
+            request.body.version,
+            tx,
+          );
+          if (result === 'ineligible' || result === 'stale') throw new Rejected(result);
+          const audit =
+            result === 'unchanged'
+              ? undefined
+              : {
+                  action: enabled ? 'inventory_flag.assigned' : 'inventory_flag.removed',
+                  entityType: 'inventory_flag',
+                  entityId: flagId,
+                  details: { targetLabel: userId },
+                };
+          return { resourceId: flagId, value: { enabled }, audit };
+        },
+        async (tx) => {
+          if (!(await inventoryRepo.flagAvailable(scope(request), userId, flagId, tx)))
+            throw new Rejected('ineligible');
+          return { enabled };
+        },
+      );
     },
   );
 }

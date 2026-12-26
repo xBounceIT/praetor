@@ -8,6 +8,7 @@ import {
   internalSubscriptions as subscriptions,
   inventoryOptions as options,
   inventoryUserFlags as flags,
+  inventoryFlagVersions as revisions,
 } from '../db/schema/inventory.ts';
 import type { UserVisibilityScope } from '../services/userVisibility.ts';
 import { todayLocalDateOnly } from '../utils/date.ts';
@@ -98,6 +99,14 @@ const assetFilters = (filter?: AssetSearch) =>
     ),
     expiryFilter(assets.warrantyUntil, filter?.expiry),
   );
+
+export async function canViewAsset(scope: Scope, id: string, tx: DbExecutor) {
+  const [asset] = await tx
+    .select({ id: assets.id })
+    .from(assets)
+    .where(and(eq(assets.id, id), visibleAsset(scope)));
+  return !!asset;
+}
 
 export async function findAssets(
   scope: Scope,
@@ -197,10 +206,17 @@ export async function typePage(
 }
 
 export function listPeople(scope: Scope, filter?: DirectorySearch, exec: DbExecutor = db) {
-  return executeRows<{ id: string; name: string; enabled: boolean; flagIds: string[] }>(
+  return executeRows<{
+    id: string;
+    name: string;
+    enabled: boolean;
+    flagVersions: Record<string, number>;
+    flagIds: string[];
+  }>(
     exec,
     sql`
       SELECT u.id, u.name, (${eligible}) AS enabled,
+        COALESCE((SELECT json_object_agg(v.flag_id,v.version) FROM inventory_flag_versions v WHERE v.user_id=u.id),'{}') AS "flagVersions",
         ARRAY(SELECT f.flag_id FROM inventory_user_flags f WHERE f.user_id=u.id ORDER BY f.flag_id) AS "flagIds"
       FROM users u WHERE u.id IN (${visibleUsers(scope)}) AND (
         (${eligible}) OR EXISTS (SELECT 1 FROM internal_assets a WHERE a.user_id=u.id)
@@ -257,13 +273,17 @@ export async function history(scope: Scope, assetId: string, page?: Page, exec: 
   }));
 }
 
+type Movement = Pick<
+  AssetWrite,
+  'id' | 'version' | 'placement' | 'effectiveOn' | 'userId' | 'recipientId' | 'destination'
+> & { placementOnly: true; type?: string };
 export const saveAsset = (
   scope: Scope,
-  input: AssetWrite,
+  input: AssetWrite | Movement,
   exec: DbExecutor = db,
 ): Promise<WriteResult> =>
   runAtomically(exec, async (tx) => {
-    const { id, version, ...values } = input;
+    const { id, version } = input;
     const [current] = version
       ? await tx
           .select()
@@ -273,6 +293,13 @@ export const saveAsset = (
       : [];
     if (version && !current) return 'missing';
     if (current && current.version !== version) return 'stale';
+    let record: AssetWrite;
+    if ('placementOnly' in input) {
+      if (!current) return 'missing';
+      const { placementOnly: _mode, ...move } = input;
+      record = { ...current, ...move, type: input.type ?? current.type };
+    } else record = input;
+    const { id: _id, version: _version, ...values } = record;
     const personal = values.placement === 'personal';
     if (
       !current ||
@@ -374,25 +401,43 @@ export async function deleteType(
   return deleted;
 }
 
-export const setFlag = (
+export async function flagAvailable(scope: Scope, userId: string, flagId: string, tx: DbExecutor) {
+  if (!(await canAssign(scope, userId, tx))) return false;
+  const [flag] = await tx
+    .select({ id: options.id })
+    .from(options)
+    .where(and(eq(options.id, flagId), eq(options.kind, 'flag'), eq(options.active, true)))
+    .for('share');
+  return !!flag;
+}
+
+export async function setFlag(
   scope: Scope,
   userId: string,
   flagId: string,
   enabled: boolean,
-  exec: DbExecutor = db,
-) =>
-  runAtomically(exec, async (tx) => {
-    if (!(await canAssign(scope, userId, tx))) return 'ineligible';
-    const [flag] = await tx
-      .select()
-      .from(options)
-      .where(and(eq(options.id, flagId), eq(options.kind, 'flag'), eq(options.active, true)))
-      .for('share');
-    if (!flag) return 'ineligible';
-    if (enabled) await tx.insert(flags).values({ userId, flagId }).onConflictDoNothing();
-    else await tx.delete(flags).where(and(eq(flags.flagId, flagId), eq(flags.userId, userId)));
-    return 'saved';
-  });
+  expected: number | undefined,
+  tx: DbExecutor,
+) {
+  if (!(await flagAvailable(scope, userId, flagId, tx))) return 'ineligible';
+  const pair = { userId, flagId };
+  await tx.insert(revisions).values(pair).onConflictDoNothing();
+  const match = and(eq(revisions.userId, userId), eq(revisions.flagId, flagId));
+  const [row] = await tx.select().from(revisions).where(match).for('update');
+  if (expected !== undefined && expected !== row.version) return 'stale';
+  const changed = enabled
+    ? await tx.insert(flags).values(pair).onConflictDoNothing().returning()
+    : await tx
+        .delete(flags)
+        .where(and(eq(flags.flagId, flagId), eq(flags.userId, userId)))
+        .returning();
+  if (!changed.length) return 'unchanged';
+  await tx
+    .update(revisions)
+    .set({ version: row.version + 1 })
+    .where(match);
+  return 'saved';
+}
 
 export async function listSubscriptions(
   filter?: Search & {
@@ -443,11 +488,19 @@ export async function importArchive(
   rows: (typeof assetArchive.$inferInsert)[],
   exec: DbExecutor = db,
 ) {
-  const inserted = await exec
-    .insert(assetArchive)
-    .values(rows)
-    .onConflictDoNothing()
-    .returning({ id: assetArchive.id });
+  // Match idx_asset_archive_event in the database collation. For equal events
+  // keep the first submitted spelling, regardless of other batches' ordering.
+  const inserted = await executeRows(
+    exec,
+    sql`
+      INSERT INTO asset_archive(id,batch_id,actor_id,code,employee,effective_on,returned_on)
+      SELECT id,"batchId","actorId",code,employee,"effectiveOn","returnedOn"
+      FROM jsonb_to_recordset(${JSON.stringify(rows.map((row, ordinal) => ({ ...row, ordinal })))}::jsonb)
+        AS r(id text,"batchId" text,"actorId" text,code text,employee text,"effectiveOn" date,"returnedOn" date,ordinal int)
+      ORDER BY lower(trim(code)),lower(trim(coalesce(employee,''))),
+        coalesce("effectiveOn",'-infinity'::date),coalesce("returnedOn",'-infinity'::date),ordinal
+      ON CONFLICT DO NOTHING RETURNING id`,
+  );
   return { inserted: inserted.length, duplicates: rows.length - inserted.length };
 }
 
@@ -463,4 +516,8 @@ export function listArchive(
     .orderBy(desc(recordedAt), desc(id))
     .limit(limit)
     .offset(offset);
+}
+
+export function countBatch(id: string, tx: DbExecutor) {
+  return tx.$count(assetArchive, eq(assetArchive.batchId, id));
 }

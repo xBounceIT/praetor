@@ -238,7 +238,13 @@ type ApiGatewayResponse = {
   originalBodyBytes?: number;
 };
 
+const deleteEntryInput = z.object({
+  id: z.string(),
+  version: z.number().int().positive().optional(),
+  idempotencyKey,
+});
 const createTimeEntryInputSchema = z.object({
+  idempotencyKey,
   date: z.string(),
   clientId: z.string(),
   clientName: z.string(),
@@ -258,6 +264,7 @@ const createTimeEntryInputSchema = z.object({
 });
 
 const updateTimeEntryInputSchema = z.object({
+  idempotencyKey,
   id: z.string(),
   version: z.number().int().positive(),
   duration: z.number().nonnegative().max(MAX_DURATION_HOURS).optional(),
@@ -313,13 +320,17 @@ const canViewCostFor = (user: McpAuthenticatedUser, targetUserId: string | null 
 const sanitizeTimeEntryForUser = (user: McpAuthenticatedUser, entry: TimeEntry) =>
   sanitizeTimeEntryCosts(entry, canReadCosts(user.permissions));
 
+const isEntryError = (err: unknown): err is Error =>
+  err instanceof TimeEntryServiceError ||
+  (err instanceof Error && 'statusCode' in err && err.statusCode === 409);
+
 const runTimeEntryTool = async (
   operation: () => Promise<Record<string, unknown>>,
 ): Promise<CallToolResult> => {
   try {
     return jsonResult(await operation());
   } catch (err) {
-    if (err instanceof TimeEntryServiceError) return toolError(err.message);
+    if (isEntryError(err)) return toolError(err.message);
     throw err;
   }
 };
@@ -335,7 +346,7 @@ const runBulkTimeEntryTool = async <T>(
       try {
         return { index, success: true, ...(await operation(item)) };
       } catch (err) {
-        if (err instanceof TimeEntryServiceError) {
+        if (isEntryError(err)) {
           return { index, success: false, error: err.message };
         }
         mcpLogger.error(
@@ -498,10 +509,11 @@ const updateNotification = async (
   ctx: ServerContext,
   id: string,
   method: 'PUT' | 'DELETE',
+  key?: string,
 ) => {
   const { rawToken, clientIp } = requireMcpAuth(ctx);
   const path = `/api/notifications/${encodePathSegment(id)}${method === 'PUT' ? '/read' : ''}`;
-  const response = await injectApi(fastify, rawToken, clientIp, method, path);
+  const response = await injectApi(fastify, rawToken, clientIp, method, path, undefined, key);
   if (response.statusCode >= 400) {
     const body = response.json<{ error?: string; message?: string }>();
     return toolError(body.error ?? body.message ?? response.statusMessage);
@@ -931,8 +943,8 @@ const buildServer = (fastify: FastifyInstance) => {
     requireUser,
     jsonResult,
     toolError,
-    mutate: (ctx, method, path, body) =>
-      callApi(ctx, { method, path: '/api/inventory/' + path, body }),
+    mutate: (ctx, method, path, body, idempotencyKey) =>
+      callApi(ctx, { method, path: '/api/inventory/' + path, body, idempotencyKey }),
   });
 
   server.registerTool(
@@ -1417,7 +1429,10 @@ const buildServer = (fastify: FastifyInstance) => {
     async (args, ctx) => {
       const user = requireUser(ctx);
       return runTimeEntryTool(async () => ({
-        entry: sanitizeTimeEntryForUser(user, await createTimeEntry(user, args)),
+        entry: sanitizeTimeEntryForUser(
+          user,
+          await createTimeEntry(user, args, args.idempotencyKey),
+        ),
       }));
     },
   );
@@ -1438,7 +1453,10 @@ const buildServer = (fastify: FastifyInstance) => {
         return toolError('Insufficient permissions');
       const user = requireUser(ctx);
       return runBulkTimeEntryTool(entries, async (entry) => ({
-        entry: sanitizeTimeEntryForUser(user, await createTimeEntry(user, entry)),
+        entry: sanitizeTimeEntryForUser(
+          user,
+          await createTimeEntry(user, entry, entry.idempotencyKey),
+        ),
       }));
     },
   );
@@ -1455,7 +1473,10 @@ const buildServer = (fastify: FastifyInstance) => {
     async ({ id, ...patch }, ctx) => {
       const user = requireUser(ctx);
       return runTimeEntryTool(async () => ({
-        entry: sanitizeTimeEntryForUser(user, await updateTimeEntry(user, id, patch)),
+        entry: sanitizeTimeEntryForUser(
+          user,
+          await updateTimeEntry(user, id, patch, patch.idempotencyKey),
+        ),
       }));
     },
   );
@@ -1476,7 +1497,10 @@ const buildServer = (fastify: FastifyInstance) => {
         return toolError('Insufficient permissions');
       const user = requireUser(ctx);
       return runBulkTimeEntryTool(entries, async ({ id, ...patch }) => ({
-        entry: sanitizeTimeEntryForUser(user, await updateTimeEntry(user, id, patch)),
+        entry: sanitizeTimeEntryForUser(
+          user,
+          await updateTimeEntry(user, id, patch, patch.idempotencyKey),
+        ),
       }));
     },
   );
@@ -1486,12 +1510,12 @@ const buildServer = (fastify: FastifyInstance) => {
     {
       title: 'Delete Time Entry',
       description: 'Delete a time entry visible to the authenticated user.',
-      inputSchema: z.object({ id: z.string() }),
+      inputSchema: deleteEntryInput,
       annotations: { destructiveHint: true, idempotentHint: false },
     },
-    async ({ id }, ctx) => {
+    async ({ id, ...options }, ctx) => {
       const user = requireUser(ctx);
-      return runTimeEntryTool(async () => ({ ...(await deleteTimeEntry(user, id)) }));
+      return runTimeEntryTool(async () => ({ ...(await deleteTimeEntry(user, id, options)) }));
     },
   );
 
@@ -1501,14 +1525,18 @@ const buildServer = (fastify: FastifyInstance) => {
       title: 'Bulk Delete Time Entries',
       description:
         'Delete multiple time entries by ID with per-item results using the same permissions as the app.',
-      inputSchema: z.object({ ids: bulkItemsSchema(z.string()) }),
+      inputSchema: z.object({ ids: bulkItemsSchema(z.union([z.string(), deleteEntryInput])) }),
       annotations: { destructiveHint: true, idempotentHint: false },
     },
     async ({ ids }, ctx) => {
       if (!hasPermission(requireUser(ctx), 'access.mcp.bulk'))
         return toolError('Insufficient permissions');
       const user = requireUser(ctx);
-      return runBulkTimeEntryTool(ids, async (id) => ({ ...(await deleteTimeEntry(user, id)) }));
+      return runBulkTimeEntryTool(ids, async (item) =>
+        typeof item === 'string'
+          ? deleteTimeEntry(user, item)
+          : deleteTimeEntry(user, item.id, item),
+      );
     },
   );
 
@@ -1523,11 +1551,7 @@ const buildServer = (fastify: FastifyInstance) => {
       const user = requireUser(ctx);
       const denied = enforce(user, 'notifications.view');
       if (denied) return denied;
-      const [notifications, unreadCount] = await Promise.all([
-        notificationsRepo.listForUser(user.id),
-        notificationsRepo.countUnreadForUser(user.id),
-      ]);
-      return jsonResult({ notifications, unreadCount });
+      return jsonResult(await notificationsRepo.inboxForUser(user.id));
     },
   );
 
@@ -1536,10 +1560,10 @@ const buildServer = (fastify: FastifyInstance) => {
     {
       title: 'Mark Notification Read',
       description: 'Mark one notification as read for the authenticated user.',
-      inputSchema: z.object({ id: z.string() }),
+      inputSchema: z.object({ id: z.string(), idempotencyKey }),
       annotations: { destructiveHint: false, idempotentHint: true },
     },
-    ({ id }, ctx) => updateNotification(fastify, ctx, id, 'PUT'),
+    ({ id, idempotencyKey }, ctx) => updateNotification(fastify, ctx, id, 'PUT', idempotencyKey),
   );
 
   server.registerTool(
@@ -1547,10 +1571,10 @@ const buildServer = (fastify: FastifyInstance) => {
     {
       title: 'Delete Notification',
       description: 'Delete one notification for the authenticated user.',
-      inputSchema: z.object({ id: z.string() }),
+      inputSchema: z.object({ id: z.string(), idempotencyKey }),
       annotations: { destructiveHint: true, idempotentHint: false },
     },
-    ({ id }, ctx) => updateNotification(fastify, ctx, id, 'DELETE'),
+    ({ id, idempotencyKey }, ctx) => updateNotification(fastify, ctx, id, 'DELETE', idempotencyKey),
   );
 
   return server;

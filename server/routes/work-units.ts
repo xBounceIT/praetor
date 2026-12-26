@@ -6,7 +6,7 @@ import { authenticateToken, requireScopedPermission } from '../middleware/auth.t
 import * as workUnitsRepo from '../repositories/workUnitsRepo.ts';
 import { messageResponseSchema, standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import { mutationHeaders, runMutation } from '../services/mutation.ts';
-import { deriveToggleAction, getAuditChangedFields, writeAudit } from '../utils/audit.ts';
+import { deriveToggleAction, getAuditChangedFields, stageAudit } from '../utils/audit.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
 import { getForeignKeyViolation } from '../utils/db-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
@@ -252,23 +252,20 @@ async function mutate(request: FastifyRequest, reply: FastifyReply, command: Com
                 delete: 'work_unit.deleted',
                 members: 'work_unit.users_updated',
               }[action];
-        const forward = await writeAudit(
-          {
-            request,
-            action: auditAction,
-            entityType: 'work_unit',
-            entityId: unit.id,
-            details: {
-              targetLabel: unit.name,
-              ...(action !== 'delete' && {
-                counts: {
-                  users: action === 'members' ? (input.userIds as string[]).length : unit.userCount,
-                },
-              }),
-            },
+        const forward = await stageAudit(tx, {
+          request,
+          action: auditAction,
+          entityType: 'work_unit',
+          entityId: unit.id,
+          details: {
+            targetLabel: unit.name,
+            ...(action !== 'delete' && {
+              counts: {
+                users: action === 'members' ? (input.userIds as string[]).length : unit.userCount,
+              },
+            }),
           },
-          tx,
-        );
+        });
         return { value: { unit, forward }, resourceId: unit.id };
       },
       replay: async (tx, resourceId) => {

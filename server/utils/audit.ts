@@ -167,18 +167,13 @@ const normalizeAuditDetails = (details?: AuditLogDetails): AuditLogDetails | nul
   return Object.values(normalized).some((value) => value !== undefined) ? normalized : null;
 };
 
-// A transaction owner must await the returned SIEM callback only after commit.
-// Database failures propagate so a mutation receipt cannot outlive its audit row.
-export async function writeAudit(
+// The returned callback belongs after commit. A failed insert must abort the mutation.
+export async function stageAudit(
+  tx: DbExecutor | undefined,
   { request, action, entityType, entityId, details, userId }: AuditLogParams,
-  tx?: DbExecutor,
 ) {
   const effectiveUserId = userId ?? request.user?.id;
-  if (!effectiveUserId) {
-    logger.warn({ action }, 'Audit log skipped: no user ID available');
-    return undefined;
-  }
-
+  if (!effectiveUserId) throw new Error('Audit requires a user ID');
   const normalizedDetails = normalizeAuditDetails(details);
   // PostgreSQL varchar(100) counts Unicode code points, including supplementary characters.
   const normalizedEntityId = entityId?.match(/^.{0,100}/su)?.[0] ?? null;
@@ -214,14 +209,17 @@ export async function writeAudit(
 }
 
 export async function logAudit(params: AuditLogParams): Promise<void> {
-  const { action, userId, request } = params;
-  const effectiveUserId = userId ?? request.user?.id;
+  const { action, request, userId } = params;
+  if (!(userId ?? request.user?.id)) {
+    logger.warn({ action }, 'Audit log skipped: no user ID available');
+    return;
+  }
   try {
-    const forward = await writeAudit(params);
-    await forward?.();
+    const publish = await stageAudit(undefined, params);
+    await publish();
   } catch (err) {
     logger.error(
-      { err: serializeError(err), userId: effectiveUserId, action },
+      { err: serializeError(err), userId: userId ?? request.user?.id, action },
       'Audit log insert failed',
     );
   }

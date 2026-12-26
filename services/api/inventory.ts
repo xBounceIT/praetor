@@ -53,7 +53,13 @@ export type CatalogOption = RecordIdentity & {
   name: string;
   active: boolean;
 };
-export type Person = { id: string; name: string; flagIds: string[]; enabled: boolean };
+export type Person = {
+  id: string;
+  name: string;
+  flagIds: string[];
+  flagVersions?: Record<string, number>;
+  enabled: boolean;
+};
 export type AssetDirectory = {
   fullVisibility?: boolean;
   assets: Asset[];
@@ -71,8 +77,13 @@ export type PlacementEvent = Pick<
   recordedAt: string;
 };
 
-function save(path: string, { id, version, ...data }: Asset | Subscription | CatalogOption) {
+function save(
+  path: string,
+  { id, version, ...data }: Asset | Subscription | CatalogOption,
+  key: string,
+) {
   return fetchApi<{ id: string }>(`/inventory/${path}${id ? '/' + encodeURIComponent(id) : ''}`, {
+    headers: { 'Idempotency-Key': key },
     method: id ? 'PUT' : 'POST',
     body: JSON.stringify(id ? { ...data, version } : data),
   });
@@ -94,8 +105,9 @@ export const inventoryApi = {
       { signal },
     );
   },
-  importArchive: (rows: ArchiveRow[]) =>
+  importArchive: (rows: ArchiveRow[], key: string) =>
     fetchApi<{ inserted: number; duplicates: number }>('/inventory/archive', {
+      headers: { 'Idempotency-Key': key },
       method: 'POST',
       body: JSON.stringify({ rows }),
     }),
@@ -120,8 +132,9 @@ export const inventoryApi = {
       `/inventory/types?scope=${scope}&limit=${limit}&offset=${offset}${search ? '&search=' + encodeURIComponent(search) : ''}`,
       { signal },
     ),
-  deleteType: (scope: AssetScope, { id, version }: CatalogOption) =>
+  deleteType: (scope: AssetScope, { id, version }: CatalogOption, key: string) =>
     fetchApi<{ id: string }>(`/inventory/options/${encodeURIComponent(id)}`, {
+      headers: { 'Idempotency-Key': key },
       method: 'DELETE',
       body: JSON.stringify({ scope, version }),
     }),
@@ -129,13 +142,17 @@ export const inventoryApi = {
     fetchApi<Subscription[]>('/inventory/subscriptions', { signal }),
   history: (id: string, signal?: AbortSignal) =>
     fetchApi<PlacementEvent[]>(`/inventory/assets/${encodeURIComponent(id)}/history`, { signal }),
-  saveAsset: (asset: Asset) => save('assets', asset),
-  saveSubscription: (sub: Subscription) => save('subscriptions', sub),
-  saveOption: (option: CatalogOption) =>
-    save('options', { ...option, scope: option.scope ?? undefined }),
-  setFlag: (userId: string, flagId: string, enabled: boolean) =>
+  saveAsset: (asset: Asset, key: string) => save('assets', asset, key),
+  saveSubscription: (sub: Subscription, key: string) => save('subscriptions', sub, key),
+  saveOption: (option: CatalogOption, key: string) =>
+    save('options', { ...option, scope: option.scope ?? undefined }, key),
+  setFlag: (userId: string, flagId: string, enabled: boolean, version: number, key: string) =>
     fetchApi<{ enabled: boolean }>(
       `/inventory/people/${encodeURIComponent(userId)}/flags/${encodeURIComponent(flagId)}`,
-      { method: 'PUT', body: JSON.stringify({ enabled }) },
+      {
+        headers: { 'Idempotency-Key': key },
+        method: 'PUT',
+        body: JSON.stringify({ enabled, version }),
+      },
     ),
 };

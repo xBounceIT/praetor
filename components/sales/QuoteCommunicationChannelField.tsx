@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useMemo, useReducer, useState } from 'react';
+import { useMemo, useReducer, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { FieldError, FieldLabel } from '@/components/ui/field';
@@ -13,9 +13,12 @@ import {
 } from '@/components/ui/popover';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type {
+  ChannelActions,
+  ChannelIntent,
   QuoteCommunicationChannel,
   QuoteCommunicationChannelIcon,
 } from '../../services/api/quoteCommunicationChannels';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import Modal from '../shared/Modal';
 import {
   ModalBody,
@@ -32,7 +35,7 @@ import {
   QUOTE_COMMUNICATION_CHANNEL_ICON_OPTIONS,
 } from './quoteCommunicationChannelIcons';
 
-interface QuoteCommunicationChannelFieldProps {
+interface QuoteCommunicationChannelFieldProps extends ChannelActions {
   id: string;
   value: string;
   error?: string;
@@ -40,12 +43,6 @@ interface QuoteCommunicationChannelFieldProps {
   channels: QuoteCommunicationChannel[];
   canManage: boolean;
   onChange: (value: string) => void;
-  onCreate: (data: { name: string; icon: QuoteCommunicationChannelIcon }) => Promise<void>;
-  onUpdate: (
-    id: string,
-    updates: { name: string; icon: QuoteCommunicationChannelIcon },
-  ) => Promise<void>;
-  onDelete: (id: string) => Promise<void>;
 }
 
 const errorMessage = (error: unknown, fallback: string) =>
@@ -235,7 +232,32 @@ const QuoteCommunicationChannelField: React.FC<QuoteCommunicationChannelFieldPro
     [channels],
   );
 
+  const pending = useRef<{
+    fingerprint: string;
+    intent: ChannelIntent;
+    started: number;
+    busy: boolean;
+  } | null>(null);
+  function begin(fingerprint: string, updatedAt?: number) {
+    const prior = pending.current;
+    if (prior?.busy) return null;
+    const started = Date.now();
+    if (
+      !prior ||
+      prior.fingerprint !== fingerprint ||
+      started - prior.started >= 24 * 60 * 60 * 1000
+    ) {
+      pending.current = {
+        fingerprint,
+        intent: { key: createBrowserUuid(), updatedAt },
+        started,
+        busy: true,
+      };
+    } else prior.busy = true;
+    return pending.current?.intent;
+  }
   const openManage = () => {
+    if (!pending.current?.busy) pending.current = null;
     dispatchManager({ type: 'openManage' });
   };
 
@@ -249,15 +271,22 @@ const QuoteCommunicationChannelField: React.FC<QuoteCommunicationChannelFieldPro
       return;
     }
 
+    const intent = begin(
+      JSON.stringify(['save', editingChannel?.id, editingChannel?.updatedAt, trimmed, channelIcon]),
+      editingChannel?.updatedAt,
+    );
+    if (!intent) return;
     dispatchManager({ type: 'saveStarted' });
     try {
       if (editingChannel) {
-        await onUpdate(editingChannel.id, { name: trimmed, icon: channelIcon });
+        await onUpdate(editingChannel.id, { name: trimmed, icon: channelIcon }, intent);
       } else {
-        await onCreate({ name: trimmed, icon: channelIcon });
+        await onCreate({ name: trimmed, icon: channelIcon }, intent);
       }
+      pending.current = null;
       dispatchManager({ type: 'saveSucceeded' });
     } catch (err) {
+      if (pending.current) pending.current.busy = false;
       dispatchManager({
         type: 'saveFailed',
         message: errorMessage(err, t('common:messages.errorOccurred')),
@@ -286,15 +315,22 @@ const QuoteCommunicationChannelField: React.FC<QuoteCommunicationChannelFieldPro
       return;
     }
 
+    const intent = begin(
+      JSON.stringify(['delete', channel.id, channel.updatedAt]),
+      channel.updatedAt,
+    );
+    if (!intent) return;
     dispatchManager({ type: 'deleteStarted', id: channel.id });
     try {
-      await onDelete(channel.id);
+      await onDelete(channel.id, intent);
+      pending.current = null;
       if (value === channel.id) {
         const next = channels.find((candidate) => candidate.id !== channel.id);
         onChange(next?.id ?? '');
       }
       dispatchManager({ type: 'deleteSucceeded', id: channel.id });
     } catch (err) {
+      if (pending.current) pending.current.busy = false;
       dispatchManager({
         type: 'deleteFailed',
         message: errorMessage(err, t('common:messages.errorOccurred')),
@@ -302,6 +338,7 @@ const QuoteCommunicationChannelField: React.FC<QuoteCommunicationChannelFieldPro
     }
   };
 
+  const busy = isSaving || deletingId !== null;
   const channelColumns: Column<QuoteCommunicationChannel>[] = [
     {
       header: t('sales:communicationChannels.name'),
@@ -346,6 +383,7 @@ const QuoteCommunicationChannelField: React.FC<QuoteCommunicationChannelFieldPro
               type="button"
               variant="ghost"
               size="icon-xs"
+              disabled={busy}
               aria-label={t('common:buttons.edit')}
               onClick={() => dispatchManager({ type: 'editChannel', channel })}
             >
@@ -357,7 +395,7 @@ const QuoteCommunicationChannelField: React.FC<QuoteCommunicationChannelFieldPro
               size="icon-xs"
               aria-label={t('common:buttons.delete')}
               onClick={() => void handleDelete(channel)}
-              disabled={deletingId === channel.id}
+              disabled={busy}
             >
               <i className="fa-solid fa-trash text-[10px]" aria-hidden="true"></i>
             </Button>
@@ -413,6 +451,7 @@ const QuoteCommunicationChannelField: React.FC<QuoteCommunicationChannelFieldPro
             <div className="space-y-3">
               <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3">
                 <Input
+                  disabled={busy}
                   value={channelName}
                   onChange={(event) =>
                     dispatchManager({ type: 'setChannelName', value: event.target.value })
@@ -425,7 +464,7 @@ const QuoteCommunicationChannelField: React.FC<QuoteCommunicationChannelFieldPro
                     dispatchManager({ type: 'setChannelIcon', value: nextIcon })
                   }
                 />
-                <Button type="button" onClick={handleSave} disabled={isSaving}>
+                <Button type="button" onClick={handleSave} disabled={busy}>
                   {editingChannel ? t('common:buttons.save') : t('common:buttons.add')}
                 </Button>
               </div>

@@ -80,7 +80,7 @@ beforeAll(async () => {
   mock.module('../../utils/audit.ts', () => ({
     ...auditSnap,
     logAudit: logAuditMock,
-    writeAudit: (params: unknown) => logAuditMock(params),
+    stageAudit: (_tx: unknown, params: unknown) => logAuditMock(params),
     // keep real deriveToggleAction & getAuditChangedFields
   }));
   mock.module('../../db/drizzle.ts', () => ({
