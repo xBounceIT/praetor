@@ -27,6 +27,7 @@ import {
   PACKAGE_CODE_PATTERN,
   PACKAGE_MAX_PRODUCTS,
   PACKAGE_NOTES_MAX_LENGTH,
+  packageNameSchema,
 } from '@/server/utils/packageGroup';
 import { productPackagesApi } from '@/services/api/productPackages';
 import type { Product, ProductPackage } from '@/types';
@@ -82,11 +83,20 @@ export function PackagesTab({ products, actionOutlet }: Props) {
       : code && rows.some((row) => row.id !== draft?.id && row.packageCode === code)
         ? t('common:validation.productCodeUnique')
         : null;
+  // Native maxlength counts UTF-16 units, while the API counts Unicode code points.
+  const lengthError = (text: string | null | undefined, max: number) =>
+    text && text.length > max && (text.length > 2 * max || Array.from(text).length > max)
+      ? t('common:validation.maxLength', { max })
+      : null;
+  const nameError = lengthError(draft?.name, packageNameSchema.maxLength);
+  const notesError = lengthError(draft?.notes, PACKAGE_NOTES_MAX_LENGTH);
   const allowed =
     draft &&
     (draft.id ? canEdit : canCreate) &&
     draft.name.trim() &&
     (!codeRequired || code) &&
+    !nameError &&
+    !notesError &&
     !codeError &&
     draft.items.length > 0 &&
     draft.items.length <= PACKAGE_MAX_PRODUCTS &&
@@ -242,7 +252,12 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                     onClick={() =>
                       setDraft({
                         id: '',
-                        name: copyName(row.name, rows, 150, t('common:buttons.copy')),
+                        name: copyName(
+                          row.name,
+                          rows,
+                          packageNameSchema.maxLength,
+                          t('common:buttons.copy'),
+                        ),
                         packageCode: copyCatalogCode(
                           row.packageCode ?? '',
                           rows.map((entry) => entry.packageCode),
@@ -284,18 +299,20 @@ export function PackagesTab({ products, actionOutlet }: Props) {
             </ModalHeader>
             <ModalBody className="space-y-4">
               <div className="grid grid-cols-2 gap-5">
-                <Field>
+                <Field data-invalid={Boolean(nameError)}>
                   <FieldLabel htmlFor="package-name" required>
                     {t('crm:packages.name')}
                   </FieldLabel>
                   <Input
                     id="package-name"
                     disabled={busy}
-                    maxLength={150}
+                    aria-invalid={Boolean(nameError)}
+                    aria-describedby={nameError ? 'package-name-error' : undefined}
                     value={draft.name}
                     onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                     required
                   />
+                  <FieldError id="package-name-error">{nameError}</FieldError>
                 </Field>
                 <Field data-invalid={Boolean(codeError)}>
                   <FieldLabel htmlFor="package-code" required={codeRequired}>
@@ -321,18 +338,21 @@ export function PackagesTab({ products, actionOutlet }: Props) {
                   )}
                 </Field>
               </div>
-              <Field>
+              <Field data-invalid={Boolean(notesError)}>
                 <FieldLabel htmlFor="package-notes">{t('common:labels.notes')}</FieldLabel>
                 <Textarea
                   id="package-notes"
                   disabled={busy}
                   rows={5}
                   className="field-sizing-fixed resize-none"
-                  aria-describedby="package-notes-help"
-                  maxLength={PACKAGE_NOTES_MAX_LENGTH}
+                  aria-describedby={
+                    notesError ? 'package-notes-help package-notes-error' : 'package-notes-help'
+                  }
+                  aria-invalid={Boolean(notesError)}
                   value={draft.notes ?? ''}
                   onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
                 />
+                <FieldError id="package-notes-error">{notesError}</FieldError>
                 <FieldDescription id="package-notes-help">
                   {t('crm:packages.notesHelp')}
                 </FieldDescription>
