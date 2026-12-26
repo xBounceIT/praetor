@@ -52,11 +52,11 @@ RUN mkdir -p /app/uploads && chown bun:bun /app/uploads \
     && install -d -m 0700 -o bun -g bun /app/server/.development-secrets
 
 COPY --link --from=server-deps /temp/node_modules node_modules
-# Server sources and Vite's public assets can retain the checkout's restrictive modes.
+# Server sources and public assets can retain the checkout's restrictive modes.
 COPY --link --exclude=package.json --chmod=u=rwX,go=rX server/ ./
 COPY --link --from=builder --chmod=644 /app/server/package.json ./
 COPY --link --from=builder --chmod=u=rwX,go=rX /app/dist/ /app/dist/
-COPY --link --from=docs-builder /app/docs-site/dist/ /app/dist/docs/
+COPY --link --from=docs-builder --chmod=u=rwX,go=rX /app/docs-site/dist/ /app/dist/docs/
 
 USER bun
 EXPOSE 8080
