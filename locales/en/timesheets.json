@@ -39,6 +39,9 @@
     "draft": {
       "saving": "Saving draft…",
       "saved": "Draft saved",
+      "conflict": "The month changed. Copy your local edits before reloading.",
+      "reload": "Discard local edits and reload",
+      "retry": "Retry",
       "saveError": "Couldn't save draft"
     },
     "summary": {

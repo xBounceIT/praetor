@@ -21,6 +21,7 @@ export interface RilDraftRow {
 }
 
 export interface RilDraft {
+  version?: string;
   monthKey: string;
   // Keyed by day-of-month (stringified 1..31); sparse.
   rows: Record<string, RilDraftRow>;
