@@ -173,6 +173,7 @@ import {
   createProgrammaticHashTracker,
   type ProgrammaticHashTracker,
 } from './utils/programmaticHashTracker';
+import { syncProjectDetail, readProjectId, replaceProjectDetail } from './utils/projectHistory';
 import { retryTransient } from './utils/retry';
 import {
   DEFAULT_RIL_EXIT_TIME,
@@ -2101,6 +2102,10 @@ const useAppContentController = () => {
       }
       return;
     }
+    if (currentUser && activeView === 'projects/detail') {
+      syncProjectDetail(currentUser.id, selectedProjectId);
+      return;
+    }
     const nextHash = currentUser ? `#/${activeView}` : '#/login';
     if (window.location.hash !== nextHash) {
       // A quick-view deep link arrives as `#/<view>?filterId=...`; once the view
@@ -2112,14 +2117,25 @@ const useAppContentController = () => {
       const targetPath = currentUser ? activeView : 'login';
       const currentPath = parseViewHash(window.location.hash).path;
       if (isDefaultViewPath(currentPath) && currentUser && !isRouteAccessible) return;
-      if (currentPath === targetPath || isDefaultViewPath(currentPath)) {
+      if (
+        currentPath === targetPath ||
+        isDefaultViewPath(currentPath) ||
+        (currentPath === 'projects/detail' && activeView === '404')
+      ) {
         window.history.replaceState(null, '', nextHash);
       } else {
         programmaticHashTracker.registerWrite();
         window.location.hash = nextHash.slice(1);
       }
     }
-  }, [activeView, currentUser, isLoading, isRouteAccessible, programmaticHashTracker]);
+  }, [
+    activeView,
+    currentUser,
+    isLoading,
+    isRouteAccessible,
+    programmaticHashTracker,
+    selectedProjectId,
+  ]);
 
   // Filter-id cleanup now happens inside `setActiveView` itself - any caller
   // (navigation handlers, hash-change listener, Layout menu) goes through that
@@ -4585,10 +4601,11 @@ const ProjectDetailRoute: React.FC<{ controller: AuthenticatedAppContentControll
     handleUpdateTask,
     projectTasks,
     roles,
-    selectedProjectId,
+    selectedProjectId: openedProjectId,
     setActiveView,
     setClientsOrderFilterId,
   } = controller;
+  const selectedProjectId = openedProjectId ?? readProjectId(currentUser.id);
   const [loadedProject, setLoadedProject] = useState<{
     projectId: string;
     project: Project;
@@ -4596,6 +4613,7 @@ const ProjectDetailRoute: React.FC<{ controller: AuthenticatedAppContentControll
 
   useEffect(() => {
     if (!selectedProjectId) {
+      replaceProjectDetail();
       // react-doctor-disable-next-line react-doctor/no-prop-callback-in-effect -- This is a route redirect for an absent id, not local state mirrored into the parent.
       setActiveView('projects/manage');
       return;
@@ -4613,6 +4631,7 @@ const ProjectDetailRoute: React.FC<{ controller: AuthenticatedAppContentControll
         if (abortController.signal.aborted) return;
         console.error('Failed to load project details:', error);
         toastError(t('projects:detail.loadFailed'));
+        replaceProjectDetail();
         setActiveView('projects/manage');
       });
 

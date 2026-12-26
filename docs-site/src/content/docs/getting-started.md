@@ -21,6 +21,8 @@ Se la sessione è attiva, aprendo la radice di Praetor (`/`) arrivi alla prima p
 
 La barra superiore mostra il percorso della pagina corrente, per esempio **Presenze › Time Tracker**. Nelle pagine con più schede, l’ultima voce indica la scheda attiva. In **Progetti › Commesse**, per esempio, il percorso passa da **Progetti › Commesse › Commesse** a **Progetti › Commesse › Attività** quando selezioni **Attività**. Qui trovi anche la data e le notifiche. L'azione principale, quando disponibile, si trova a destra nella prima riga dell'area dei contenuti, accanto alle tab nelle pagine che le prevedono.
 
+Dopo aver aperto una commessa e selezionato **Torna alle commesse**, usa **Indietro** nel browser per riaprire quella commessa e **Avanti** per tornare alla lista.
+
 Apri le notifiche dalla campanella. Premi **Tab** per raggiungere le azioni, inclusa **Elimina**, oppure **Esc** per chiudere il pannello e tornare alla campanella.
 
 La barra laterale raggruppa i moduli principali. Le voci disponibili dipendono dal ruolo assegnato:
