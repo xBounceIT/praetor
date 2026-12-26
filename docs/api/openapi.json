@@ -17409,7 +17409,8 @@
                 "type": "object",
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Up to 100 characters after trimming."
                   }
                 },
                 "required": [
@@ -17613,7 +17614,8 @@
                 "type": "object",
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Up to 100 characters after trimming."
                   }
                 },
                 "required": [
@@ -18549,6 +18551,7 @@
                           "type": "string"
                         },
                         "cost": {
+                          "description": "Non-negative activity cost up to 9999999999999.99, including localized numbers.",
                           "anyOf": [
                             {
                               "type": "number"
@@ -19418,6 +19421,7 @@
                     "type": "string"
                   },
                   "cost": {
+                    "description": "Non-negative activity cost up to 9999999999999.99, including localized numbers.",
                     "anyOf": [
                       {
                         "type": "number"
@@ -19779,6 +19783,7 @@
                     "type": "string"
                   },
                   "cost": {
+                    "description": "Non-negative activity cost up to 9999999999999.99, including localized numbers.",
                     "anyOf": [
                       {
                         "type": "number"
