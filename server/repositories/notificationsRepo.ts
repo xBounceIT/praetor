@@ -1,5 +1,5 @@
 import { and, count, desc, eq } from 'drizzle-orm';
-import { type DbExecutor, db } from '../db/drizzle.ts';
+import { type DbExecutor, db, withDbTransaction } from '../db/drizzle.ts';
 import { notifications } from '../db/schema/notifications.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 
@@ -58,7 +58,7 @@ export const listForUser = async (
     .select()
     .from(notifications)
     .where(eq(notifications.userId, userId))
-    .orderBy(desc(notifications.createdAt))
+    .orderBy(desc(notifications.createdAt), desc(notifications.id))
     .limit(50);
   return rows.map(mapRow);
 };
@@ -74,16 +74,30 @@ export const countUnreadForUser = async (
   return result?.value ?? 0;
 };
 
+// The badge covers the entire inbox, including unread rows outside the first page.
+export const inboxForUser = (userId: string) =>
+  withDbTransaction(
+    async (tx) => ({
+      notifications: await listForUser(userId, tx),
+      unreadCount: await countUnreadForUser(userId, tx),
+    }),
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  );
+
 export const markReadForUser = async (
   id: string,
   userId: string,
   exec: DbExecutor = db,
 ): Promise<boolean> => {
-  const result = await exec
-    .update(notifications)
-    .set({ isRead: true })
-    .where(and(eq(notifications.id, id), eq(notifications.userId, userId)));
-  return (result.rowCount ?? 0) > 0;
+  const owned = and(eq(notifications.id, id), eq(notifications.userId, userId));
+  const result = await exec.update(notifications).set({ isRead: true }).where(and(owned, isUnread));
+  if (result.rowCount) return true;
+  // A second reader succeeds without rewriting a row that is already read.
+  const [existing] = await exec
+    .select({ id: notifications.id })
+    .from(notifications)
+    .where(and(owned, eq(notifications.isRead, true)));
+  return !!existing;
 };
 
 export const markAllReadForUser = async (userId: string, exec: DbExecutor = db): Promise<void> => {

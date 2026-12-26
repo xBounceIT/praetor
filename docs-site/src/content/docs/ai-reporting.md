@@ -250,3 +250,7 @@ Note di sicurezza:
 ### Ripetere un aggiornamento delle notifiche
 
 Per `praetor_mark_all_notifications_read` o la richiesta equivalente con `praetor_mutate`, usa un nuovo UUID v4 come `idempotencyKey` per ogni azione. In `praetor_bulk_mutate` indica la chiave per singolo elemento. REST accetta `Idempotency-Key` su `PUT /api/notifications/read-all`. Entro 24 ore ripeti con la stessa chiave per lasciare intatte le nuove notifiche, anche da un’altra sessione autorizzata dello stesso account. Senza chiave ogni richiesta segna come lette tutte le notifiche presenti. Per le altre operazioni verifica il supporto nella documentazione API. La campanella riusa la chiave in caso di esito incerto nella pagina aperta e aggiorna l’elenco.
+
+Per una singola notifica applica la stessa regola con `praetor_mark_notification_read` o `praetor_delete_notification`, oppure invia `Idempotency-Key` su `PUT /api/notifications/{id}/read` e `DELETE /api/notifications/{id}`. Un nuovo tentativo autorizzato della stessa azione riuscita restituisce una conferma anche dopo l’eliminazione. Una richiesta distinta per un elemento assente restituisce 404. La campanella si aggiorna anche quando un’altra scheda elimina una notifica. Se il browser non supporta BroadcastChannel, l’elenco si aggiorna al ritorno sulla scheda o al prossimo controllo periodico.
+
+La campanella invia l’ID account codificato per URL in `X-Praetor-Inbox-Owner`. Se in un’altra scheda accede un account diverso, il server rifiuta le richieste obsolete con HTTP 409.
