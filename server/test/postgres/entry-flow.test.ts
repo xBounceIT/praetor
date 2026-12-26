@@ -4367,7 +4367,15 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           });
           expect(await byId()).toEqual([stored]);
         }
-        const change = { resource, id, record: { name: prefix + ' updated', website: null } };
+        const change = {
+          resource,
+          id,
+          record: {
+            name: prefix + ' updated',
+            website: null,
+            expected: { name: row.name, website: row.website },
+          },
+        };
         expect(
           (await callTool(writer, 'praetor_save_crm_record', change)).body.result.structuredContent
             .status,
@@ -6319,12 +6327,12 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           (await save({ contacts: [], expected: { ...before, contacts, contactName: 'Ada' } }))
             .status,
         ).toBe(200);
-        const stale = await callTool(writer, 'praetor_mutate', {
-          method: 'PUT',
-          path,
-          body: { ...edit('C'), address: 'lost', expected: { notes: null, address: null } },
+        const stale = await save({
+          notes: 'C',
+          address: 'lost',
+          expected: { notes: null, address: null },
         });
-        expect(stale.body.result.structuredContent.status).toBe(409);
+        expect(stale.status).toBe(409);
         const [row] = await db.select().from(suppliers).where(eq(suppliers.id, id));
         expect(row).toMatchObject({ ...code, notes: winner, paymentTerms: '60', address: null });
         expect((await save({ notes: '', expected: { notes: winner } })).status).toBe(200);
