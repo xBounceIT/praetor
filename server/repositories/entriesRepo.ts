@@ -688,3 +688,47 @@ export const bulkDelete = async (
   const result = await exec.delete(timeEntries).where(and(...conditions));
   return result.rowCount ?? 0;
 };
+
+// Freeze the exact rows shown by a stop confirmation. Re-read under the same locks at commit,
+// then delete only these IDs so a concurrent legacy insert cannot join the selected set.
+export async function stopSnapshot(
+  tx: DbExecutor,
+  taskId: string,
+  actorId: string,
+  global: boolean,
+) {
+  const [task] = await executeRows<{ name: string; revision: string; active: boolean }>(
+    tx,
+    sql`
+    SELECT name, is_recurring AS active, xmin::text || ':' || ctid::text AS revision
+    FROM tasks WHERE id=${taskId} FOR UPDATE`,
+  );
+  await tx.execute(
+    sql`SELECT task_id FROM user_tasks WHERE task_id=${taskId} AND user_id=${actorId} FOR SHARE`,
+  );
+  if (!task) return null;
+  const rows = await executeRows<{
+    id: string;
+    revision: string;
+    date: string;
+    disposable: boolean;
+  }>(
+    tx,
+    sql`
+    SELECT id, xmin::text || ':' || ctid::text AS revision, date::text AS date, is_placeholder AND NOT manually_edited AS disposable
+    FROM time_entries
+    WHERE ${resolvedTaskId}=${taskId}
+      AND project_id=(SELECT project_id FROM tasks WHERE id=${taskId})
+      ${global ? sql`` : sql`AND (user_id=${actorId} OR user_id IN (${managedUserIdsSubquerySql(actorId)}))`}
+    ORDER BY id FOR UPDATE`,
+  );
+  return { task, rows };
+}
+
+export const deleteSnapshotRows = async (tx: DbExecutor, ids: string[]) => {
+  if (!ids.length) return 0;
+  const result = await tx
+    .delete(timeEntries)
+    .where(sql`${timeEntries.id} = ANY(${sql.param(ids)}::varchar[])`);
+  return result.rowCount;
+};

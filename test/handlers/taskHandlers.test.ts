@@ -6,6 +6,7 @@ const apiMocks = {
   tasksUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
     Promise.resolve({ id, name: 'task', projectId: 'p1', ...(updates as object) }),
   ),
+  stopRecurring: mock((..._args: unknown[]) => Promise.resolve()),
   entriesBulkDelete: mock((..._args: unknown[]): Promise<void> => Promise.resolve()),
 };
 
@@ -15,6 +16,7 @@ mock.module('../../services/api', () => ({
       update: (id: string, updates: unknown) => apiMocks.tasksUpdate(id, updates),
     },
     entries: {
+      stopRecurring: apiMocks.stopRecurring,
       bulkDelete: (...args: unknown[]) => apiMocks.entriesBulkDelete(...args),
     },
   },
@@ -474,12 +476,12 @@ test('stopping a schedule reconciles legacy entries with the server and preserve
     taskUpdateQueueState: createTaskUpdateQueueState(),
     reconcileLegacyEntries,
   });
-  await handlers.recurringAction('t2', 'stop');
-  expect(apiMocks.entriesBulkDelete).toHaveBeenCalledWith('p1', 'Dev', {
-    taskId: 't2',
-    placeholderOnly: true,
-  });
-  expect(entries.get().map((entry) => entry.id)).toEqual(['legacy', 'sibling']);
+  apiMocks.stopRecurring.mockRejectedValueOnce(new Error('Denied'));
+  expect(await handlers.recurringAction('t2', 'stop', 'revision', 'key')).toBe(false);
+  expect(reconcileLegacyEntries).not.toHaveBeenCalled();
+  expect(await handlers.recurringAction('t2', 'stop', 'revision', 'key')).toBe(true);
+  expect(apiMocks.stopRecurring).toHaveBeenCalledWith('t2', 'stop', 'revision', 'key');
+  expect(entries.get().map((entry) => entry.id)).toEqual(['legacy', 'sibling', 'target']);
   expect(reconcileLegacyEntries).toHaveBeenCalledTimes(1);
 });
 

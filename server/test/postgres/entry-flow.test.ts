@@ -4137,6 +4137,37 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           ).status,
         ).toBe(204);
         expect(await read()).toHaveLength(0);
+
+        const preview = async () => {
+          const response = await request<{ revision: string }>(path + 'stop/' + taskId, {
+            headers: member,
+          });
+          expect(response.status).toBe(200);
+          return response.body.revision;
+        };
+        const stop = (revision: string, key: string, headers = member) =>
+          request(path + 'stop', {
+            method: 'POST',
+            headers: { ...headers, 'idempotency-key': key },
+            payload: { taskId, revision, action: 'stop' },
+          });
+        const stale = await preview();
+        await create(randomUUID());
+        expect((await stop(stale, randomUUID())).status).toBe(409);
+        expect(await read()).toHaveLength(1);
+        const revision = await preview();
+        const stopKey = randomUUID();
+        const pair = await Promise.all([
+          stop(revision, stopKey),
+          stop(revision, stopKey, secondMemberSession),
+        ]);
+        expect(pair.map((r) => r.status)).toEqual([204, 204]);
+        expect(await read()).toHaveLength(0);
+        expect((await stop(revision, randomUUID())).status).toBe(409);
+        await db.update(tasks).set({ isRecurring: true }).where(eq(tasks.id, taskId));
+        await create(randomUUID());
+        expect((await stop(revision, stopKey)).status).toBe(204);
+        expect(await read()).toHaveLength(1);
       } finally {
         await db
           .delete(timeEntries)

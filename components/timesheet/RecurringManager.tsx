@@ -2,6 +2,7 @@ import type React from 'react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { type ConfirmStop, useRecurringStop } from '../../hooks/useRecurringStop';
 import type { Client, Project, ProjectTask } from '../../types';
 import { formatDateOnlyForLocale } from '../../utils/date';
 import { formatRecurrencePattern } from '../../utils/recurrence';
@@ -15,7 +16,7 @@ export interface RecurringManagerProps {
   tasks: ProjectTask[];
   projects: Project[];
   clients: Client[];
-  onAction: (taskId: string, action: 'stop' | 'delete_future' | 'delete_all') => void;
+  onAction: ConfirmStop;
   onUpdate: (
     taskId: string,
     pattern: string,
@@ -34,7 +35,13 @@ const RecurringManager: React.FC<RecurringManagerProps> = ({
 }) => {
   const { t } = useTranslation('timesheets');
   const [editingTask, setEditingTask] = useState<ProjectTask | null>(null);
-  const [deletingTask, setDeletingTask] = useState<ProjectTask | null>(null);
+  const {
+    target: deletingTask,
+    open,
+    close,
+    submit,
+    busy,
+  } = useRecurringStop<ProjectTask>(onAction);
 
   const recurringTasks = useMemo(() => tasks.filter((task) => task.isRecurring), [tasks]);
 
@@ -155,7 +162,7 @@ const RecurringManager: React.FC<RecurringManagerProps> = ({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      setDeletingTask(task);
+                      open(task, task.id);
                     }}
                     aria-label={t('common:buttons.delete')}
                     className="p-2 text-red-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
@@ -170,7 +177,7 @@ const RecurringManager: React.FC<RecurringManagerProps> = ({
         ),
       },
     ],
-    [t, projectsById, clientsById],
+    [t, projectsById, clientsById, open],
   );
 
   const emptyState = (
@@ -209,13 +216,10 @@ const RecurringManager: React.FC<RecurringManagerProps> = ({
       />
 
       <DeleteConfirmModal
-        isOpen={deletingTask !== null}
-        onClose={() => setDeletingTask(null)}
-        onConfirm={() => {
-          if (!deletingTask) return;
-          onAction(deletingTask.id, 'stop');
-          setDeletingTask(null);
-        }}
+        isOpen={!!deletingTask}
+        isDeleting={busy}
+        onClose={close}
+        onConfirm={() => void submit('stop')}
         title={t('recurring.deleteConfirmTitle')}
         description={t('recurring.deleteConfirmDescription', {
           name: deletingTask?.name ?? '',

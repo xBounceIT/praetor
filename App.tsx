@@ -94,6 +94,7 @@ import { useAuth } from './hooks/useAuth';
 import { useInbox } from './hooks/useInbox';
 import { useLatestRef } from './hooks/useLatestRef';
 import { listRequest, useModuleLoader } from './hooks/useModuleLoader';
+import { type ConfirmStop, useRecurringStop } from './hooks/useRecurringStop';
 import api, { type McpTokenScope, type PersonalAccessToken, type Settings } from './services/api';
 import type {
   QuoteCommunicationChannel,
@@ -1000,7 +1001,7 @@ const TrackerView: React.FC<{
     entries: TimeEntryDraft[],
     options?: { silent?: boolean; keys?: string[] },
   ) => Promise<AddBulkResult>;
-  onRecurringAction: (taskId: string, action: 'stop' | 'delete_future' | 'delete_all') => void;
+  onRecurringAction: ConfirmStop;
   defaultLocation?: TimeEntryLocation;
   onAddCustomTask: (
     name: string,
@@ -1055,7 +1056,12 @@ const TrackerView: React.FC<{
   const dailyTotal = useMemo(() => {
     return filteredEntries.reduce((sum, e) => sum + e.duration, 0);
   }, [filteredEntries]);
-  const [pendingDeleteEntry, setPendingDeleteEntry] = useState<TimeEntry | null>(null);
+  const {
+    target: pendingDeleteEntry,
+    open: openStop,
+    close: closeStop,
+    submit: submitStop,
+  } = useRecurringStop<TimeEntry>(onRecurringAction);
   const [editingEntry, setEditingEntry] = useState<TimeEntry | null>(null);
   const [duplicatingEntry, setDuplicatingEntry] = useState<TimeEntry | null>(null);
   const { t } = useTranslation('timesheets');
@@ -1134,10 +1140,10 @@ const TrackerView: React.FC<{
           ? t.id === entry.taskId
           : t.name === entry.task && t.projectId === entry.projectId,
       );
-      if (entry.isPlaceholder || task?.isRecurring) {
-        // Show modal for recurring entries
-        // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- This is an event handler, not a functional state updater.
-        setPendingDeleteEntry(entry);
+      if (task?.isRecurring) {
+        openStop(entry, task.id);
+      } else if (entry.isPlaceholder && !task) {
+        toastError(t('entry.recurrenceIncomplete'));
       } else {
         // Direct delete for normal entries
         void onDeleteEntry(entry.id, entry.version).catch(() =>
@@ -1145,21 +1151,8 @@ const TrackerView: React.FC<{
         );
       }
     },
-    [projectTasks, onDeleteEntry, t],
+    [projectTasks, onDeleteEntry, openStop, t],
   );
-
-  const handleRecurringDelete = (action: 'stop' | 'delete_future' | 'delete_all') => {
-    if (!pendingDeleteEntry) return;
-    const task = projectTasks.find((t) =>
-      pendingDeleteEntry.taskId
-        ? t.id === pendingDeleteEntry.taskId
-        : t.name === pendingDeleteEntry.task && t.projectId === pendingDeleteEntry.projectId,
-    );
-    if (task) {
-      onRecurringAction(task.id, action);
-    }
-    setPendingDeleteEntry(null);
-  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -1266,8 +1259,8 @@ const TrackerView: React.FC<{
       {pendingDeleteEntry && (
         <RecurringEntryDeleteModal
           entry={pendingDeleteEntry}
-          onAction={handleRecurringDelete}
-          onCancel={() => setPendingDeleteEntry(null)}
+          onAction={submitStop}
+          onCancel={closeStop}
         />
       )}
     </div>

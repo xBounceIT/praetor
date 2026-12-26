@@ -104,6 +104,20 @@ export const entriesApi = {
       headers: intentHeaders(key),
     }),
 
+  prepareStop: (taskId: string) =>
+    fetchApi<{ revision: string }>('/entries/recurring/stop/' + encodeURIComponent(taskId)),
+  stopRecurring: (
+    taskId: string,
+    action: 'stop' | 'delete_future' | 'delete_all',
+    revision: string,
+    key: string,
+  ) =>
+    fetchApi<void>('/entries/recurring/stop', {
+      method: 'POST',
+      headers: intentHeaders(key),
+      body: JSON.stringify({ taskId, action, revision }),
+    }),
+
   bulkDelete: (
     projectId: string,
     task: string,
