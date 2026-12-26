@@ -21,7 +21,7 @@ If a customer has an email address or phone number without a named contact, edit
 
 Certified email (PEC), IBAN and website are optional and independent of contacts. Enter an email address for PEC, an IBAN with or without spaces and a full HTTP or HTTPS URL without credentials. Users with access to supplier details can select these columns for display and export.
 
-Client names can contain up to 255 characters. New clients, imports and code changes require a unique client code, ignoring case. If codes such as X1 and x1 already exist, you can still edit other details without changing the code. Linked sales or accounting documents prevent client deletion.
+Client names can contain up to 255 characters. When creating or editing a client, enter up to 20 characters for the postal code, 100 for the city and province, and 30 for the street number. New clients, imports and code changes require a unique client code, ignoring case. If codes such as X1 and x1 already exist, you can still edit other details without changing the code. Linked sales or accounting documents prevent client deletion.
 
 ### Customer classification
 
@@ -122,6 +122,8 @@ Each resale shows **Resale revenue** as the sum of the revenues entered on its a
 **Cost** and **Revenue** are required for every activity. Enter **0** for a zero amount. If you leave either field blank, you can correct it without losing your other edits in the dialog.
 
 Activity costs remain editable: when the sum of activity costs does not match the supplier order total, the view shows a **variance**. The variance is an operational warning and does not block saving, so you can reconcile the activity costs progressively.
+
+Category names can contain up to 100 characters, excluding leading and trailing spaces. Each activity cost must be between 0 and 9,999,999,999,999.99.
 
 Resale categories are a dedicated catalog seeded with **Hardware**, **Sottoscrizione**, and **Licenza**. You manage them from the **Resale Categories** button in the Resales view or from the **Category** control inside the create-resale form, matching the internal-listing product category flow; a category used by activities cannot be deleted.
 

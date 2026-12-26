@@ -151,3 +151,13 @@ test('client updates accept an optional, non-nullable code', () => {
   expect(schema.properties.clientCode.nullable).not.toBe(true);
   expect(schema.required ?? []).not.toContain('clientCode');
 });
+
+test.each(['clients', 'suppliers'])(
+  'bulk %s keeps row validation optional in OpenAPI',
+  (resource) => {
+    const { requestBody } = published.paths[`/api/${resource}/bulk`].post;
+    const { schema } = requestBody.content['application/json'];
+    expect(schema.required).toContain(resource);
+    expect(schema.properties[resource].items.required).toBeUndefined();
+  },
+);

@@ -21,7 +21,7 @@ Se un cliente ha un indirizzo email o un numero di telefono senza un referente, 
 
 PEC, IBAN e sito web sono facoltativi e indipendenti dai contatti. Inserisci la PEC come indirizzo email, l’IBAN anche con spazi e il sito completo di http:// o https:// senza credenziali. Chi può vedere i dettagli può selezionare le colonne da mostrare ed esportare.
 
-Il nome del cliente può contenere fino a 255 caratteri. Per le nuove schede, le importazioni e le modifiche al codice, il codice cliente deve essere univoco senza distinzione tra maiuscole e minuscole. Se esistono già codici come X1 e x1, puoi modificare gli altri dati lasciando invariato il codice. I documenti commerciali o contabili collegati impediscono di eliminare il cliente.
+Il nome del cliente può contenere fino a 255 caratteri. In creazione e modifica il CAP accetta fino a 20 caratteri, la località e la provincia fino a 100 e il numero civico fino a 30. Per le nuove schede, le importazioni e le modifiche al codice, il codice cliente deve essere univoco senza distinzione tra maiuscole e minuscole. Se esistono già codici come X1 e x1, puoi modificare gli altri dati lasciando invariato il codice. I documenti commerciali o contabili collegati impediscono di eliminare il cliente.
 
 ### Classificazione dei clienti
 
@@ -122,6 +122,8 @@ Ogni rivendita mostra il **Ricavo Rivendita** come somma dei ricavi inseriti nel
 **Costo** e **Ricavo** sono obbligatori per ogni attività. Inserisci **0** se l’importo è zero. Se lasci un campo vuoto, puoi correggerlo senza perdere le altre modifiche nella finestra.
 
 Il costo delle attività è modificabile: se la somma dei costi attività non coincide con il totale dell'ordine fornitore, la vista mostra una **varianza**. La varianza è un avviso operativo e non blocca il salvataggio, così puoi completare l'allineamento progressivamente.
+
+Il nome della categoria può contenere al massimo 100 caratteri, esclusi gli spazi iniziali e finali. Il costo di ogni attività deve essere compreso tra 0 e 9.999.999.999.999,99.
 
 Le categorie Rivendite sono un catalogo dedicato, inizializzato con **Hardware**, **Sottoscrizione** e **Licenza**. Puoi gestirle dal pulsante **Categorie Rivendite** nella vista Rivendite oppure dal controllo **Categoria** dentro il form di creazione rivendita, con lo stesso comportamento delle categorie prodotto del listino interno; una categoria usata da attività non può essere eliminata.
 

@@ -34,11 +34,14 @@ const idParamSchema = {
   required: ['id'],
 } as const;
 
+const scopeKeySchema = { type: 'string', maxLength: 150 } as const;
+const viewNameSchema = { type: 'string', maxLength: 255 } as const;
+
 const listQuerySchema = {
   type: 'object',
   properties: {
     kind: { type: 'string', enum: SAVED_VIEW_KINDS },
-    scopeKey: { type: 'string' },
+    scopeKey: scopeKeySchema,
   },
   required: ['kind', 'scopeKey'],
 } as const;
@@ -50,8 +53,8 @@ const savedViewSchema = {
     ownerId: { type: 'string' },
     ownerName: { type: 'string' },
     kind: { type: 'string', enum: SAVED_VIEW_KINDS },
-    scopeKey: { type: 'string' },
-    name: { type: 'string' },
+    scopeKey: scopeKeySchema,
+    name: viewNameSchema,
     config: { type: 'object', additionalProperties: true },
     isDefault: {
       type: 'boolean',
@@ -79,8 +82,8 @@ const createBodySchema = {
   type: 'object',
   properties: {
     kind: { type: 'string', enum: SAVED_VIEW_KINDS },
-    scopeKey: { type: 'string' },
-    name: { type: 'string' },
+    scopeKey: scopeKeySchema,
+    name: viewNameSchema,
     config: { type: 'object', additionalProperties: true },
   },
   required: ['kind', 'scopeKey', 'name', 'config'],
@@ -89,7 +92,7 @@ const createBodySchema = {
 const updateBodySchema = {
   type: 'object',
   properties: {
-    name: { type: 'string' },
+    name: viewNameSchema,
     config: { type: 'object', additionalProperties: true },
   },
 } as const;
