@@ -349,21 +349,37 @@ describe('<ClientOffersView /> terminal status revert action', () => {
     ).not.toBeInTheDocument();
   });
 
-  test('hides terminal revert for accepted offers that already have a linked order', () => {
-    render(
-      <ClientOffersView
-        {...baseProps}
-        offers={[terminalAccepted]}
-        offerIdsWithOrders={new Set([terminalAccepted.id])}
-        canRevertTerminalStatus
-        onRevertOfferToDraft={() => {}}
-      />,
-    );
-
-    expect(
-      screen.queryByRole('menuitem', { name: 'sales:clientOffers.revertToDraft' }),
-    ).not.toBeInTheDocument();
-  });
+  for (const canView of [true, false]) {
+    test(`linked order actions on direct load with view permission ${canView}`, async () => {
+      const user = userEvent.setup();
+      const onViewOrder = mock(() => {});
+      render(
+        <ClientOffersView
+          {...baseProps}
+          offers={[
+            {
+              ...terminalAccepted,
+              hasLinkedOrder: true,
+              linkedOrderId: canView ? 'ord-1' : undefined,
+            },
+          ]}
+          canRevertTerminalStatus
+          onRevertOfferToDraft={() => {}}
+          onCreateClientsOrder={() => {}}
+          onViewOrder={canView ? onViewOrder : undefined}
+        />,
+      );
+      await user.click(screen.getByRole('button', { name: 'table.rowActions' }));
+      const menu = within(await screen.findByRole('menu'));
+      const actions = menu.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'));
+      expect(actions).not.toContain('sales:clientOffers.revertToDraft');
+      expect(actions).not.toContain('sales:clientOffers.createOrder');
+      if (canView) {
+        await user.click(menu.getByText('accounting:clientsOrders.viewOrder'));
+        expect(onViewOrder).toHaveBeenCalledWith('ord-1');
+      } else expect(actions).not.toContain('accounting:clientsOrders.viewOrder');
+    });
+  }
 
   test('confirms terminal revert with an optional audit reason', async () => {
     const user = userEvent.setup();

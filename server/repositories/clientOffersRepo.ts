@@ -116,12 +116,13 @@ const mapItem = (row: typeof customerOfferItems.$inferSelect): ClientOfferItem =
   pricingSemanticsVersion: normalizeHistoricalPricingSemanticsVersion(row.pricingSemanticsVersion),
 });
 
-export const listAll = async (exec: DbExecutor = db): Promise<ClientOffer[]> => {
+export const listAll = async (exec: DbExecutor = db) => {
   const rows = await exec
-    .select(OFFER_READ_PROJECTION)
+    .select({ ...OFFER_READ_PROJECTION, linkedOrderId: sales.id })
     .from(customerOffers)
+    .leftJoin(sales, eq(sales.linkedOfferId, customerOffers.id))
     .orderBy(desc(customerOffers.createdAt));
-  return rows.map(mapOffer);
+  return rows.map((row) => ({ ...mapOffer(row), linkedOrderId: row.linkedOrderId }));
 };
 
 export const listAllItems = async (exec: DbExecutor = db): Promise<ClientOfferItem[]> => {

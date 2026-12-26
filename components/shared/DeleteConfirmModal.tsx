@@ -1,4 +1,4 @@
-import { TriangleAlert } from 'lucide-react';
+import { RotateCcw, TriangleAlert } from 'lucide-react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ interface DeleteConfirmModalProps {
   title: React.ReactNode;
   description?: React.ReactNode;
   isDeleting?: boolean;
+  restoreLabel?: string;
   /**
    * Stacking order for the underlying Modal. Defaults to the Modal's own
    * default (60). Raise it when the confirmation must sit above another open
@@ -27,17 +28,21 @@ const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
   title,
   description,
   isDeleting = false,
+  restoreLabel,
   zIndex,
 }) => {
   const { t } = useTranslation('common');
+  const Icon = restoreLabel ? RotateCcw : TriangleAlert;
   return (
     <Modal isOpen={isOpen} onClose={onClose} ariaLabel={null} zIndex={zIndex}>
       {() => (
         <ModalContent size="sm">
           <ModalHeader className="justify-center text-center">
             <div className="space-y-3">
-              <div className="size-12 bg-destructive/10 rounded-full flex items-center justify-center mx-auto text-destructive">
-                <TriangleAlert aria-hidden="true" className="size-5" />
+              <div
+                className={`size-12 rounded-full flex items-center justify-center mx-auto ${restoreLabel ? 'bg-primary/10 text-primary' : 'bg-destructive/10 text-destructive'}`}
+              >
+                <Icon aria-hidden="true" className="size-5" />
               </div>
               <ModalTitle className="justify-center">{title}</ModalTitle>
             </div>
@@ -51,8 +56,13 @@ const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
             <Button type="button" variant="outline" onClick={onClose} disabled={isDeleting}>
               {t('buttons.noGoBack')}
             </Button>
-            <Button type="button" variant="destructive" onClick={onConfirm} disabled={isDeleting}>
-              {isDeleting ? t('buttons.saving') : t('buttons.yesDelete')}
+            <Button
+              type="button"
+              variant={restoreLabel ? 'default' : 'destructive'}
+              onClick={onConfirm}
+              disabled={isDeleting}
+            >
+              {isDeleting ? t('buttons.saving') : (restoreLabel ?? t('buttons.yesDelete'))}
             </Button>
           </ModalFooter>
         </ModalContent>

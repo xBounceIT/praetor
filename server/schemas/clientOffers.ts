@@ -100,3 +100,18 @@ export const clientOfferSchema = {
     'items',
   ],
 } as const;
+
+export const clientOfferListItemSchema = {
+  ...clientOfferSchema,
+  properties: {
+    ...clientOfferSchema.properties,
+    hasLinkedOrder: {
+      type: 'boolean',
+      description: 'A linked order blocks creation and return to draft.',
+    },
+    linkedOrderId: {
+      type: 'string',
+      description: 'Returned for linked orders with accounting.clients_orders.view.',
+    },
+  },
+} as const;
