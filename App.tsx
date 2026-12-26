@@ -3670,6 +3670,7 @@ const AuthenticatedAppShell: React.FC<{ controller: AppContentController }> = ({
   return (
     <ActionContext.Provider value={currentUser.permissions ?? []}>
       <CurrentUserIdProvider
+        role={currentUser.role}
         userId={currentUser.id}
         defaultTableRowsPerPage={userSettings.defaultTableRowsPerPage}
       >
