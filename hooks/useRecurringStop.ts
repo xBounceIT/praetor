@@ -18,16 +18,24 @@ export function useRecurringStop<T>(confirm: ConfirmStop) {
     target: T;
     taskId: string;
     key: string;
-    preview: Promise<string | null>;
+    preview: () => Promise<string | null>;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const open = useCallback((target: T, taskId: string, entry?: { id: string; version: number }) => {
     if (submitting.current) return;
-    const preview = api.entries
-      .prepareStop(taskId, entry)
-      .then((result) => result.revision)
-      .catch(() => null);
+    const prepare = () =>
+      api.entries
+        .prepareStop(taskId, entry)
+        .then((result) => result.revision)
+        .catch(() => null);
+    // Start on open. Retry only failed reads, never advance an already confirmed revision.
+    let request: Promise<string | null> | undefined = prepare();
+    const preview = async () => {
+      const revision = await (request ??= prepare());
+      if (!revision) request = undefined;
+      return revision;
+    };
     setPending({ target, taskId, key: createBrowserUuid(), preview });
   }, []);
   const close = () => {
@@ -38,7 +46,7 @@ export function useRecurringStop<T>(confirm: ConfirmStop) {
     submitting.current = true;
     setBusy(true);
     try {
-      const revision = await pending.preview;
+      const revision = await pending.preview();
       if (!revision || !(await confirm(pending.taskId, action, revision, pending.key))) {
         toastError(t('entry.recurrenceIncomplete'));
         return;
