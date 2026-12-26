@@ -298,7 +298,7 @@ const AssignmentModalHeader: React.FC<{
     <ModalHeader>
       <div>
         <ModalTitle>{title ?? t('assignment.title')}</ModalTitle>
-        <ModalDescription>
+        <ModalDescription className="wrap-anywhere">
           {description ?? (
             <>
               {entityLabel}: <span className="font-bold text-praetor">{entityName}</span>

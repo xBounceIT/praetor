@@ -58,10 +58,12 @@ const workUnitSchema = {
   required: ['id', 'name', 'managers', 'isDisabled', 'userCount'],
 } as const;
 
+const workUnitNameSchema = { type: 'string', maxLength: 255 } as const;
+
 const workUnitCreateBodySchema = {
   type: 'object',
   properties: {
-    name: { type: 'string' },
+    name: workUnitNameSchema,
     managerIds: { type: 'array', items: { type: 'string' } },
     description: { type: 'string' },
   },
@@ -78,7 +80,7 @@ const expectedIdsSchema = {
 const workUnitUpdateBodySchema = {
   type: 'object',
   properties: {
-    name: { type: 'string' },
+    name: workUnitNameSchema,
     managerIds: {
       type: 'array',
       items: { type: 'string' },

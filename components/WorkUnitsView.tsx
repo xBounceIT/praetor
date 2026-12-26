@@ -420,12 +420,18 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
     if (!isSubmitting && !isDeleting) dispatch({ type: 'close' });
   };
 
+  const validateName = (): Record<string, string> => {
+    if (!name.trim()) return { name: t('common:validation.unitNameRequired') };
+    if (Array.from(name).length > 255)
+      return { name: t('common:validation.maxLength', { max: 255 }) };
+    return {};
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
 
-    const newErrors: Record<string, string> = {};
-    if (!name?.trim()) newErrors.name = t('common:validation.unitNameRequired');
+    const newErrors = validateName();
     if (selectedManagerIds.length === 0)
       newErrors.managers = t('common:validation.managersRequired');
 
@@ -450,8 +456,7 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
     e.preventDefault();
     if (isSubmitting) return;
 
-    const newErrors: Record<string, string> = {};
-    if (!name?.trim()) newErrors.name = t('common:validation.unitNameRequired');
+    const newErrors = validateName();
 
     if (Object.keys(newErrors).length > 0) {
       dispatch({ type: 'setErrors', errors: newErrors });
