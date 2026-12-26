@@ -186,3 +186,7 @@ Praetor arrotonda imponibili, IVA, costi e totali alla precisione monetaria di d
 Ogni riga della fattura cliente ha la propria aliquota IVA in percentuale. Il valore predefinito per le nuove righe è 22% (aliquota ordinaria italiana), ma puoi modificarla per riflettere aliquote ridotte (10%, 5%, 4%) o le righe esenti (0%). Il pannello di riepilogo mostra il subtotale (imponibile), l'IVA totale e il totale generale (imponibile + IVA). Le fatture precedenti alla migrazione vengono caricate con aliquota IVA pari a 0%, mantenendo invariato il loro totale.
 
 Se un documento deriva da un ordine o da un'offerta, usa il collegamento automatico per preservare la tracciabilità.
+
+## Modifiche simultanee
+
+Se un’altra persona modifica un preventivo o un’offerta cliente mentre lo stai consultando, il salvataggio o il cambio di stato può essere bloccato. Conserva le tue modifiche, ricarica l’elenco e verifica variante, revisione e importi prima di riprovare. Un’accettazione bloccata non genera un ordine.

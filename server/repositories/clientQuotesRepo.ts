@@ -338,6 +338,7 @@ export const findIdConflict = async (
 // linked supplier quote's OWN expiration (to enforce the "linked supplier quote expired" guard on
 // client-status progression — issue #779).
 export type ClientQuoteGate = {
+  updatedAt: number;
   status: string;
   discount: number;
   discountType: 'percentage' | 'currency';
@@ -358,9 +359,11 @@ const GATE_PROJECTION = {
   expirationDate: quotes.expirationDate,
   linkedSupplierQuoteId: quotes.linkedSupplierQuoteId,
   linkedSupplierQuoteExpiration: linkedSupplierQuoteExpirationSubquery,
+  updatedAt: quotes.updatedAt,
 } as const;
 
 type ClientQuoteGateRow = {
+  updatedAt: Date | null;
   status: string;
   discount: string | number;
   discountType: string;
@@ -370,6 +373,7 @@ type ClientQuoteGateRow = {
 };
 
 const mapGateRow = (row: ClientQuoteGateRow): ClientQuoteGate => ({
+  updatedAt: row.updatedAt?.getTime() ?? 0,
   status: row.status,
   discount: parseDbNumber(row.discount, 0),
   discountType: row.discountType === 'currency' ? 'currency' : 'percentage',
@@ -706,6 +710,8 @@ export type ClientQuoteRestoreFields = Pick<
   expirationDate: string;
 };
 
+const nextUpdatedAt = sql`GREATEST(CURRENT_TIMESTAMP, ${quotes.updatedAt} + interval '1 millisecond')`;
+
 export const update = async (
   id: string,
   patch: ClientQuoteUpdate,
@@ -729,7 +735,7 @@ export const update = async (
         patch.linkedSupplierQuoteId === undefined
           ? sql`${quotes.linkedSupplierQuoteId}`
           : patch.linkedSupplierQuoteId,
-      updatedAt: sql`CURRENT_TIMESTAMP`,
+      updatedAt: nextUpdatedAt,
     })
     .where(eq(quotes.id, id))
     .returning(QUOTE_BASE_PROJECTION);
@@ -745,7 +751,7 @@ export const rename = async (
 ): Promise<ClientQuote | null> => {
   const rows = await exec
     .update(quotes)
-    .set({ id: newId, updatedAt: sql`CURRENT_TIMESTAMP` })
+    .set({ id: newId, updatedAt: nextUpdatedAt })
     .where(eq(quotes.id, currentId))
     .returning(QUOTE_BASE_PROJECTION);
   return rows[0] ? mapQuote(rows[0]) : null;
@@ -772,7 +778,7 @@ export const restoreSnapshotQuote = async (
       expirationDate: snapshot.expirationDate,
       communicationChannelId: snapshot.communicationChannelId,
       notes: snapshot.notes,
-      updatedAt: sql`CURRENT_TIMESTAMP`,
+      updatedAt: nextUpdatedAt,
     })
     .where(eq(quotes.id, id))
     .returning(QUOTE_BASE_PROJECTION);

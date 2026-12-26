@@ -977,6 +977,7 @@ describe('PUT /api/sales/client-quotes/:id snapshots pre-update state', () => {
   test('400 rejects an explicitly blank communication channel on update', async () => {
     cqFindLinkedOfferIdMock.mockResolvedValue(null);
     cqFindCurrentMock.mockResolvedValue({
+      updatedAt: SAMPLE_QUOTE.updatedAt,
       status: 'draft',
       discount: 0,
       discountType: 'percentage',
@@ -998,6 +999,7 @@ describe('PUT /api/sales/client-quotes/:id snapshots pre-update state', () => {
   test('PUT with content changes inserts a snapshot inside the transaction', async () => {
     cqFindLinkedOfferIdMock.mockResolvedValue(null);
     cqFindCurrentMock.mockResolvedValue({
+      updatedAt: SAMPLE_QUOTE.updatedAt,
       status: 'draft',
       discount: 0,
       discountType: 'percentage',
@@ -1028,6 +1030,7 @@ describe('PUT /api/sales/client-quotes/:id snapshots pre-update state', () => {
   test('PUT with id-only rename does NOT snapshot (no content change)', async () => {
     cqFindLinkedOfferIdMock.mockResolvedValue(null);
     cqFindCurrentMock.mockResolvedValue({
+      updatedAt: SAMPLE_QUOTE.updatedAt,
       status: 'draft',
       discount: 0,
       discountType: 'percentage',
