@@ -12,6 +12,8 @@ Gli amministratori gestiscono utenti, ruoli e permessi. Ogni ruolo dovrebbe conc
 La pagina **Utenti** resta focalizzata sull'accesso applicativo: username, ruolo, permessi, metodo di autenticazione e stato account. I dati HR come telefono aziendale, email operativa, ruolo, dipartimento derivato dai Competence Center, responsabile, contratto, sede, anagrafica personale e indirizzo completo si gestiscono dal modulo **HR**, non da Amministrazione.
 
 Gestisci le attività da **HR → Dipendenti Interni**. L’assegnazione dei ruoli resta in **Gestione Utenti**.
+In **Gestione Utenti**, il salvataggio applica insieme le modifiche ai dati dell’account e ai ruoli. Se l’email viene rifiutata, puoi correggerla nel modulo senza perdere le modifiche proposte. Le iniziali si aggiornano quando salvi il nuovo nome.
+
 
 In **Ruoli** scegli il ruolo in alto oppure premi **Crea**. Seleziona una sezione o cerca tra tutte le azioni. Le modifiche restano in sospeso anche quando cambi pagina o sezione. Ogni interruttore Sì/No controlla una sola azione. Salva o annulla prima di cambiare ruolo. Se manca un requisito, abilitalo separatamente. Le notifiche personali sono sempre disponibili. Il ruolo Admin è protetto.
 

@@ -232,6 +232,7 @@ const userCreateBodySchema = {
 const userUpdateBodySchema = {
   type: 'object',
   properties: {
+    ...userRolesSchema.properties,
     expectedHr: {
       type: 'object',
       additionalProperties: nullableStringSchema,
@@ -1298,7 +1299,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         summary: 'Update user',
         headers: mutationHeaders,
         description:
-          'Role changes in this payload require an interactive session and both administration.user_management.update and administration.user_management.assign. Other updates follow their field-specific permissions and scope rules. Idempotency-Key applies only to HR fields and hourly rates. Supply expectedHr for changed fields and expectedHourlyCostPeriods for rate changes. Conflicts return 409. Identity and account operations are outside this contract.',
+          'Send roleIds and primaryRoleId together instead of role to save the complete role set atomically with account details. Role changes in this payload require an interactive session and both administration.user_management.update and administration.user_management.assign. Other updates follow their field-specific permissions and scope rules. Idempotency-Key applies only to HR fields and hourly rates. Supply expectedHr for changed fields and expectedHourlyCostPeriods for rate changes. Conflicts return 409. Identity and account operations are outside this contract.',
         params: idParamSchema,
         body: userUpdateBodySchema,
         response: {
@@ -1320,7 +1321,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       };
       const idResult = requireNonEmptyString(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
-      if (role !== undefined) {
+      const hasRoleSet = body.roleIds !== undefined || body.primaryRoleId !== undefined;
+      const hasRoleChange = role !== undefined || hasRoleSet;
+      if (hasRoleChange) {
         await requireSessionAuth(request, reply);
         if (reply.sent) return;
       }
@@ -1401,6 +1404,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       }
 
       const targetEmployeeType = targetUser.employeeType;
+      if (hasRoleSet && targetEmployeeType !== 'app_user')
+        return badRequest(reply, 'Only app users can be assigned roles');
       const currentRole = targetUser.role;
       const currentName = targetUser.name;
       const currentUsername = targetUser.username;
@@ -1413,7 +1418,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         email !== undefined ||
         hrDetails.firstName !== undefined ||
         hrDetails.lastName !== undefined;
-      const hasAccountFields = isDisabled !== undefined || role !== undefined;
+      const hasAccountFields = isDisabled !== undefined || hasRoleChange;
       const keyedHrEdit =
         Boolean(request.headers['idempotency-key']) &&
         !hasAccountFields &&
@@ -1447,7 +1452,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         name === undefined &&
         email === undefined &&
         isDisabled === undefined &&
-        role === undefined &&
+        !hasRoleChange &&
         !hasHrDetails;
       const hasCostEditGrant = isSelf
         ? hasPermission(request, 'hr.costs.update')
@@ -1646,8 +1651,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         if (!result.replayed) await result.value.publish?.();
         return maskUserForRequest(request, result.value.row);
       }
-      let roleValue: string | null = null;
-      if (role !== undefined) {
+      let roleSet: { roleIds: string[]; primaryRoleId: string } | undefined;
+      if (hasRoleChange) {
         if (idResult.value === request.user?.id) {
           return replyError(request, reply, {
             statusCode: 403,
@@ -1663,15 +1668,20 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           !hasPermission(request, 'administration.user_management.assign')
         )
           return reply.code(403).send({ error: 'User role assignment permission required' });
-        const roleResult = requireNonEmptyString(role, 'role');
-        if (!roleResult.ok) return badRequest(reply, roleResult.message);
-        roleValue = roleResult.value;
-
-        const roleExists = await rolesRepo.findById(roleValue);
-        if (!roleExists) {
-          return badRequest(reply, 'Invalid role');
+        if (hasRoleSet) {
+          if (role !== undefined) return badRequest(reply, 'Use either role or a role set');
+          const assignment = parseRoleAssignment(body.roleIds, body.primaryRoleId);
+          if (!assignment.ok) return badRequest(reply, assignment.message);
+          const error = await validateRoleIds(assignment.roleIds);
+          if (error) return badRequest(reply, error);
+          roleSet = assignment;
+        } else {
+          const roleResult = requireNonEmptyString(role, 'role');
+          if (!roleResult.ok) return badRequest(reply, roleResult.message);
+          if (!(await rolesRepo.findById(roleResult.value)))
+            return badRequest(reply, 'Invalid role');
+          fields.role = roleResult.value;
         }
-        fields.role = roleValue;
       }
 
       if (idResult.value === request.user?.id && isDisabled === true) {
@@ -1682,69 +1692,74 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       const hasFieldUpdates = Object.keys(fields).length > 0;
 
-      if (!hasFieldUpdates && email === undefined) {
+      if (!hasFieldUpdates && !roleSet && email === undefined) {
         return badRequest(reply, 'No fields to update');
       }
 
       const needsSettingsUpsert = fields.name !== undefined || validatedEmail !== undefined;
       const settingsEmailPatch = email !== undefined ? (validatedEmail ?? '') : null;
 
-      if (hasFieldUpdates || needsSettingsUpsert) {
-        // Single transaction so users.name/email and the mirrored settings row commit (or
-        // roll back) together. Previously the settings upsert ran after the users-update
-        // transaction had already committed, so a failed upsert left users updated while
-        // settings stayed stale, and findById's LEFT JOIN returned an inconsistent row.
-        let txResult: { userExists: boolean };
-        try {
-          txResult = await withDbTransaction(async (tx) => {
-            if (costPeriodsToApply && !(await usersRepo.lockById(idResult.value, tx))) {
-              return { userExists: false };
-            }
-            if (hasFieldUpdates) {
-              const row = await usersRepo.updateUserDynamic(idResult.value, fields, tx);
-              if (!row) return { userExists: false };
-              if (isDisabled === true) await usersRepo.revokeUserCredentials(idResult.value, tx);
-              if (roleValue !== null) {
-                await usersRepo.replaceUserRoles(idResult.value, [roleValue], tx);
-                await userAssignmentsRepo.syncTopManagerAssignmentsForUser(idResult.value, tx);
-              }
-            }
-            if (needsSettingsUpsert) {
-              await settingsRepo.upsertForUser(
-                idResult.value,
-                {
-                  fullName: fields.name ?? null,
-                  email: settingsEmailPatch,
-                  language: null,
-                },
-                tx,
-              );
-            }
-            if (costPeriodsToApply) {
-              await userHourlyCostPeriodsRepo.replaceForUser(
-                idResult.value,
-                costPeriodsToApply,
-                tx,
-              );
-              await userHourlyCostPeriodsRepo.recalculateTimeEntries(idResult.value, tx);
-            }
-            return { userExists: true };
-          });
-        } catch (err) {
-          const uniqueMessage = getUserUniqueViolationMessage(err);
-          if (uniqueMessage) return badRequest(reply, uniqueMessage);
-          throw err;
-        }
+      // Read back the saved profile before committing so a failed read rolls back all writes.
+      let fullUser: usersRepo.UserListRow | null;
+      try {
+        fullUser = await withDbTransaction(async (tx) => {
+          if (
+            (costPeriodsToApply || (roleSet && !hasFieldUpdates)) &&
+            !(await usersRepo.lockById(idResult.value, tx))
+          ) {
+            return null;
+          }
+          if (hasFieldUpdates) {
+            const row = await usersRepo.updateUserDynamic(idResult.value, fields, tx);
+            if (!row) return null;
+            if (isDisabled === true) await usersRepo.revokeUserCredentials(idResult.value, tx);
+          }
+          if (roleSet) {
+            await usersRepo.replaceUserRolesAndSetPrimary(
+              idResult.value,
+              roleSet.roleIds,
+              roleSet.primaryRoleId,
+              tx,
+            );
+          } else if (fields.role !== undefined) {
+            await usersRepo.replaceUserRoles(idResult.value, [fields.role], tx);
+          }
+          if (hasRoleChange) {
+            await userAssignmentsRepo.syncTopManagerAssignmentsForUser(idResult.value, tx);
+          }
+          if (needsSettingsUpsert) {
+            await settingsRepo.upsertForUser(
+              idResult.value,
+              {
+                fullName: fields.name ?? null,
+                email: settingsEmailPatch,
+                language: null,
+              },
+              tx,
+            );
+          }
+          if (costPeriodsToApply) {
+            await userHourlyCostPeriodsRepo.replaceForUser(idResult.value, costPeriodsToApply, tx);
+            await userHourlyCostPeriodsRepo.recalculateTimeEntries(idResult.value, tx);
+          }
+          const updated = await usersRepo.findById(idResult.value, tx);
+          if (!updated) throw Object.assign(new Error('User not found'), { statusCode: 404 });
+          return updated;
+        });
+      } catch (err) {
+        const uniqueMessage = getUserUniqueViolationMessage(err);
+        if (uniqueMessage) return badRequest(reply, uniqueMessage);
+        throw err;
+      }
 
-        if (!txResult.userExists) {
-          return replyError(request, reply, {
-            statusCode: 404,
-            message: 'User not found',
-            action: 'user.update.not_found',
-            entityType: 'user',
-            entityId: idResult.value,
-          });
-        }
+      if (!fullUser) {
+        return replyError(request, reply, {
+          statusCode: 404,
+          message: 'User not found',
+          action: 'user.update.not_found',
+          entityType: 'user',
+          entityId: idResult.value,
+        });
       }
 
       const changedFields = getAuditChangedFields({
@@ -1757,7 +1772,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         // not appear in the audit diff either.
         costPerHour: fields.costPerHour,
         hourlyCostPeriods: costPeriodsToApply ? costPeriodsToApply.length : undefined,
-        role: fields.role,
+        role: roleSet?.primaryRoleId ?? fields.role,
         firstName: fields.firstName,
         lastName: fields.lastName,
         phone: fields.phone,
@@ -1785,17 +1800,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
       }
 
-      const fullUser = await usersRepo.findById(idResult.value);
-      if (!fullUser) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'User not found',
-          action: 'user.update.not_found',
-          entityType: 'user',
-          entityId: idResult.value,
-        });
-      }
-
       await logAudit({
         request,
         action,
@@ -1805,8 +1809,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           targetLabel: fullUser.name || currentName,
           secondaryLabel: fullUser.username || currentUsername,
           changedFields,
-          fromValue: role !== undefined ? currentRole : undefined,
-          toValue: role !== undefined ? fullUser.role : undefined,
+          fromValue: hasRoleChange ? currentRole : undefined,
+          toValue: hasRoleChange ? fullUser.role : undefined,
         },
       });
 

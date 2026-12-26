@@ -69,7 +69,7 @@ const renderUserManagement = (overrides: Partial<ComponentProps<typeof UserManag
     users,
     onAddUser: mock(async () => ({ success: true })),
     onDeleteUser: mock(() => {}),
-    onUpdateUser: mock(() => {}),
+    onUpdateUser: mock(async () => true),
     onUpdateUserRoles: mock(async () => {}),
     currentUserId: 'u1',
     permissions: ['administration.user_management.assign', updatePermission, deletePermission],
@@ -242,7 +242,7 @@ describe('<UserManagement />', () => {
       employeeType: 'app_user',
       authMethod: 'saml',
     };
-    const onUpdateUser = mock(() => {});
+    const onUpdateUser = mock(async () => true);
     renderUserManagement({
       users: [users[0], samlUser],
       onUpdateUser,
@@ -269,7 +269,7 @@ describe('<UserManagement />', () => {
     fireEvent.click(disabledToggle);
     await waitFor(() => expect(saveButton).not.toBeDisabled());
 
-    fireEvent.click(saveButton);
+    await userEvent.setup().click(saveButton);
 
     expect(onUpdateUser).toHaveBeenCalledWith('u-saml', { isDisabled: true });
     const [, updates] = onUpdateUser.mock.calls[0] as unknown as [string, Record<string, unknown>];
@@ -446,6 +446,39 @@ describe('<UserManagement />', () => {
     await user.type(next, 'Taylor');
     expect(next).toBeVisible();
     expect(next).toHaveValue('Taylor');
+  });
+
+  test('submits a rename without resending the current roles', async () => {
+    const user = userEvent.setup();
+    const { onUpdateUser, onUpdateUserRoles } = renderUserManagement(roleOptions);
+    await user.click(getRowFor('Bob Brown'));
+    await screen.findByRole('checkbox', { name: 'user' });
+    fireEvent.change(screen.getByDisplayValue('Bob'), { target: { value: 'Ada' } });
+    await user.click(screen.getByRole('button', { name: 'hr:workforce.saveChanges' }));
+    expect(onUpdateUser).toHaveBeenCalledWith('u2', { name: 'Ada Brown' });
+    expect(onUpdateUserRoles).not.toHaveBeenCalled();
+    expect(screen.queryByText('hr:workforce.editUser')).not.toBeInTheDocument();
+  });
+
+  test('keeps the form open after one failed combined save', async () => {
+    const user = userEvent.setup();
+    const onUpdateUser = mock(async () => false);
+    const { onUpdateUserRoles } = renderUserManagement({ ...roleOptions, onUpdateUser });
+    await user.click(getRowFor('Bob Brown'));
+    await screen.findByRole('checkbox', { name: 'user' });
+    await choosePrimary(user);
+    const email = screen.getByLabelText('common:labels.email');
+    fireEvent.change(email, { target: { value: 'taken@example.com' } });
+    await user.click(screen.getByRole('button', { name: 'hr:workforce.saveChanges' }));
+    expect(onUpdateUserRoles).not.toHaveBeenCalled();
+    expect(onUpdateUser).toHaveBeenCalledTimes(1);
+    expect(onUpdateUser).toHaveBeenCalledWith('u2', {
+      email: 'taken@example.com',
+      roleIds: ['user', 'custom'],
+      primaryRoleId: 'custom',
+    });
+    expect(email).toBeVisible();
+    expect(email).toHaveValue('taken@example.com');
   });
 
   test('still changes and removes a former primary role in edit mode', async () => {
@@ -640,7 +673,7 @@ describe('<UserManagement />', () => {
       // GET response masked costPerHour to 0. If the save handler still includes
       // costPerHour in the update payload, an unrelated edit (e.g. name) would
       // silently overwrite the DB cost with 0.
-      const onUpdateUser = mock(() => {});
+      const onUpdateUser = mock(async () => true);
       const props: ComponentProps<typeof UserManagement> = {
         users: usersForCostTests,
         currentUserId: 'u-self',
@@ -663,7 +696,7 @@ describe('<UserManagement />', () => {
       const saveButton = await screen.findByRole('button', {
         name: 'hr:workforce.saveChanges',
       });
-      fireEvent.click(saveButton);
+      await userEvent.setup().click(saveButton);
 
       expect(onUpdateUser).toHaveBeenCalled();
       const [, updates] = (

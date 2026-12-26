@@ -464,6 +464,13 @@ describe('updateUserDynamic', () => {
     expect(exec.calls.length).toBe(0);
   });
 
+  test('writes initials together with a renamed user', async () => {
+    exec.enqueue({ rows: [], rowCount: 0 });
+    await usersRepo.updateUserDynamic('user-1', { name: 'Ada Lovelace' }, testDb);
+    expect(exec.calls[0].params).toContain('AL');
+    expect(exec.calls[0].sql.split('returning')[0]).toContain('"avatar_initials"');
+  });
+
   test('builds a SET clause containing only the provided fields', async () => {
     // RETURNING projection: id, name, username, role, avatarInitials, costPerHour, isDisabled,
     // employeeType

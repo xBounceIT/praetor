@@ -39,6 +39,7 @@ import type {
   Role,
   SsoUserIdentity,
   UserRoleAssignment,
+  UserUpdate,
   User,
   UserAuthMethod,
 } from '../../types';
@@ -126,7 +127,7 @@ export interface UserManagementProps {
     identity?: SsoUserIdentity,
   ) => Promise<{ success: boolean; error?: string }>;
   onDeleteUser: (id: string) => void;
-  onUpdateUser: (id: string, updates: Partial<User>) => void;
+  onUpdateUser: (id: string, updates: UserUpdate) => Promise<boolean>;
   onUpdateUserRoles: (id: string, roleIds: string[], primaryRoleId: string) => Promise<void>;
   currentUserId: string;
   permissions: string[];
@@ -588,20 +589,27 @@ const useUserManagementController = ({
           });
           return;
         }
+      }
+
+      const hasUpdates = Object.keys(updates).length > 0;
+      if (hasUpdates || hasRoleAssignmentChanges) {
         dispatch({ type: 'set', values: { isLoadingEditRoles: true } });
         try {
-          await onUpdateUserRoles(editingUser.id, editAssignedRoleIds, editPrimaryRoleId);
+          if (!hasUpdates) {
+            await onUpdateUserRoles(editingUser.id, editAssignedRoleIds, editPrimaryRoleId);
+          } else {
+            const payload = hasRoleAssignmentChanges
+              ? { ...updates, roleIds: editAssignedRoleIds, primaryRoleId: editPrimaryRoleId }
+              : updates;
+            if (!(await onUpdateUser(editingUser.id, payload))) return;
+          }
         } catch {
-          // onUpdateUserRoles already surfaced an error
+          // The handler surfaces the error. Keep the draft available for correction.
           return;
         } finally {
           if (editRequest.current === request)
             dispatch({ type: 'set', values: { isLoadingEditRoles: false } });
         }
-      }
-
-      if (Object.keys(updates).length > 0) {
-        onUpdateUser(editingUser.id, updates);
       }
       if (editRequest.current === request) closeEditModal();
     }

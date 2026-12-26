@@ -12,6 +12,8 @@ Administrators manage users, roles, and permissions. Each role should grant only
 The **Users** page stays focused on application access: username, role, permissions, authentication method, and account status. HR data such as company phone, work email, role, department derived from competence centers, responsible user, contract, location, personal profile, and full address is managed in the **HR** module, not in Administration.
 
 Manage tasks in **HR → Internal Employees**. Role assignment remains in **User Management**.
+In **User Management**, account details and roles are saved together. If the email is rejected, you can correct it in the form without losing your edits. Initials update when you save a new name.
+
 
 In **Roles**, choose a role at the top or click **Create**. Pick an area or search across actions. Changes stay pending when you switch pages or areas. Each Yes/No switch controls a single action. Save or cancel before switching role. A missing prerequisite stays off until you explicitly enable it. Personal notifications are always available. Admin is locked.
 

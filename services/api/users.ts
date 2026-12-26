@@ -6,6 +6,7 @@ import type {
   ResponsibleUserOption,
   SsoUserIdentity,
   UserRoleAssignment,
+  UserUpdate,
   User,
 } from '../../types';
 import type { TrackerCatalogs } from '../../utils/trackerCatalogs';
@@ -92,7 +93,7 @@ export const usersApi = {
       body: JSON.stringify({ clientIds, projectIds, taskIds, expectedAssignments }),
     }),
 
-  update: (id: string, updates: Partial<User>): Promise<User> =>
+  update: (id: string, updates: UserUpdate): Promise<User> =>
     fetchApi<User>(`/users/${id}`, {
       method: 'PUT',
       body: JSON.stringify(updates),

@@ -597,6 +597,9 @@ export interface UserRoleAssignment {
   primaryRoleId: string;
 }
 
+export type UserUpdate = Partial<User> &
+  (UserRoleAssignment | { roleIds?: never; primaryRoleId?: never });
+
 export interface SsoUserIdentity {
   authProviderId: string;
   authSubject?: string;

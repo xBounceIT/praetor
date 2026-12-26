@@ -2167,6 +2167,7 @@ describe('PUT /api/users/:id', () => {
       payload: { name: 'Renamed', email: 'new@x.com' },
     });
 
+    expect(findByIdMock).toHaveBeenCalledWith('u-target', TX_SENTINEL);
     expect(res.statusCode).toBe(200);
     expect(updateUserDynamicMock).toHaveBeenCalledWith(
       'u-target',
@@ -2178,6 +2179,52 @@ describe('PUT /api/users/:id', () => {
       expect.objectContaining({ fullName: 'Renamed', email: 'new@x.com' }),
       TX_SENTINEL,
     );
+  });
+
+  test('a failed profile read rejects the transaction before commit', async () => {
+    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
+    updateUserDynamicMock.mockResolvedValue({ ...SAMPLE_USER_CORE, name: 'Ada Brown' });
+    settingsUpsertForUserMock.mockResolvedValue({});
+    findByIdMock.mockRejectedValue(new Error('read failed'));
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/users/u-target',
+      headers: adminAuth(),
+      payload: { name: 'Ada Brown' },
+    });
+    expect(res.statusCode).toBe(500);
+    expect(findByIdMock).toHaveBeenCalledWith('u-target', TX_SENTINEL);
+    expect(logAuditMock).not.toHaveBeenCalled();
+  });
+
+  test('combined save keeps the complete role set and email in one failed transaction', async () => {
+    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
+    const roleIds = ['user', 'manager'];
+    rolesFindExistingIdsMock.mockResolvedValue(new Set(roleIds));
+    settingsUpsertForUserMock.mockRejectedValue(new Error('settings upsert failed'));
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/users/u-target',
+      headers: adminAuth(),
+      payload: { email: 'new@example.com', roleIds, primaryRoleId: 'manager' },
+    });
+    expect(res.statusCode).toBe(500);
+    expect(withDbTransactionMock).toHaveBeenCalledTimes(1);
+    expect(lockByIdMock).toHaveBeenCalledWith('u-target', TX_SENTINEL);
+    expect(replaceUserRolesAndSetPrimaryMock).toHaveBeenCalledWith(
+      'u-target',
+      roleIds,
+      'manager',
+      TX_SENTINEL,
+    );
+    expect(replaceUserRolesMock).not.toHaveBeenCalled();
+    expect(syncTopManagerAssignmentsForUserMock).toHaveBeenCalledWith('u-target', TX_SENTINEL);
+    expect(settingsUpsertForUserMock).toHaveBeenCalledWith(
+      'u-target',
+      expect.objectContaining({ email: 'new@example.com' }),
+      TX_SENTINEL,
+    );
+    expect(logAuditMock).not.toHaveBeenCalled();
   });
 
   test('settings upsert failure rolls back the user update (regression for #615)', async () => {

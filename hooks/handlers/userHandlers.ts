@@ -4,6 +4,7 @@ import type {
   Role,
   SsoUserIdentity,
   UserRoleAssignment,
+  UserUpdate,
   User,
   WorkUnit,
   WorkUnitMutationPayload,
@@ -44,13 +45,15 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
     }
   };
 
-  const updateUser = async (id: string, updates: Partial<User>) => {
+  const updateUser = async (id: string, updates: UserUpdate) => {
     try {
       const updated = await api.users.update(id, updates);
       setUsers((prev) => prev.map((u) => (u.id === id ? updated : u)));
+      return true;
     } catch (err) {
       console.error('Failed to update user:', err);
       toastError(`Failed to update user: ${getErrorMessage(err)}`);
+      return false;
     }
   };
 

@@ -184,7 +184,7 @@ describe('makeUserHandlers - users', () => {
       Promise.resolve({ id, ...(updates as object) }),
     );
     const ctx = buildHandlers({ users: [{ id: 'u1', name: 'Old' }] });
-    await ctx.handlers.updateUser('u1', { name: 'New' });
+    expect(await ctx.handlers.updateUser('u1', { name: 'New' })).toBe(true);
     expect(ctx.users.get()[0]).toEqual({ id: 'u1', name: 'New' });
   });
 
@@ -193,7 +193,7 @@ describe('makeUserHandlers - users', () => {
     const ctx = buildHandlers({ users: [{ id: 'u1' }] });
     const restore = silenceConsole();
     try {
-      await ctx.handlers.updateUser('u1', { name: 'X' });
+      expect(await ctx.handlers.updateUser('u1', { name: 'X' })).toBe(false);
       expect(ctx.users.get()).toEqual([{ id: 'u1' }]);
       expect(toastErrorMock).toHaveBeenCalledTimes(1);
       expect((toastErrorMock.mock.calls[0]?.[0] as string) ?? '').toContain('boom');
