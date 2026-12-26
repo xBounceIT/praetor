@@ -92,7 +92,7 @@
     "assignedRoles": "Ruoli assegnati",
     "primaryRole": "Ruolo principale",
     "primary": "Principale",
-    "primaryRoleHelp": "Il ruolo principale è quello predefinito al login; puoi cambiare ruolo dal menu in alto a destra.",
+    "primaryRoleHelp": "Il ruolo principale è quello predefinito al login; puoi cambiare ruolo dal menu account in basso a sinistra.",
     "loadingRoles": "Caricamento ruoli...",
     "assignedRolesRequired": "Deve essere assegnato almeno un ruolo.",
     "primaryRoleMustBeAssigned": "Il ruolo principale deve essere incluso tra i ruoli assegnati.",
