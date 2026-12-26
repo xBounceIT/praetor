@@ -62,6 +62,7 @@ import type {
   User,
 } from '../../types';
 import { LEGACY_PROJECT_STATUS, PROJECT_TIPOS } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { formatInsertDate } from '../../utils/date';
 import { formatNumber } from '../../utils/numbers';
 import {
@@ -202,7 +203,11 @@ export interface ProjectDetailViewProps {
     updates: Partial<Project>,
     draft?: symbol,
   ) => Promise<Project | null>;
-  onDeleteProject: (id: string) => void;
+  onDeleteProject: (
+    id: string,
+    deleteVersion: string | undefined,
+    key: string,
+  ) => Promise<boolean> | void;
   onAddTask: (
     name: string,
     projectId: string,
@@ -482,9 +487,12 @@ const useProjectDetailController = ({
       setUiState('assignedLoading', value),
     [setUiState],
   );
+  const deleteKey = useRef('');
   const setIsDeleteConfirmOpen = useCallback(
-    (value: React.SetStateAction<ProjectDetailUiState['isDeleteConfirmOpen']>) =>
-      setUiState('isDeleteConfirmOpen', value),
+    (value: React.SetStateAction<ProjectDetailUiState['isDeleteConfirmOpen']>) => {
+      deleteKey.current = value ? createBrowserUuid() : '';
+      setUiState('isDeleteConfirmOpen', value);
+    },
     [setUiState],
   );
   const setTaskToDelete = useCallback(
@@ -1097,9 +1105,11 @@ const useProjectDetailController = ({
     }
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!canDeleteProjects) return;
-    onDeleteProject(project.id);
+    const key = deleteKey.current;
+    const removed = await onDeleteProject(project.id, project.deleteVersion, key);
+    if (!removed || deleteKey.current !== key) return;
     setIsDeleteConfirmOpen(false);
     onBack();
   };

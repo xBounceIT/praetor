@@ -152,6 +152,7 @@
     "createdOn": "Created on {{date}}",
     "unsavedChanges": "You have unsaved changes.",
     "newTaskDefaultName": "New Task",
+    "deleteConflict": "This job or its related data changed. Reload and review the job before deleting it.",
     "editConflict": "This job has changed. Copy your edits, reopen the job and review the latest data before saving.",
     "loadFailed": "Unable to load the advanced project data.",
     "actions": {

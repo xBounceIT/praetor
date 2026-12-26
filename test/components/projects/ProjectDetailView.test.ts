@@ -72,7 +72,8 @@ describe('ProjectDetailView wiring', () => {
     const source = await readSource();
     expect(source).toContain('DeleteConfirmModal');
     expect(source).toContain('isOpen={isDeleteConfirmOpen}');
-    expect(source).toMatch(/onDeleteProject\(project\.id\);[\s\S]{0,80}onBack\(\)/);
+    expect(source).toContain('await onDeleteProject(project.id, project.deleteVersion, key)');
+    expect(source).toMatch(/if \(!removed[\s\S]{0,110}onBack\(\)/);
   });
 
   test('date validation stays legacy-compatible and allows open-ended internal projects', async () => {

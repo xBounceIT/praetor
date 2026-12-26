@@ -115,10 +115,12 @@ export const makeProjectHandlers = (deps: ProjectHandlersDeps) => {
     string,
     { signature: string; key: string; busy: boolean; draft?: symbol }
   >();
+  const pendingDeletes = new Set<string>();
   const clearPendingEdits = () => {
     generation++;
     pendingCreate = undefined;
     pendingEdits.clear();
+    pendingDeletes.clear();
   };
   const update = async (
     id: string,
@@ -162,15 +164,30 @@ export const makeProjectHandlers = (deps: ProjectHandlersDeps) => {
     }
   };
 
-  const remove = async (id: string) => {
+  const remove = async (id: string, deleteVersion: string | undefined, key: string) => {
+    if (!deleteVersion) {
+      toastError(i18next.t('projects:detail.deleteConflict'));
+      return false;
+    }
+    if (pendingDeletes.has(key)) return false;
+    pendingDeletes.add(key);
     try {
-      await api.projects.delete(id);
+      await api.projects.delete(id, deleteVersion, key);
+      if (!pendingDeletes.has(key)) return false;
       setProjects((prev) => prev.filter((p) => p.id !== id));
       setProjectTasks((prev) => prev.filter((t) => t.projectId !== id));
       setEntries((prev) => prev.filter((e) => e.projectId !== id));
+      return true;
     } catch (err) {
-      console.error('Failed to delete project:', err);
-      toastError('Failed to delete project');
+      if (pendingDeletes.has(key))
+        toastError(
+          err instanceof ApiError && err.status === 409
+            ? i18next.t('projects:detail.deleteConflict')
+            : 'Failed to delete project',
+        );
+      return false;
+    } finally {
+      pendingDeletes.delete(key);
     }
   };
 

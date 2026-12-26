@@ -22,6 +22,7 @@ import {
 
 export type Project = {
   version?: string;
+  deleteVersion?: string;
   hasHiddenTasks?: boolean;
   id: string;
   name: string;
@@ -50,6 +51,7 @@ export type ProjectSummary = Omit<
 export const toProjectSummary = (project: Project): ProjectSummary => ({
   id: project.id,
   version: project.version,
+  deleteVersion: project.deleteVersion,
   name: project.name,
   clientId: project.clientId,
   description: project.description,
@@ -88,6 +90,7 @@ const mapRow = (row: typeof projects.$inferSelect): Project => ({
 });
 
 type ProjectRawRow = {
+  delete_version: string;
   version: string;
   id: string;
   name: string;
@@ -122,6 +125,7 @@ END`;
 
 const mapRawRow = (row: ProjectRawRow): Project => ({
   version: row.version,
+  deleteVersion: row.delete_version,
   id: row.id,
   name: row.name,
   clientId: row.client_id,
@@ -145,7 +149,47 @@ const mapRawRow = (row: ProjectRawRow): Project => ({
 // its physical identity to this project. A table rewrite may invalidate an
 // open editor conservatively. This token is opaque, never an access credential.
 const projectVersion = sql<string>`md5(p.id || ':' || p.xmin::text || ':' || p.ctid::text)`;
-const projectSelectSql = sql`${projectVersion} AS version, p.id, p.name, p.client_id, p.description, p.is_disabled, p.created_at, p.order_id,
+// Keep cascade changes independent from the revision used for ordinary edits.
+// Each component represents all rows that would be removed, including hidden ones.
+const deleteVersion = sql<string>`md5(concat_ws('|',${projectVersion},
+ (SELECT coalesce(md5(string_agg(t.xmin::text || ':' || t.ctid::text, ',' ORDER BY t.id)), '') FROM tasks t WHERE t.project_id=p.id),
+ (SELECT coalesce(md5(string_agg(e.xmin::text || ':' || e.ctid::text, ',' ORDER BY e.id)), '') FROM time_entries e WHERE e.project_id=p.id),
+ (SELECT coalesce(md5(string_agg(r.id || ':' || r.config_version::text, ',' ORDER BY r.id)), '') FROM project_rules r WHERE r.project_id=p.id),
+ (SELECT coalesce(md5(string_agg(a.xmin::text || ':' || a.ctid::text, ',' ORDER BY a.user_id)), '') FROM user_projects a WHERE a.project_id=p.id),
+ (SELECT coalesce(md5(string_agg(u.xmin::text || ':' || u.ctid::text, ',' ORDER BY u.task_id,u.user_id)), '') FROM user_tasks u JOIN tasks t ON t.id=u.task_id WHERE t.project_id=p.id)
+))`;
+
+// Caller holds FOR UPDATE on the project. That blocks new foreign keys. Lock
+// tasks first to block their new assignments, then compare in a fresh snapshot.
+export async function lockDeleteVersion(id: string, tx: DbExecutor) {
+  await executeRows(
+    tx,
+    sql`SELECT count(*) FROM (SELECT 1 FROM tasks WHERE project_id=${id} ORDER BY id FOR UPDATE) locked`,
+  );
+  await executeRows(
+    tx,
+    sql`SELECT count(*) FROM (SELECT 1 FROM time_entries WHERE project_id=${id} ORDER BY id FOR UPDATE) locked`,
+  );
+  await executeRows(
+    tx,
+    sql`SELECT count(*) FROM (SELECT 1 FROM project_rules WHERE project_id=${id} ORDER BY id FOR UPDATE) locked`,
+  );
+  await executeRows(
+    tx,
+    sql`SELECT count(*) FROM (SELECT 1 FROM user_projects WHERE project_id=${id} ORDER BY user_id FOR UPDATE) locked`,
+  );
+  await executeRows(
+    tx,
+    sql`SELECT count(*) FROM (SELECT 1 FROM user_tasks u JOIN tasks t ON t.id=u.task_id WHERE t.project_id=${id} ORDER BY u.task_id,u.user_id FOR UPDATE OF u) locked`,
+  );
+  const [current] = await executeRows<{ version: string }>(
+    tx,
+    sql`SELECT ${deleteVersion} AS version FROM projects p WHERE p.id=${id}`,
+  );
+  return current?.version;
+}
+
+const projectSelectSql = sql`${projectVersion} AS version, ${deleteVersion} AS delete_version, p.id, p.name, p.client_id, p.description, p.is_disabled, p.created_at, p.order_id,
        p.offer_id,
        (SELECT co.revision_code FROM customer_offers co WHERE co.id = p.offer_id) AS offer_revision_code,
        p.start_date::text AS start_date, p.end_date::text AS end_date, p.revenue,
