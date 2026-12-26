@@ -316,11 +316,14 @@ export const decodeCursor = (raw: string): EntriesCursor | null => {
   }
 };
 
-/**
- * Returns task ID keys (legacy date|projectId|task keys for null FKs) for entries owned by `userId`
- * whose date falls in [fromDate, toDate] inclusive. Used by the recurring-entry generator
- * to skip days that already have a matching entry (idempotent runs).
- */
+// Match the report join and legacy create path. A hidden same-name sibling can
+// own an entry, so the client cannot infer this from its visible task list.
+const resolvedTaskId = sql<string | null>`COALESCE(${timeEntries.taskId}, (
+  SELECT t.id FROM tasks t
+  WHERE t.project_id = time_entries.project_id AND t.name = time_entries.task
+  ORDER BY t.id LIMIT 1
+))`;
+
 export const findExistingRecurringKeys = async (
   userId: string,
   fromDate: string,
@@ -331,8 +334,7 @@ export const findExistingRecurringKeys = async (
     .select({
       date: timeEntries.date,
       projectId: timeEntries.projectId,
-      task: timeEntries.task,
-      taskId: timeEntries.taskId,
+      taskId: resolvedTaskId,
     })
     .from(timeEntries)
     .where(
@@ -342,13 +344,7 @@ export const findExistingRecurringKeys = async (
         lte(timeEntries.date, toDate),
       ),
     );
-  return new Set(
-    rows.map((row) =>
-      row.taskId
-        ? JSON.stringify([row.date, row.projectId, row.taskId])
-        : `${row.date}|${row.projectId}|${row.task}`,
-    ),
-  );
+  return new Set(rows.map((row) => JSON.stringify([row.date, row.projectId, row.taskId])));
 };
 
 export const sumDurationForUserDate = async (
@@ -609,7 +605,7 @@ export const bulkDelete = async (
     eq(timeEntries.projectId, filters.projectId),
     // The display snapshot may predate a rename. Only legacy clients match by name.
     filters.taskId !== undefined
-      ? eq(timeEntries.taskId, filters.taskId)
+      ? eq(resolvedTaskId, filters.taskId)
       : eq(timeEntries.task, filters.task),
   ];
   if (filters.restrictToManagerScopeOf) {

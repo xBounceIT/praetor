@@ -863,9 +863,7 @@ export const generateRecurringEntries = async (
       entriesRepo.findExistingRecurringKeys(targetUserId, fromDate, toDate, tx),
     ]);
     const pending = candidates.reduce<PendingEntry[]>((entries, candidate) => {
-      // Fall back to the snapshot name only for legacy entries without a task FK.
-      const { date, projectId, task } = candidate.entry;
-      if (!existingKeys.has(candidate.key) && !existingKeys.has(`${date}|${projectId}|${task}`)) {
+      if (!existingKeys.has(candidate.key)) {
         entries.push({
           ...candidate.entry,
           hourlyCost: userHourlyCostPeriodsRepo.resolveCostForDate(

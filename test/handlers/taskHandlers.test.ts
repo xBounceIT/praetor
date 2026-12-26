@@ -423,3 +423,29 @@ describe('makeTaskHandlers.makeRecurring', () => {
     expect(updates.recurrenceStart).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });
+
+test('stopping a schedule reconciles legacy entries with the server and preserves ID siblings', async () => {
+  const task = { id: 't2', projectId: 'p1', name: 'Dev', isRecurring: true };
+  const base = { projectId: 'p1', task: 'Dev', isPlaceholder: true };
+  const entries = makeStubSetter([
+    { ...base, id: 'legacy', taskId: null },
+    { ...base, id: 'sibling', taskId: 't1' },
+    { ...base, id: 'target', taskId: 't2' },
+  ]);
+  const reconcileLegacyEntries = mock(() => {});
+  const handlers = makeTaskHandlers({
+    projectTasks: [task] as never,
+    setProjectTasks: makeStubSetter([task]).setter,
+    setEntries: entries.setter,
+    generateRecurringEntries: mock(() => {}),
+    taskUpdateQueueState: createTaskUpdateQueueState(),
+    reconcileLegacyEntries,
+  });
+  await handlers.recurringAction('t2', 'stop');
+  expect(apiMocks.entriesBulkDelete).toHaveBeenCalledWith('p1', 'Dev', {
+    taskId: 't2',
+    placeholderOnly: true,
+  });
+  expect(entries.get().map((entry) => entry.id)).toEqual(['legacy', 'sibling']);
+  expect(reconcileLegacyEntries).toHaveBeenCalledTimes(1);
+});

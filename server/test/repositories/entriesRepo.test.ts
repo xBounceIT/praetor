@@ -539,14 +539,14 @@ describe('createMany', () => {
 });
 
 describe('findExistingRecurringKeys', () => {
-  test('returns ID keys with a name fallback for missing task IDs', async () => {
+  test('resolves legacy task IDs by the lowest matching ID before deduplication', async () => {
     // Drizzle returns SELECT rows as positional arrays in projection order:
-    // [date, projectId, task, taskId] for our select.
+    // [date, projectId, resolvedTaskId] for our select.
     exec.enqueue({
       rows: [
-        ['2026-04-30', 'p-1', 'Dev', 't1'],
-        ['2026-05-01', 'p-1', 'Dev'],
-        ['2026-05-02', 'p-2', 'Review'],
+        ['2026-04-30', 'p-1', 't1'],
+        ['2026-05-01', 'p-1', 't2'],
+        ['2026-05-02', 'p-2', null],
       ],
     });
     const result = await entriesRepo.findExistingRecurringKeys(
@@ -558,11 +558,12 @@ describe('findExistingRecurringKeys', () => {
     expect(result).toEqual(
       new Set([
         JSON.stringify(['2026-04-30', 'p-1', 't1']),
-        '2026-05-01|p-1|Dev',
-        '2026-05-02|p-2|Review',
+        JSON.stringify(['2026-05-01', 'p-1', 't2']),
+        JSON.stringify(['2026-05-02', 'p-2', null]),
       ]),
     );
     expect(exec.calls[0].params).toEqual(['u-1', '2026-04-30', '2026-05-02']);
+    expect(exec.calls[0].sql).toContain('ORDER BY t.id LIMIT 1');
     const sql = exec.calls[0].sql;
     expect(sql).toContain('user_id');
     expect(sql).toContain('date');
@@ -827,7 +828,11 @@ describe('bulkDelete', () => {
       testDb,
     );
     expect(exec.calls[0].params).toEqual(['p-1', 't1', 'mgr', 'mgr', true]);
-    expect(exec.calls[0].sql).toContain('"task_id" = $2');
+    expect(exec.calls[0].sql).toContain('COALESCE(');
+    expect(exec.calls[0].sql).toContain(
+      't.project_id = time_entries.project_id AND t.name = time_entries.task',
+    );
+    expect(exec.calls[0].sql).toContain('ORDER BY t.id LIMIT 1');
   });
 
   test('minimal filters: project + task only, returns row count', async () => {

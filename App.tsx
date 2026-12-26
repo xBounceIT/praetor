@@ -2170,6 +2170,11 @@ const useAppContentController = () => {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
+  // Only the server sees all same-name siblings when resolving legacy snapshots.
+  const reconcileLegacyEntries = useCallback(() => {
+    if (entriesRef.current.some((entry) => !entry.taskId)) invalidateModules(['timesheets']);
+  }, [entriesRef, invalidateModules]);
+
   const generateRecurringEntries = useCallback(
     async (taskId?: string) => {
       if (!currentUser) return;
@@ -2182,6 +2187,7 @@ const useAppContentController = () => {
 
       try {
         const result = await api.entries.generateRecurring({ fromDate, toDate, taskId });
+        if (taskId) reconcileLegacyEntries();
         if (taskId || result.generated.length > 0) {
           setEntries((prev) => {
             const retained = taskId
@@ -2195,7 +2201,7 @@ const useAppContentController = () => {
         return false;
       }
     },
-    [currentUser, setEntries],
+    [currentUser, setEntries, reconcileLegacyEntries],
   );
 
   useEffect(() => {
@@ -3156,9 +3162,17 @@ const useAppContentController = () => {
         setProjectTasks,
         setEntries,
         generateRecurringEntries,
+        reconcileLegacyEntries,
         taskUpdateQueueState,
       }),
-    [projectTasks, setProjectTasks, setEntries, generateRecurringEntries, taskUpdateQueueState],
+    [
+      projectTasks,
+      setProjectTasks,
+      setEntries,
+      generateRecurringEntries,
+      reconcileLegacyEntries,
+      taskUpdateQueueState,
+    ],
   );
 
   const handleAddEntry = entryHandlers.add;

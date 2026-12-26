@@ -2501,7 +2501,10 @@ describe('POST /api/entries/recurring/generate', () => {
     setupHappyPath();
     // Pretend 06-10 and 06-11 already exist.
     entriesFindExistingRecurringKeysMock.mockResolvedValue(
-      new Set(['2025-06-10|p1|Daily standup', '2025-06-11|p1|Daily standup']),
+      new Set([
+        JSON.stringify(['2025-06-10', 'p1', 't1']),
+        JSON.stringify(['2025-06-11', 'p1', 't1']),
+      ]),
     );
 
     const res = await testApp.inject({
@@ -2851,11 +2854,11 @@ describe('POST /api/entries/recurring/generate', () => {
     );
     entriesFindExistingRecurringKeysMock.mockResolvedValue(
       new Set([
-        '2025-06-09|p1|Daily standup',
-        '2025-06-10|p1|Daily standup',
-        '2025-06-11|p1|Daily standup',
-        '2025-06-12|p1|Daily standup',
-        '2025-06-13|p1|Daily standup',
+        JSON.stringify(['2025-06-09', 'p1', 't1']),
+        JSON.stringify(['2025-06-10', 'p1', 't1']),
+        JSON.stringify(['2025-06-11', 'p1', 't1']),
+        JSON.stringify(['2025-06-12', 'p1', 't1']),
+        JSON.stringify(['2025-06-13', 'p1', 't1']),
       ]),
     );
 
@@ -2875,11 +2878,11 @@ describe('POST /api/entries/recurring/generate', () => {
   test('200: retries a serializable transaction conflict before reporting committed state', async () => {
     setupHappyPath();
     const generatedKeys = [
-      '2025-06-09|p1|Daily standup',
-      '2025-06-10|p1|Daily standup',
-      '2025-06-11|p1|Daily standup',
-      '2025-06-12|p1|Daily standup',
-      '2025-06-13|p1|Daily standup',
+      JSON.stringify(['2025-06-09', 'p1', 't1']),
+      JSON.stringify(['2025-06-10', 'p1', 't1']),
+      JSON.stringify(['2025-06-11', 'p1', 't1']),
+      JSON.stringify(['2025-06-12', 'p1', 't1']),
+      JSON.stringify(['2025-06-13', 'p1', 't1']),
     ];
     entriesFindExistingRecurringKeysMock.mockReset();
     entriesFindExistingRecurringKeysMock

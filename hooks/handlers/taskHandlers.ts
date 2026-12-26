@@ -9,6 +9,7 @@ export type TaskHandlersDeps = {
   setEntries: React.Dispatch<React.SetStateAction<TimeEntry[]>>;
   generateRecurringEntries: (refreshTaskId?: string) => Promise<void | boolean> | void;
   taskUpdateQueueState: TaskUpdateQueueState;
+  reconcileLegacyEntries?: () => void;
 };
 
 export type TaskUpdateQueueState = {
@@ -146,6 +147,7 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
         await api.entries.bulkDelete(task.projectId, task.name, { taskId });
         setEntries((prev) => prev.filter((e) => !(e.taskId === taskId)));
       }
+      deps.reconcileLegacyEntries?.();
     } catch (err) {
       console.error('Failed to handle recurring action:', err);
     }
