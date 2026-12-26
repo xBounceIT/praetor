@@ -11,6 +11,7 @@ import { useAction } from '@/contexts/actionContext';
 import { packageRemovalPatch } from '@/utils/productPackages';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
 import { computeInvoiceTotals } from '../../server/utils/invoice-math';
+import { customerActions, type CustomerIntent } from '../../services/api/customerIntent';
 import type { Client, DurationUnit, Invoice, InvoiceItem, Product } from '../../types';
 import { addDaysToDateOnly, formatDateOnlyForLocale, getLocalDateString } from '../../utils/date';
 import {
@@ -33,6 +34,7 @@ import {
 } from '../../utils/numbers';
 import { buildProductQuickViewHref } from '../../utils/quickViewLinks';
 import { getDocumentPricingSemanticsVersion } from '../../utils/supplierLineSync';
+import { toastError } from '../../utils/toast';
 import CostSummaryPanel from '../shared/CostSummaryPanel';
 import DateField from '../shared/DateField';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
@@ -60,9 +62,13 @@ export interface ClientsInvoicesViewProps {
   invoices: Invoice[];
   clients: Client[];
   products: Product[];
-  onAddInvoice: (invoiceData: Partial<Invoice>) => void;
-  onUpdateInvoice: (id: string, updates: Partial<Invoice>) => void;
-  onDeleteInvoice: (id: string) => void;
+  onAddInvoice: (invoiceData: Partial<Invoice>, intent?: CustomerIntent) => void | Promise<void>;
+  onUpdateInvoice: (
+    id: string,
+    updates: Partial<Invoice>,
+    intent?: CustomerIntent,
+  ) => void | Promise<void>;
+  onDeleteInvoice: (id: string, intent?: CustomerIntent) => void | Promise<void>;
   currency: string;
   canViewInternalListing?: boolean;
 }
@@ -436,7 +442,8 @@ const useClientsInvoicesController = ({
     setFormData((prev) => ({ ...prev, items: nextItems }));
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const submit = useMemo(customerActions, []);
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
 
     const nextErrors: Record<string, string> = {};
@@ -489,25 +496,41 @@ const useClientsInvoicesController = ({
       total,
     };
 
-    if (editingInvoice) {
-      onUpdateInvoice(editingInvoice.id, {
-        ...payload,
-        ...packageRemovalPatch(editingInvoice.items, roundedItems),
+    try {
+      await submit(formData, 'save', editingInvoice?.version, async (intent) => {
+        if (editingInvoice) {
+          await onUpdateInvoice(
+            editingInvoice.id,
+            {
+              ...payload,
+              ...packageRemovalPatch(editingInvoice.items, roundedItems),
+            },
+            intent,
+          );
+        } else {
+          await onAddInvoice(payload, intent);
+        }
       });
-    } else {
-      onAddInvoice(payload);
+      closeModal();
+    } catch (error) {
+      toastError((error as Error).message);
     }
-    closeModal();
   };
 
   const confirmDelete = useCallback((invoice: Invoice) => {
     dispatchInvoiceState({ type: 'requestDelete', invoice });
   }, []);
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (invoiceToDelete) {
-      onDeleteInvoice(invoiceToDelete.id);
-      closeDeleteConfirm();
+      try {
+        await submit(invoiceToDelete, 'delete', invoiceToDelete.version, (intent) =>
+          onDeleteInvoice(invoiceToDelete.id, intent),
+        );
+        closeDeleteConfirm();
+      } catch (error) {
+        toastError((error as Error).message);
+      }
     }
   };
 

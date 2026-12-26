@@ -951,6 +951,7 @@ export interface ClientsOrderItem extends ProductCostSnapshot {
 }
 
 export interface ClientsOrder {
+  version?: string;
   id: string;
   description?: string | null;
   linkedProjectCount?: number; // Live count returned by the Orders list API
@@ -1264,6 +1265,7 @@ export interface InvoiceItem {
 }
 
 export interface Invoice {
+  version?: string;
   id: string;
   linkedOrderId?: string;
   linkedSaleId?: string;

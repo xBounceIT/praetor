@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import * as realDrizzle from '../../db/drizzle.ts';
 import * as realClientOffersRepo from '../../repositories/clientOffersRepo.ts';
 import * as realClientsOrdersRepo from '../../repositories/clientsOrdersRepo.ts';
+import * as stampModule from '../../repositories/customerDocumentsRepo.ts';
 import * as realProductsRepo from '../../repositories/productsRepo.ts';
 import * as realRolesRepo from '../../repositories/rolesRepo.ts';
 import * as realSupplierQuotesRepo from '../../repositories/supplierQuotesRepo.ts';
@@ -16,8 +17,10 @@ import {
 } from '../helpers/authMiddlewareMock.ts';
 import { buildRouteTestApp } from '../helpers/buildRouteTestApp.ts';
 import { sessionFixture } from '../helpers/sessionFixture.ts';
+import { TX_SENTINEL } from '../helpers/txSentinel.ts';
 import { makeWithDbTransactionMock } from '../helpers/withDbTransactionMock.ts';
 
+const stampRepo = { ...stampModule };
 const usersRepoSnap = { ...realUsersRepo };
 const productsRepoSnap = { ...realProductsRepo };
 const rolesRepoSnap = { ...realRolesRepo };
@@ -58,6 +61,9 @@ const { withDbTransactionMock, resetWithDbTransactionMock } = makeWithDbTransact
 let routePlugin: FastifyPluginAsync;
 
 beforeAll(async () => {
+  mock.module('../../repositories/customerDocumentsRepo.ts', () => ({
+    lockDocument: mock(async () => 'fixture-version'),
+  }));
   installAuthMiddlewareMock();
   mock.module('../../repositories/productsRepo.ts', () => ({
     ...productsRepoSnap,
@@ -119,6 +125,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
+  mock.module('../../repositories/customerDocumentsRepo.ts', () => stampRepo);
   restoreAuthMiddlewareMock();
   mock.module('../../repositories/productsRepo.ts', () => productsRepoSnap);
   mock.module('../../repositories/usersRepo.ts', () => usersRepoSnap);
@@ -778,7 +785,7 @@ describe('POST /api/clients-orders product-less supplier lines (issue #783)', ()
 
     expect(res.statusCode).toBe(201);
     // The supplier-quote extraction ran for the product-less line (keyed on supplierQuoteId).
-    expect(sqFindByIdMock).toHaveBeenCalledWith('sq-1');
+    expect(sqFindByIdMock).toHaveBeenCalledWith('sq-1', TX_SENTINEL);
     const insertedItems = coInsertItemsMock.mock.calls[0][1] as Array<{
       productId: unknown;
       supplierQuoteId: unknown;
@@ -1193,7 +1200,7 @@ describe('POST /api/clients-orders product-less supplier lines (issue #783)', ()
     });
 
     expect(res.statusCode).toBe(201);
-    expect(sqFindByIdMock).toHaveBeenCalledWith('sq-1');
+    expect(sqFindByIdMock).toHaveBeenCalledWith('sq-1', TX_SENTINEL);
     expect(sqFindByIdMock).not.toHaveBeenCalledWith('sq-client-lie');
   });
 
@@ -1409,7 +1416,7 @@ describe('POST /api/clients-orders product-less supplier lines (issue #783)', ()
     expect(inserted[0].supplierQuoteSupplierName).toBe('Real Supplier');
     expect(inserted[0].supplierQuoteUnitPrice).toBe(75);
     expect(inserted[0].pricingSemanticsVersion).toBe(1);
-    expect(sqFindByIdMock).toHaveBeenCalledWith('sq-real');
+    expect(sqFindByIdMock).toHaveBeenCalledWith('sq-real', TX_SENTINEL);
     expect(sqFindByIdMock).not.toHaveBeenCalledWith('sq-client-lie');
   });
 

@@ -104,6 +104,28 @@ for (const [version, previous, encoding] of releaseServers) {
           };
 
           await client.query(`
+            INSERT INTO clients(id,name) VALUES ('doc-client','Customer');
+            INSERT INTO sales(id,client_id,client_name,discount) VALUES ('doc-order','doc-client','Customer',18);
+            INSERT INTO invoices(id,linked_sale_id,client_id,client_name,issue_date,due_date,total,amount_paid)
+            VALUES ('doc-inv','doc-order','doc-client','Customer',CURRENT_DATE,CURRENT_DATE,100,70);
+          `);
+          const documents = () =>
+            rows(`SELECT s.discount,i.linked_sale_id,i.total,i.amount_paid FROM sales s
+            JOIN invoices i ON i.linked_sale_id=s.id WHERE i.id='doc-inv'`);
+          const originalDocuments = await documents();
+          const checkDocuments = async () => {
+            expect(await documents()).toEqual(originalDocuments);
+            const update = () =>
+              rows(
+                "UPDATE sales SET notes='test' WHERE id='doc-order' RETURNING instance_id, write_version",
+              );
+            const [first] = await update();
+            const [second] = await update();
+            expect(first.instance_id).toBeTruthy();
+            expect(second.instance_id).toBe(first.instance_id);
+            expect(second.write_version).not.toBe(first.write_version);
+          };
+          await client.query(`
             INSERT INTO suppliers(id,name,supplier_code,contacts,notes)
             VALUES ('legacy-s','Original','LEG','[{"fullName":"Jane"}]','keep')
           `);
@@ -117,8 +139,9 @@ for (const [version, previous, encoding] of releaseServers) {
             const permissions = () =>
               rows("SELECT * FROM role_permissions WHERE role_id='custom' ORDER BY permission");
             const before = await permissions();
-            if (baseline.length === 18 || baseline.length === 19) {
-              await client.query('BEGIN; LOCK TABLE users IN ACCESS EXCLUSIVE MODE');
+            if ([18, 19, 20].includes(baseline.length)) {
+              const table = baseline.length === 20 ? 'sales' : 'users';
+              await client.query(`BEGIN; LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
               try {
                 start(candidate, true);
               } finally {
@@ -138,6 +161,7 @@ for (const [version, previous, encoding] of releaseServers) {
               expect((await ledger()).map((r) => r.hash)).toEqual(
                 readMigrations().map((m) => m.hash),
               );
+              await checkDocuments();
               return;
             }
             if (baseline.length === 17) {
@@ -179,6 +203,7 @@ for (const [version, previous, encoding] of releaseServers) {
               expect((await ledger()).map((r) => r.hash)).toEqual(
                 readMigrations().map((m) => m.hash),
               );
+              await checkDocuments();
               return;
             }
             await client.query(`
@@ -282,6 +307,7 @@ for (const [version, previous, encoding] of releaseServers) {
             ]);
             expect(await permissions()).toEqual(before);
             expect(await ledger()).toEqual(migrated);
+            await checkDocuments();
             return;
           }
           expect(baseline).toEqual([
@@ -368,6 +394,7 @@ for (const [version, previous, encoding] of releaseServers) {
           ).toEqual([
             { name: 'Città', is_disabled: true, classification_id: 'lead', revenue: '1234.56' },
           ]);
+          await checkDocuments();
           // Verify the live directory index, including accent handling under LC_CTYPE=C.
           const label = encoding === 'UTF8' ? 'Café' : 'Cafe';
           await client.query("INSERT INTO client_classifications(id,name) VALUES ('a',$1)", [

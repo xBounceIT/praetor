@@ -192,3 +192,7 @@ If a document comes from an order or offer, use the automatic link to preserve t
 ## Concurrent changes
 
 If someone changes a customer quote or offer while you are viewing it, saving or changing its status may be blocked. Keep a copy of your edits, reload the list and check the variant, revision and amounts before trying again. A blocked acceptance creates no order.
+
+## Concurrent changes to customer orders and invoices
+
+If someone edits a document or replaces it under the same code, Praetor blocks saves, transitions, restores and deletions from the older version. Copy any unsaved notes before reloading and checking the current version. If the response is lost, retry in the same open form without changing its contents. Praetor recognizes the same action for 24 hours. Opening a fresh creation form starts a separate action.
