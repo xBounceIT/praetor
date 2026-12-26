@@ -166,6 +166,7 @@ const recurringGenerateResponseSchema = {
   properties: {
     generated: { type: 'array', items: entrySchema },
     generatedCount: { type: 'integer' },
+    replayed: { type: 'boolean' },
     skippedExistingCount: { type: 'integer' },
     range: {
       type: 'object',
@@ -431,6 +432,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       ],
       schema: {
         tags: ['entries'],
+        headers: mutationHeaders,
         summary: 'Generate time entries from recurring templates',
         description:
           'Walks the active recurring task templates assigned to the target user (or the ' +
@@ -450,7 +452,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!assertAuthenticated(request, reply)) return;
 
       try {
-        return await generateRecurringEntries(actorFromRequest(request), request.body ?? {});
+        return await generateRecurringEntries(
+          actorFromRequest(request),
+          request.body ?? {},
+          undefined,
+          entryMutationKey(request),
+        );
       } catch (err) {
         return handleTimeEntryServiceError(err, reply);
       }
@@ -475,6 +482,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       ],
       schema: {
         tags: ['entries'],
+        headers: mutationHeaders,
         summary: 'Refresh placeholders after editing a recurring task',
         description:
           'Atomically removes matching placeholders within the caller’s deletion scope and generates the caller’s replacements for the requested window. Requires task update, recurring generation and bulk placeholder deletion permissions.',
@@ -502,6 +510,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           actorFromRequest(request),
           { fromDate, toDate },
           taskId,
+          entryMutationKey(request),
         );
       } catch (err) {
         return handleTimeEntryServiceError(err, reply);
@@ -525,6 +534,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       ],
       schema: {
         tags: ['entries'],
+        headers: mutationHeaders,
         summary: 'Bulk delete time entries',
         description:
           'Deletes entries in `projectId` by `taskId` across renames, or by `task` when no ID is supplied. Callers with only ' +
@@ -549,13 +559,17 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         placeholderOnly?: unknown;
       };
       try {
-        await bulkDeleteTimeEntries(actorFromRequest(request), {
-          projectId,
-          task,
-          taskId,
-          futureOnly,
-          placeholderOnly,
-        });
+        await bulkDeleteTimeEntries(
+          actorFromRequest(request),
+          {
+            projectId,
+            task,
+            taskId,
+            futureOnly,
+            placeholderOnly,
+          },
+          entryMutationKey(request),
+        );
         return reply.code(204).send();
       } catch (err) {
         return handleTimeEntryServiceError(err, reply);

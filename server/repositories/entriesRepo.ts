@@ -333,6 +333,21 @@ const resolvedTaskId = sql<string | null>`COALESCE(${timeEntries.taskId}, (
   ORDER BY t.id LIMIT 1
 ))`;
 
+// A stop, reassignment or template edit must wait for this generation or win before its reads.
+export async function lockRecurring(tx: DbExecutor, ownerId: string, taskId?: string) {
+  const scope = taskId
+    ? sql`t.id=${taskId}`
+    : sql`t.is_recurring AND EXISTS(SELECT 1 FROM user_tasks u WHERE u.task_id=t.id AND u.user_id=${ownerId})`;
+  const locked = await executeRows<{ id: string }>(
+    tx,
+    sql`SELECT t.id FROM projects p JOIN tasks t ON t.project_id=p.id WHERE ${scope} ORDER BY p.id,t.id FOR SHARE OF p,t`,
+  );
+  await tx.execute(
+    sql`SELECT task_id FROM user_tasks WHERE user_id=${ownerId} ORDER BY task_id FOR SHARE`,
+  );
+  return new Set(locked.map((row) => row.id));
+}
+
 export const findExistingRecurringKeys = async (
   userId: string,
   fromDate: string,
@@ -635,6 +650,7 @@ export type BulkDeleteFilters = {
   /** When set, only delete entries on or after this date (YYYY-MM-DD). */
   fromDate?: string;
   placeholderOnly?: boolean;
+  preserve?: { userId: string; dates: string[]; notes: string; duration: number; location: string };
 };
 
 export const bulkDelete = async (
@@ -658,7 +674,16 @@ export const bulkDelete = async (
     conditions.push(gte(timeEntries.date, filters.fromDate));
   }
   if (filters.placeholderOnly === true) {
-    conditions.push(eq(timeEntries.isPlaceholder, true));
+    // Older clients kept the flag after correcting hours or notes. Never prune edited rows.
+    conditions.push(eq(timeEntries.isPlaceholder, true), eq(timeEntries.version, 1));
+  }
+  const keep = filters.preserve;
+  if (keep?.dates.length) {
+    // Replaying a matching template must not churn IDs or effective-dated costs.
+    conditions.push(sql`NOT (${timeEntries.userId}=${keep.userId} AND ${inArray(timeEntries.date, keep.dates)}
+      AND ${timeEntries.notes} IS NOT DISTINCT FROM ${keep.notes}
+      AND ${timeEntries.duration} IS NOT DISTINCT FROM ${keep.duration}
+      AND ${timeEntries.location} IS NOT DISTINCT FROM ${keep.location})`);
   }
   const result = await exec.delete(timeEntries).where(and(...conditions));
   return result.rowCount ?? 0;

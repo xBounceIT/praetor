@@ -141,12 +141,12 @@ Verified² covers HTTP retries in `inventory retries preserve one intent` and th
 
 | Method | Path | Test |
 |---|---|---|
-| DELETE | `/api/entries/` | CAS |
+| DELETE | `/api/entries/` | Keyed cleanup via taskId. See recurring intents in entry-flow.test.ts |
 | POST | `/api/entries/` | Verified in entry intents and entry MCP retries (entry-flow.test.ts), DailyView and WeeklyView |
 | DELETE | `/api/entries/{id}` | Verified in entry intents (entry-flow.test.ts) and WeeklyView. CAS requires version |
 | PUT | `/api/entries/{id}` | Verified in entry intents and entry MCP retries (entry-flow.test.ts) |
-| POST | `/api/entries/recurring/generate` | Batch |
-| POST | `/api/entries/recurring/refresh` | Transition |
+| POST | `/api/entries/recurring/generate` | Recurring intents in entry-flow.test.ts and entries.test.ts |
+| POST | `/api/entries/recurring/refresh` | Recurring intents in entry-flow.test.ts and entries.test.ts |
 | DELETE | `/api/ril-drafts/{monthKey}` | CAS |
 | PUT | `/api/ril-drafts/{monthKey}` | CAS |
 
