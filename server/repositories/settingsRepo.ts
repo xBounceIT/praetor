@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { type DbExecutor, db, runAtomically } from '../db/drizzle.ts';
 import {
   type StoredRilWeekdayTransferDefaults,
@@ -125,4 +125,31 @@ export const upsertForUser = async (
     })
     .returning(SETTINGS_PROJECTION);
   return mapRow(result[0]);
+};
+
+export type ProfileFields = Partial<Record<'fullName' | 'email', string>>;
+
+// The settings GET creates the row. A missing row is a conflict, never an insert.
+export const updateProfileForUser = async (
+  userId: string,
+  patch: ProfileFields,
+  expected: ProfileFields,
+  exec: DbExecutor = db,
+): Promise<Settings | undefined> => {
+  const [row] = await exec
+    .update(settings)
+    .set({ ...patch, updatedAt: sql`CURRENT_TIMESTAMP` })
+    .where(
+      and(
+        eq(settings.userId, userId),
+        expected.fullName === undefined
+          ? undefined
+          : sql`coalesce(${settings.fullName}, '') = ${expected.fullName}`,
+        expected.email === undefined
+          ? undefined
+          : sql`coalesce(${settings.email}, '') = ${expected.email}`,
+      ),
+    )
+    .returning(SETTINGS_PROJECTION);
+  return row ? mapRow(row) : undefined;
 };

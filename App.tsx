@@ -99,7 +99,7 @@ import api, {
   ApiError,
   type McpTokenScope,
   type PersonalAccessToken,
-  type Settings,
+  type SettingsUpdate,
 } from './services/api';
 import type {
   QuoteCommunicationChannel,
@@ -3335,12 +3335,16 @@ const useAppContentController = () => {
     }
   };
 
-  const handleUpdateUserSettings = async (updates: Partial<Settings>) => {
+  const handleUpdateUserSettings = async (updates: SettingsUpdate) => {
     try {
       await updateUserSettings(updates);
     } catch (err) {
       console.error('Failed to update user settings:', err);
-      toastError('Failed to update settings');
+      toastError(
+        updates.expectedProfile && err instanceof ApiError && err.status === 409
+          ? tApp('settings:userProfile.conflict')
+          : 'Failed to update settings',
+      );
       throw err;
     }
   };

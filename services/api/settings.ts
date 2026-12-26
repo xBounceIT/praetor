@@ -1,5 +1,5 @@
 import { fetchApi } from './client';
-import type { PersonalAccessToken, Settings } from './contracts';
+import type { PersonalAccessToken, Settings, SettingsUpdate } from './contracts';
 
 export type McpTokenScope = 'read_only' | 'full';
 
@@ -24,7 +24,7 @@ export type CreatedMcpToken = {
 export const settingsApi = {
   get: (): Promise<Settings> => fetchApi('/settings'),
 
-  update: (settings: Partial<Settings>): Promise<Settings> =>
+  update: (settings: SettingsUpdate): Promise<Settings> =>
     fetchApi('/settings', {
       method: 'PUT',
       body: JSON.stringify(settings),

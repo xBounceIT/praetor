@@ -105,6 +105,73 @@ const renderSettings = (
   );
 
 describe('<UserSettings /> profile form', () => {
+  const profileProps = {
+    onUpdate,
+    onUpdatePassword,
+    onListMcpTokens,
+    onCreateMcpToken,
+    onRevokeMcpToken,
+    onGetPersonalAccessToken,
+    onRenewPersonalAccessToken,
+  };
+
+  beforeEach(() => {
+    onUpdate.mockClear();
+  });
+
+  test('saves only the edited name and clears trailing whitespace after saving', async () => {
+    const { rerender } = renderSettings();
+    const input = screen.getByDisplayValue('Alice');
+    fireEvent.change(input, { target: { value: 'Alice Smith ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'general.saveChanges' }));
+    rerender(
+      <UserSettings {...profileProps} settings={{ ...settings, fullName: 'Alice Smith' }} />,
+    );
+    const saved = await screen.findByRole('button', { name: 'general.changesSaved' });
+    expect(input).toHaveValue('Alice Smith');
+    expect(saved).toBeDisabled();
+    expect(onUpdate).toHaveBeenCalledWith({
+      fullName: 'Alice Smith',
+      expectedProfile: { fullName: 'Alice' },
+    });
+  });
+
+  test('ignores a trailing space when the name is otherwise unchanged', () => {
+    renderSettings();
+    fireEvent.change(screen.getByDisplayValue('Alice'), { target: { value: 'Alice ' } });
+    expect(screen.getByRole('button', { name: 'general.saveChanges' })).toBeDisabled();
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  test('editing only email omits stale name and language', async () => {
+    render(<UserSettings {...profileProps} settings={{ ...settings, fullName: 'Alice ' }} />);
+    fireEvent.change(screen.getByDisplayValue(settings.email), {
+      target: { value: 'new@example.com' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'general.saveChanges' }));
+    });
+    expect(onUpdate).toHaveBeenCalledWith({
+      email: 'new@example.com',
+      expectedProfile: { email: settings.email },
+    });
+  });
+
+  test('keeps the draft after a same-field conflict', async () => {
+    const save = mock(async () => {
+      throw new ApiError('Profile changed', 409, false);
+    });
+    renderSettings({ onUpdate: save });
+    const input = screen.getByDisplayValue('Alice');
+    fireEvent.change(input, { target: { value: 'Alice Smith' } });
+    const button = screen.getByRole('button', { name: 'general.saveChanges' });
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(input).toHaveValue('Alice Smith');
+    expect(screen.queryByText('general.changesSaved')).toBeNull();
+  });
+
   test('names and describes the settings dialog', () => {
     renderSettings();
     expect(screen.getByRole('dialog', { name: 'title', description: 'subtitle' })).toBeVisible();
@@ -129,16 +196,7 @@ describe('<UserSettings /> profile form', () => {
   });
 
   test('initializes the profile form from the loaded account settings', () => {
-    const props = {
-      authMethod: 'local' as const,
-      onUpdate,
-      onUpdatePassword,
-      onListMcpTokens,
-      onCreateMcpToken,
-      onRevokeMcpToken,
-      onGetPersonalAccessToken,
-      onRenewPersonalAccessToken,
-    };
+    const props = { ...profileProps, authMethod: 'local' as const };
     const { rerender } = render(
       <UserSettings {...props} settings={{ fullName: '', email: '' }} isLoading />,
     );

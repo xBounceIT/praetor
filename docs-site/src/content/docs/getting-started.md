@@ -67,6 +67,8 @@ Se la connessione si interrompe durante il salvataggio di una nuova vista o di u
 
 ## Impostazioni personali
 
+Quando salvi il profilo, Praetor aggiorna solo i campi modificati e rimuove gli spazi iniziali e finali dal nome. Se un’altra scheda ha modificato lo stesso campo, copia le modifiche e ricarica la pagina per controllare il valore aggiornato.
+
 In **Impostazioni → Preferenze**, scegli **Righe per pagina predefinite** per applicare 5, 10, 20 o 50 righe alle tabelle in cui non hai scelto il numero di righe per pagina. La scelta viene salvata nel tuo account. Il numero che scegli nel piè di pagina di una tabella ha la precedenza per quella tabella nel browser in uso. Seleziona **Usa il valore predefinito di ogni tabella** per ripristinare i valori originali delle tabelle senza una scelta individuale.
 
 All’aggiornamento, Praetor ripristina la paginazione delle tabelle per cui il browser aveva salvato una scelta senza associarla a un account. Le scelte già associate al tuo account vengono conservate.

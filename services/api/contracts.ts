@@ -3,6 +3,10 @@ import type { TablePageSize } from '../../utils/tablePageSize';
 export type RilWeekday = 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday';
 export type RilWeekdayTransferDefaults = Partial<Record<RilWeekday, string>>;
 
+export type SettingsUpdate = Partial<Settings> & {
+  expectedProfile?: Partial<Pick<Settings, 'fullName' | 'email'>>;
+};
+
 export interface Settings {
   fullName: string;
   email: string;

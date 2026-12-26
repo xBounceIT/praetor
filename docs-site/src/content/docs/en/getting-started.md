@@ -67,6 +67,8 @@ If the connection drops while saving a new view or favorite, retry the unchanged
 
 ## Personal settings
 
+Saving your profile updates only the fields you edited and trims spaces around your name. If another tab changed the same field, copy your edits and reload the page to review the latest value.
+
 Open the menu with your name and role at the bottom of the sidebar to access settings, read the documentation, switch roles if you have multiple profiles, or sign out. On a small screen, open the sidebar with the button at the top left.
 
 On desktop, use the button beside the breadcrumb, the right edge of the sidebar, or **Ctrl+B** (**⌘+B** on Mac) to collapse or expand it. When the sidebar is collapsed, the icons identify sections. Expand it to access individual pages. You can still open the account menu from your avatar.
