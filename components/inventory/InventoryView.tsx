@@ -290,7 +290,12 @@ function InventoryRegister({ view, permissions, currency }: Props) {
                 textColumn(
                   'destination',
                   'placement',
-                  (row) => ('destination' in row ? row.destination : null),
+                  (row) => {
+                    if (!('destination' in row)) return null;
+                    return row.recipientId
+                      ? (options.get(row.recipientId)?.name ?? row.destination)
+                      : row.destination;
+                  },
                   190,
                 ),
               ]),

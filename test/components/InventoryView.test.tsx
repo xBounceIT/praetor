@@ -647,7 +647,7 @@ for (const scenario of [
       asset.destination = 'Historical label';
       directory.catalog.push(
         { id: 'a', name: 'Renamed', active: true, kind: 'recipient', version: 2 },
-        { id: 'b', name: 'Other', active: true, kind: 'recipient', version: 1 },
+        { id: 'b', name: 'Historical label', active: true, kind: 'recipient', version: 1 },
       );
     }
     directory.assets.push(asset);
@@ -662,10 +662,17 @@ for (const scenario of [
         />,
       );
       const user = userEvent.setup();
+      if (scenario === 'recipient') {
+        expect((await screen.findByRole('row', { name: /A16/ })).textContent).toContain('Renamed');
+        await user.click(screen.getByRole('button', { name: 'table.filters placement' }));
+        await user.type(screen.getByRole('searchbox'), 'renam');
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Renamed' })).toBeDefined();
+        await user.keyboard('{Escape}');
+      }
       await user.click(await screen.findByRole('button', { name: 'edit A16' }));
       const modal = within(await screen.findByRole('dialog'));
       if (personal || scenario === 'recipient') {
-        const choices = personal ? ['Example User', 'available'] : ['Other', 'Historical label'];
+        const choices = personal ? ['Example User', 'available'] : ['Historical label', 'Renamed'];
         if (asset.userId) choices.reverse();
         for (const name of choices) {
           await user.click(modal.getByLabelText(personal ? /assignee/ : /recipient/));

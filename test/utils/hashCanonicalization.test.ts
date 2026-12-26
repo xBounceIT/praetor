@@ -3,6 +3,7 @@ import type { View } from '../../types';
 import {
   buildViewDeepLink,
   canonicalizeLegacyHash,
+  isDefaultViewPath,
   parseViewHash,
   resolveHashChange,
 } from '../../utils/hashCanonicalization';
@@ -260,5 +261,16 @@ describe('resolveHashChange', () => {
         hasUser: true,
       }),
     ).toEqual({ kind: 'set-view', view: '404' });
+  });
+});
+
+describe('isDefaultViewPath', () => {
+  test('uses the default for root and legacy settings, preserving explicit links', () => {
+    for (const hash of ['', '#/', '#/settings']) {
+      expect(isDefaultViewPath(parseViewHash(hash).path)).toBe(true);
+    }
+    for (const hash of ['#/timesheets/tracker', '#/crm/clients?filterId=1', '#/unknown']) {
+      expect(isDefaultViewPath(parseViewHash(hash).path)).toBe(false);
+    }
   });
 });

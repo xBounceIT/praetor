@@ -87,6 +87,7 @@ export const restoreQuoteRevision = async (
   const restored = await clientQuotesRepo.restoreSnapshotQuote(
     quoteId,
     {
+      ...(Object.hasOwn(header, 'description') ? { description: header.description ?? null } : {}),
       clientId: header.clientId,
       clientName: header.clientName,
       paymentTerms: header.paymentTerms ?? 'immediate',

@@ -142,6 +142,8 @@ import { getTechnicalDocsViewFromPathname } from './utils/docsRoutes';
 import { formatDocumentCode } from './utils/document-code';
 import { getErrorMessage } from './utils/errors';
 import {
+  isDefaultViewPath,
+  LEGACY_SETTINGS_HASH,
   type ParsedViewHash,
   parseViewHash,
   resolveHashChange,
@@ -356,8 +358,6 @@ const VALID_INITIAL_VIEWS: readonly View[] = [
   'docs/api',
 ];
 
-const LEGACY_SETTINGS_HASH = 'settings';
-
 const resolveInitialActiveView = (initialViewHash: ParsedViewHash): View | '404' => {
   const technicalDocsView = getTechnicalDocsViewFromPathname(window.location.pathname);
   if (technicalDocsView) return technicalDocsView;
@@ -366,7 +366,7 @@ const resolveInitialActiveView = (initialViewHash: ParsedViewHash): View | '404'
   const hash = canonicalHash as View;
   return VALID_INITIAL_VIEWS.includes(hash)
     ? hash
-    : canonicalHash === '' || canonicalHash === 'login' || canonicalHash === LEGACY_SETTINGS_HASH
+    : isDefaultViewPath(canonicalHash) || canonicalHash === 'login'
       ? 'timesheets/tracker'
       : '404';
 };
@@ -2082,13 +2082,12 @@ const useAppContentController = () => {
     loadedTimesheetsViewRef.current === activeView &&
     (activeView !== 'timesheets/tracker' || loadedTrackerUserIdRef.current === viewingUserId);
 
-  // Old settings links use the user's first accessible page as their background.
+  // Root and legacy settings links start on the first accessible page.
   useEffect(() => {
     if (currentUser && !isRouteAccessible && activeView !== '404') {
-      const destination =
-        parseViewHash(window.location.hash).path === LEGACY_SETTINGS_HASH
-          ? getDefaultViewForPermissions(currentUser.permissions, VALID_VIEWS)
-          : '404';
+      const destination = isDefaultViewPath(parseViewHash(window.location.hash).path)
+        ? getDefaultViewForPermissions(currentUser.permissions, VALID_VIEWS)
+        : '404';
       React.startTransition(() => setActiveView(destination));
     }
   }, [currentUser, isRouteAccessible, activeView, setActiveView, VALID_VIEWS]);
@@ -2112,8 +2111,8 @@ const useAppContentController = () => {
       // the live resolver below would treat as an unknown view and route to 404.
       const targetPath = currentUser ? activeView : 'login';
       const currentPath = parseViewHash(window.location.hash).path;
-      if (currentPath === LEGACY_SETTINGS_HASH && currentUser && !isRouteAccessible) return;
-      if (currentPath === targetPath || currentPath === LEGACY_SETTINGS_HASH) {
+      if (isDefaultViewPath(currentPath) && currentUser && !isRouteAccessible) return;
+      if (currentPath === targetPath || isDefaultViewPath(currentPath)) {
         window.history.replaceState(null, '', nextHash);
       } else {
         programmaticHashTracker.registerWrite();

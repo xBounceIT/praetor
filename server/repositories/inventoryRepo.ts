@@ -76,28 +76,21 @@ type AssetSearch = Search & {
   available?: boolean;
   recipientId?: string;
 };
-const assetFilters = (filter?: AssetSearch) =>
+const assetFilters = (filter: AssetSearch, destination: SQLWrapper = assets.destination) =>
   and(
-    filter?.id ? eq(assets.id, filter.id) : undefined,
-    filter?.type ? eq(assets.type, filter.type) : undefined,
-    filter?.placement ? eq(assets.placement, filter.placement) : undefined,
-    filter?.userId ? eq(assets.userId, filter.userId) : undefined,
-    filter?.recipientId ? eq(assets.recipientId, filter.recipientId) : undefined,
-    filter?.available === undefined
+    filter.id ? eq(assets.id, filter.id) : undefined,
+    filter.type ? eq(assets.type, filter.type) : undefined,
+    filter.placement ? eq(assets.placement, filter.placement) : undefined,
+    filter.userId ? eq(assets.userId, filter.userId) : undefined,
+    filter.recipientId ? eq(assets.recipientId, filter.recipientId) : undefined,
+    filter.available === undefined
       ? undefined
       : and(
           eq(assets.placement, 'personal'),
           filter.available ? isNull(assets.userId) : isNotNull(assets.userId),
         ),
-    matches(
-      filter?.search,
-      assets.code,
-      assets.model,
-      assets.brand,
-      assets.serial,
-      assets.destination,
-    ),
-    expiryFilter(assets.warrantyUntil, filter?.expiry),
+    matches(filter.search, assets.code, assets.model, assets.brand, assets.serial, destination),
+    expiryFilter(assets.warrantyUntil, filter.expiry),
   );
 
 export async function canViewAsset(scope: Scope, id: string, tx: DbExecutor) {
@@ -114,19 +107,26 @@ export async function findAssets(
   register?: AssetScope,
   exec: DbExecutor = db,
 ) {
-  const query = exec
-    .select()
+  const visible = and(
+    visibleAsset(scope),
+    register ? sql`(${assets.placement} = 'personal') = ${register === 'personal'}` : undefined,
+  );
+  // The unpaged directory already includes the full catalog.
+  if (!filter) {
+    const rows = await exec.select().from(assets).where(visible).orderBy(assets.code);
+    return rows.map(withAmount);
+  }
+  const rows = await exec
+    .select({ asset: assets, recipientName: options.name })
     .from(assets)
+    .leftJoin(options, and(eq(options.id, assets.recipientId), eq(options.kind, 'recipient')))
     .where(
-      and(
-        visibleAsset(scope),
-        assetFilters(filter),
-        register ? sql`(${assets.placement} = 'personal') = ${register === 'personal'}` : undefined,
-      ),
+      and(visible, assetFilters(filter, sql`coalesce(${options.name}, ${assets.destination})`)),
     )
-    .orderBy(assets.code);
-  const rows = await (filter ? query.limit(filter.limit).offset(filter.offset) : query);
-  return rows.map(withAmount);
+    .orderBy(assets.code)
+    .limit(filter.limit)
+    .offset(filter.offset);
+  return rows.map(({ asset, recipientName }) => ({ ...withAmount(asset), recipientName }));
 }
 
 type DirectorySearch = Page & {

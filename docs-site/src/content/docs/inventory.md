@@ -40,7 +40,7 @@ API e MCP usano rispettivamente GET e POST su `/api/inventory/archive`, oppure `
 
 ## Asset interni
 
-Da **Configurazione → Tipi di asset interni** gestisci le categorie degli apparati condivisi e ceduti, come server, NAS e UPS. Scegli **Uso interno** e compila l’ubicazione per un apparato condiviso. Per la cessione, crea un destinatario da **Configurazione → Destinatari**, modifica il bene, scegli **Ceduto** e seleziona l’organizzazione. Lo storico conserva il nome al momento della cessione anche dopo una rinomina o disattivazione.
+Da **Configurazione → Tipi di asset interni** gestisci le categorie degli apparati condivisi e ceduti, come server, NAS e UPS. Scegli **Uso interno** e compila l’ubicazione per un apparato condiviso. Per la cessione, crea un destinatario da **Configurazione → Destinatari**, modifica il bene, scegli **Ceduto** e seleziona l’organizzazione. Il registro, il filtro e la scheda mostrano il nome corrente del destinatario. Lo storico conserva il nome al momento della cessione anche dopo una rinomina o disattivazione.
 
 Per spostare un asset tra **Asset utenti** e **Asset interni**, cambia destinazione e seleziona un tipo del registro di arrivo. L’ID e lo storico restano invariati.
 
@@ -83,7 +83,7 @@ Gli strumenti su `/api/mcp` usano il ruolo corrente associato al token e gli ste
 | Cercare per prodotto o fornitore, leggere o salvare una sottoscrizione | `praetor_list_subscriptions`, `praetor_save_subscription` |
 | Consultare utenti e cataloghi, salvare una voce, modificare un flag personale | `praetor_inventory_directory`, `praetor_save_inventory_option`, `praetor_delete_asset_type`, `praetor_set_user_flag` |
 
-Negli elenchi usa `search` o `id`. Le pagine contengono 25 elementi per impostazione predefinita, fino a 50 con `limit`. Passa `nextOffset` come `offset` finché vale un numero. Per garanzie e sottoscrizioni usa `expiry` con `expired`, `soon`, `later` o `none`. Per le sole sottoscrizioni attive imposta `active` a `true`. Gli asset accettano anche `placement`, `type`, `userId`, `recipientId` e `available` per distinguere le dotazioni personali disponibili da quelle assegnate.
+Negli elenchi usa `search` o `id`. Le pagine contengono 25 elementi per impostazione predefinita, fino a 50 con `limit`. Passa `nextOffset` come `offset` finché vale un numero. Per garanzie e sottoscrizioni usa `expiry` con `expired`, `soon`, `later` o `none`. Per le sole sottoscrizioni attive imposta `active` a `true`. Gli asset accettano anche `placement`, `type`, `userId`, `recipientId` e `available` per distinguere le dotazioni personali disponibili da quelle assegnate. Per le cessioni, `search` cerca il nome corrente `recipientName`. Il campo `destination` conserva il nome originale.
 
 Recupera gli ID dalla rubrica scegliendo `kind` tra `people`, `type`, `flag` e `recipient`. Per creare ometti `target`. Per sostituire invia `target` con `id` e `version` correnti e la scheda completa. I campi facoltativi omessi vengono svuotati. In caso di conflitto rileggi la versione prima di procedere.
 

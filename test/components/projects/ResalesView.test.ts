@@ -201,8 +201,14 @@ describe('ResalesView wiring', () => {
     await user.click(submit);
     expect(create).not.toHaveBeenCalled();
     expect(dialog.getAllByText('common:validation.required')).toHaveLength(2);
-    await user.type(dialog.getByLabelText(/resales.columns.cost/), '0');
+    const cost = dialog.getByLabelText(/resales.columns.cost/);
+    await user.type(cost, '10000000000000');
     await user.type(dialog.getByLabelText(/resales.columns.revenue/), '12,50');
+    await user.click(submit);
+    expect(create).not.toHaveBeenCalled();
+    expect(cost).toHaveAccessibleDescription('resales.validation.costLimit');
+    await user.clear(cost);
+    await user.type(cost, '0');
     await user.click(submit);
     expect(create).toHaveBeenCalledWith(
       'resale-1',
@@ -347,6 +353,11 @@ describe('ResalesView wiring', () => {
     trigger.focus();
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('dialog')).toBeVisible();
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByLabelText('resales.fields.categoryName'));
+    await user.paste('a'.repeat(101));
+    await user.click(dialog.getByRole('button', { name: 'common:buttons.create' }));
+    expect(dialog.getByText('resales.validation.categoryLimit')).toBeVisible();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(trigger).toHaveFocus());
     expect(screen.queryByRole('dialog')).toBeNull();

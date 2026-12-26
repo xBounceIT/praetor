@@ -130,7 +130,6 @@ const bulkSupplierCreateItemSchema = {
     paymentTerms: { type: 'string' },
     notes: { type: 'string' },
   },
-  required: [],
   additionalProperties: false,
 } as const;
 

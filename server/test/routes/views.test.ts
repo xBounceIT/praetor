@@ -223,6 +223,59 @@ describe('GET /api/views', () => {
   });
 });
 
+describe('saved view lengths', () => {
+  const payload = {
+    kind: 'table',
+    scopeKey: 's'.repeat(150),
+    name: '😀'.repeat(255),
+    config: TABLE_CONFIG,
+  };
+
+  test('accepts the column limits in Unicode code points', async () => {
+    createMock.mockResolvedValue(OWNED_VIEW);
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/views',
+      headers: authHeader(),
+      payload,
+    });
+    expect(res.statusCode).toBe(201);
+  });
+
+  test.each(['name', 'scopeKey'] as const)('rejects an oversized %s on creation', async (field) => {
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/views',
+      headers: authHeader(),
+      payload: { ...payload, [field]: payload[field] + 'x' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  test('rejects an oversized scope when listing views', async () => {
+    const res = await testApp.inject({
+      method: 'GET',
+      url: '/api/views?kind=table&scopeKey=' + 's'.repeat(151),
+      headers: authHeader(),
+    });
+    expect(res.statusCode).toBe(400);
+    expect(listForUserMock).not.toHaveBeenCalled();
+  });
+
+  test('rejects an oversized rename', async () => {
+    findAccessMock.mockResolvedValue({ ownerId: 'u1', access: 'owner' });
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/views/sv-1',
+      headers: authHeader(),
+      payload: { name: 'x'.repeat(256) },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('POST /api/views', () => {
   test('201 creates a view owned by the caller and audits', async () => {
     createMock.mockResolvedValue(OWNED_VIEW);
