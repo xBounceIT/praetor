@@ -96,9 +96,9 @@ const DashboardControls: React.FC<DashboardControlsProps> = ({ controls }) => {
   // the modal can stay open on failure (e.g. the create round-trip rejected).
   const submitNameModal = async (name: string): Promise<boolean> => {
     if (!nameModal) return false;
-    if (nameModal.kind === 'save') return saveAsView(name);
+    if (nameModal.kind === 'save') return saveAsView(name, nameModal);
     if (nameModal.kind === 'rename') return renameView(nameModal.view.id, name);
-    return duplicateView(nameModal.view.id, name);
+    return duplicateView(nameModal.view.id, name, nameModal);
   };
 
   if (editing) {

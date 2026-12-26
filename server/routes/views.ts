@@ -4,9 +4,11 @@ import { authenticateToken } from '../middleware/auth.ts';
 import * as usersRepo from '../repositories/usersRepo.ts';
 import * as viewsRepo from '../repositories/viewsRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
-import { logAudit } from '../utils/audit.ts';
+import { mutationHeaders, runMutation } from '../services/mutation.ts';
+import { logAudit, stageAudit } from '../utils/audit.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
 import { getForeignKeyViolation, getUniqueViolation } from '../utils/db-errors.ts';
+import { NotFoundError } from '../utils/http-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { replyError } from '../utils/replyError.ts';
@@ -424,6 +426,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['views'],
         summary: 'Create a saved view',
+        headers: {
+          type: 'object',
+          properties: {
+            ...mutationHeaders.properties,
+            'x-praetor-view-owner': { type: 'string' },
+            'x-praetor-view-role': { type: 'string' },
+          },
+        },
         body: createBodySchema,
         response: {
           201: savedViewSchema,
@@ -450,41 +460,74 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const configResult = validateConfig(kindResult.value, body.config);
       if (!configResult.ok) return badRequest(reply, configResult.message);
 
+      const userId = request.user.id;
+      const owner = request.headers['x-praetor-view-owner'];
+      const role = request.headers['x-praetor-view-role'];
       if (
-        kindResult.value === 'report' &&
-        (await viewsRepo.reportNameExists(request.user.id, scopeKeyResult.value, nameResult.value))
+        (owner !== undefined && owner !== encodeURIComponent(userId)) ||
+        (role !== undefined && role !== encodeURIComponent(request.user.role))
       ) {
-        return reply.code(409).send({ error: 'A report favorite with this name already exists' });
+        return reply.code(409).send({ error: 'Account changed. Reload the page.' });
       }
-
-      const id = generatePrefixedId('sv');
-      let created: Awaited<ReturnType<typeof viewsRepo.create>>;
-      try {
-        created = await viewsRepo.create({
-          id,
-          ownerId: request.user.id,
-          kind: kindResult.value,
-          scopeKey: scopeKeyResult.value,
-          name: nameResult.value,
-          config: configResult.value,
-        });
-      } catch (error) {
-        if (kindResult.value === 'report' && isReportFavoriteNameConflict(error)) {
-          return reply.code(409).send({
-            error: 'A report favorite with this name already exists',
-          });
-        }
-        throw error;
-      }
-
-      await logAudit({
+      const key = request.headers['idempotency-key'];
+      if (Array.isArray(key)) return badRequest(reply, 'Invalid Idempotency-Key');
+      const entry = {
+        ownerId: userId,
+        kind: kindResult.value,
+        scopeKey: scopeKeyResult.value,
+        name: nameResult.value,
+        config: configResult.value,
+      };
+      const audit = (created: viewsRepo.SavedView) => ({
         request,
         action: 'saved_view.created',
-        entityType: 'saved_view',
-        entityId: id,
+        entityType: 'saved_view' as const,
+        entityId: created.id,
         details: { targetLabel: created.name, secondaryLabel: created.scopeKey },
       });
-      return reply.code(201).send(created);
+      try {
+        if (key === undefined) {
+          if (
+            entry.kind === 'report' &&
+            (await viewsRepo.reportNameExists(userId, entry.scopeKey, entry.name))
+          )
+            return reply
+              .code(409)
+              .send({ error: 'A report favorite with this name already exists' });
+          const created = await viewsRepo.create({ ...entry, id: generatePrefixedId('sv') });
+          await logAudit(audit(created));
+          return reply.code(201).send(created);
+        }
+        let publish: (() => Promise<void>) | undefined;
+        const { value } = await runMutation<viewsRepo.SavedView>({
+          userId,
+          key,
+          action: 'saved_view.create',
+          input: entry as Parameters<typeof runMutation>[0]['input'],
+          execute: async (tx) => {
+            const created = await viewsRepo.create({ ...entry, id: generatePrefixedId('sv') }, tx);
+            publish = await stageAudit(tx, audit(created));
+            return { value: created, resourceId: created.id };
+          },
+          replay: async (tx, id) => {
+            const current = id && (await viewsRepo.fetchViewById(id, tx));
+            if (
+              !current ||
+              current.ownerId !== userId ||
+              current.kind !== entry.kind ||
+              current.scopeKey !== entry.scopeKey
+            )
+              throw new NotFoundError('Saved view');
+            return current;
+          },
+        });
+        await publish?.();
+        return reply.code(201).send(value);
+      } catch (error) {
+        if (entry.kind === 'report' && isReportFavoriteNameConflict(error))
+          return reply.code(409).send({ error: 'A report favorite with this name already exists' });
+        throw error;
+      }
     },
   );
 

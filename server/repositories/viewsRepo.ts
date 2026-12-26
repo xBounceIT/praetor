@@ -177,7 +177,10 @@ export const getViewKind = async (
   return rows[0]?.kind ?? null;
 };
 
-const fetchViewById = async (viewId: string, exec: DbExecutor): Promise<SavedView | null> => {
+export const fetchViewById = async (
+  viewId: string,
+  exec: DbExecutor,
+): Promise<SavedView | null> => {
   const rows = await executeRows<SavedViewRow>(
     exec,
     sql`

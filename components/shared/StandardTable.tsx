@@ -67,6 +67,7 @@ import {
 import { TablePageSizeContext } from '../../contexts/tablePageSizeContext';
 import { useLatestRef } from '../../hooks/useLatestRef';
 import { ApiError } from '../../services/api/client';
+import { viewCreation } from '../../services/api/viewCreation';
 import { type SavedViewAccess, type SavedViewDto, viewsApi } from '../../services/api/views';
 import { readTextFromClipboard, writeTextToClipboard } from '../../utils/clipboard';
 import { downloadCsv } from '../../utils/csv';
@@ -1219,6 +1220,8 @@ const useStandardTableController = <T extends object>({
 }: StandardTableProps<T>) => {
   const { t } = useTranslation('common');
   const userId = useContext(CurrentUserIdContext);
+  const createView = useMemo(() => viewCreation(userId, viewsApi.create), [userId]);
+  const copyView = useMemo(() => viewCreation(userId, viewsApi.create), [userId]);
   const scope = viewStorageScope(userId, useContext(ViewRoleContext));
   const tableId = persistenceKey ?? title;
   const storageIdentity = scope ? encodeURIComponent(tableId) + scope : slugify(tableId);
@@ -2830,9 +2833,14 @@ const useStandardTableController = <T extends object>({
           clearSaveColumnLayoutTip();
         }
       } else {
-        const dto = await viewsApi.create({ kind: 'table', scopeKey: viewKey, name, config });
+        const dto = await createView(
+          { kind: 'table', scopeKey: viewKey, name, config },
+          modalState ?? undefined,
+        );
         const created = serverViewToCustomView(dto);
-        updateCustomViews((prev) => [...prev, created]);
+        updateCustomViews((prev) =>
+          prev.some((v) => v.id === created.id) ? prev : [...prev, created],
+        );
         rememberServerViewMeta(dto);
         updateActiveViewId(created.id);
         applySavedColumnLayout();
@@ -2906,14 +2914,19 @@ const useStandardTableController = <T extends object>({
     const config = customViewToConfig(normalizeViewForCurrentColumns(view));
     setViewBusy(true);
     try {
-      const dto = await viewsApi.create({
-        kind: 'table',
-        scopeKey: viewKey,
-        name: view.name,
-        config,
-      });
+      const dto = await copyView(
+        {
+          kind: 'table',
+          scopeKey: viewKey,
+          name: view.name,
+          config,
+        },
+        view,
+      );
       const created = serverViewToCustomView(dto);
-      updateCustomViews((prev) => [...prev, created]);
+      updateCustomViews((prev) =>
+        prev.some((v) => v.id === created.id) ? prev : [...prev, created],
+      );
       rememberServerViewMeta(dto);
     } catch (err) {
       handleViewCrudError(err, 'views.saveFailed');
