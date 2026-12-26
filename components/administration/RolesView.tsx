@@ -9,7 +9,7 @@ import {
   Settings,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Badge } from '@/components/ui/badge';
@@ -33,6 +33,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ApiError } from '@/services/api/client';
 import {
   actionIds,
   actionArea,
@@ -111,6 +112,7 @@ function ActionTable({
   onChange: (id: string) => void;
 }) {
   const { t, i18n } = useTranslation(['administration', 'layout', 'common']);
+  const prefix = useId();
   const [query, setQuery] = useState('');
   const [area, setArea] = useState('projects');
   const [page, setPage] = useState(1);
@@ -149,6 +151,7 @@ function ActionTable({
     if (id === 'settings.view') return 'personal';
     if (id === 'projects.assignments.projects' || id === 'projects.assignments.tasks')
       return 'membership';
+    if (id === 'crm.clients_all.view') return 'customerList';
     if (resource === 'hr.costs_all') return 'scopeOther';
     if (resource.endsWith('_all')) return 'scopeAll';
     if (resource === 'access.mcp') return 'mcpInfo';
@@ -246,6 +249,15 @@ function ActionTable({
                     const locked = disabled || isFixed(id);
                     const missing = missingRequirements(id, grants);
                     const description = hint(id);
+                    const requirements = definitionFor(id).requires;
+                    const inherited =
+                      id !== 'crm.clients.view' &&
+                      !id.startsWith('hr.costs.') &&
+                      selected(scopeOf(id));
+                    const descriptionId =
+                      description || requirements?.length || inherited
+                        ? `${prefix}-${id}`
+                        : undefined;
                     return (
                       <TableRow key={id}>
                         <TableCell className="space-y-1 px-4 py-3 whitespace-normal">
@@ -253,29 +265,33 @@ function ActionTable({
                             {resourceName(id)}
                           </div>
                           <div className="font-medium">{label(id)}</div>
-                          {description && (
-                            <p className="text-xs text-muted-foreground">
-                              {t(`administration:roles.${description}`)}
-                            </p>
-                          )}
-                          {definitionFor(id).requires?.map((group) => (
-                            <p
-                              key={group.join()}
-                              className={
-                                checked && missing.includes(group)
-                                  ? 'text-xs font-medium text-destructive'
-                                  : 'text-xs text-muted-foreground'
-                              }
-                            >
-                              {t('administration:roles.needs', {
-                                name: group.map(label).join(t('administration:roles.or')),
-                              })}
-                            </p>
-                          ))}
-                          {selected(scopeOf(id)) && !id.startsWith('hr.costs.') && (
-                            <p className="text-xs text-muted-foreground">
-                              {t('administration:roles.inherited')}
-                            </p>
+                          {descriptionId && (
+                            <div id={descriptionId} className="space-y-1">
+                              {description && (
+                                <p className="text-xs text-muted-foreground">
+                                  {t(`administration:roles.${description}`)}
+                                </p>
+                              )}
+                              {requirements?.map((group) => (
+                                <p
+                                  key={group.join()}
+                                  className={
+                                    checked && missing.includes(group)
+                                      ? 'text-xs font-medium text-destructive'
+                                      : 'text-xs text-muted-foreground'
+                                  }
+                                >
+                                  {t('administration:roles.needs', {
+                                    name: group.map(label).join(t('administration:roles.or')),
+                                  })}
+                                </p>
+                              ))}
+                              {inherited && (
+                                <p className="text-xs text-muted-foreground">
+                                  {t('administration:roles.inherited')}
+                                </p>
+                              )}
+                            </div>
                           )}
                         </TableCell>
                         <TableCell className="sm:px-5">
@@ -287,7 +303,8 @@ function ActionTable({
                               {t(checked ? 'administration:roles.yes' : 'administration:roles.no')}
                             </span>
                             <Switch
-                              aria-label={label(id)}
+                              aria-label={`${resourceName(id)} ${label(id)}`}
+                              aria-describedby={descriptionId}
                               data-action={id}
                               disabled={locked}
                               checked={checked}
@@ -357,8 +374,12 @@ export default function RolesView({
       await task();
       setDialog(null);
       setDraft(null);
-    } catch {
-      toastError(t('common:messages.errorOccurred'));
+    } catch (error) {
+      toastError(
+        error instanceof ApiError && error.errorCode === 'role_name_taken'
+          ? t('administration:roles.nameTaken')
+          : t('common:messages.errorOccurred'),
+      );
     } finally {
       setBusy(false);
     }

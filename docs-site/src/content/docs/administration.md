@@ -15,6 +15,8 @@ Gestisci le attività da **HR → Dipendenti Interni**. L’assegnazione dei ruo
 
 In **Ruoli** scegli il ruolo in alto oppure premi **Crea**. Seleziona una sezione o cerca tra tutte le azioni. Le modifiche restano in sospeso anche quando cambi pagina o sezione. Ogni interruttore Sì/No controlla una sola azione. Salva o annulla prima di cambiare ruolo. Se manca un requisito, abilitalo separatamente. Le notifiche personali sono sempre disponibili. Il ruolo Admin è protetto.
 
+Ogni ruolo deve avere un nome univoco. Nel CRM, **Elencare tutti i clienti** mostra i dati di riepilogo anche per i clienti non assegnati. **Visualizzare i dettagli dei clienti accessibili** consente di vedere i dettagli dei clienti assegnati o, con entrambi i permessi, di tutti i clienti.
+
 Un'azione su tutti i record vale anche per quelli non assegnati della stessa area. L’azione con ambito più ristretto indica quando l’accesso deriva dall’ambito esteso. I costi orari propri e altrui sono separati. Per approvare un’offerta, registrare un pagamento, ripristinare una versione, modificare assegnazioni o importare in blocco servono autorizzazioni specifiche.
 
 Nella sezione di accesso e condivisione puoi gestire viste salvate, esportazioni delle tabelle e token. Un token MCP completo richiede sia lettura sia scrittura. Ogni richiesta verifica il ruolo selezionato e l’ambito del token. Un token di sola lettura resta tale anche quando cambia il ruolo.
