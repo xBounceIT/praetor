@@ -41,6 +41,8 @@ La matita sulle righe di dettaglio è disponibile solo con i permessi Timesheet 
 
 Inserisci un nome e usa **Salva** per memorizzare la configurazione. Il nome deve essere univoco fra i tuoi preferiti del report. Selezionare un preferito compila il modulo senza eseguirlo automaticamente.
 
+Se la connessione si interrompe durante il salvataggio di una nuova vista o di un preferito, riprova senza modificare i dati nella stessa pagina aperta. Praetor può recuperare il salvataggio per 24 ore. Dopo aver ricaricato la pagina, controlla la lista prima di salvare di nuovo. Un salvataggio confermato conclude il tentativo.
+
 I periodi relativi vengono ricalcolati quando applichi il preferito; un intervallo personalizzato conserva invece le date assolute. Se un utente o un'entità non è più visibile, Praetor rimuove il filtro e mostra un avviso. Anche il campo costo viene rimosso se il permesso non è più disponibile. I preferiti del report sono personali e non condivisibili.
 
 ## Esportazione CSV

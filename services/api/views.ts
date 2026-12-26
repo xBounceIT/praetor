@@ -61,9 +61,15 @@ export const viewsApi = {
       body: JSON.stringify({ enabled }),
     }),
 
-  create: (body: CreateViewBody): Promise<SavedViewDto> =>
+  create: (body: CreateViewBody, intent?: { owner?: string; key: string }): Promise<SavedViewDto> =>
     fetchApi<SavedViewDto>('/views', {
       method: 'POST',
+      ...(intent && {
+        headers: {
+          'Idempotency-Key': intent.key,
+          ...(intent.owner && { 'X-Praetor-View-Owner': encodeURIComponent(intent.owner) }),
+        },
+      }),
       body: JSON.stringify(body),
     }),
 

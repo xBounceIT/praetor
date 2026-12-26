@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { useLatestRef } from '../../hooks/useLatestRef';
 import { ApiError } from '../../services/api/client';
+import { viewCreation } from '../../services/api/viewCreation';
 import { type SavedViewDto, viewsApi } from '../../services/api/views';
 import {
   type DashboardLayout,
@@ -87,6 +88,7 @@ const dashboardViewLibraryReducer = (
     case 'saving':
       return state.saving === action.saving ? state : { ...state, saving: action.saving };
     case 'append':
+      if (state.dtos.some((v) => v.id === action.dto.id)) return state;
       return { ...state, dtos: [...state.dtos, action.dto] };
     case 'remove':
       return { ...state, dtos: state.dtos.filter((dto) => dto.id !== action.id) };
@@ -202,6 +204,8 @@ export const useDashboardLayout = (
   widgets: readonly DashboardWidgetDef[],
   currentUserId: string | undefined,
 ): UseDashboardLayout => {
+  const createView = useMemo(() => viewCreation(currentUserId, viewsApi.create), [currentUserId]);
+  const copyView = useMemo(() => viewCreation(currentUserId, viewsApi.create), [currentUserId]);
   const globalLayoutKey = getDashboardStorageKey(globalId, 'layout');
   const overrideKey = getDashboardStorageKey(projectId, 'override');
   const activeKey = getDashboardStorageKey(projectId, 'activeview');
@@ -484,7 +488,7 @@ export const useDashboardLayout = (
       const snapshot = cloneLayout(editing ? draft : effectiveLayout);
       dispatchViewLibrary({ type: 'saving', saving: true });
       try {
-        const dto = await viewsApi.create({
+        const dto = await createView({
           kind: 'dashboard',
           scopeKey,
           name: trimmed,
@@ -503,7 +507,7 @@ export const useDashboardLayout = (
         dispatchViewLibrary({ type: 'saving', saving: false });
       }
     },
-    [applyOverride, draft, editing, effectiveLayout, scopeKey, widgetsRef],
+    [applyOverride, draft, editing, effectiveLayout, scopeKey, widgetsRef, createView],
   );
 
   // Apply a saved view as this project's override. Sync (no server call): re-
@@ -618,7 +622,7 @@ export const useDashboardLayout = (
       const snapshot = cloneLayout(source.rawLayout.length > 0 ? source.rawLayout : source.layout);
       dispatchViewLibrary({ type: 'saving', saving: true });
       try {
-        const dto = await viewsApi.create({
+        const dto = await copyView({
           kind: 'dashboard',
           scopeKey,
           name: trimmed,
@@ -636,7 +640,7 @@ export const useDashboardLayout = (
         dispatchViewLibrary({ type: 'saving', saving: false });
       }
     },
-    [applyOverride, scopeKey, views, widgetsRef],
+    [applyOverride, scopeKey, views, widgetsRef, copyView],
   );
 
   // Drop this project's override so it follows the shared global default again.

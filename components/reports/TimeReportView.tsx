@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { toastError, toastSuccess, toastWarning } from '@/utils/toast';
 import { timeReportsApi } from '../../services/api/timeReports';
 import { usersApi } from '../../services/api/users';
+import { viewCreation } from '../../services/api/viewCreation';
 import { type SavedViewDto, viewsApi } from '../../services/api/views';
 import type {
   ProjectTask,
@@ -202,6 +203,10 @@ const TimeReportView = ({
   const [error, setError] = useState<string | null>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
 
+  const createFavorite = useMemo(
+    () => viewCreation(currentUserId, savedViewsApi.create),
+    [currentUserId, savedViewsApi],
+  );
   const loadFavorites = useCallback(async () => {
     const rows = await savedViewsApi.list('report', REPORT_SCOPE_KEY);
     setFavorites(rows);
@@ -380,7 +385,7 @@ const TimeReportView = ({
     if (!name) return;
     setIsSavingFavorite(true);
     try {
-      await savedViewsApi.create({
+      await createFavorite({
         kind: 'report',
         scopeKey: REPORT_SCOPE_KEY,
         name,
