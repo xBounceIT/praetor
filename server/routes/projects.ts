@@ -20,6 +20,7 @@ import {
   standardErrorResponses,
   standardRateLimitedErrorResponses,
 } from '../schemas/common.ts';
+import { canReadEconomics } from '../utils/actionCatalog.ts';
 import { deriveToggleAction, getAuditChangedFields, logAudit } from '../utils/audit.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
 import {
@@ -97,6 +98,11 @@ const projectSchema = {
     startDate: { type: ['string', 'null'] },
     endDate: { type: ['string', 'null'] },
     revenue: { type: ['number', 'null'] },
+    hasHiddenTasks: {
+      type: 'boolean',
+      description:
+        'On detail and update responses for scoped economic readers, true if the activity revenue sum would be incomplete.',
+    },
     billingType: { type: 'string', enum: BILLING_TYPES },
     billingFrequency: { type: 'string', enum: BILLING_FREQUENCIES },
     status: { type: 'string', enum: PROJECT_STATUSES },
@@ -133,6 +139,11 @@ const projectListItemSchema = {
     'tipo',
   ],
 } as const;
+
+const scopedTaskReader = (request: FastifyRequest) =>
+  canReadEconomics(request.user?.permissions) && !hasPermission(request, 'projects.tasks_all.view')
+    ? request.user?.id
+    : undefined;
 
 const projectResponseForPermissions = (
   project: projectsRepo.Project,
@@ -425,7 +436,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      const project = await projectsRepo.findById(idResult.value);
+      const project = await projectsRepo.findById(
+        idResult.value,
+        undefined,
+        scopedTaskReader(request),
+      );
       if (!project) {
         return replyError(request, reply, {
           statusCode: 404,
@@ -968,6 +983,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               status: statusResult.value ?? undefined,
             },
             tx,
+            scopedTaskReader(request),
           );
 
           if (!updated) {

@@ -348,6 +348,7 @@ export interface ClientProfileOptionsByCategory {
 }
 
 export interface Project {
+  hasHiddenTasks?: boolean;
   id: string;
   name: string;
   clientId: string;

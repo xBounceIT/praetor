@@ -87,6 +87,7 @@
     "noOfferLinked": "Nessuna offerta collegata",
     "projectRevenue": "Ricavo commessa",
     "plannedRevenue": "Ricavo previsto",
+    "partialRevenue": "Ricavo non disponibile. Sono visibili solo alcune attività della commessa.",
     "revenueFromActivities": "Calcolato dalla somma dei ricavi totali delle attività.",
     "revenueManualHint": "Inserisci il ricavo previsto della commessa.",
     "projectTasks": "Attività della Commessa",
@@ -232,7 +233,7 @@
     },
     "notices": {
       "truncated": "Mostro le {{count}} voci più recenti — quelle più vecchie non sono caricate.",
-      "partialScope": "Vedi solo le voci degli utenti che puoi visualizzare; i totali di commessa potrebbero essere più alti.",
+      "partialScope": "I totali includono solo le voci degli utenti e delle attività che puoi visualizzare.",
       "forbiddenTitle": "Voci timesheet non disponibili",
       "forbiddenDescription": "Non hai i permessi per vedere le voci timesheet, quindi le analisi non possono essere mostrate.",
       "loadFailedTitle": "Impossibile caricare le voci timesheet",

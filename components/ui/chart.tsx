@@ -14,7 +14,7 @@ const THEMES = { light: '', dark: '.dark' } as const;
 const INITIAL_DIMENSION = { width: 320, height: 200 } as const;
 type RechartsModule = typeof import('recharts');
 type RechartsComponentProps<K extends keyof RechartsModule> =
-  RechartsModule[K] extends React.ComponentType<infer Props> ? Props : never;
+  RechartsModule[K] extends React.ComponentType<infer Props extends object> ? Props : never;
 type TooltipNameType = number | string;
 type ChartTooltipContentProps = RechartsComponentProps<'Tooltip'> &
   React.ComponentProps<'div'> & {
@@ -25,14 +25,18 @@ type ChartTooltipContentProps = RechartsComponentProps<'Tooltip'> &
     labelKey?: string;
   } & Omit<DefaultTooltipContentProps<TooltipValueType, TooltipNameType>, 'accessibilityLayer'>;
 
-const lazyRechartsComponent = <K extends keyof RechartsModule>(componentName: K) =>
-  React.lazy(async () => {
-    const recharts = await import('recharts');
+// Suspend once per module. Suspending again as nested axes, bars and labels
+// mount can repeatedly detach chart refs while Recharts sets up its portals.
+let rechartsPromise: Promise<RechartsModule> | undefined;
+const loadRecharts = () => (rechartsPromise ??= import('recharts'));
 
-    return {
-      default: recharts[componentName] as React.ComponentType<RechartsComponentProps<K>>,
-    };
-  });
+const lazyRechartsComponent = <K extends keyof RechartsModule>(componentName: K) =>
+  function RechartsComponent(props: RechartsComponentProps<K>) {
+    const Component = React.use(loadRecharts())[componentName] as React.ComponentType<
+      RechartsComponentProps<K>
+    >;
+    return <Component {...props} />;
+  };
 
 const LazyArea = lazyRechartsComponent('Area');
 const LazyAreaChart = lazyRechartsComponent('AreaChart');

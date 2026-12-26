@@ -21,6 +21,7 @@ import {
 } from './userAssignmentsRepo.ts';
 
 export type Project = {
+  hasHiddenTasks?: boolean;
   id: string;
   name: string;
   clientId: string;
@@ -202,15 +203,29 @@ export const listRilCatalogForUser = async (
          ORDER BY p.name`,
   );
 
-export const findById = async (id: string, exec: DbExecutor = db): Promise<Project | null> => {
-  const rows = await executeRows<ProjectRawRow>(
+export const findById = async (
+  id: string,
+  exec: DbExecutor = db,
+  taskAssigneeId?: string,
+): Promise<Project | null> => {
+  const taskScope = taskAssigneeId
+    ? sql`, EXISTS (
+    SELECT 1 FROM tasks t WHERE t.project_id = p.id AND NOT EXISTS (
+      SELECT 1 FROM user_tasks ut WHERE ut.task_id = t.id AND ut.user_id = ${taskAssigneeId}
+    )
+  ) AS has_hidden_tasks`
+    : sql``;
+  const rows = await executeRows<ProjectRawRow & { has_hidden_tasks?: boolean }>(
     exec,
-    sql`SELECT ${projectSelectSql}
+    sql`SELECT ${projectSelectSql}${taskScope}
           FROM projects p
          WHERE p.id = ${id}
          LIMIT 1`,
   );
-  return rows[0] ? mapRawRow(rows[0]) : null;
+  if (!rows[0]) return null;
+  const project = mapRawRow(rows[0]);
+  if (taskAssigneeId) project.hasHiddenTasks = rows[0].has_hidden_tasks;
+  return project;
 };
 
 export const listByIds = async (
@@ -450,6 +465,7 @@ export const update = async (
   id: string,
   patch: ProjectUpdate,
   exec: DbExecutor = db,
+  taskAssigneeId?: string,
 ): Promise<Project | null> => {
   const set: Record<string, unknown> = {};
   if (patch.name !== undefined) set.name = patch.name;
@@ -484,12 +500,12 @@ export const update = async (
   }
 
   if (Object.keys(set).length === 0) {
-    return findById(id, exec);
+    return findById(id, exec, taskAssigneeId);
   }
 
   try {
     const rows = await exec.update(projects).set(set).where(eq(projects.id, id)).returning();
-    return rows[0] ? ((await findById(id, exec)) ?? mapRow(rows[0])) : null;
+    return rows[0] ? ((await findById(id, exec, taskAssigneeId)) ?? mapRow(rows[0])) : null;
   } catch (err) {
     const fk = getForeignKeyViolation(err);
     if (fk) {

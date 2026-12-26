@@ -132,7 +132,12 @@ const entriesListQuerySchema = {
     cursor: { type: 'string' },
     fromDate: { type: 'string', format: 'date' },
     toDate: { type: 'string', format: 'date' },
-    purpose: { type: 'string', enum: ['ril'] },
+    purpose: {
+      type: 'string',
+      enum: ['ril', 'project'],
+      description:
+        'Project dashboards apply task visibility in addition to tracker ownership. Scoped readers only receive entries linked by ID to an assigned task.',
+    },
   },
 } as const;
 
@@ -272,7 +277,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         cursor?: string;
         fromDate?: string;
         toDate?: string;
-        purpose?: 'ril';
+        purpose?: 'ril' | 'project';
       };
       try {
         const result = await listTimeEntries(actorFromRequest(request), {

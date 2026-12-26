@@ -21,9 +21,10 @@ formatting and import ordering, or `bun run format:check` to check them.
 
 Frontend and backend are run in different Bun processes because their preloads differ. The full
 frontend run keeps the suites with incompatible global fetch/module mocks in a separate
-batch. Inventory runs in its own process so the sales panels' process-wide modal stubs
-cannot replace the real deletion dialog. The shared suite, inventory and both client quote
-suites allow 15 seconds per test. The quote suites run in separate processes so a slow React update cannot leave unrelated
+batch. This includes project analytics because shared API stubs can omit task and entry methods.
+Inventory runs in its own process so the sales panels' process-wide modal stubs cannot replace
+the real deletion dialog. The frontend suites allow 15 seconds per test. The quote suites run
+in separate processes so a slow React update cannot leave unrelated
 component tests with an unfinished `act` scope. Use scoped mocks or fixtures in new tests and
 assert observable outputs. Run the PostgreSQL tests separately using a disposable loopback database.
 
