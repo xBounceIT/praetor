@@ -49,9 +49,7 @@ const cqFindByIdMock = mock();
 const cqFindLinkedOfferIdMock = mock();
 const cqFindCurrentMock = mock();
 const cqLockCurrentByIdMock = mock();
-const cqFindNonDraftLinkedSaleMock = mock();
 const cqFindAnyLinkedSaleMock = mock();
-const cqDeleteDraftSalesForQuoteMock = mock();
 const cqFindFullForSnapshotMock = mock();
 const cqFindItemsForQuoteMock = mock();
 const cqFindItemSnapshotsForQuoteMock = mock();
@@ -121,9 +119,7 @@ beforeAll(async () => {
     findLinkedOfferId: cqFindLinkedOfferIdMock,
     findCurrent: cqFindCurrentMock,
     lockCurrentById: cqLockCurrentByIdMock,
-    findNonDraftLinkedSale: cqFindNonDraftLinkedSaleMock,
     findAnyLinkedSale: cqFindAnyLinkedSaleMock,
-    deleteDraftSalesForQuote: cqDeleteDraftSalesForQuoteMock,
     findFullForSnapshot: cqFindFullForSnapshotMock,
     findItemsForQuote: cqFindItemsForQuoteMock,
     findItemSnapshotsForQuote: cqFindItemSnapshotsForQuoteMock,
@@ -320,9 +316,7 @@ const allMocks = [
   cqFindLinkedOfferIdMock,
   cqFindCurrentMock,
   cqLockCurrentByIdMock,
-  cqFindNonDraftLinkedSaleMock,
   cqFindAnyLinkedSaleMock,
-  cqDeleteDraftSalesForQuoteMock,
   cqFindFullForSnapshotMock,
   cqFindItemsForQuoteMock,
   cqFindItemSnapshotsForQuoteMock,
@@ -535,8 +529,6 @@ describe('POST /api/sales/client-quotes/:id/versions/:versionId/restore', () => 
       discount: 0,
       discountType: 'percentage',
     });
-    cqFindNonDraftLinkedSaleMock.mockResolvedValue(null);
-    cqDeleteDraftSalesForQuoteMock.mockResolvedValue(undefined);
     qvFindByIdMock.mockResolvedValue(SAMPLE_VERSION);
     cqFindFullForSnapshotMock.mockResolvedValue({
       quote: SAMPLE_QUOTE,
@@ -550,6 +542,22 @@ describe('POST /api/sales/client-quotes/:id/versions/:versionId/restore', () => 
     cqRestoreSnapshotQuoteMock.mockResolvedValue(SAMPLE_QUOTE);
     cqReplaceItemsMock.mockResolvedValue([SAMPLE_ITEM]);
   };
+
+  test('records the restored sent content in the same transaction', async () => {
+    setupHappyPath();
+    qvFindByIdMock.mockResolvedValue({
+      ...SAMPLE_VERSION,
+      snapshot: { ...SAMPLE_SNAPSHOT, quote: { ...SAMPLE_QUOTE, status: 'sent' } },
+    });
+    cqRestoreSnapshotQuoteMock.mockResolvedValue({ ...SAMPLE_QUOTE, status: 'sent' });
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/sales/client-quotes/q-1/versions/qv-1/restore',
+      headers: authHeader(),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(createQuoteRevisionIfChangedMock).toHaveBeenCalledWith('q-1', 'u1', TX_SENTINEL);
+  });
 
   test('200 happy path snapshots current then applies version atomically', async () => {
     setupHappyPath();
@@ -840,7 +848,7 @@ describe('POST /api/sales/client-quotes/:id/versions/:versionId/restore', () => 
     expect(res.statusCode).toBe(404);
     expect(cqRestoreSnapshotQuoteMock).not.toHaveBeenCalled();
     expect(cqFindLinkedOfferIdMock).not.toHaveBeenCalled();
-    expect(cqFindNonDraftLinkedSaleMock).not.toHaveBeenCalled();
+    expect(cqFindAnyLinkedSaleMock).not.toHaveBeenCalled();
     expect(qvFindByIdMock).not.toHaveBeenCalled();
   });
 
@@ -861,18 +869,18 @@ describe('POST /api/sales/client-quotes/:id/versions/:versionId/restore', () => 
     expect(res.statusCode).toBe(409);
     expect(cqRestoreSnapshotQuoteMock).not.toHaveBeenCalled();
     expect(cqFindLinkedOfferIdMock).not.toHaveBeenCalled();
-    expect(cqFindNonDraftLinkedSaleMock).not.toHaveBeenCalled();
+    expect(cqFindAnyLinkedSaleMock).not.toHaveBeenCalled();
     expect(qvFindByIdMock).not.toHaveBeenCalled();
   });
 
-  test('409 when non-draft linked sale exists', async () => {
+  test('409 preserves a linked sale even in draft', async () => {
     cqFindLinkedOfferIdMock.mockResolvedValue(null);
     cqLockCurrentByIdMock.mockResolvedValue({
       status: 'draft',
       discount: 0,
       discountType: 'percentage',
     });
-    cqFindNonDraftLinkedSaleMock.mockResolvedValue('sale-99');
+    cqFindAnyLinkedSaleMock.mockResolvedValue('sale-99');
 
     const res = await testApp.inject({
       method: 'POST',
@@ -881,7 +889,6 @@ describe('POST /api/sales/client-quotes/:id/versions/:versionId/restore', () => 
     });
 
     expect(res.statusCode).toBe(409);
-    expect(cqDeleteDraftSalesForQuoteMock).not.toHaveBeenCalled();
     expect(cqRestoreSnapshotQuoteMock).not.toHaveBeenCalled();
   });
 
@@ -897,7 +904,6 @@ describe('POST /api/sales/client-quotes/:id/versions/:versionId/restore', () => 
 
     expect(res.statusCode).toBe(409);
     expect(JSON.parse(res.body).error).toContain('Snapshot client');
-    expect(cqDeleteDraftSalesForQuoteMock).not.toHaveBeenCalled();
     expect(cqRestoreSnapshotQuoteMock).not.toHaveBeenCalled();
   });
 
@@ -913,7 +919,6 @@ describe('POST /api/sales/client-quotes/:id/versions/:versionId/restore', () => 
 
     expect(res.statusCode).toBe(409);
     expect(JSON.parse(res.body).error).toContain('Snapshot product');
-    expect(cqDeleteDraftSalesForQuoteMock).not.toHaveBeenCalled();
     expect(cqRestoreSnapshotQuoteMock).not.toHaveBeenCalled();
   });
 
@@ -924,7 +929,6 @@ describe('POST /api/sales/client-quotes/:id/versions/:versionId/restore', () => 
       discount: 0,
       discountType: 'percentage',
     });
-    cqFindNonDraftLinkedSaleMock.mockResolvedValue(null);
     qvFindByIdMock.mockResolvedValue(null);
 
     const res = await testApp.inject({
@@ -1214,12 +1218,10 @@ describe('POST /api/sales/client-quotes/:id/versions/:versionId/restore - durati
       discountType: 'percentage',
     });
     cqFindLinkedOfferIdMock.mockResolvedValue(null);
-    cqFindNonDraftLinkedSaleMock.mockResolvedValue(null);
     clientsExistsByIdMock.mockResolvedValue(true);
     productsGetSnapshotsMock.mockResolvedValue(
       new Map([['p-1', { productCost: 1, productMolPercentage: null }]]),
     );
-    cqDeleteDraftSalesForQuoteMock.mockResolvedValue(undefined);
     cqRestoreSnapshotQuoteMock.mockResolvedValue(SAMPLE_QUOTE);
     cqReplaceItemsMock.mockResolvedValue([SAMPLE_ITEM]);
     qvFindByIdMock.mockResolvedValue({
