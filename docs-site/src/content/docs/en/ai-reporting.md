@@ -233,6 +233,8 @@ Sign-in, active browser role selection and credential management require an inte
 
 Time-entry update tools require the `version` field returned by `praetor_list_time_entries`. If the entry changed after it was read, the update returns a conflict error and the agent should read the entry list again before retrying.
 
+For time-entry creation, updates and deletion, supply a new UUID v4 as `idempotencyKey` per item. Reuse it only for the same action within 24 hours, including retries through the REST gateway. Keep the key with its item if you reorder a batch. For bulk deletion, `ids` accepts objects such as `{"id":"te-1","version":3,"idempotencyKey":"2fe06bfd-8168-4225-8d8d-1b13cbb62e0e"}` or legacy string IDs. Include the original version to prevent stale deletes. Without a key, retries can create additional entries.
+
 Time-entry results, including single and bulk write responses, include `hourlyCost` and `cost` only when the role bound to the token grants `reports.cost.view`, matching the REST routes.
 
 Security notes:

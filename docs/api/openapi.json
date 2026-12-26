@@ -22404,6 +22404,18 @@
             }
           }
         },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
+          }
+        ],
         "responses": {
           "201": {
             "description": "Default Response",
@@ -22845,7 +22857,7 @@
         "tags": [
           "entries"
         ],
-        "description": "Updates one time entry. Returns 409 when the optimistic-lock version is stale.",
+        "description": "Updates one time entry. Returns 409 for a stale version or conflicting key reuse.",
         "requestBody": {
           "required": true,
           "content": {
@@ -22906,6 +22918,16 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -23124,7 +23146,17 @@
         "tags": [
           "entries"
         ],
+        "description": "Supply the original version to reject stale deletes. Legacy calls without a version delete the current row.",
         "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "in": "query",
+            "name": "version",
+            "required": false
+          },
           {
             "schema": {
               "type": "string"
@@ -23132,6 +23164,16 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {

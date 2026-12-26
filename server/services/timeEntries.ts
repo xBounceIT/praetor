@@ -27,6 +27,7 @@ import {
   parseQueryBoolean,
   requireNonEmptyString,
 } from '../utils/validation.ts';
+import { runMutation } from './mutation.ts';
 import { notifyTrackerOvertimeForDate } from './overtimeNotifications.ts';
 
 // Cap matches the UI maxLength on the notes inputs (EntryEditDialog,
@@ -123,10 +124,10 @@ const enforceProjectCanAcceptTimeEntries = (
 
 const canReadTrackerEntries = (actor: AuthenticatedActor) => hasTrackerPermission(actor, 'view');
 
-const canReadTimeEntryOwner = async (actor: AuthenticatedActor, userId: string) =>
+const canReadTimeEntryOwner = async (actor: AuthenticatedActor, userId: string, tx?: DbExecutor) =>
   userId === actor.id ||
   hasPermission(actor, 'timesheets.tracker_all.view') ||
-  (await workUnitsRepo.isUserManagedBy(actor.id, userId));
+  (await workUnitsRepo.isUserManagedBy(actor.id, userId, tx));
 
 export const canReadTrackerEntriesForUser = async (actor: AuthenticatedActor, userId: string) =>
   canReadTrackerEntries(actor) && (await canReadTimeEntryOwner(actor, userId));
@@ -297,13 +298,74 @@ export const listTimeEntries = async (
 
 // Older clients and orphaned snapshots can carry only a name. Never silently
 // substitute a sibling when an explicit catalog selection is stale or invalid.
-const resolveEntryTaskId = async (projectId: string, task: string, value: unknown) => {
-  if (value == null) return tasksRepo.findIdByProjectAndName(projectId, task);
+const resolveEntryTaskId = async (
+  projectId: string,
+  task: string,
+  value: unknown,
+  tx: DbExecutor,
+) => {
+  if (value == null) return tasksRepo.findIdByProjectAndName(projectId, task, tx);
   const id = requireValid(requireNonEmptyString(value, 'taskId'));
-  const selected = await tasksRepo.findNameAndProjectId(id);
+  const selected = await tasksRepo.findNameAndProjectId(id, tx);
   if (selected?.projectId !== projectId || selected.name !== task)
     badRequest('Task does not match the selected project and name');
   return id;
+};
+
+const checkOwner = async (
+  actor: AuthenticatedActor,
+  ownerId: string,
+  action: 'create' | 'update' | 'delete',
+  tx: DbExecutor,
+) => {
+  if (ownerId === actor.id || hasPermission(actor, `timesheets.tracker_all.${action}`)) return;
+  if (!(await workUnitsRepo.isUserManagedBy(actor.id, ownerId, tx))) {
+    fail(
+      403,
+      action === 'create'
+        ? 'Not authorized to create entries for this user'
+        : `Not authorized to ${action} this entry`,
+    );
+  }
+};
+
+const checkCatalogAccess = async (
+  actor: AuthenticatedActor,
+  action: 'create' | 'update',
+  ownerId: string,
+  clientId: string,
+  projectId: string,
+  taskId: string | null,
+  tx: DbExecutor,
+) => {
+  if (hasPermission(actor, `timesheets.tracker_all.${action}`)) return;
+  const allowed = await Promise.all([
+    userAssignmentsRepo.isClientAssignedToUser(ownerId, clientId, tx),
+    userAssignmentsRepo.isProjectAssignedToUser(ownerId, projectId, tx),
+    taskId ? userAssignmentsRepo.isTaskAssignedToUser(ownerId, taskId, tx) : true,
+  ]);
+  if (!allowed.every(Boolean))
+    fail(
+      403,
+      action === 'create'
+        ? 'Not authorized to create entries for this client, project, or task'
+        : 'Not authorized to assign this entry to that client, project, or task',
+    );
+};
+
+const replayEntry = async (
+  actor: AuthenticatedActor,
+  action: 'create' | 'update',
+  tx: DbExecutor,
+  id: string | null,
+) => {
+  const row = id && (await entriesRepo.findById(id, tx));
+  if (!row) return fail(404, 'Entry not found');
+  await checkOwner(actor, row.userId, action, tx);
+  if (!canReadTrackerEntries(actor) || !(await canReadTimeEntryOwner(actor, row.userId, tx)))
+    fail(403, 'Insufficient permissions');
+  await checkCatalogAccess(actor, action, row.userId, row.clientId, row.projectId, row.taskId, tx);
+  return row;
 };
 
 export const createTimeEntry = async (
@@ -322,6 +384,7 @@ export const createTimeEntry = async (
     userId?: unknown;
     location?: unknown;
   },
+  key?: string,
 ): Promise<TimeEntry> => {
   if (!hasTrackerPermission(actor, 'create')) fail(403, 'Insufficient permissions');
 
@@ -338,66 +401,72 @@ export const createTimeEntry = async (
   let targetUserId = actor.id;
   if (input.userId) {
     targetUserId = requireValid(requireNonEmptyString(input.userId, 'userId'));
-
-    if (targetUserId !== actor.id && !hasPermission(actor, 'timesheets.tracker_all.create')) {
-      const allowed = await workUnitsRepo.isUserManagedBy(actor.id, targetUserId);
-      if (!allowed) fail(403, 'Not authorized to create entries for this user');
-    }
   }
-
-  const [resolvedTaskId, projectHeader] = await Promise.all([
-    resolveEntryTaskId(projectId, task, input.taskId),
-    projectsRepo.findClientIdAndEndDate(projectId),
-  ]);
-  if (projectHeader === null) return badRequest('Project not found');
-  if (projectHeader.clientId !== clientId) {
-    badRequest('Project does not belong to the selected client');
-  }
-  enforceProjectCanAcceptTimeEntries(actor, projectHeader, date);
-
-  if (!hasPermission(actor, 'timesheets.tracker_all.create')) {
-    const [clientAllowed, projectAllowed, taskAllowed] = await Promise.all([
-      userAssignmentsRepo.isClientAssignedToUser(targetUserId, clientId),
-      userAssignmentsRepo.isProjectAssignedToUser(targetUserId, projectId),
-      resolvedTaskId
-        ? userAssignmentsRepo.isTaskAssignedToUser(targetUserId, resolvedTaskId)
-        : Promise.resolve(true),
-    ]);
-    if (!clientAllowed || !projectAllowed || !taskAllowed) {
-      fail(403, 'Not authorized to create entries for this client, project, or task');
-    }
-  }
-
+  const taskId =
+    input.taskId == null ? null : requireValid(requireNonEmptyString(input.taskId, 'taskId'));
   const location = parseOptionalLocation(input.location, fail) ?? 'remote';
   const parsedIsPlaceholder = requireValid(parseBooleanField(input, 'isPlaceholder'));
   const notes = parseOptionalNotes(input.notes);
   const resolvedDuration = duration ?? 0;
 
-  const created = await withSerializableWriteTransaction(async (tx) => {
-    await usersRepo.lockById(targetUserId, tx);
-    const hourlyCost = await userHourlyCostPeriodsRepo.findCostForDate(targetUserId, date, tx);
-    return entriesRepo.create(
-      {
-        id: generatePrefixedId('te'),
-        userId: targetUserId,
-        date,
+  const values = {
+    date,
+    clientId,
+    clientName,
+    projectId,
+    projectName,
+    task,
+    taskId,
+    notes,
+    duration: resolvedDuration,
+    isPlaceholder: parsedIsPlaceholder ?? false,
+    location,
+    userId: targetUserId,
+  };
+  const result = await runMutation({
+    userId: actor.id,
+    key,
+    action: 'entries.create',
+    input: values,
+    replay: (tx, id) => replayEntry(actor, 'create', tx, id),
+    execute: async (tx) => {
+      await usersRepo.lockById(targetUserId, tx);
+      await checkOwner(actor, targetUserId, 'create', tx);
+      await entriesRepo.lockCatalog(tx, projectId, undefined, taskId);
+      const [resolvedTaskId, projectHeader] = await Promise.all([
+        resolveEntryTaskId(projectId, task, taskId, tx),
+        projectsRepo.findClientIdAndEndDate(projectId, tx),
+      ]);
+      if (projectHeader === null) return badRequest('Project not found');
+      if (projectHeader.clientId !== clientId) {
+        badRequest('Project does not belong to the selected client');
+      }
+      enforceProjectCanAcceptTimeEntries(actor, projectHeader, date);
+
+      await checkCatalogAccess(
+        actor,
+        'create',
+        targetUserId,
         clientId,
-        clientName,
         projectId,
-        projectName,
-        task,
-        taskId: resolvedTaskId,
-        notes,
-        duration: resolvedDuration,
-        hourlyCost,
-        isPlaceholder: parsedIsPlaceholder ?? false,
-        location,
-      },
-      tx,
-    );
+        resolvedTaskId,
+        tx,
+      );
+      const hourlyCost = await userHourlyCostPeriodsRepo.findCostForDate(targetUserId, date, tx);
+      const created = await entriesRepo.create(
+        {
+          ...values,
+          id: generatePrefixedId('te'),
+          taskId: resolvedTaskId,
+          hourlyCost,
+        },
+        tx,
+      );
+      await notifyTrackerOvertimeForDate(created.userId, created.date, actor.id, tx);
+      return { value: created, resourceId: created.id };
+    },
   });
-  await notifyTrackerOvertimeForDate(created.userId, created.date, actor.id);
-  return created;
+  return result.value;
 };
 
 export const updateTimeEntry = async (
@@ -415,6 +484,7 @@ export const updateTimeEntry = async (
     location?: unknown;
     version?: unknown;
   },
+  key?: string,
 ): Promise<TimeEntry> => {
   if (!hasTrackerPermission(actor, 'update')) fail(403, 'Insufficient permissions');
   const entryId = requireValid(requireNonEmptyString(id, 'id'));
@@ -430,26 +500,6 @@ export const updateTimeEntry = async (
   if (input.notes !== undefined) {
     validatedNotes = parseOptionalNotes(input.notes);
   }
-
-  const context = await entriesRepo.findContext(entryId);
-  if (context === null) return fail(404, 'Entry not found');
-
-  if (context.userId !== actor.id && !hasPermission(actor, 'timesheets.tracker_all.update')) {
-    const allowed = await workUnitsRepo.isUserManagedBy(actor.id, context.userId);
-    if (!allowed) fail(403, 'Not authorized to update this entry');
-  }
-
-  let currentProjectAvailability: ProjectEntryAvailability | null | undefined;
-  const getCurrentProjectAvailability = async (): Promise<ProjectEntryAvailability | null> => {
-    if (currentProjectAvailability === undefined) {
-      currentProjectAvailability = await projectsRepo.findTimeEntryAvailabilityById(
-        context.projectId,
-      );
-    }
-    return currentProjectAvailability;
-  };
-  const availability = await getCurrentProjectAvailability();
-  if (availability) enforceProjectStatusAllowsTimeEntryChanges(availability);
 
   const date =
     input.date !== undefined ? requireValid(parseDateString(input.date, 'date')) : undefined;
@@ -472,133 +522,170 @@ export const updateTimeEntry = async (
   }
   const catalogChanging = catalogFieldsSet === 3;
 
-  const dateChanging = date !== undefined && date !== context.date;
-  let resolvedTaskId: string | null | undefined;
-  // Names are derived server-side from the IDs to keep the denormalized display fields
-  // consistent with the FK targets — any clientName/projectName the caller sent is ignored.
-  let resolvedClientName: string | undefined;
-  let resolvedProjectName: string | undefined;
-  if (catalogChanging) {
-    // Non-null because catalogFieldsSet === 3 above.
-    const effectiveClientId = clientId as string;
-    const effectiveProjectId = projectId as string;
-    const effectiveTask = task as string;
-
-    const [projectHeader, taskFkLookup, clientNameLookup] = await Promise.all([
-      projectsRepo.findClientIdAndName(effectiveProjectId),
-      resolveEntryTaskId(effectiveProjectId, effectiveTask, input.taskId),
-      clientsRepo.findName(effectiveClientId),
-    ]);
-    if (projectHeader === null) return fail(400, 'Project not found');
-    if (clientNameLookup === null) return fail(400, 'Client not found');
-    if (projectHeader.clientId !== effectiveClientId) {
-      badRequest('Project does not belong to the selected client');
-    }
-
-    const catalogChangedFromContext =
-      effectiveClientId !== context.clientId ||
-      effectiveProjectId !== context.projectId ||
-      effectiveTask !== context.task ||
-      (input.taskId != null && taskFkLookup !== context.taskId);
-    if (catalogChangedFromContext || dateChanging) {
-      enforceProjectCanAcceptTimeEntries(actor, projectHeader, date ?? context.date);
-    }
-
-    resolvedTaskId = taskFkLookup ?? null;
-    resolvedProjectName = projectHeader.name;
-    resolvedClientName = clientNameLookup;
-
-    if (!hasPermission(actor, 'timesheets.tracker_all.update')) {
-      const [clientAllowed, projectAllowed, taskAllowed] = await Promise.all([
-        userAssignmentsRepo.isClientAssignedToUser(context.userId, effectiveClientId),
-        userAssignmentsRepo.isProjectAssignedToUser(context.userId, effectiveProjectId),
-        resolvedTaskId
-          ? userAssignmentsRepo.isTaskAssignedToUser(context.userId, resolvedTaskId)
-          : Promise.resolve(true),
-      ]);
-      if (!clientAllowed || !projectAllowed || !taskAllowed) {
-        fail(403, 'Not authorized to assign this entry to that client, project, or task');
-      }
-    }
-  } else if (context.taskId === null) {
-    const availability = await getCurrentProjectAvailability();
-    if (
-      availability &&
-      !isProjectStatusBlockingTimeEntries(availability.status) &&
-      (canWriteExpiredProjectEntries(actor) ||
-        !isProjectExpiredForTimeEntries(availability, context.date))
-    ) {
-      const backfill = await tasksRepo.findIdByProjectAndName(context.projectId, context.task);
-      if (backfill) resolvedTaskId = backfill;
-    }
-  }
-
-  if (dateChanging && !catalogChanging) {
-    const availability = await getCurrentProjectAvailability();
-    if (availability) enforceProjectCanAcceptTimeEntries(actor, availability, date);
-  }
-
   const parsedIsPlaceholder = requireValid(parseBooleanField(input, 'isPlaceholder'));
-
-  const applyUpdate = (hourlyCost?: number, exec?: DbExecutor) => {
-    const update = {
+  const location = parseOptionalLocation(input.location, fail);
+  const taskId =
+    input.taskId == null ? null : requireValid(requireNonEmptyString(input.taskId, 'taskId'));
+  const result = await runMutation({
+    userId: actor.id,
+    key,
+    action: 'entries.update',
+    input: {
+      entryId,
       version,
-      date,
-      clientId,
-      clientName: resolvedClientName,
-      projectId,
-      projectName: resolvedProjectName,
-      task,
-      duration: parsedDuration,
-      hourlyCost,
-      notes: validatedNotes,
-      isPlaceholder: parsedIsPlaceholder,
-      location: parseOptionalLocation(input.location, fail),
-      taskId: resolvedTaskId,
-    };
-    return exec ? entriesRepo.update(entryId, update, exec) : entriesRepo.update(entryId, update);
-  };
+      date: date ?? null,
+      clientId: clientId ?? null,
+      projectId: projectId ?? null,
+      task: task ?? null,
+      taskId,
+      duration: parsedDuration ?? null,
+      ...(validatedNotes !== undefined ? { notes: validatedNotes } : {}),
+      isPlaceholder: parsedIsPlaceholder ?? null,
+      location: location ?? null,
+    },
+    replay: (tx, id) => replayEntry(actor, 'update', tx, id),
+    execute: async (tx) => {
+      const context = await entriesRepo.findContext(entryId, tx);
+      if (!context) return fail(404, 'Entry not found');
+      await usersRepo.lockById(context.userId, tx);
+      await checkOwner(actor, context.userId, 'update', tx);
+      await entriesRepo.lockCatalog(tx, context.projectId, projectId, taskId);
+      const availability = await projectsRepo.findTimeEntryAvailabilityById(context.projectId, tx);
+      if (availability) enforceProjectStatusAllowsTimeEntryChanges(availability);
 
-  const updated = dateChanging
-    ? await withSerializableWriteTransaction(async (tx) => {
-        await usersRepo.lockById(context.userId, tx);
-        const hourlyCost = await userHourlyCostPeriodsRepo.findCostForDate(
+      const dateChanging = date !== undefined && date !== context.date;
+      let resolvedTaskId: string | null | undefined;
+      // Names are derived server-side from the IDs to keep the denormalized display fields
+      // consistent with the FK targets — any clientName/projectName the caller sent is ignored.
+      let resolvedClientName: string | undefined;
+      let resolvedProjectName: string | undefined;
+      if (catalogChanging) {
+        // Non-null because catalogFieldsSet === 3 above.
+        const effectiveClientId = clientId as string;
+        const effectiveProjectId = projectId as string;
+        const effectiveTask = task as string;
+
+        const [projectHeader, taskFkLookup, clientNameLookup] = await Promise.all([
+          projectsRepo.findClientIdAndName(effectiveProjectId, tx),
+          resolveEntryTaskId(effectiveProjectId, effectiveTask, taskId, tx),
+          clientsRepo.findName(effectiveClientId, tx),
+        ]);
+        if (projectHeader === null) return fail(400, 'Project not found');
+        if (clientNameLookup === null) return fail(400, 'Client not found');
+        if (projectHeader.clientId !== effectiveClientId) {
+          badRequest('Project does not belong to the selected client');
+        }
+
+        const catalogChangedFromContext =
+          effectiveClientId !== context.clientId ||
+          effectiveProjectId !== context.projectId ||
+          effectiveTask !== context.task ||
+          (input.taskId != null && taskFkLookup !== context.taskId);
+        if (catalogChangedFromContext || dateChanging) {
+          enforceProjectCanAcceptTimeEntries(actor, projectHeader, date ?? context.date);
+        }
+
+        resolvedTaskId = taskFkLookup ?? null;
+        resolvedProjectName = projectHeader.name;
+        resolvedClientName = clientNameLookup;
+
+        await checkCatalogAccess(
+          actor,
+          'update',
           context.userId,
-          date as string,
+          effectiveClientId,
+          effectiveProjectId,
+          resolvedTaskId,
           tx,
         );
-        return applyUpdate(hourlyCost, tx);
-      })
-    : await applyUpdate();
+      } else if (context.taskId === null) {
+        if (
+          availability &&
+          !isProjectStatusBlockingTimeEntries(availability.status) &&
+          (canWriteExpiredProjectEntries(actor) ||
+            !isProjectExpiredForTimeEntries(availability, context.date))
+        ) {
+          const backfill = await tasksRepo.findIdByProjectAndName(
+            context.projectId,
+            context.task,
+            tx,
+          );
+          if (backfill) resolvedTaskId = backfill;
+        }
+      }
 
-  if (updated === null) {
-    // Repo returns null for both "row deleted" and "version mismatch" — disambiguate
-    // so a concurrent delete surfaces as 404 instead of being masked as 409 (#625).
-    const stillExists = (await entriesRepo.findOwner(entryId)) !== null;
-    return stillExists
-      ? fail(409, 'Entry has changed since it was loaded; reload and retry')
-      : fail(404, 'Entry not found');
-  }
-  await notifyTrackerOvertimeForDate(updated.userId, updated.date, actor.id);
-  return updated;
+      if (dateChanging && !catalogChanging) {
+        if (availability) enforceProjectCanAcceptTimeEntries(actor, availability, date);
+      }
+
+      const hourlyCost = dateChanging
+        ? await userHourlyCostPeriodsRepo.findCostForDate(context.userId, date, tx)
+        : undefined;
+      const update = {
+        version,
+        date,
+        clientId,
+        clientName: resolvedClientName,
+        projectId,
+        projectName: resolvedProjectName,
+        task,
+        duration: parsedDuration,
+        hourlyCost,
+        notes: validatedNotes,
+        isPlaceholder: parsedIsPlaceholder,
+        location,
+        taskId: resolvedTaskId,
+      };
+
+      const updated = await entriesRepo.update(entryId, update, tx);
+      if (updated === null) {
+        // Repo returns null for both "row deleted" and "version mismatch" — disambiguate
+        // so a concurrent delete surfaces as 404 instead of being masked as 409 (#625).
+        const stillExists = (await entriesRepo.findOwner(entryId, tx)) !== null;
+        return stillExists
+          ? fail(409, 'Entry has changed since it was loaded; reload and retry')
+          : fail(404, 'Entry not found');
+      }
+      await notifyTrackerOvertimeForDate(updated.userId, updated.date, actor.id, tx);
+
+      return { value: updated, resourceId: updated.id };
+    },
+  });
+  return result.value;
 };
 
 export const deleteTimeEntry = async (
   actor: AuthenticatedActor,
   id: unknown,
-): Promise<{ message: string }> => {
+  options: { version?: number; idempotencyKey?: string } = {},
+) => {
   if (!hasTrackerPermission(actor, 'delete')) fail(403, 'Insufficient permissions');
   const entryId = requireValid(requireNonEmptyString(id, 'id'));
-
-  const ownerId = await entriesRepo.findOwner(entryId);
-  if (ownerId === null) return fail(404, 'Entry not found');
-  if (ownerId !== actor.id && !hasPermission(actor, 'timesheets.tracker_all.delete')) {
-    const allowed = await workUnitsRepo.isUserManagedBy(actor.id, ownerId);
-    if (!allowed) fail(403, 'Not authorized to delete this entry');
-  }
-
-  await entriesRepo.deleteById(entryId);
-  return { message: 'Entry deleted' };
+  const version = options.version === undefined ? undefined : parseExpectedVersion(options.version);
+  const value = { message: 'Entry deleted' };
+  const result = await runMutation({
+    userId: actor.id,
+    key: options.idempotencyKey,
+    action: 'entries.delete',
+    input: { entryId, version: version ?? null },
+    execute: async (tx) => {
+      const ownerId = await entriesRepo.findOwner(entryId, tx);
+      if (!ownerId) return fail(404, 'Entry not found');
+      await usersRepo.lockById(ownerId, tx);
+      await checkOwner(actor, ownerId, 'delete', tx);
+      if (!(await entriesRepo.deleteById(entryId, tx, version))) {
+        if (!(await entriesRepo.findOwner(entryId, tx))) return fail(404, 'Entry not found');
+        return fail(409, 'Entry has changed since it was loaded; reload and retry');
+      }
+      return { value, resourceId: ownerId };
+    },
+    replay: async (tx, ownerId) => {
+      if (!ownerId) return fail(404, 'Entry not found');
+      await checkOwner(actor, ownerId, 'delete', tx);
+      return value;
+    },
+  });
+  return result.value;
 };
 
 // Recurring time-entry generation. Supported patterns:

@@ -386,6 +386,66 @@ describe('<WeeklyView /> submit mutations', () => {
     });
   });
 
+  test('keeps only failed cells and retries them with the same intent', async () => {
+    const calls: string[][] = [];
+    render(
+      <WeeklyView
+        entries={[entryBOn(todayDateOnly())]}
+        {...twoComboCatalog}
+        {...sharedProps}
+        onAddBulkEntries={async (entries, options) => {
+          calls.push(options?.keys ?? []);
+          return {
+            created: [],
+            failed: [{ error: new Error('unavailable'), entry: entries[entries.length - 1] }],
+          };
+        }}
+      />,
+    );
+    const row = findDurationInputWithValue('3,5')?.closest('tr');
+    if (!row) throw new Error('missing existing entry');
+    const [one, two] = Array.from(
+      row.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"]'),
+    ).filter((input) => !input.value && !input.disabled);
+    setDurationInput(one, '1');
+    setDurationInput(two, '2');
+    fireEvent.change(screen.getByPlaceholderText('weekly.weekNotePlaceholder'), {
+      target: { value: 'Shared note' },
+    });
+    clickSubmit();
+    await waitFor(() => expect(one.value).toBe(''));
+    expect(two.value).toBe('2');
+    expect(screen.queryByText('weekly.success')).toBeNull();
+    expect(calls[0]).toHaveLength(2);
+    expect(calls[0][0]).not.toBe(calls[0][1]);
+    clickSubmit();
+    await waitFor(() => expect(calls[1]).toEqual([calls[0][1]]));
+    await waitFor(() => expect((getSubmitButton() as HTMLButtonElement).disabled).toBe(false));
+    expect(two.value).toBe('2');
+  });
+
+  test('keeps the original version and pending deletion when DELETE fails', async () => {
+    const versions: number[] = [];
+    const props = {
+      ...twoComboCatalog,
+      ...sharedProps,
+      onDeleteEntry: async (_id: string, version: number) => {
+        versions.push(version);
+        throw new Error('503');
+      },
+    };
+    const entry = entryBOn(todayDateOnly());
+    const { rerender } = render(<WeeklyView {...props} entries={[entry]} />);
+    const hours = findDurationInputWithValue('3,5');
+    if (!hours) throw new Error('missing duration');
+    setDurationInput(hours, '');
+    rerender(<WeeklyView {...props} entries={[{ ...entry, version: 8 }]} />);
+    clickSubmit();
+    await waitFor(() => expect((getSubmitButton() as HTMLButtonElement).disabled).toBe(false));
+    expect(versions).toEqual([7]);
+    expect(hours.value).toBe('');
+    expect(screen.queryByText('weekly.success')).toBeNull();
+  });
   test('clearing an existing entry-row cell calls onDeleteEntry and not onUpdateEntry', async () => {
     const today = todayDateOnly();
     const updateCalls: Array<{ id: string; updates: unknown }> = [];

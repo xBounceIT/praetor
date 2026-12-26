@@ -1007,6 +1007,59 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           );
       }
     });
+
+    test('entry MCP retries share the REST receipt and keep per-item outcomes', async () => {
+      const key = randomUUID();
+      const item = { ...entry, taskId, idempotencyKey: key };
+      const first = await callTool<{ entry: EntryResponse }>(
+        writer,
+        'praetor_create_time_entry',
+        item,
+      );
+      const row = first.body.result.structuredContent.entry;
+      try {
+        expect(row.id).toBeTruthy();
+        const batch = await callTool<{
+          results: { success: boolean; entry?: EntryResponse; error?: string }[];
+        }>(writer, 'praetor_bulk_create_time_entries', {
+          entries: [{ ...item, duration: 1 }, item],
+        });
+        expect(batch.body.result.structuredContent.results).toMatchObject([
+          { success: false, error: 'Idempotency-Key already used for another operation' },
+          { success: true, entry: { id: row.id } },
+        ]);
+        const replay = await callTool(writer, 'praetor_mutate', {
+          path: '/api/entries',
+          method: 'POST',
+          body: { ...entry, taskId },
+          idempotencyKey: key,
+        });
+        expect(replay.body.result.structuredContent).toMatchObject({
+          status: 201,
+          body: { id: row.id },
+        });
+        const patch = { id: row.id, version: 1, notes: 'changed', idempotencyKey: randomUUID() };
+        const update = await callTool(writer, 'praetor_update_time_entry', patch);
+        expect(update.body.result.structuredContent).toMatchObject({ entry: { version: 2 } });
+        const again = await callTool(writer, 'praetor_bulk_update_time_entries', {
+          entries: [patch],
+        });
+        expect(again.body.result.structuredContent).toMatchObject({
+          results: [{ success: true, entry: { id: row.id, version: 2 } }],
+        });
+        await db
+          .delete(userTasks)
+          .where(and(eq(userTasks.userId, ownerId), eq(userTasks.taskId, taskId)));
+        const denied = await callTool(writer, 'praetor_create_time_entry', item);
+        expect(denied.body.result.isError).toBe(true);
+      } finally {
+        await db
+          .insert(userTasks)
+          .values({ userId: ownerId, taskId, assignmentSource: 'manual' })
+          .onConflictDoNothing();
+        await db.delete(timeEntries).where(eq(timeEntries.id, row.id));
+      }
+    });
     test('read-all retries across sessions and MCP preserve later deliveries', async () => {
       const path = '/api/notifications/read-all';
       const key = randomUUID();
@@ -5167,6 +5220,59 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           .set({ assignmentSource: 'manual' })
           .where(and(eq(userTasks.userId, ownerId), eq(userTasks.taskId, taskId)));
       });
+    }
+  });
+
+  test('entry intents serialize retries, preserve distinct rows and reject stale deletes', async () => {
+    const [a, b] = await Promise.all([signIn(ownerId), signIn(ownerId)]);
+    const key = randomUUID();
+    const create = (session: typeof a, intent = key, duration = 2) =>
+      request<EntryResponse>('/api/entries', {
+        method: 'POST',
+        headers: { ...session, 'idempotency-key': intent },
+        payload: { ...entry, taskId, duration },
+      });
+    const [first, retry, other] = await Promise.all([
+      create(a),
+      create(b),
+      create(a, randomUUID()),
+    ]);
+    expect([first.status, retry.status, other.status]).toEqual([201, 201, 201]);
+    expect(retry.body.id).toBe(first.body.id);
+    expect(other.body.id).not.toBe(first.body.id);
+    expect((await create(a, key, 4)).status).toBe(409);
+    const url = '/api/entries/' + first.body.id;
+    const editKey = randomUUID();
+    const edit = (intent: string) =>
+      request<EntryResponse>(url, {
+        method: 'PUT',
+        headers: { ...b, 'idempotency-key': intent },
+        payload: { version: 1, notes: 'edited' },
+      });
+    expect((await edit(editKey)).body.version).toBe(2);
+    expect((await edit(editKey)).body.version).toBe(2);
+    expect((await edit(randomUUID())).status).toBe(409);
+    expect((await create(a)).body.version).toBe(2);
+    const permission = 'timesheets.tracker.delete';
+    await db.insert(rolePermissions).values({ roleId: memberRole, permission });
+    try {
+      const headers = { ...a, 'idempotency-key': randomUUID() };
+      const remove = (version: number) =>
+        request(url + '?version=' + version, { method: 'DELETE', headers });
+      expect((await remove(1)).status).toBe(409);
+      expect((await remove(2)).status).toBe(204);
+      expect((await remove(2)).status).toBe(204);
+      expect((await create(b)).status).toBe(404);
+      expect(
+        await db.select().from(timeEntries).where(eq(timeEntries.id, first.body.id)),
+      ).toHaveLength(0);
+    } finally {
+      await db
+        .delete(rolePermissions)
+        .where(
+          and(eq(rolePermissions.roleId, memberRole), eq(rolePermissions.permission, permission)),
+        );
+      await db.delete(timeEntries).where(eq(timeEntries.id, other.body.id));
     }
   });
 

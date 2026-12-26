@@ -542,7 +542,7 @@ describe('GET /api/entries', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(isUserManagedByMock).toHaveBeenCalledWith('u1', 'u2');
+    expect(isUserManagedByMock).toHaveBeenCalledWith('u1', 'u2', undefined);
     expect(entriesListForUserMock).toHaveBeenCalledWith(
       'u2',
       expect.objectContaining({ fromDate: '2026-05-01', toDate: '2026-05-31' }),
@@ -594,7 +594,7 @@ describe('GET /api/entries', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(isUserManagedByMock).toHaveBeenCalledWith('u1', 'u2');
+    expect(isUserManagedByMock).toHaveBeenCalledWith('u1', 'u2', undefined);
     expect(entriesListForUserMock).toHaveBeenCalledWith(
       'u2',
       expect.objectContaining({ fromDate: '2026-05-01', toDate: '2026-05-31' }),
@@ -750,10 +750,14 @@ describe('POST /api/entries', () => {
       TX_SENTINEL,
     );
     expect(withDbTransactionMock.mock.calls[0][1]).toEqual({
-      isolationLevel: 'serializable',
-      accessMode: 'read write',
+      isolationLevel: 'read committed',
     });
-    expect(notifyTrackerOvertimeForDateMock).toHaveBeenCalledWith('u1', '2025-06-02', 'u1');
+    expect(notifyTrackerOvertimeForDateMock).toHaveBeenCalledWith(
+      'u1',
+      '2025-06-02',
+      'u1',
+      TX_SENTINEL,
+    );
   });
 
   test('201: duration defaults to 0 when omitted', async () => {
@@ -839,7 +843,12 @@ describe('POST /api/entries', () => {
 
     expect(res.statusCode).toBe(201);
     expect(entriesCreateMock).toHaveBeenCalledTimes(1);
-    expect(notifyTrackerOvertimeForDateMock).toHaveBeenCalledWith('u1', '2025-06-07', 'u1');
+    expect(notifyTrackerOvertimeForDateMock).toHaveBeenCalledWith(
+      'u1',
+      '2025-06-07',
+      'u1',
+      TX_SENTINEL,
+    );
   });
 
   test('201 weekend date when allowWeekendSelection=true', async () => {
@@ -1300,6 +1309,7 @@ describe('PUT /api/entries/:id', () => {
     expect(entriesUpdateMock).toHaveBeenCalledWith(
       'te-1',
       expect.objectContaining({ duration: 6 }),
+      TX_SENTINEL,
     );
   });
 
@@ -1352,7 +1362,7 @@ describe('PUT /api/entries/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(lockUserByIdMock).not.toHaveBeenCalled();
+    expect(lockUserByIdMock).toHaveBeenCalledWith('u1', TX_SENTINEL);
     expect(entriesUpdateMock).toHaveBeenCalledWith(
       'te-1',
       expect.objectContaining({
@@ -1361,6 +1371,7 @@ describe('PUT /api/entries/:id', () => {
         task: 'QA',
         taskId: 't2',
       }),
+      TX_SENTINEL,
     );
   });
 
@@ -1390,10 +1401,11 @@ describe('PUT /api/entries/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(findIdByProjectAndNameMock).toHaveBeenCalledWith('p1', 'Dev');
+    expect(findIdByProjectAndNameMock).toHaveBeenCalledWith('p1', 'Dev', TX_SENTINEL);
     expect(entriesUpdateMock).toHaveBeenCalledWith(
       'te-1',
       expect.objectContaining({ taskId: 't-resolved' }),
+      TX_SENTINEL,
     );
   });
 
@@ -1414,7 +1426,7 @@ describe('PUT /api/entries/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(projectsFindTimeEntryAvailabilityByIdMock).toHaveBeenCalledWith('p1');
+    expect(projectsFindTimeEntryAvailabilityByIdMock).toHaveBeenCalledWith('p1', TX_SENTINEL);
     expect(findIdByProjectAndNameMock).not.toHaveBeenCalled();
     const patch = entriesUpdateMock.mock.calls[0][1] as Record<string, unknown>;
     expect(patch.taskId).toBeUndefined();
@@ -1441,11 +1453,12 @@ describe('PUT /api/entries/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(projectsFindTimeEntryAvailabilityByIdMock).toHaveBeenCalledWith('p1');
-    expect(findIdByProjectAndNameMock).toHaveBeenCalledWith('p1', 'Dev');
+    expect(projectsFindTimeEntryAvailabilityByIdMock).toHaveBeenCalledWith('p1', TX_SENTINEL);
+    expect(findIdByProjectAndNameMock).toHaveBeenCalledWith('p1', 'Dev', TX_SENTINEL);
     expect(entriesUpdateMock).toHaveBeenCalledWith(
       'te-1',
       expect.objectContaining({ taskId: 't-resolved' }),
+      TX_SENTINEL,
     );
   });
 
@@ -1530,6 +1543,7 @@ describe('PUT /api/entries/:id', () => {
     expect(entriesUpdateMock).toHaveBeenCalledWith(
       'te-1',
       expect.objectContaining({ duration: 5 }),
+      TX_SENTINEL,
     );
   });
 
@@ -1576,6 +1590,7 @@ describe('PUT /api/entries/:id', () => {
     expect(entriesUpdateMock).toHaveBeenCalledWith(
       'te-1',
       expect.objectContaining({ duration: 24 }),
+      TX_SENTINEL,
     );
   });
 
@@ -1617,7 +1632,11 @@ describe('PUT /api/entries/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(entriesUpdateMock).toHaveBeenCalledWith('te-1', expect.objectContaining({ notes }));
+    expect(entriesUpdateMock).toHaveBeenCalledWith(
+      'te-1',
+      expect.objectContaining({ notes }),
+      TX_SENTINEL,
+    );
   });
 
   test('200 empty-string location does not pass through to repo (would violate CHECK)', async () => {
@@ -1725,9 +1744,9 @@ describe('PUT /api/entries/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(projectsFindClientIdAndNameMock).toHaveBeenCalledWith('p2');
-    expect(clientsFindNameMock).toHaveBeenCalledWith('c2');
-    expect(findIdByProjectAndNameMock).toHaveBeenCalledWith('p2', 'QA');
+    expect(projectsFindClientIdAndNameMock).toHaveBeenCalledWith('p2', TX_SENTINEL);
+    expect(clientsFindNameMock).toHaveBeenCalledWith('c2', TX_SENTINEL);
+    expect(findIdByProjectAndNameMock).toHaveBeenCalledWith('p2', 'QA', TX_SENTINEL);
     const patch = entriesUpdateMock.mock.calls[0][1] as Record<string, unknown>;
     expect(patch).toMatchObject({
       clientId: 'c2',
@@ -1842,7 +1861,7 @@ describe('PUT /api/entries/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(projectsFindTimeEntryAvailabilityByIdMock).toHaveBeenCalledWith('p1');
+    expect(projectsFindTimeEntryAvailabilityByIdMock).toHaveBeenCalledWith('p1', TX_SENTINEL);
     expect(entriesUpdateMock).toHaveBeenCalledTimes(1);
   });
 
@@ -1892,8 +1911,8 @@ describe('PUT /api/entries/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(projectsFindTimeEntryAvailabilityByIdMock).toHaveBeenCalledWith('p1');
-    expect(withDbTransactionMock).not.toHaveBeenCalled();
+    expect(projectsFindTimeEntryAvailabilityByIdMock).toHaveBeenCalledWith('p1', TX_SENTINEL);
+    expect(withDbTransactionMock).toHaveBeenCalledTimes(1);
     expect(entriesUpdateMock).toHaveBeenCalledTimes(1);
   });
 
@@ -2101,7 +2120,12 @@ describe('PUT /api/entries/:id', () => {
     expect(projectsFindClientIdAndNameMock).not.toHaveBeenCalled();
     const patch = entriesUpdateMock.mock.calls[0][1] as Record<string, unknown>;
     expect(patch.date).toBe('2025-06-03');
-    expect(notifyTrackerOvertimeForDateMock).toHaveBeenCalledWith('u1', '2025-06-03', 'u1');
+    expect(notifyTrackerOvertimeForDateMock).toHaveBeenCalledWith(
+      'u1',
+      '2025-06-03',
+      'u1',
+      TX_SENTINEL,
+    );
   });
 
   test('200 updating date to a weekend when allowWeekendSelection is false', async () => {
@@ -2119,14 +2143,19 @@ describe('PUT /api/entries/:id', () => {
 
     expect(res.statusCode).toBe(200);
     expect(entriesUpdateMock).toHaveBeenCalledTimes(1);
-    expect(notifyTrackerOvertimeForDateMock).toHaveBeenCalledWith('u1', '2025-06-07', 'u1');
+    expect(notifyTrackerOvertimeForDateMock).toHaveBeenCalledWith(
+      'u1',
+      '2025-06-07',
+      'u1',
+      TX_SENTINEL,
+    );
   });
 });
 
 describe('DELETE /api/entries/:id', () => {
   test('204 own entry', async () => {
     entriesFindOwnerMock.mockResolvedValue('u1');
-    entriesDeleteByIdMock.mockResolvedValue(undefined);
+    entriesDeleteByIdMock.mockResolvedValue(true);
 
     const res = await testApp.inject({
       method: 'DELETE',
@@ -2136,7 +2165,7 @@ describe('DELETE /api/entries/:id', () => {
 
     expect(res.statusCode).toBe(204);
     expect(res.body).toBe('');
-    expect(entriesDeleteByIdMock).toHaveBeenCalledWith('te-1');
+    expect(entriesDeleteByIdMock).toHaveBeenCalledWith('te-1', TX_SENTINEL, undefined);
   });
 
   test('404 not found', async () => {
@@ -2174,7 +2203,7 @@ describe('DELETE /api/entries/:id', () => {
     ]);
     entriesFindOwnerMock.mockResolvedValue('u2');
     isUserManagedByMock.mockResolvedValue(false);
-    entriesDeleteByIdMock.mockResolvedValue(undefined);
+    entriesDeleteByIdMock.mockResolvedValue(true);
 
     const res = await testApp.inject({
       method: 'DELETE',
@@ -2184,7 +2213,7 @@ describe('DELETE /api/entries/:id', () => {
 
     expect(res.statusCode).toBe(204);
     expect(isUserManagedByMock).not.toHaveBeenCalled();
-    expect(entriesDeleteByIdMock).toHaveBeenCalledWith('te-1');
+    expect(entriesDeleteByIdMock).toHaveBeenCalledWith('te-1', TX_SENTINEL, undefined);
   });
 });
 
