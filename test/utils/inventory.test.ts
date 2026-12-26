@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Subscription } from '../../services/api/inventory';
-import { expiryBucket, subscriptionCosts, newItem } from '../../utils/inventory';
+import { assetMetrics, expiryBucket, subscriptionCosts, newItem } from '../../utils/inventory';
 import { hasViewAccess } from '../../utils/permissions';
 
 describe('internal inventory', () => {
@@ -11,6 +11,30 @@ describe('internal inventory', () => {
     expect(expiryBucket(today, today)).toBe('soon');
     expect(expiryBucket('2027-01-13', today)).toBe('soon');
     expect(expiryBucket('2027-01-14', today)).toBe('later');
+  });
+  test('counts placements and warranties using the same calendar day for the whole register', () => {
+    const dates = [null, '2026-12-13', '2026-12-14', '2027-01-13', '2027-01-14'];
+    const personal = dates.map((warrantyUntil, index) => ({
+      placement: 'personal' as const,
+      userId: index < 3 ? 'u' : null,
+      warrantyUntil,
+    }));
+    const internal = dates.map((warrantyUntil, index) => ({
+      placement: index === 0 ? ('transferred' as const) : ('internal' as const),
+      userId: null,
+      warrantyUntil,
+    }));
+    expect(assetMetrics(personal, true, '2026-12-14')).toEqual({
+      placementCount: 2,
+      soon: 2,
+      expired: 1,
+    });
+    expect(assetMetrics(internal, false, '2026-12-15')).toEqual({
+      placementCount: 1,
+      soon: 2,
+      expired: 2,
+    });
+    expect(assetMetrics([], false)).toEqual({ placementCount: 0, soon: 0, expired: 0 });
   });
   test('separates known active costs by cadence and distinguishes zero from unrecorded', () => {
     const row = (

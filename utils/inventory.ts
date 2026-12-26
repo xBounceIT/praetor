@@ -3,10 +3,30 @@ import type { Asset, AssetDirectory, InventoryPage, Subscription } from '@/servi
 import { addDaysToDateOnly, getLocalDateString } from './date';
 import { roundCurrency } from './numbers';
 
-export function expiryBucket(date: string | null, today = getLocalDateString()) {
+const expiryCutoff = (today: string) => addDaysToDateOnly(today, 30);
+
+export function expiryBucket(date: string | null, today = getLocalDateString(), cutoff?: string) {
   if (!date) return 'none';
   if (date < today) return 'expired';
-  return date <= addDaysToDateOnly(today, 30) ? 'soon' : 'later';
+  return date <= (cutoff ?? expiryCutoff(today)) ? 'soon' : 'later';
+}
+
+export function assetMetrics(
+  assets: readonly Pick<Asset, 'userId' | 'placement' | 'warrantyUntil'>[],
+  personal: boolean,
+  today = getLocalDateString(),
+) {
+  const cutoff = expiryCutoff(today);
+  let placementCount = 0;
+  let soon = 0;
+  let expired = 0;
+  for (const asset of assets) {
+    if (personal ? !asset.userId : asset.placement === 'transferred') placementCount++;
+    const bucket = expiryBucket(asset.warrantyUntil, today, cutoff);
+    if (bucket === 'soon') soon++;
+    if (bucket === 'expired') expired++;
+  }
+  return { placementCount, soon, expired };
 }
 
 // Keep billed amounts in their original cadence. Unknown is not zero.
