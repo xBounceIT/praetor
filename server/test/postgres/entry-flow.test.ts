@@ -715,6 +715,205 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       }
     });
 
+    test('customer documents serialize intents, reject stale editors and preserve replacements', async () => {
+      const grants = [
+        'accounting.clients_orders.create',
+        'accounting.clients_orders.update',
+        'accounting.clients_orders.delete',
+        'accounting.clients_orders.history',
+        'accounting.clients_orders.restore',
+        'accounting.clients_orders.accept',
+        'accounting.clients_invoices.view',
+        'accounting.clients_invoices.create',
+        'accounting.clients_invoices.update',
+        'accounting.clients_invoices.delete',
+        'accounting.clients_invoices.payment',
+        'accounting.clients_invoices.transition',
+      ];
+      const client = prefix + '-doc';
+      const session = secondMemberSession;
+      type Doc = { id: string; version: string; discount?: number; amountPaid?: number };
+      try {
+        await db
+          .insert(rolePermissions)
+          .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        await db.insert(clients).values({ id: client, name: client });
+        await db.insert(products).values({ id: client, name: client, productCode: client });
+        for (const order of [true, false]) {
+          const path = order ? '/api/clients-orders' : '/api/invoices';
+          const line = { quantity: 1, unitPrice: 100 };
+          const data = {
+            clientId: client,
+            clientName: client,
+            ...(order
+              ? { items: [{ ...line, productId: client, productName: client }], discount: 10 }
+              : {
+                  issueDate: '2026-01-01',
+                  dueDate: '2026-01-05',
+                  items: [{ ...line, description: client, unitOfMeasure: 'unit' }],
+                }),
+          };
+          const key = randomUUID();
+          const send = (headers: Record<string, string>, k: string = key) =>
+            request<Doc>(path, {
+              method: 'POST',
+              payload: data,
+              headers: { ...headers, 'idempotency-key': k },
+            });
+          const [first, second] = await Promise.all([send(member), send(session)]);
+          expect([first.status, second.status], JSON.stringify(first.body)).toEqual([201, 201]);
+          expect(first.body.version).toBeTruthy();
+          expect(second.body.id).toBe(first.body.id);
+          expect((await send(member)).body.id).toBe(first.body.id);
+          const independent = await send(session, randomUUID());
+          expect(independent.status).toBe(201);
+          expect(independent.body.id).not.toBe(first.body.id);
+          const url = path + '/' + first.body.id;
+          const versioned = url + '?expectedVersion=' + first.body.version;
+          // A rejected write must release its connection before auditing (also with PG_POOL_MAX=1).
+          const collision = await request(versioned, {
+            method: 'PUT',
+            headers: { ...member, 'idempotency-key': randomUUID() },
+            payload: { id: independent.body.id },
+          });
+          expect(collision.status).toBe(409);
+          const conflicts = await db
+            .select()
+            .from(auditLogs)
+            .where(
+              and(
+                eq(auditLogs.entityId, first.body.id),
+                eq(
+                  auditLogs.action,
+                  order ? 'client_order.update.conflict' : 'invoice.update.conflict',
+                ),
+              ),
+            );
+          expect(conflicts).toHaveLength(1);
+          const change = order ? { discount: 18 } : { amountPaid: 70 };
+          const editKey = randomUUID();
+          expect(
+            (
+              await request(url, {
+                method: 'PUT',
+                headers: { ...member, 'idempotency-key': editKey },
+                payload: change,
+              })
+            ).status,
+          ).toBe(400);
+          const invalid = order ? { discount: 101 } : { amountPaid: 101 };
+          expect(
+            (
+              await request(versioned, {
+                method: 'PUT',
+                headers: { ...member, 'idempotency-key': editKey },
+                payload: invalid,
+              })
+            ).status,
+          ).toBe(400);
+          const update = await request<Doc>(versioned, {
+            method: 'PUT',
+            headers: { ...member, 'idempotency-key': editKey },
+            payload: change,
+          });
+          expect(update.status, JSON.stringify(update.body)).toBe(200);
+          expect(
+            (
+              await request(versioned, {
+                method: 'PUT',
+                headers: { ...member, 'idempotency-key': editKey },
+                payload: { notes: 'different' },
+              })
+            ).status,
+          ).toBe(409);
+          const retry = await callTool(writer, 'praetor_mutate', {
+            method: 'PUT',
+            path: url,
+            query: { expectedVersion: first.body.version },
+            idempotencyKey: editKey,
+            body: change,
+          });
+          expect(retry.body.result.structuredContent.status).toBe(200);
+          expect(
+            (
+              await request(versioned, {
+                method: 'PUT',
+                headers: session,
+                payload: { ...data, notes: 'old' },
+              })
+            ).status,
+          ).toBe(409);
+          expect((await request(versioned, { method: 'DELETE', headers: session })).status).toBe(
+            409,
+          );
+          expect(
+            (await request<Doc[]>(path, { headers: member })).body.find(
+              (d) => d.id === first.body.id,
+            ),
+          ).toMatchObject(change);
+          let version = update.body.version;
+          if (order) {
+            const history = () => request<{ id: string }[]>(url + '/versions', { headers: member });
+            const versions = await history();
+            expect(versions.body).toHaveLength(1);
+            const restoreKey = randomUUID();
+            const restore = () =>
+              request<Doc>(
+                url +
+                  '/versions/' +
+                  versions.body[0].id +
+                  '/restore?expectedVersion=' +
+                  update.body.version,
+                { method: 'POST', headers: { ...member, 'idempotency-key': restoreKey } },
+              );
+            const restored = await restore();
+            expect(restored.status).toBe(200);
+            expect((await restore()).body.version).toBe(restored.body.version);
+            expect((await history()).body).toHaveLength(2);
+            version = restored.body.version;
+          }
+          const deletion = randomUUID();
+          const remove = () =>
+            request(url + '?expectedVersion=' + version, {
+              method: 'DELETE',
+              headers: { ...member, 'idempotency-key': deletion },
+            });
+          expect((await remove()).status).toBe(204);
+          const replacement = await request<Doc>(path, {
+            method: 'POST',
+            headers: session,
+            payload: { ...data, id: first.body.id },
+          });
+          expect(replacement.status).toBe(201);
+          expect((await remove()).status).toBe(204);
+          expect((await send(member)).status).toBe(409);
+          const race = (payload: object) =>
+            request(url + '?expectedVersion=' + replacement.body.version, {
+              method: 'PUT',
+              headers: { ...session, 'idempotency-key': randomUUID() },
+              payload,
+            });
+          const results = await Promise.all([
+            race(order ? { status: 'confirmed' } : { status: 'paid', amountPaid: 100 }),
+            race({ notes: 'different' }),
+          ]);
+          expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+        }
+      } finally {
+        await db.delete(invoices).where(eq(invoices.clientId, client));
+        await db.delete(sales).where(eq(sales.clientId, client));
+        await db.delete(products).where(eq(products.id, client));
+        await db.delete(clients).where(eq(clients.id, client));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
     test('read-all retries across sessions and MCP preserve later deliveries', async () => {
       const path = '/api/notifications/read-all';
       const key = randomUUID();

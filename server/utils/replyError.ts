@@ -18,6 +18,29 @@ export interface ReplyErrorParams {
   extraBody?: Record<string, unknown>;
 }
 
+// The audit writer uses its own connection. Inside a write transaction unwind first,
+// then send the audited error after rollback, including errors from nested helpers.
+const deferred = new WeakSet<FastifyRequest>();
+
+export class DeferredReplyError extends Error {
+  constructor(readonly params: ReplyErrorParams) {
+    super(params.message);
+  }
+}
+
+export async function deferReplyErrors<T>(
+  request: FastifyRequest,
+  write: () => Promise<T>,
+): Promise<T> {
+  if (deferred.has(request)) return write();
+  deferred.add(request);
+  try {
+    return await write();
+  } finally {
+    deferred.delete(request);
+  }
+}
+
 // Emits an audit row for 4xx error responses (400/403/404/409) before sending the reply.
 // `logAudit` swallows its own insert failures, so this helper never throws on audit failure.
 export async function replyError(
@@ -25,6 +48,7 @@ export async function replyError(
   reply: FastifyReply,
   params: ReplyErrorParams,
 ): Promise<FastifyReply> {
+  if (deferred.has(request)) throw new DeferredReplyError(params);
   if (!params.skipAudit) {
     await logAudit({
       request,

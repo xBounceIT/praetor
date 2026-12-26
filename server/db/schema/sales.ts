@@ -10,6 +10,7 @@ import {
   timestamp,
   uniqueIndex,
   varchar,
+  uuid,
 } from 'drizzle-orm/pg-core';
 import type { CostUnit, SaleBasis } from '../../utils/cost-unit.ts';
 import type { PackageGroup } from '../../utils/packageGroup.ts';
@@ -48,6 +49,8 @@ export const sales = pgTable(
     createdAt: timestamp('created_at').default(sql`CURRENT_TIMESTAMP`),
     updatedAt: timestamp('updated_at').default(sql`CURRENT_TIMESTAMP`),
     description: text('description'),
+    instanceId: uuid('instance_id').defaultRandom(),
+    writeVersion: uuid('write_version').defaultRandom(),
   },
   (table) => [
     index('idx_sales_client_id').on(table.clientId),

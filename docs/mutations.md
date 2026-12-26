@@ -199,13 +199,15 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 | PUT | `/api/sales/client-offers/{id}` | CAS verified for stale acceptance (desktop QA2-10). Retry pending |
 | POST | `/api/sales/client-offers/{id}/revert-to-draft` | Transition |
 | POST | `/api/sales/client-offers/{id}/versions/{versionId}/restore` | Transition |
-| POST | `/api/clients-orders/` | Intent |
-| DELETE | `/api/clients-orders/{id}` | CAS |
-| PUT | `/api/clients-orders/{id}` | CAS |
-| POST | `/api/clients-orders/{id}/versions/{versionId}/restore` | Transition |
-| POST | `/api/invoices/` | Intent |
-| DELETE | `/api/invoices/{id}` | CAS |
-| PUT | `/api/invoices/{id}` | CAS |
+| POST | `/api/clients-orders/` | Intent • Verified² |
+| DELETE | `/api/clients-orders/{id}` | CAS • Verified² |
+| PUT | `/api/clients-orders/{id}` | CAS • Verified² |
+| POST | `/api/clients-orders/{id}/versions/{versionId}/restore` | Transition • Verified² |
+| POST | `/api/invoices/` | Intent • Verified² |
+| DELETE | `/api/invoices/{id}` | CAS • Verified² |
+| PUT | `/api/invoices/{id}` | CAS • Verified² |
+
+² Customer orders and invoices — `customer documents serialize` in `server/test/postgres/entry-flow.test.ts` and `test/services/customerIntent.test.ts`. Read `version` from the current list or write response. Submit it as `?expectedVersion=…` on edits, status/payment changes, restores and deletes (MCP `query.expectedVersion`). Required with a key, optional on legacy calls. Without a version, a stale browser cannot be distinguished from a deliberate edit. Creates take a fresh UUID v4 per intent. Send `Idempotency-Key` or MCP `idempotencyKey` on each write. For 24 hours a matching retry under the same account rechecks permissions and returns the same document version if still current and readable, or 409 if superseded. Delete retries acknowledge with 204 even after code reuse. Replays omit one-time supplier warnings and notifications. Legacy calls without a key may execute again. Offer acceptance and quote restoration are separate sales operations.
 
 ### Purchases
 
