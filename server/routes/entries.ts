@@ -84,6 +84,10 @@ const entryCreateBodySchema = {
     projectId: { type: 'string' },
     projectName: { type: 'string' },
     task: { type: 'string' },
+    taskId: {
+      type: ['string', 'null'],
+      description: 'Exact task ID within the project. Omit for legacy name matching.',
+    },
     notes: { type: ['string', 'null'], maxLength: MAX_NOTES_LENGTH },
     duration: { type: 'number', maximum: MAX_DURATION_HOURS },
     isPlaceholder: { type: 'boolean' },
@@ -102,6 +106,10 @@ const entryUpdateBodySchema = {
     clientId: { type: 'string' },
     projectId: { type: 'string' },
     task: { type: 'string' },
+    taskId: {
+      type: ['string', 'null'],
+      description: 'Exact task ID within the project. Omit for legacy name matching.',
+    },
     duration: { type: 'number', maximum: MAX_DURATION_HOURS },
     notes: { type: ['string', 'null'], maxLength: MAX_NOTES_LENGTH },
     isPlaceholder: { type: 'boolean' },
@@ -170,6 +178,10 @@ const entriesBulkDeleteQuerySchema = {
   properties: {
     projectId: { type: 'string' },
     task: { type: 'string' },
+    taskId: {
+      type: 'string',
+      description: 'Exact task ID within the project. Omit for legacy name matching.',
+    },
     futureOnly: { type: 'boolean' },
     placeholderOnly: { type: 'boolean' },
   },
@@ -416,6 +428,58 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     },
   );
 
+  // Keep the destructive option off the ordinary generation endpoint.
+  fastify.post(
+    '/recurring/refresh',
+    {
+      preHandler: requireAction('timesheets.tracker.bulk_delete'),
+      onRequest: [
+        fastify.rateLimit(STANDARD_ROUTE_RATE_LIMIT),
+        authenticateToken,
+        requireScopedPermission('projects.tasks', 'update'),
+        requirePermission('timesheets.recurring.create'),
+        requireAnyPermission(
+          'timesheets.tracker.delete',
+          'timesheets.tracker_all.delete',
+          'timesheets.recurring.delete',
+        ),
+      ],
+      schema: {
+        tags: ['entries'],
+        summary: 'Refresh placeholders after editing a recurring task',
+        description:
+          'Atomically removes matching placeholders within the caller’s deletion scope and generates the caller’s replacements for the requested window. Requires task update, recurring generation and bulk placeholder deletion permissions.',
+        body: {
+          type: 'object',
+          properties: {
+            taskId: { type: 'string', minLength: 1 },
+            fromDate: recurringGenerateBodySchema.properties.fromDate,
+            toDate: recurringGenerateBodySchema.properties.toDate,
+          },
+          required: ['taskId', 'fromDate', 'toDate'],
+        },
+        response: { 200: recurringGenerateResponseSchema, ...standardRateLimitedErrorResponses },
+      },
+    },
+    async (request, reply) => {
+      if (!assertAuthenticated(request, reply)) return;
+      const { taskId, fromDate, toDate } = request.body as {
+        taskId: string;
+        fromDate: string;
+        toDate: string;
+      };
+      try {
+        return await generateRecurringEntries(
+          actorFromRequest(request),
+          { fromDate, toDate },
+          taskId,
+        );
+      } catch (err) {
+        return handleTimeEntryServiceError(err, reply);
+      }
+    },
+  );
+
   // DELETE / - Bulk delete entries (for recurring cleanup)
   fastify.delete(
     '/',
@@ -434,7 +498,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['entries'],
         summary: 'Bulk delete time entries',
         description:
-          'Deletes entries matching `projectId` and `task`. Callers with only ' +
+          'Deletes entries in `projectId` by `taskId` across renames, or by `task` when no ID is supplied. Callers with only ' +
           '`timesheets.recurring.delete` are limited to placeholder entries, even if ' +
           '`placeholderOnly=false` is supplied; tracker delete permissions can delete all ' +
           'matching entries allowed by their scope.',
@@ -448,9 +512,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       if (!assertAuthenticated(request, reply)) return;
 
-      const { projectId, task, futureOnly, placeholderOnly } = request.query as {
+      const { projectId, task, taskId, futureOnly, placeholderOnly } = request.query as {
         projectId: string;
         task: string;
+        taskId?: string;
         futureOnly?: unknown;
         placeholderOnly?: unknown;
       };
@@ -458,6 +523,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         await bulkDeleteTimeEntries(actorFromRequest(request), {
           projectId,
           task,
+          taskId,
           futureOnly,
           placeholderOnly,
         });

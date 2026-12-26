@@ -237,6 +237,11 @@ const createTimeEntryInputSchema = z.object({
   projectId: z.string(),
   projectName: z.string(),
   task: z.string(),
+  taskId: z
+    .string()
+    .min(1)
+    .nullish()
+    .describe('Exact task ID matching projectId and task. Omit for legacy name matching.'),
   notes: z.string().max(MAX_NOTES_LENGTH).optional(),
   duration: z.number().nonnegative().max(MAX_DURATION_HOURS).optional(),
   isPlaceholder: z.boolean().optional(),

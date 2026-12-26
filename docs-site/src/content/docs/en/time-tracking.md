@@ -7,6 +7,8 @@ sidebar:
 
 ## Tracker
 
+When tasks in a project share a name, the tracker logs time against the selected ID. When creating entries through REST or MCP, include `taskId` alongside `projectId` and `task`. Omitting the ID keeps name-based matching.
+
 Use the tracker to record time spent on projects and tasks. In the updated interface, every
 time entry requires a non-empty note. This applies to daily and weekly entry, duplication,
 and note edits. In the weekly view, enter a day-specific note or use the weekly note as a
@@ -70,6 +72,8 @@ The **Export Excel** button creates a one-sheet `.xlsx` workbook named **Prospet
 
 ## Recurring tasks
 
+**Repeat Task** requires permission to update the task. If setup fails after your hours are saved, the tracker warns you. Check the schedule without logging the hours again. A denied edit leaves placeholders intact.
+
 In the recurring-task archive, filtering by client narrows the available projects. The client and project filters narrow the available tasks.
 
 Recurring tasks generate repeated entries, such as weekly meetings or periodic administrative work.
@@ -111,3 +115,7 @@ The required permission is `timesheets.recurring.create`.
 ### Cleaning up generated entries
 
 Bulk cleanup of recurring entries uses `DELETE /api/entries` with `projectId`, `task`, and, when needed, `futureOnly` or `placeholderOnly`. A role with only `timesheets.recurring.delete` can delete placeholder entries generated from recurrences only: the server always applies `placeholderOnly=true` in that case. Deleting real non-placeholder entries requires `timesheets.tracker.delete` in the assigned scope, or `timesheets.tracker_all.delete` for full scope.
+
+To limit cleanup to one of several tasks with the same name, include `taskId` in the request.
+
+After a schedule edit, the tracker uses `POST /api/entries/recurring/refresh` with `taskId`, `fromDate` and `toDate`. Cleanup and regeneration share a transaction. If refresh is denied or fails, the saved schedule remains in place and existing placeholders are preserved. Editors with `projects.tasks_all.update` can refresh unassigned tasks within their deletion scope. Only assignees receive generated placeholders. For entries without a task ID, cleanup and generation use the lowest matching task ID for that project and name, just like reports.

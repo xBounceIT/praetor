@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useReducer } from 'react';
+import { useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
@@ -30,7 +30,7 @@ export interface RecurringTaskEditModalProps {
     startDate: string,
     endDate: string | undefined,
     duration: number | undefined,
-  ) => void;
+  ) => Promise<void>;
 }
 
 type RecurringTaskEditState = {
@@ -99,7 +99,8 @@ const RecurringTaskEditModal: React.FC<RecurringTaskEditModalProps> = ({
 
   const dateError =
     endDate && startDate && endDate < startDate ? t('recurring.endDateBeforeStart') : '';
-  const canSave = pattern.length > 0 && !!startDate && !dateError;
+  const [saving, setSaving] = useState(false);
+  const canSave = !saving && pattern.length > 0 && !!startDate && !dateError;
 
   const handlePatternChange = (val: string) => {
     if (val === 'custom') {
@@ -109,19 +110,30 @@ const RecurringTaskEditModal: React.FC<RecurringTaskEditModalProps> = ({
     }
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!canSave) return;
     const parsedDuration = duration === '' ? undefined : Number(duration);
-    onSave(
-      pattern,
-      startDate,
-      endDate || undefined,
-      Number.isFinite(parsedDuration) ? parsedDuration : undefined,
-    );
+    setSaving(true);
+    try {
+      await onSave(
+        pattern,
+        startDate,
+        endDate || undefined,
+        Number.isFinite(parsedDuration) ? parsedDuration : undefined,
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ariaLabel={null}>
+    <Modal
+      isOpen={isOpen}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
+      ariaLabel={null}
+    >
       {() => (
         <>
           <ModalContent size="md">
@@ -202,7 +214,7 @@ const RecurringTaskEditModal: React.FC<RecurringTaskEditModalProps> = ({
             </ModalBody>
 
             <ModalFooter>
-              <Button type="button" variant="outline" onClick={onClose}>
+              <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
                 {t('common:buttons.cancel')}
               </Button>
               <Button type="button" onClick={handleSubmit} disabled={!canSave}>

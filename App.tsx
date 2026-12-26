@@ -979,7 +979,7 @@ const TrackerView: React.FC<{
   clients: Client[];
   projects: Project[];
   projectTasks: ProjectTask[];
-  onAddEntry: (entry: TimeEntryDraft) => void;
+  onAddEntry: (entry: TimeEntryDraft) => Promise<boolean>;
   onDeleteEntry: (id: string) => void;
   onUpdateEntry: (
     id: string,
@@ -994,7 +994,7 @@ const TrackerView: React.FC<{
     startDate?: string,
     endDate?: string,
     duration?: number,
-  ) => void | Promise<void>;
+  ) => Promise<boolean>;
   permissions: string[];
   viewingUserId: string;
   onViewUserChange: (id: string) => void;
@@ -1093,7 +1093,7 @@ const TrackerView: React.FC<{
         throw new Error('duplicate-entry-missing');
       }
       const sameTaskDayCount = countSelectedConflictDates(dates, duplicateConflictDates);
-      const drafts = buildDuplicateTimeEntryDrafts(duplicatingEntry, dates);
+      const drafts = buildDuplicateTimeEntryDrafts(duplicatingEntry, dates, projectTasks);
       const result = await onAddBulkEntries(drafts, { silent: true });
       const createdCount = result.created.length;
       const failedCount = result.failed.length;
@@ -1125,13 +1125,15 @@ const TrackerView: React.FC<{
       }
       toastSuccess(t('entry.duplicated', { count: createdCount }));
     },
-    [duplicatingEntry, duplicateConflictDates, onAddBulkEntries, t],
+    [duplicatingEntry, duplicateConflictDates, onAddBulkEntries, projectTasks, t],
   );
 
   const handleDeleteClick = useCallback(
     (entry: TimeEntry) => {
-      const task = projectTasks.find(
-        (t) => t.name === entry.task && t.projectId === entry.projectId,
+      const task = projectTasks.find((t) =>
+        entry.taskId
+          ? t.id === entry.taskId
+          : t.name === entry.task && t.projectId === entry.projectId,
       );
       if (entry.isPlaceholder || task?.isRecurring) {
         // Show modal for recurring entries
@@ -1147,8 +1149,10 @@ const TrackerView: React.FC<{
 
   const handleRecurringDelete = (action: 'stop' | 'delete_future' | 'delete_all') => {
     if (!pendingDeleteEntry) return;
-    const task = projectTasks.find(
-      (t) => t.name === pendingDeleteEntry.task && t.projectId === pendingDeleteEntry.projectId,
+    const task = projectTasks.find((t) =>
+      pendingDeleteEntry.taskId
+        ? t.id === pendingDeleteEntry.taskId
+        : t.name === pendingDeleteEntry.task && t.projectId === pendingDeleteEntry.projectId,
     );
     if (task) {
       onRecurringAction(task.id, action);
@@ -2166,26 +2170,39 @@ const useAppContentController = () => {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  const generateRecurringEntries = useCallback(async () => {
-    if (!currentUser) return;
+  // Only the server sees all same-name siblings when resolving legacy snapshots.
+  const reconcileLegacyEntries = useCallback(() => {
+    if (entriesRef.current.some((entry) => !entry.taskId)) invalidateModules(['timesheets']);
+  }, [entriesRef, invalidateModules]);
 
-    const today = new Date();
-    const fromDate = getLocalDateString(today);
-    const future = new Date(today);
-    future.setDate(today.getDate() + 14);
-    const toDate = getLocalDateString(future);
+  const generateRecurringEntries = useCallback(
+    async (taskId?: string) => {
+      if (!currentUser) return;
 
-    try {
-      const result = await api.entries.generateRecurring({ fromDate, toDate });
-      if (result.generated.length > 0) {
-        setEntries((prev) =>
-          [...result.generated, ...prev].sort((a, b) => b.createdAt - a.createdAt),
-        );
+      const today = new Date();
+      const fromDate = getLocalDateString(today);
+      const future = new Date(today);
+      future.setDate(today.getDate() + 14);
+      const toDate = getLocalDateString(future);
+
+      try {
+        const result = await api.entries.generateRecurring({ fromDate, toDate, taskId });
+        if (taskId) reconcileLegacyEntries();
+        if (taskId || result.generated.length > 0) {
+          setEntries((prev) => {
+            const retained = taskId
+              ? prev.filter((e) => !e.isPlaceholder || e.taskId !== taskId)
+              : prev;
+            return [...result.generated, ...retained].sort((a, b) => b.createdAt - a.createdAt);
+          });
+        }
+      } catch (err) {
+        console.error('Failed to generate recurring entries:', err);
+        return false;
       }
-    } catch (err) {
-      console.error('Failed to generate recurring entries:', err);
-    }
-  }, [currentUser, setEntries]);
+    },
+    [currentUser, setEntries, reconcileLegacyEntries],
+  );
 
   useEffect(() => {
     if (!currentUser) return;
@@ -3145,9 +3162,17 @@ const useAppContentController = () => {
         setProjectTasks,
         setEntries,
         generateRecurringEntries,
+        reconcileLegacyEntries,
         taskUpdateQueueState,
       }),
-    [projectTasks, setProjectTasks, setEntries, generateRecurringEntries, taskUpdateQueueState],
+    [
+      projectTasks,
+      setProjectTasks,
+      setEntries,
+      generateRecurringEntries,
+      reconcileLegacyEntries,
+      taskUpdateQueueState,
+    ],
   );
 
   const handleAddEntry = entryHandlers.add;

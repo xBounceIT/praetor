@@ -7,8 +7,9 @@ export type TaskHandlersDeps = {
   projectTasks: ProjectTask[];
   setProjectTasks: React.Dispatch<React.SetStateAction<ProjectTask[]>>;
   setEntries: React.Dispatch<React.SetStateAction<TimeEntry[]>>;
-  generateRecurringEntries: () => Promise<void> | void;
+  generateRecurringEntries: (refreshTaskId?: string) => Promise<void | boolean> | void;
   taskUpdateQueueState: TaskUpdateQueueState;
+  reconcileLegacyEntries?: () => void;
 };
 
 export type TaskUpdateQueueState = {
@@ -86,23 +87,6 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
     duration?: number,
   ) => {
     try {
-      // Editing an already-recurring task: wipe its placeholder entries first
-      // so generateRecurringEntries doesn't leave behind orphans from the old
-      // pattern/date range (e.g. weekly → monthly, or moving end date earlier).
-      // No-op for the first-time "make recurring" flow.
-      const existing = projectTasks.find((t) => t.id === taskId);
-      if (existing?.isRecurring) {
-        await api.entries.bulkDelete(existing.projectId, existing.name, {
-          placeholderOnly: true,
-        });
-        setEntries((prev) =>
-          prev.filter(
-            (e) =>
-              !(e.isPlaceholder && e.projectId === existing.projectId && e.task === existing.name),
-          ),
-        );
-      }
-
       const updated = await api.tasks.update(taskId, {
         isRecurring: true,
         recurrencePattern: pattern,
@@ -113,9 +97,14 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
       // Functional updater so a concurrent task edit/add during the awaited
       // api.tasks.update above is not clobbered by a stale snapshot.
       setProjectTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
-      await generateRecurringEntries();
+      // Refresh combines cleanup and generation in one authorized transaction.
+      const refreshTaskId = projectTasks.find((t) => t.id === taskId)?.isRecurring
+        ? taskId
+        : undefined;
+      return (await generateRecurringEntries(refreshTaskId)) !== false;
     } catch (err) {
       console.error('Failed to make task recurring:', err);
+      return false;
     }
   };
 
@@ -148,26 +137,17 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
       );
 
       if (action === 'stop') {
-        await api.entries.bulkDelete(task.projectId, task.name, { placeholderOnly: true });
-        setEntries((prev) =>
-          prev.filter(
-            (e) => !(e.isPlaceholder && e.projectId === task.projectId && e.task === task.name),
-          ),
-        );
+        await api.entries.bulkDelete(task.projectId, task.name, { taskId, placeholderOnly: true });
+        setEntries((prev) => prev.filter((e) => !(e.isPlaceholder && e.taskId === taskId)));
       } else if (action === 'delete_future') {
-        await api.entries.bulkDelete(task.projectId, task.name, { futureOnly: true });
+        await api.entries.bulkDelete(task.projectId, task.name, { taskId, futureOnly: true });
         const today = getLocalDateString();
-        setEntries((prev) =>
-          prev.filter(
-            (e) => !(e.projectId === task.projectId && e.task === task.name && e.date >= today),
-          ),
-        );
+        setEntries((prev) => prev.filter((e) => !(e.taskId === taskId && e.date >= today)));
       } else if (action === 'delete_all') {
-        await api.entries.bulkDelete(task.projectId, task.name);
-        setEntries((prev) =>
-          prev.filter((e) => !(e.projectId === task.projectId && e.task === task.name)),
-        );
+        await api.entries.bulkDelete(task.projectId, task.name, { taskId });
+        setEntries((prev) => prev.filter((e) => !(e.taskId === taskId)));
       }
+      deps.reconcileLegacyEntries?.();
     } catch (err) {
       console.error('Failed to handle recurring action:', err);
     }

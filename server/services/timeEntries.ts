@@ -291,6 +291,17 @@ export const listTimeEntries = async (
   };
 };
 
+// Older clients and orphaned snapshots can carry only a name. Never silently
+// substitute a sibling when an explicit catalog selection is stale or invalid.
+const resolveEntryTaskId = async (projectId: string, task: string, value: unknown) => {
+  if (value == null) return tasksRepo.findIdByProjectAndName(projectId, task);
+  const id = requireValid(requireNonEmptyString(value, 'taskId'));
+  const selected = await tasksRepo.findNameAndProjectId(id);
+  if (selected?.projectId !== projectId || selected.name !== task)
+    badRequest('Task does not match the selected project and name');
+  return id;
+};
+
 export const createTimeEntry = async (
   actor: AuthenticatedActor,
   input: {
@@ -300,6 +311,7 @@ export const createTimeEntry = async (
     projectId?: unknown;
     projectName?: unknown;
     task?: unknown;
+    taskId?: unknown;
     notes?: unknown;
     duration?: unknown;
     isPlaceholder?: unknown;
@@ -330,7 +342,7 @@ export const createTimeEntry = async (
   }
 
   const [resolvedTaskId, projectHeader] = await Promise.all([
-    tasksRepo.findIdByProjectAndName(projectId, task),
+    resolveEntryTaskId(projectId, task, input.taskId),
     projectsRepo.findClientIdAndEndDate(projectId),
   ]);
   if (projectHeader === null) return badRequest('Project not found');
@@ -392,6 +404,7 @@ export const updateTimeEntry = async (
     clientId?: unknown;
     projectId?: unknown;
     task?: unknown;
+    taskId?: unknown;
     duration?: unknown;
     notes?: unknown;
     isPlaceholder?: unknown;
@@ -450,7 +463,7 @@ export const updateTimeEntry = async (
   // (clientId, projectId, task) is a tuple — partial patches risk silently orphaning taskId
   // or 403-ing on assignment checks against a stale field. Require all three together.
   const catalogFieldsSet = [clientId, projectId, task].filter((v) => v !== undefined).length;
-  if (catalogFieldsSet !== 0 && catalogFieldsSet !== 3) {
+  if ((catalogFieldsSet !== 0 || input.taskId != null) && catalogFieldsSet !== 3) {
     badRequest('clientId, projectId, and task must be updated together');
   }
   const catalogChanging = catalogFieldsSet === 3;
@@ -469,7 +482,7 @@ export const updateTimeEntry = async (
 
     const [projectHeader, taskFkLookup, clientNameLookup] = await Promise.all([
       projectsRepo.findClientIdAndName(effectiveProjectId),
-      tasksRepo.findIdByProjectAndName(effectiveProjectId, effectiveTask),
+      resolveEntryTaskId(effectiveProjectId, effectiveTask, input.taskId),
       clientsRepo.findName(effectiveClientId),
     ]);
     if (projectHeader === null) return fail(400, 'Project not found');
@@ -481,7 +494,8 @@ export const updateTimeEntry = async (
     const catalogChangedFromContext =
       effectiveClientId !== context.clientId ||
       effectiveProjectId !== context.projectId ||
-      effectiveTask !== context.task;
+      effectiveTask !== context.task ||
+      (input.taskId != null && taskFkLookup !== context.taskId);
     if (catalogChangedFromContext || dateChanging) {
       enforceProjectCanAcceptTimeEntries(actor, projectHeader, date ?? context.date);
     }
@@ -647,6 +661,7 @@ const MAX_RECURRING_DAYS = 366;
 export const generateRecurringEntries = async (
   actor: AuthenticatedActor,
   input: GenerateRecurringInput,
+  refreshTaskId?: string,
 ): Promise<GenerateRecurringResult> => {
   if (!hasPermission(actor, 'timesheets.recurring.create')) {
     fail(403, 'Insufficient permissions');
@@ -674,11 +689,23 @@ export const generateRecurringEntries = async (
     }
   }
 
-  const [recurringTasks, settings] = await Promise.all([
+  const [assignedTemplates, settings] = await Promise.all([
     tasksRepo.listRecurringForUser(targetUserId),
     generalSettingsRepo.get(),
   ]);
-  if (recurringTasks.length === 0) {
+  const recurringTasks =
+    refreshTaskId === undefined
+      ? assignedTemplates
+      : assignedTemplates.filter((t) => t.id === refreshTaskId);
+  // Editing all tasks permits scoped cleanup, never personal generation without assignment.
+  const unassignedTemplate =
+    refreshTaskId !== undefined &&
+    recurringTasks.length === 0 &&
+    hasPermission(actor, 'projects.tasks_all.update')
+      ? await tasksRepo.findRecurringById(refreshTaskId)
+      : null;
+  if (recurringTasks.length === 0 && !unassignedTemplate) {
+    if (refreshTaskId !== undefined) fail(403, 'Recurring task is unavailable');
     return {
       generated: [],
       generatedCount: 0,
@@ -726,7 +753,8 @@ export const generateRecurringEntries = async (
       );
     });
   }
-  if (allowedTasks.length === 0) {
+  if (allowedTasks.length === 0 && !unassignedTemplate) {
+    if (refreshTaskId !== undefined) fail(403, 'Recurring task is unavailable');
     return {
       generated: [],
       generatedCount: 0,
@@ -762,8 +790,7 @@ export const generateRecurringEntries = async (
 
   type CandidateEntry = { key: string; entry: PendingEntryCandidate };
   const candidates: CandidateEntry[] = [];
-  // Track keys staged in this run so two recurring templates with the same (date, projectId,
-  // task) tuple don't become duplicate insert candidates in a single generation pass.
+  // Distinct templates can share the same name.
   const stagedKeys = new Set<string>();
 
   for (const task of allowedTasks) {
@@ -798,14 +825,14 @@ export const generateRecurringEntries = async (
       ) {
         continue;
       }
-      const key = `${dateStr}|${task.projectId}|${task.name}`;
+      const key = JSON.stringify([dateStr, task.projectId, task.id]);
       if (stagedKeys.has(key)) continue;
       stagedKeys.add(key);
       candidates.push({ key, entry: buildPendingEntry(task, project, dateStr) });
     }
   }
 
-  if (candidates.length === 0) {
+  if (candidates.length === 0 && refreshTaskId === undefined) {
     return {
       generated: [],
       generatedCount: 0,
@@ -816,6 +843,21 @@ export const generateRecurringEntries = async (
 
   const { inserted, skippedExistingCount } = await withSerializableWriteTransaction(async (tx) => {
     await usersRepo.lockById(targetUserId, tx);
+    if (refreshTaskId !== undefined) {
+      const task = unassignedTemplate ?? allowedTasks[0];
+      await entriesRepo.bulkDelete(
+        {
+          projectId: task.projectId,
+          task: task.name,
+          taskId: task.id,
+          restrictToManagerScopeOf: hasPermission(actor, 'timesheets.tracker_all.delete')
+            ? undefined
+            : actor.id,
+          placeholderOnly: true,
+        },
+        tx,
+      );
+    }
     const [lockedCostPeriods, existingKeys] = await Promise.all([
       userHourlyCostPeriodsRepo.listInputsForUser(targetUserId, tx),
       entriesRepo.findExistingRecurringKeys(targetUserId, fromDate, toDate, tx),
@@ -860,7 +902,13 @@ export const generateRecurringEntries = async (
 
 export const bulkDeleteTimeEntries = async (
   actor: AuthenticatedActor,
-  input: { projectId?: unknown; task?: unknown; futureOnly?: unknown; placeholderOnly?: unknown },
+  input: {
+    projectId?: unknown;
+    task?: unknown;
+    taskId?: unknown;
+    futureOnly?: unknown;
+    placeholderOnly?: unknown;
+  },
 ): Promise<{ message: string }> => {
   const canDeleteTrackerEntries = hasTrackerPermission(actor, 'delete');
   const canDeleteRecurringEntries = hasPermission(actor, 'timesheets.recurring.delete');
@@ -882,6 +930,10 @@ export const bulkDeleteTimeEntries = async (
   const deleted = await entriesRepo.bulkDelete({
     projectId,
     task,
+    taskId:
+      input.taskId === undefined
+        ? undefined
+        : requireValid(requireNonEmptyString(input.taskId, 'taskId')),
     restrictToManagerScopeOf,
     fromDate: futureOnlyValue ? todayLocalDateOnly() : undefined,
     placeholderOnly: placeholderOnlyValue,

@@ -48,6 +48,7 @@ const findHourlyCostForDateMock = mock();
 const listHourlyCostPeriodsForUserMock = mock();
 const lockUserByIdMock = mock();
 const findIdByProjectAndNameMock = mock();
+const findRecurringByIdMock = mock();
 const listRecurringForUserMock = mock();
 const isUserManagedByMock = mock();
 const generalSettingsGetMock = mock();
@@ -131,7 +132,10 @@ beforeAll(async () => {
   }));
   mock.module('../../repositories/tasksRepo.ts', () => ({
     ...tasksRepoSnap,
+    findNameAndProjectId: async (id: string) =>
+      id === 't2' ? { projectId: 'p1', name: 'Dev' } : null,
     findIdByProjectAndName: findIdByProjectAndNameMock,
+    findRecurringById: findRecurringByIdMock,
     listRecurringForUser: listRecurringForUserMock,
   }));
   mock.module('../../repositories/projectsRepo.ts', () => ({
@@ -269,6 +273,7 @@ const allMocks = [
   findHourlyCostForDateMock,
   listHourlyCostPeriodsForUserMock,
   findIdByProjectAndNameMock,
+  findRecurringByIdMock,
   listRecurringForUserMock,
   isUserManagedByMock,
   generalSettingsGetMock,
@@ -681,6 +686,36 @@ describe('POST /api/entries', () => {
     task: 'Dev',
     notes: 'Worked on Dev',
   };
+
+  test('honors an assigned explicit task ID even when a sibling sorts first', async () => {
+    findIdByProjectAndNameMock.mockResolvedValue('t1');
+    isTaskAssignedToUserMock.mockImplementation(async (_user: string, id: string) => id === 't2');
+    findCostPerHourMock.mockResolvedValue(75);
+    entriesCreateMock.mockImplementation(async (entry: Record<string, unknown>) => ({
+      ...entry,
+      createdAt: 1_700_000_000_000,
+      version: 1,
+    }));
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/entries',
+      headers: authHeader(),
+      payload: { ...validBody, taskId: 't2' },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().taskId).toBe('t2');
+  });
+
+  test('rejects a mismatched task ID without falling back to the name', async () => {
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/entries',
+      headers: authHeader(),
+      payload: { ...validBody, taskId: 't2', task: 'Other' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(entriesCreateMock).not.toHaveBeenCalled();
+  });
 
   test('201 happy path', async () => {
     findCostPerHourMock.mockResolvedValue(75);
@@ -2242,6 +2277,106 @@ describe('POST /api/entries/recurring/generate', () => {
     );
   };
 
+  const refresh = () =>
+    testApp.inject({
+      method: 'POST',
+      url: '/api/entries/recurring/refresh',
+      headers: authHeader(),
+      payload: { taskId: 't1', fromDate: '2025-06-09', toDate: '2025-06-09' },
+    });
+  const refreshPerms = [
+    ...RECURRING_PERMS,
+    'projects.tasks.update',
+    'timesheets.tracker.bulk_delete',
+    'timesheets.recurring.delete',
+  ];
+  for (const missing of [
+    'projects.tasks.update',
+    'timesheets.tracker.bulk_delete',
+    'timesheets.recurring.delete',
+    'timesheets.recurring.create',
+  ]) {
+    test(`refresh preserves placeholders without ${missing}`, async () => {
+      setupHappyPath();
+      getRolePermissionsMock.mockResolvedValue(refreshPerms.filter((p) => p !== missing));
+      expect((await refresh()).statusCode).toBe(403);
+      expect(entriesBulkDeleteMock).not.toHaveBeenCalled();
+    });
+  }
+
+  test('refresh validates the assignment before deleting any placeholders', async () => {
+    setupHappyPath();
+    getRolePermissionsMock.mockResolvedValue(refreshPerms);
+    listRecurringForUserMock.mockResolvedValue([weeklyTask]);
+    expect((await refresh()).statusCode).toBe(403);
+    expect(entriesBulkDeleteMock).not.toHaveBeenCalled();
+  });
+
+  test('all-task editors can refresh without generating unassigned entries', async () => {
+    setupHappyPath();
+    getRolePermissionsMock.mockResolvedValue([...refreshPerms, 'projects.tasks_all.update']);
+    listRecurringForUserMock.mockResolvedValue([]);
+    findRecurringByIdMock.mockResolvedValue(dailyTask);
+    const response = await refresh();
+    expect(response.statusCode).toBe(200);
+    expect(response.json().generatedCount).toBe(0);
+    expect(entriesBulkDeleteMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: 't1',
+        restrictToManagerScopeOf: 'u1',
+        placeholderOnly: true,
+      }),
+      TX_SENTINEL,
+    );
+    expect(entriesCreateManyMock).not.toHaveBeenCalled();
+  });
+
+  test('all-task scope cannot refresh a missing, disabled or non-recurring task', async () => {
+    setupHappyPath();
+    getRolePermissionsMock.mockResolvedValue([...refreshPerms, 'projects.tasks_all.update']);
+    listRecurringForUserMock.mockResolvedValue([]);
+    findRecurringByIdMock.mockResolvedValue(null);
+    expect((await refresh()).statusCode).toBe(403);
+    expect(entriesBulkDeleteMock).not.toHaveBeenCalled();
+  });
+
+  test('refresh replaces exact placeholders in the generation transaction', async () => {
+    setupHappyPath();
+    getRolePermissionsMock.mockResolvedValue(refreshPerms);
+    const response = await refresh();
+    expect(response.statusCode).toBe(200);
+    expect(entriesBulkDeleteMock).toHaveBeenCalledWith(
+      {
+        projectId: 'p1',
+        task: 'Daily standup',
+        taskId: 't1',
+        restrictToManagerScopeOf: 'u1',
+        placeholderOnly: true,
+      },
+      TX_SENTINEL,
+    );
+    expect(entriesCreateManyMock).toHaveBeenCalledWith(
+      [expect.objectContaining({ taskId: 't1' })],
+      TX_SENTINEL,
+    );
+  });
+
+  test('same-name templates generate independently and skip only the existing task ID', async () => {
+    setupHappyPath();
+    listRecurringForUserMock.mockResolvedValue([dailyTask, { ...dailyTask, id: 't2' }]);
+    entriesFindExistingRecurringKeysMock.mockResolvedValue(
+      new Set([JSON.stringify(['2025-06-09', 'p1', 't1'])]),
+    );
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/entries/recurring/generate',
+      headers: authHeader(),
+      payload: { fromDate: '2025-06-09', toDate: '2025-06-09' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().generated).toMatchObject([{ taskId: 't2' }]);
+  });
+
   test('200: generates a daily template across a Mon-Fri window', async () => {
     setupHappyPath();
 
@@ -2366,7 +2501,10 @@ describe('POST /api/entries/recurring/generate', () => {
     setupHappyPath();
     // Pretend 06-10 and 06-11 already exist.
     entriesFindExistingRecurringKeysMock.mockResolvedValue(
-      new Set(['2025-06-10|p1|Daily standup', '2025-06-11|p1|Daily standup']),
+      new Set([
+        JSON.stringify(['2025-06-10', 'p1', 't1']),
+        JSON.stringify(['2025-06-11', 'p1', 't1']),
+      ]),
     );
 
     const res = await testApp.inject({
@@ -2716,11 +2854,11 @@ describe('POST /api/entries/recurring/generate', () => {
     );
     entriesFindExistingRecurringKeysMock.mockResolvedValue(
       new Set([
-        '2025-06-09|p1|Daily standup',
-        '2025-06-10|p1|Daily standup',
-        '2025-06-11|p1|Daily standup',
-        '2025-06-12|p1|Daily standup',
-        '2025-06-13|p1|Daily standup',
+        JSON.stringify(['2025-06-09', 'p1', 't1']),
+        JSON.stringify(['2025-06-10', 'p1', 't1']),
+        JSON.stringify(['2025-06-11', 'p1', 't1']),
+        JSON.stringify(['2025-06-12', 'p1', 't1']),
+        JSON.stringify(['2025-06-13', 'p1', 't1']),
       ]),
     );
 
@@ -2740,11 +2878,11 @@ describe('POST /api/entries/recurring/generate', () => {
   test('200: retries a serializable transaction conflict before reporting committed state', async () => {
     setupHappyPath();
     const generatedKeys = [
-      '2025-06-09|p1|Daily standup',
-      '2025-06-10|p1|Daily standup',
-      '2025-06-11|p1|Daily standup',
-      '2025-06-12|p1|Daily standup',
-      '2025-06-13|p1|Daily standup',
+      JSON.stringify(['2025-06-09', 'p1', 't1']),
+      JSON.stringify(['2025-06-10', 'p1', 't1']),
+      JSON.stringify(['2025-06-11', 'p1', 't1']),
+      JSON.stringify(['2025-06-12', 'p1', 't1']),
+      JSON.stringify(['2025-06-13', 'p1', 't1']),
     ];
     entriesFindExistingRecurringKeysMock.mockReset();
     entriesFindExistingRecurringKeysMock
@@ -3029,7 +3167,7 @@ describe('rate-limit configuration on entries routes', () => {
     await app.register(entriesRoutePlugin, { prefix: '/api/entries' });
     await app.ready();
 
-    expect(rateLimitMock).toHaveBeenCalledTimes(4);
+    expect(rateLimitMock).toHaveBeenCalledTimes(5);
     for (const call of rateLimitMock.mock.calls) {
       expect(call[0]).toBe(STANDARD_ROUTE_RATE_LIMIT);
     }

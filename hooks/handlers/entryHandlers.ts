@@ -35,7 +35,7 @@ export const makeEntryHandlers = (deps: EntryHandlersDeps) => {
   const { currentUser, viewingUserId, setEntries } = deps;
 
   const add = async (newEntry: TimeEntryDraft) => {
-    if (!currentUser) return;
+    if (!currentUser) return false;
     try {
       const targetUserId = viewingUserId || currentUser.id;
       const entry = await api.entries.create({
@@ -43,9 +43,11 @@ export const makeEntryHandlers = (deps: EntryHandlersDeps) => {
         userId: targetUserId,
       });
       setEntries((prev) => upsertEntriesById(prev, [entry]));
+      return true;
     } catch (err) {
       console.error('Failed to add entry:', err);
       toastError('Failed to add time entry');
+      return false;
     }
   };
 

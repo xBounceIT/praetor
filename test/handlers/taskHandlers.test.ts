@@ -351,7 +351,27 @@ describe('makeTaskHandlers.makeRecurring', () => {
     expect(generateSpy).toHaveBeenCalledTimes(1);
   });
 
-  test('editing already-recurring task: clears placeholder entries before update', async () => {
+  test('a rejected task update leaves existing placeholders intact', async () => {
+    apiMocks.tasksUpdate.mockRejectedValueOnce(new Error('403'));
+    const entries = makeStubSetter<EntryLike>([
+      { id: 'e1', projectId: 'p1', task: 'A', isPlaceholder: true },
+    ]);
+    const generate = mock(() => Promise.resolve());
+    const handlers = makeTaskHandlers({
+      projectTasks: [{ id: 't1', projectId: 'p1', name: 'A', isRecurring: true }],
+      setProjectTasks: makeStubSetter<TaskLike>([]).setter,
+      setEntries: entries.setter,
+      generateRecurringEntries: generate,
+      taskUpdateQueueState: createTaskUpdateQueueState(),
+    });
+    const result = await handlers.makeRecurring('t1', 'weekly');
+    expect(apiMocks.entriesBulkDelete).not.toHaveBeenCalled();
+    expect(entries.get()).toHaveLength(1);
+    expect(generate).not.toHaveBeenCalled();
+    expect(result).toBe(false);
+  });
+
+  test('editing already-recurring task: requests atomic refresh and reports failure after update', async () => {
     apiMocks.tasksUpdate.mockImplementation((id: string, updates: unknown) =>
       Promise.resolve({ id, name: 'task-A', projectId: 'p1', ...(updates as object) }),
     );
@@ -364,37 +384,19 @@ describe('makeTaskHandlers.makeRecurring', () => {
         recurrencePattern: 'weekly',
       },
     ]);
-    const entries = makeStubSetter<EntryLike>([
-      { id: 'e1', projectId: 'p1', task: 'task-A', isPlaceholder: true },
-      { id: 'e2', projectId: 'p1', task: 'task-A', isPlaceholder: false }, // logged time
-      { id: 'e3', projectId: 'p1', task: 'task-A', isPlaceholder: true },
-      { id: 'e4', projectId: 'p2', task: 'task-A', isPlaceholder: true }, // different project
-      { id: 'e5', projectId: 'p1', task: 'other-task', isPlaceholder: true }, // different task
-    ]);
+    const generate = mock(async (_taskId?: string) => false);
     const handlers = makeTaskHandlers({
       projectTasks: tasks.get() as never,
       setProjectTasks: tasks.setter,
-      setEntries: entries.setter,
-      generateRecurringEntries: mock(() => Promise.resolve()),
+      setEntries: makeStubSetter<EntryLike>([]).setter,
+      generateRecurringEntries: generate,
       taskUpdateQueueState: createTaskUpdateQueueState(),
     });
 
-    await handlers.makeRecurring('t1', 'monthly', '2026-05-01', undefined, 4);
-
-    expect(apiMocks.entriesBulkDelete).toHaveBeenCalledTimes(1);
-    const [projectId, taskName, opts] = apiMocks.entriesBulkDelete.mock.calls[0] as [
-      string,
-      string,
-      Record<string, unknown>,
-    ];
-    expect(projectId).toBe('p1');
-    expect(taskName).toBe('task-A');
-    expect(opts).toEqual({ placeholderOnly: true });
-
-    // Local state: only same-project, same-task placeholders are removed.
-    // Logged entries and entries for other projects/tasks are preserved.
-    const remaining = entries.get();
-    expect(remaining.map((e) => e.id).sort()).toEqual(['e2', 'e4', 'e5']);
+    expect(await handlers.makeRecurring('t1', 'monthly', '2026-05-01', undefined, 4)).toBe(false);
+    expect(apiMocks.entriesBulkDelete).not.toHaveBeenCalled();
+    expect(generate).toHaveBeenCalledWith('t1');
+    expect(tasks.get()[0].recurrencePattern).toBe('monthly');
   });
 
   test('falsy duration is forwarded as-is (undefined stays undefined)', async () => {
@@ -420,4 +422,30 @@ describe('makeTaskHandlers.makeRecurring', () => {
     // recurrenceStart defaults to today (YYYY-MM-DD shape) when omitted.
     expect(updates.recurrenceStart).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
+});
+
+test('stopping a schedule reconciles legacy entries with the server and preserves ID siblings', async () => {
+  const task = { id: 't2', projectId: 'p1', name: 'Dev', isRecurring: true };
+  const base = { projectId: 'p1', task: 'Dev', isPlaceholder: true };
+  const entries = makeStubSetter([
+    { ...base, id: 'legacy', taskId: null },
+    { ...base, id: 'sibling', taskId: 't1' },
+    { ...base, id: 'target', taskId: 't2' },
+  ]);
+  const reconcileLegacyEntries = mock(() => {});
+  const handlers = makeTaskHandlers({
+    projectTasks: [task] as never,
+    setProjectTasks: makeStubSetter([task]).setter,
+    setEntries: entries.setter,
+    generateRecurringEntries: mock(() => {}),
+    taskUpdateQueueState: createTaskUpdateQueueState(),
+    reconcileLegacyEntries,
+  });
+  await handlers.recurringAction('t2', 'stop');
+  expect(apiMocks.entriesBulkDelete).toHaveBeenCalledWith('p1', 'Dev', {
+    taskId: 't2',
+    placeholderOnly: true,
+  });
+  expect(entries.get().map((entry) => entry.id)).toEqual(['legacy', 'sibling']);
+  expect(reconcileLegacyEntries).toHaveBeenCalledTimes(1);
 });
