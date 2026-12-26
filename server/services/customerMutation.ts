@@ -6,6 +6,7 @@ import { lockDocument, type CustomerDocument } from '../repositories/customerDoc
 import { findWithItems } from '../repositories/invoicesRepo.ts';
 import { requirePathSegment } from '../utils/path-segments.ts';
 import { requestHasPermission } from '../utils/permissions.ts';
+import { DeferredReplyError, deferReplyErrors, replyError } from '../utils/replyError.ts';
 import { mutationHeaders, runMutation } from './mutation.ts';
 
 export const customerWriteSchema = {
@@ -67,7 +68,9 @@ export function customerMutation(
               throw fail(404, kind === 'sales' ? 'Order not found' : 'Invoice not found');
             if (expectedVersion && current !== expectedVersion) throw stale();
           }
-          const value = await write(request, reply, tx, (fn) => effects.push(fn));
+          const value = await deferReplyErrors(request, () =>
+            write(request, reply, tx, (fn) => effects.push(fn)),
+          );
           // Existing validation helpers send a 4xx reply. Never commit their partial work or a receipt.
           if (reply.sent || reply.statusCode >= 400 || value === undefined)
             throw new RejectedWrite();
@@ -109,6 +112,7 @@ export function customerMutation(
         .code(operation === 'delete' ? 204 : operation === 'create' ? 201 : 200)
         .send(result.value);
     } catch (error) {
+      if (error instanceof DeferredReplyError) return replyError(request, reply, error.params);
       if (error instanceof RejectedWrite) return reply;
       throw error;
     }

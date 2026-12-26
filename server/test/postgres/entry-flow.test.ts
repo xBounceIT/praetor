@@ -770,6 +770,26 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           expect(independent.body.id).not.toBe(first.body.id);
           const url = path + '/' + first.body.id;
           const versioned = url + '?expectedVersion=' + first.body.version;
+          // A rejected write must release its connection before auditing (also with PG_POOL_MAX=1).
+          const collision = await request(versioned, {
+            method: 'PUT',
+            headers: { ...member, 'idempotency-key': randomUUID() },
+            payload: { id: independent.body.id },
+          });
+          expect(collision.status).toBe(409);
+          const conflicts = await db
+            .select()
+            .from(auditLogs)
+            .where(
+              and(
+                eq(auditLogs.entityId, first.body.id),
+                eq(
+                  auditLogs.action,
+                  order ? 'client_order.update.conflict' : 'invoice.update.conflict',
+                ),
+              ),
+            );
+          expect(conflicts).toHaveLength(1);
           const change = order ? { discount: 18 } : { amountPaid: 70 };
           const editKey = randomUUID();
           expect(
