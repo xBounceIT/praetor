@@ -26,3 +26,11 @@ export const getForeignKeyViolation = (err: unknown): DatabaseError | null =>
   findByCode(err, '23503', '23001');
 
 export const isTransactionAborted = (error: unknown) => !!findByCode(error, '40001', '40P01');
+
+export const isLockUnavailable = (error: unknown) => !!findByCode(error, '55P03');
+
+export class SupplierOrderReferenceConflict extends Error {
+  constructor() {
+    super('Supplier order references have changed');
+  }
+}

@@ -65,6 +65,8 @@ Update the listing when costs, margins, or sales conditions change so new docume
 
 ## Jobs and tasks
 
+If a task has changed since you opened it, reload and review the latest values before saving again. New assignments or linked time entries also require a fresh review before deletion.
+
 The detail page saves only the fields you edit. If someone else has updated the job, the save is rejected and your edits remain in the form. Copy your edits before reopening the job, then compare them with the current values. Enabling or disabling a job also requires a current version.
 
 **Financial data** shows revenue and margins on accessible jobs and tasks. It is off for User. Changing amounts additionally requires financial editing and write permission on the record. Costs and budget indicators also require cost reporting access.
@@ -77,14 +79,22 @@ Use estimated monthly effort to plan recurring load and task duration as a gener
 
 Creating a task in an assigned job requires both **Tasks - Create** (`projects.tasks.create`) and assignment to that job. The global **All tasks - Create** permission (`projects.tasks_all.create`) allows task creation in any job. Global job-view permissions alone do not authorize task creation and do not extend the user's assignments. From the task archive, choose a customer to narrow the jobs available. Starting from a job detail page keeps that job and its customer selected.
 
+When someone changes job or task membership while your dialog is open, Praetor refreshes the list and reapplies your additions and removals. Review the result and save again.
+
 The **Add Job** action opens a focused creation dialog. **Type** appears first: Active and Passive jobs include the client, client order, name, dates, optional offer, status, billing, optional revenue, and draft tasks; Internal jobs hide order and offer, automatically use the company name configured in Praetor as their client, and make both dates optional. After submission, users with advanced-data access are taken to the job detail page; other roles remain in the archive.
+
+The job and its draft tasks are saved together. If a task cannot be created, the dialog stays open and no job is saved. If the response is lost, retry from the same dialog with unchanged values within 24 hours. Closing and reopening the dialog starts a new creation.
 
 The jobs archive remains available through the **Projects** permission (`projects.manage.view`). Opening the **job detail page** by clicking a row or using **Row actions → Job Details** on the keyboard additionally requires **Advanced project data** (`projects.details.view`), granted to Managers and Top Managers by default. Without it, the table keeps all operational columns but rows are not interactive, and the linked order, offer, revenue, and internal detail fields are withheld from API responses. The detail page replaces the legacy edit dialog and is laid out in two areas:
 
 - The top section lays out the job fields horizontally (type, client, name, description, dates, status, billing, revenue, disabled toggle, plus order and offer for commercial jobs) next to the inline-editable job tasks table.
 - Below, the **job dashboard** shows KPIs (total hours, total cost, team size, budget used %) and four charts: hours by user (broken down by task), hours by task (logged hours against the available effort), cost vs revenue, and monthly activity. Charts populate as time is logged against the job; before any entries exist, each chart shows an empty state. The page also surfaces a notice when (a) the job has more than 5,000 entries (only the most recent are loaded), (b) your role limits which users' entries you can see (totals reflect just your scope), or (c) you don't have permission to view time entries at all.
+Deleting a job also deletes its tasks, time entries, rules and assignments. If those records change after you open the page, reload and review the job before confirming again.
+
 
 Next to the job dashboard heading are two buttons, **Edit** and **Views**. **Edit** turns the whole dashboard — every KPI stat card, the job timeline, and all four charts — into a free-form layout you can rearrange. Drag a card by its header to move it anywhere on the 12-column grid, drag its right edge, bottom edge, or corner to resize it, and use the eye button on a card to hide it (or restore a hidden one). You can also move the focused card with the arrow keys, and resize it by holding **Shift** with the arrow keys. Cards float up to fill the gaps left behind. When you're done, keep the arrangement for this job or save it as a reusable view. Editing a job's dashboard creates a **per-job layout** that affects only that job. The **Views** menu lets you apply one of your saved views, choose **Use global default** (drop this job's custom layout so it follows the shared default again), or choose **Set as global default** (make the current arrangement the baseline for every job that doesn't have its own layout).
+
+This browser keeps your global default, per-job layouts and active view separate for each account and role. Switching roles can change which cards you see. Switch back to recover your previous layout. After an upgrade, old layouts and presets without an owner stay on the device. Praetor skips them and never uploads them automatically. Recreate your preferred layout if needed.
 
 **Named saved views** are stored on the server and owned by whoever creates them: they stay available from any device and can be shared. From the **Views** menu the owner can **share** a view with specific users, granting each one **read** access (apply only) or **write** access (edit, rename, and re-save it — and the change then applies to everyone the view is shared with). Only the owner can **delete** a view or manage its sharing; shared views show the author's initials in a small avatar (hover to see their full name) alongside your access level. Read recipients can still **duplicate** the view into their own editable copy. Edits made by write recipients propagate to others the next time they load or apply the view, not in real time. The **per-job layout** and your **personal global default**, by contrast, stay stored locally in your browser and private to each user. On narrow screens the cards stack in a single column and drag-and-drop editing is unavailable.
 
@@ -118,6 +128,8 @@ Resale categories are a dedicated catalog seeded with **Hardware**, **Sottoscriz
 Access is controlled by separate **Resales** permissions (`projects.resales.view/create/update/delete`), granted to the Manager and Top Manager profiles by default.
 
 ### Job rules
+
+If someone changes a rule while you are editing it, refresh the rules before saving, toggling or deleting it. Automatic evaluations leave the configuration version unchanged. If the response is lost, retry in the same dialog with unchanged values within 24 hours.
 
 The **Job rules** section on the detail page lets you create automatic controls from operational data that can evolve: name and description, enabled state, dates, revenue, billing type and frequency, lifecycle status, active/passive/internal classification, and type confirmation. Technical IDs and client, order, or offer links are not offered as conditions. Calculated metrics include logged cost and hours, budget percentage, days since start or until deadline, task counts, and planned effort. Hovering over a field in the selector shows a description of the value and how it is calculated. Text fields support equality, containment, prefix, and suffix; nullable text, date, and number fields also support **empty/not-empty** checks, while enums and booleans expose operators appropriate to their type. A condition can compare a field with a value or another compatible field, and multiple conditions can be combined with **AND** or **OR**.
 

@@ -39,6 +39,11 @@ import {
   rollbackQuotePromotion,
 } from '../services/quotePromotionRollback.ts';
 import { RevisionRestoreConflict, restoreQuoteRevision } from '../services/revisionRestore.ts';
+import {
+  restoreSalesVersion,
+  salesRestoreSchema,
+  type SalesRestoreWrite,
+} from '../services/salesVersionRestore.ts';
 import { logAudit } from '../utils/audit.ts';
 import {
   calculateClientLineMol,
@@ -3442,6 +3447,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['client-quotes'],
         summary: 'Restore a client quote to a prior version',
         params: versionParamSchema,
+        ...salesRestoreSchema,
         response: {
           200: quoteSchema,
           ...standardErrorResponses,
@@ -3455,27 +3461,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const versionIdResult = requirePathSegment(versionId, 'versionId');
       if (!versionIdResult.ok) return badRequest(reply, versionIdResult.message);
 
-      type RestoreOutcome =
-        | {
-            ok: false;
-            statusCode: 404 | 409;
-            message: string;
-            action: string;
-            secondaryLabel?: string;
-          }
-        | {
-            ok: true;
-            quote: clientQuotesRepo.ClientQuote;
-            items: clientQuotesRepo.ClientQuoteItem[];
-          };
-
       // Run all gate reads inside the tx and lock the quote row up front. The lock serializes
       // against concurrent offer-create / sale-create paths that also lock this row, closing
       // the TOCTOU window between the linked-offer / linked-sale checks and the restore write.
-      let result: RestoreOutcome;
+      let result;
       try {
-        result = await withDbTransaction(async (tx) => {
-          const current = await clientQuotesRepo.lockCurrentById(idResult.value, tx);
+        const restore: SalesRestoreWrite = async (tx, current, versioned) => {
           if (!current) {
             return {
               ok: false,
@@ -3506,19 +3497,19 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             };
           }
 
-          const [linkedOfferId, nonDraftLinkedSale, version] = await Promise.all([
+          const [linkedOfferId, linkedSale, version] = await Promise.all([
             clientQuotesRepo.findLinkedOfferId(idResult.value, tx),
-            clientQuotesRepo.findNonDraftLinkedSale(idResult.value, tx),
+            clientQuotesRepo.findAnyLinkedSale(idResult.value, tx),
             quoteVersionsRepo.findById(idResult.value, versionIdResult.value, tx),
           ]);
 
-          if (nonDraftLinkedSale) {
+          if (linkedSale) {
             return {
               ok: false,
               statusCode: 409,
-              message: 'Restore is only possible when linked sale orders are in draft status',
+              message: 'Cannot restore a quote with linked sale orders',
               action: 'client_quote.restore.conflict',
-              secondaryLabel: 'non_draft_linked_sale',
+              secondaryLabel: 'has_linked_sale_orders',
             };
           }
           if (!version) {
@@ -3635,7 +3626,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               secondaryLabel: 'candidate_promotion_required',
             };
           }
-          if (linkedOfferId && restoredStatus !== 'draft') {
+          if (linkedOfferId && (restoredStatus !== 'draft' || versioned)) {
             return {
               ok: false,
               statusCode: 409,
@@ -3668,18 +3659,10 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               };
             }
           }
-          // Drop draft sales inside the tx - historical line items may not line up with the
-
-          // current draft sale's row references, but if the snapshot/update later fails the
-          // rollback must take the deletes with it (otherwise users lose draft orders for
-          // an unchanged quote).
           if (restoredStatus !== 'draft')
             requireDocumentStatus(request, 'sales.client_quotes', restoredStatus);
           // Snapshot current with reason='restore' so the just-replaced data stays recoverable.
-          await Promise.all([
-            clientQuotesRepo.deleteDraftSalesForQuote(idResult.value, tx),
-            snapshotPreState(idResult.value, 'restore', request, tx),
-          ]);
+          await snapshotPreState(idResult.value, 'restore', request, tx);
           if (linkedOfferId) {
             await deleteDraftLinkedOfferForRollback(linkedOfferId, tx);
           }
@@ -3711,41 +3694,50 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               action: 'client_quote.restore.not_found',
             };
           }
-          const restoredItems = (
-            await Promise.all(
-              snapshotCandidates.map(async (snapshotCandidate, candidateIndex) => {
-                const candidateId = candidateIndex === 0 ? quote.id : generatePrefixedId('qc');
-                await quoteCandidatesRepo.insert(
-                  {
-                    id: candidateId,
-                    quoteId: quote.id,
-                    name: snapshotCandidate.name,
-                    position: candidateIndex,
-                    state: 'active',
-                    paymentTerms: snapshotCandidate.paymentTerms,
-                    discount: snapshotCandidate.discount,
-                    discountType: snapshotCandidate.discountType,
-                    expirationDate: snapshotCandidate.expirationDate,
-                    communicationChannelId: snapshotCandidate.communicationChannelId,
-                    notes: snapshotCandidate.notes,
-                  },
-                  tx,
-                );
-                const candidateItems = (
-                  snapshotItemsByCandidate.get(snapshotCandidate.id) ?? []
-                ).map(({ quoteId: _quoteId, candidateId: _candidateId, ...item }, position) => ({
+          await Promise.all(
+            snapshotCandidates.map(async (snapshotCandidate, candidateIndex) => {
+              const candidateId = candidateIndex === 0 ? quote.id : generatePrefixedId('qc');
+              await quoteCandidatesRepo.insert(
+                {
+                  id: candidateId,
+                  quoteId: quote.id,
+                  name: snapshotCandidate.name,
+                  position: candidateIndex,
+                  state: 'active',
+                  paymentTerms: snapshotCandidate.paymentTerms,
+                  discount: snapshotCandidate.discount,
+                  discountType: snapshotCandidate.discountType,
+                  expirationDate: snapshotCandidate.expirationDate,
+                  communicationChannelId: snapshotCandidate.communicationChannelId,
+                  notes: snapshotCandidate.notes,
+                },
+                tx,
+              );
+              const candidateItems = (snapshotItemsByCandidate.get(snapshotCandidate.id) ?? []).map(
+                ({ quoteId: _quoteId, candidateId: _candidateId, ...item }, position) => ({
                   ...item,
                   id: generatePrefixedId(ITEM_ID_PREFIXES.clientQuoteItem),
                   position,
                   productId: item.productId || null,
                   productMolPercentage: calculateClientLineMol(item),
-                }));
-                return clientQuotesRepo.insertItems(quote.id, candidateItems, tx, candidateId);
-              }),
-            )
-          ).flat();
-          return { ok: true, quote, items: restoredItems };
-        });
+                }),
+              );
+              return clientQuotesRepo.insertItems(quote.id, candidateItems, tx, candidateId);
+            }),
+          );
+          if (restoredStatus === 'sent') {
+            await createQuoteRevisionIfChanged(quote.id, request.user?.id ?? null, tx);
+          }
+          return { ok: true };
+        };
+        result = await restoreSalesVersion(
+          request,
+          'quote',
+          idResult.value,
+          versionIdResult.value,
+          restore,
+          (tx) => loadFamilyResponse(idResult.value, tx),
+        );
       } catch (err) {
         const codeCollision = replyDocumentCodeCollision(
           request,
@@ -3784,23 +3776,24 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           details: result.secondaryLabel ? { secondaryLabel: result.secondaryLabel } : undefined,
         });
       }
-      const restored = { quote: result.quote, items: result.items };
+      const restored = result.document;
 
-      await logAudit({
-        request,
-        action: 'client_quote.restored',
-        entityType: 'client_quote',
-        entityId: restored.quote.id,
-        details: {
-          targetLabel: restored.quote.id,
-          secondaryLabel: restored.quote.clientName,
-          toValue: versionIdResult.value,
-        },
-      });
+      if (!result.replayed)
+        await logAudit({
+          request,
+          action: 'client_quote.restored',
+          entityType: 'client_quote',
+          entityId: restored.id,
+          details: {
+            targetLabel: restored.id,
+            secondaryLabel: restored.clientName,
+            toValue: versionIdResult.value,
+          },
+        });
 
       // Status-aware response flag (#812 round 11): resolve the restored lines' blocking
       // expiration the same way the guards do (terminal-frozen sourced quotes excluded).
-      return loadFamilyResponse(restored.quote.id);
+      return restored;
     },
   );
 

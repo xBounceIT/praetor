@@ -100,6 +100,28 @@ afterEach(() => {
   document.body.style.overflow = '';
 });
 
+test('expiration autosave advances the open quote version for the next save', async () => {
+  const versions: (number | undefined)[] = [];
+  const quote = { ...sent, updatedAt: 10, expirationDate: '2099-04-10' };
+  render(
+    <SupplierQuotesView
+      {...baseProps}
+      quotes={[quote]}
+      onUpdateQuote={async (_id, patch, intent) => {
+        versions.push(intent.expectedUpdatedAt);
+        return { ...quote, ...patch, updatedAt: 10 + versions.length };
+      }}
+    />,
+  );
+  await openQuote(quote.id);
+  for (const day of ['11', '12']) {
+    fireEvent.click(document.getElementById('supplier-quote-expiration-date') as HTMLButtonElement);
+    fireEvent.click(await screen.findByText(day));
+    await waitFor(() => expect(versions).toHaveLength(Number(day) - 10));
+  }
+  expect(versions).toEqual([10, 11]);
+});
+
 describe('<SupplierQuotesView /> list columns', () => {
   test('renders customer and supplier before the quote code and description', () => {
     const { container } = render(<SupplierQuotesView {...baseProps} />);

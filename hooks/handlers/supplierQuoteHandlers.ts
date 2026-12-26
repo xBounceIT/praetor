@@ -1,5 +1,6 @@
 import type React from 'react';
 import api from '../../services/api';
+import type { OrderIntent } from '../../services/api/supplierOrders';
 import type {
   SupplierInvoice,
   SupplierQuote,
@@ -7,8 +8,10 @@ import type {
   SupplierSaleOrder,
   View,
 } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { roundCurrency, roundToDecimalPlaces } from '../../utils/numbers';
 import { toastError } from '../../utils/toast';
+import type { SupplierQuoteIntent } from '../useSupplierIntent';
 
 const toSupplierOrderLinePricing = (
   item: SupplierQuoteItem,
@@ -75,10 +78,15 @@ export const makeSupplierQuoteHandlers = (deps: SupplierQuoteHandlersDeps) => {
 
   // Returns the created quote so the caller can act on its server id — the supplier-quote
   // modal flushes any files staged during creation to /attachments once the id exists.
-  const addSupplierQuote = async (quoteData: Partial<SupplierQuote>): Promise<SupplierQuote> => {
+  const addSupplierQuote = async (
+    quoteData: Partial<SupplierQuote>,
+    intent?: SupplierQuoteIntent,
+  ): Promise<SupplierQuote> => {
     try {
-      const quote = await api.supplierQuotes.create(quoteData);
-      setSupplierQuotes((prev) => [...prev, quote]);
+      const quote = await api.supplierQuotes.create(quoteData, intent);
+      setSupplierQuotes((prev) =>
+        prev.some((row) => row.id === quote.id) ? prev : [...prev, quote],
+      );
       return quote;
     } catch (err) {
       console.error('Failed to add supplier quote:', err);
@@ -86,9 +94,13 @@ export const makeSupplierQuoteHandlers = (deps: SupplierQuoteHandlersDeps) => {
     }
   };
 
-  const updateSupplierQuote = async (id: string, updates: Partial<SupplierQuote>) => {
+  const updateSupplierQuote = async (
+    id: string,
+    updates: Partial<SupplierQuote>,
+    intent?: SupplierQuoteIntent,
+  ) => {
     try {
-      const updated = await api.supplierQuotes.update(id, updates);
+      const updated = await api.supplierQuotes.update(id, updates, intent);
       // Re-read the filter via the getter so we observe the latest value, not
       // the one captured when this handler was created. A navigation effect in
       // App.tsx can clear the filter while the API call is in flight.
@@ -96,25 +108,32 @@ export const makeSupplierQuoteHandlers = (deps: SupplierQuoteHandlersDeps) => {
         setSupplierQuoteFilterId(updated.id);
       }
       await refreshSupplierQuoteFlow();
+      return updated;
     } catch (err) {
       console.error('Failed to update supplier quote:', err);
       throw err;
     }
   };
 
-  const deleteSupplierQuote = async (id: string) => {
+  const deleteSupplierQuote = async (id: string, intent?: SupplierQuoteIntent) => {
     try {
-      await api.supplierQuotes.delete(id);
-      setSupplierQuotes((prev) => prev.filter((q) => q.id !== id));
+      await api.supplierQuotes.delete(id, intent);
+      setSupplierQuotes((prev) =>
+        prev.filter((q) => q.id !== id || (intent && q.updatedAt !== intent.expectedUpdatedAt)),
+      );
     } catch (err) {
       console.error('Failed to delete supplier quote:', err);
       throw err;
     }
   };
 
-  const updateSupplierOrder = async (id: string, updates: Partial<SupplierSaleOrder>) => {
+  const updateSupplierOrder = async (
+    id: string,
+    updates: Partial<SupplierSaleOrder>,
+    intent?: OrderIntent,
+  ) => {
     try {
-      await api.supplierOrders.update(id, updates);
+      await api.supplierOrders.update(id, updates, intent);
       await refreshSupplierOrderFlow();
     } catch (err) {
       console.error('Failed to update supplier order:', err);
@@ -122,19 +141,27 @@ export const makeSupplierQuoteHandlers = (deps: SupplierQuoteHandlersDeps) => {
     }
   };
 
-  const deleteSupplierOrder = async (id: string) => {
+  const deleteSupplierOrder = async (id: string, intent?: OrderIntent) => {
     try {
-      await api.supplierOrders.delete(id);
-      setSupplierOrders((prev) => prev.filter((order) => order.id !== id));
+      await api.supplierOrders.delete(id, intent);
+      setSupplierOrders((prev) =>
+        prev.filter(
+          (order) => order.id !== id || (intent && order.updatedAt !== intent.expectedUpdatedAt),
+        ),
+      );
     } catch (err) {
       console.error('Failed to delete supplier order:', err);
       throw err;
     }
   };
 
+  const createKeys = new WeakMap<SupplierQuote, string>();
   const createSupplierOrderFromQuote = async (quote: SupplierQuote) => {
     try {
-      await api.supplierOrders.create({
+      const key = createKeys.get(quote) ?? createBrowserUuid();
+      createKeys.set(quote, key);
+      const data: Partial<SupplierSaleOrder> & { expectedQuoteUpdatedAt: number } = {
+        expectedQuoteUpdatedAt: quote.updatedAt,
         linkedQuoteId: quote.id,
         supplierId: quote.supplierId,
         supplierName: quote.supplierName,
@@ -159,7 +186,9 @@ export const makeSupplierQuoteHandlers = (deps: SupplierQuoteHandlersDeps) => {
             productId: item.productId ?? '',
           };
         }),
-      });
+      };
+      await api.supplierOrders.create(data, { key });
+      createKeys.delete(quote);
       setSupplierQuoteFilterId(quote.id);
       setActiveView('accounting/supplier-orders');
       try {

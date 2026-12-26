@@ -28,7 +28,6 @@ import {
 import EmployeeEditorModal from './EmployeeEditorModal';
 import {
   buildEmployeeCreatePayload,
-  buildEmployeeHrPayload,
   buildHourlyCostPeriodInputs,
   type EmployeeCreatePayload,
   getEmployeeDepartmentDisplay,
@@ -48,10 +47,7 @@ export interface ExternalEmployeesViewProps {
   workUnits: WorkUnit[];
   responsibleUserOptions: ResponsibleUserOption[];
   onAddEmployee: (employee: EmployeeCreatePayload) => Promise<{ success: boolean; error?: string }>;
-  onUpdateEmployee: (
-    id: string,
-    updates: Partial<User>,
-  ) => Promise<{ success: boolean; error?: string }>;
+  onUpdateEmployee: import('./useEmployeeViewState').EmployeeSave;
   onDeleteEmployee: (id: string) => Promise<{ success: boolean; error?: string }>;
   currency: string;
   permissions: string[];
@@ -383,6 +379,7 @@ const ExternalEmployeesView: React.FC<ExternalEmployeesViewProps> = ({
     setHourlyCostPeriods,
     openAddEmployeeModal,
     openEditEmployeeModal,
+    saveEmployeeChanges,
     closeEmployeeModal,
     setManagingEmployee,
     confirmEmployeeDelete,
@@ -435,12 +432,16 @@ const ExternalEmployeesView: React.FC<ExternalEmployeesViewProps> = ({
     openEditEmployeeModal(employee);
     if (!canViewCosts) return;
 
-    startHourlyCostPeriodsLoad(employee.id);
+    const generation = startHourlyCostPeriodsLoad(employee.id);
     void usersApi
       .getHourlyCostPeriods(employee.id)
-      .then((periods) => completeHourlyCostPeriodsLoad(employee.id, periods))
+      .then((periods) => completeHourlyCostPeriodsLoad(employee.id, periods, generation))
       .catch(() =>
-        failHourlyCostPeriodsLoad(employee.id, t('employeeProfile.costPeriods.loadError')),
+        failHourlyCostPeriodsLoad(
+          employee.id,
+          t('employeeProfile.costPeriods.loadError'),
+          generation,
+        ),
       );
   };
 
@@ -483,15 +484,12 @@ const ExternalEmployeesView: React.FC<ExternalEmployeesViewProps> = ({
 
     try {
       if (editingEmployee) {
-        const updates: Partial<User> = canUpdateEmployees
-          ? buildEmployeeHrPayload(formData, {
-              includeIdentity: !identityReadOnly,
-            })
-          : {};
-        if (canEditCosts) {
-          updates.hourlyCostPeriods = buildHourlyCostPeriodInputs(hourlyCostPeriods);
-        }
-        const result = await onUpdateEmployee(editingEmployee.id, updates);
+        const result = await saveEmployeeChanges(
+          onUpdateEmployee,
+          canUpdateEmployees,
+          canEditCosts,
+          identityReadOnly,
+        );
         if (result.success) {
           completeEmployeeSubmit();
         } else {

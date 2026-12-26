@@ -3,6 +3,7 @@ import type {
   ClientsOrder,
   Project,
   ProjectStatus,
+  ProjectTask,
   ProjectTipo,
   RilProjectReference,
   StoredBillingType,
@@ -46,22 +47,33 @@ export const projectsApi = {
       orders.map(normalizeProjectOrderOption),
     ),
 
-  create: (data: {
-    name: string;
-    clientId?: string | null;
-    description?: string | null;
-    orderId?: string | null;
-    offerId?: string | null;
-    startDate?: string | null;
-    endDate?: string | null;
-    revenue?: number | null;
-    billingType?: StoredBillingType;
-    billingFrequency?: BillingFrequency;
-    status: ProjectStatus;
-    tipo: ProjectTipo;
-  }): Promise<Project> =>
+  create: (
+    data: {
+      name: string;
+      clientId?: string | null;
+      description?: string | null;
+      orderId?: string | null;
+      offerId?: string | null;
+      startDate?: string | null;
+      endDate?: string | null;
+      revenue?: number | null;
+      billingType?: StoredBillingType;
+      billingFrequency?: BillingFrequency;
+      status: ProjectStatus;
+      tipo: ProjectTipo;
+      draftTasks?: (Pick<ProjectTask, 'name'> &
+        Partial<
+          Pick<
+            ProjectTask,
+            'monthlyEffort' | 'duration' | 'billingType' | 'billingFrequency' | 'revenue' | 'notes'
+          >
+        >)[];
+    },
+    key?: string,
+  ): Promise<Project> =>
     fetchApi<Project>('/projects', {
       method: 'POST',
+      headers: key ? { 'Idempotency-Key': key } : undefined,
       body: JSON.stringify(data),
     }).then(normalizeProject),
 
@@ -72,14 +84,24 @@ export const projectsApi = {
       body: JSON.stringify(updates),
     }).then(normalizeProject),
 
-  delete: (id: string): Promise<void> => fetchApi(`/projects/${id}`, { method: 'DELETE' }),
+  delete: (id: string, deleteVersion: string, key: string): Promise<void> =>
+    fetchApi(
+      `/projects/${encodeURIComponent(id)}?deleteVersion=${encodeURIComponent(deleteVersion)}`,
+      { method: 'DELETE', headers: { 'Idempotency-Key': key } },
+    ),
 
   getUsers: (id: string, signal?: AbortSignal): Promise<string[]> =>
     fetchApi(`/projects/${id}/users`, { signal }),
 
-  updateUsers: (id: string, userIds: string[]): Promise<void> =>
+  updateUsers: (
+    id: string,
+    userIds: string[],
+    expectedUserIds: string[],
+    key: string,
+  ): Promise<void> =>
     fetchApi(`/projects/${id}/users`, {
       method: 'POST',
-      body: JSON.stringify({ userIds }),
+      headers: { 'Idempotency-Key': key },
+      body: JSON.stringify({ userIds, expectedUserIds }),
     }),
 };

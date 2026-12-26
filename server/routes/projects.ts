@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
+import type { DbExecutor } from '../db/drizzle.ts';
 import { guardProjectFields, requireAction } from '../middleware/actionGuard.ts';
 import {
   authenticateToken,
@@ -13,6 +13,7 @@ import * as clientsOrdersRepo from '../repositories/clientsOrdersRepo.ts';
 import * as clientsRepo from '../repositories/clientsRepo.ts';
 import * as entriesRepo from '../repositories/entriesRepo.ts';
 import * as projectsRepo from '../repositories/projectsRepo.ts';
+import * as tasksRepo from '../repositories/tasksRepo.ts';
 import * as userAssignmentsRepo from '../repositories/userAssignmentsRepo.ts';
 import * as workUnitsRepo from '../repositories/workUnitsRepo.ts';
 import {
@@ -21,7 +22,13 @@ import {
   standardRateLimitedErrorResponses,
 } from '../schemas/common.ts';
 import { mutationHeaders, runMutation } from '../services/mutation.ts';
-import { canReadEconomics } from '../utils/actionCatalog.ts';
+import {
+  saveAssignments,
+  userIdsSchema,
+  StaleAssignments,
+  InvalidAssignee,
+} from '../services/projectAssignments.ts';
+import { canEditEconomics, canReadEconomics } from '../utils/actionCatalog.ts';
 import { deriveToggleAction, getAuditChangedFields, logAudit } from '../utils/audit.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
 import {
@@ -34,6 +41,7 @@ import {
 import { ConflictError, ForeignKeyError, NotFoundError } from '../utils/http-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import {
+  hasScopedActionPermission,
   canViewProjectDetails,
   requestHasPermission as hasPermission,
   makeAccessChecker,
@@ -61,14 +69,6 @@ import {
   validateEnum,
 } from '../utils/validation.ts';
 
-const userIdsSchema = {
-  type: 'object',
-  properties: {
-    userIds: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['userIds'],
-} as const;
-
 const idParamSchema = {
   type: 'object',
   properties: {
@@ -89,6 +89,7 @@ const projectSchema = {
   type: 'object',
   properties: {
     version: versionSchema,
+    deleteVersion: versionSchema,
     id: { type: 'string' },
     name: { type: 'string' },
     clientId: { type: 'string' },
@@ -179,9 +180,37 @@ const rilProjectCatalogItemSchema = {
   required: ['id', 'name', 'orderId'],
 } as const;
 
+type DraftTask = {
+  name: string;
+  monthlyEffort?: number;
+  duration?: number;
+  revenue?: number;
+  notes?: string;
+  billingType?: (typeof STORED_BILLING_TYPES)[number];
+  billingFrequency?: (typeof BILLING_FREQUENCIES)[number];
+};
+const draftQuantity = { type: 'number', minimum: 0, maximum: 99999999.99 } as const;
+const draftTaskSchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    name: { type: 'string', maxLength: 255, pattern: '\\S' },
+    notes: { type: 'string' },
+    monthlyEffort: draftQuantity,
+    duration: draftQuantity,
+    revenue: { type: 'number', minimum: 0, maximum: 9999999999999.99 },
+    billingType: { type: 'string', enum: STORED_BILLING_TYPES },
+    billingFrequency: { type: 'string', enum: BILLING_FREQUENCIES },
+  },
+  required: ['name'],
+} as const;
+
 const projectCreateBodySchema = {
   type: 'object',
+  additionalProperties: false,
   properties: {
+    draftTasks: { type: 'array', items: draftTaskSchema },
+
     name: { type: 'string' },
     clientId: { type: ['string', 'null'] },
     description: { type: ['string', 'null'] },
@@ -470,6 +499,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         summary: 'Create project',
         description:
           'Non-default status and commercial links require projects.manage.transition and projects.manage.link respectively. Providing revenue also requires projects.economics.view and projects.economics.edit.',
+        headers: mutationHeaders,
         body: projectCreateBodySchema,
         response: {
           201: projectListItemSchema,
@@ -479,15 +509,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
       if (!assertAuthenticated(request, reply)) return;
-      const { name, clientId, description, orderId } = request.body as {
+      const body = request.body as {
         name: string;
         clientId?: string | null;
         description?: string | null;
         orderId?: string | null;
-        billingType?: string;
-        billingFrequency?: string;
-      };
-      const body = request.body as {
+        draftTasks?: DraftTask[];
         billingType?: string;
         billingFrequency?: string;
         offerId?: string | null;
@@ -498,6 +525,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         status?: string;
       };
 
+      const { name, clientId, description, orderId } = body;
+      const drafts = body.draftTasks ?? [];
+      if (
+        drafts.length &&
+        (!hasScopedActionPermission(request.user.permissions, 'projects.tasks', 'create') ||
+          (drafts.some((d) => Object.hasOwn(d, 'revenue')) &&
+            !canEditEconomics(request.user.permissions)))
+      )
+        return forbidden(reply, 'Insufficient permissions');
       const nameResult = requireNonEmptyString(name, 'name');
       if (!nameResult.ok) return badRequest(reply, nameResult.message);
 
@@ -575,86 +611,153 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!billingFrequencyResult.ok) return badRequest(reply, billingFrequencyResult.message);
       const billingFrequency = normalizeBillingFrequency(billingFrequencyResult.value);
 
-      const id = generatePrefixedId('p');
-
-      if (!isInternalProject) {
-        // The two FK lookups are independent — run them concurrently.
-        const [orderLink, offerClientId] = await Promise.all([
-          clientsOrdersRepo.findProjectLinkById(orderIdResult.value as string),
-          offerIdResult.value
-            ? clientOffersRepo.findClientIdById(offerIdResult.value)
-            : Promise.resolve(null),
-        ]);
-        if (orderLink === null || orderLink.clientId !== requestedClientId) {
-          return badRequest(reply, 'orderId does not belong to the specified clientId');
-        }
-        if (orderLink.status !== 'confirmed') {
-          return badRequest(reply, 'orderId must reference a confirmed client order');
-        }
-        if (offerIdResult.value && offerClientId !== null && offerClientId !== requestedClientId) {
-          return badRequest(reply, 'offerId does not belong to the specified clientId');
-        }
-      }
-
+      const userId = request.user.id;
+      const key = request.headers['idempotency-key'];
+      const createdTasks: { id: string; name: string }[] = [];
       try {
-        // Atomicity: project insert + auto-assignments must all succeed or all roll back.
-        // Without the transaction, an assignment failure left the project committed but
-        // unassigned (orphan) while the handler still returned 500.
-        const created = await withDbTransaction(async (tx) => {
-          const projectClientId = isInternalProject
-            ? (
-                await clientsRepo.ensureOwnCompanyClient(
-                  (await brandingRepo.get(tx))?.companyName ?? null,
+        const result = await runMutation({
+          userId,
+          key: typeof key === 'string' ? key : undefined,
+          action: 'project.create',
+          input: body,
+          execute: async (tx) => {
+            if (!isInternalProject) {
+              if (
+                !hasPermission(request, 'projects.manage_all.create') &&
+                !hasPermission(request, 'crm.clients_all.view') &&
+                !(await userAssignmentsRepo.isClientAssignedToUser(
+                  userId,
+                  requestedClientId as string,
                   tx,
-                )
-              ).id
-            : (requestedClientId as string);
-          const project = await projectsRepo.create(
-            {
-              id,
-              name: nameResult.value,
-              clientId: projectClientId,
-              description: description || null,
-              isDisabled: false,
-              orderId: orderIdResult.value,
-              offerId: offerIdResult.value,
-              startDate: startDateResult.value,
-              endDate: endDateResult.value,
-              revenue: revenueResult.value,
-              billingType,
-              billingFrequency,
-              tipo: tipoResult.value,
-              status: statusResult.value ?? undefined,
-            },
-            tx,
-          );
+                  true,
+                ))
+              )
+                throw new PermissionError();
+              const orderLink = await clientsOrdersRepo.findProjectLinkById(
+                orderIdResult.value as string,
+                tx,
+              );
+              if (!orderLink || orderLink.clientId !== requestedClientId)
+                throw new OrderClientMismatchError(
+                  'orderId does not belong to the specified clientId',
+                );
+              if (orderLink.status !== 'confirmed')
+                throw new OrderStatusError('orderId must reference a confirmed client order');
+              if (
+                offerIdResult.value &&
+                (await clientOffersRepo.findClientIdById(offerIdResult.value, tx)) !==
+                  requestedClientId
+              )
+                throw new OfferClientMismatchError(
+                  'offerId does not belong to the specified clientId',
+                );
+            }
+            const id = generatePrefixedId('p');
+            const projectClientId = isInternalProject
+              ? (
+                  await clientsRepo.ensureOwnCompanyClient(
+                    (await brandingRepo.get(tx))?.companyName ?? null,
+                    tx,
+                  )
+                ).id
+              : (requestedClientId as string);
+            const project = await projectsRepo.create(
+              {
+                id,
+                name: nameResult.value,
+                clientId: projectClientId,
+                description: description || null,
+                isDisabled: false,
+                orderId: orderIdResult.value,
+                offerId: offerIdResult.value,
+                startDate: startDateResult.value,
+                endDate: endDateResult.value,
+                revenue: revenueResult.value,
+                billingType,
+                billingFrequency,
+                tipo: tipoResult.value,
+                status: statusResult.value ?? undefined,
+              },
+              tx,
+            );
 
-          await Promise.all([
-            userAssignmentsRepo.assignClientToUser(request.user.id, projectClientId, undefined, tx),
-            userAssignmentsRepo.assignProjectToUser(request.user.id, id, undefined, tx),
-            userAssignmentsRepo.assignClientToTopManagers(projectClientId, tx),
-            userAssignmentsRepo.assignProjectToTopManagers(id, tx),
-          ]);
+            await userAssignmentsRepo.assignClientToUser(userId, projectClientId, undefined, tx);
+            await userAssignmentsRepo.assignProjectToUser(userId, id, undefined, tx);
+            await userAssignmentsRepo.assignClientToTopManagers(projectClientId, tx);
+            await userAssignmentsRepo.assignProjectToTopManagers(id, tx);
 
-          return project;
-        });
-
-        // Audit log is best-effort and intentionally outside the transaction: a logging
-        // failure must not roll back the resource that was successfully created.
-        await logAudit({
-          request,
-          action: 'project.created',
-          entityType: 'project',
-          entityId: id,
-          details: {
-            targetLabel: nameResult.value,
-            secondaryLabel: created.clientId,
+            for (const draft of drafts) {
+              const taskId = generatePrefixedId('t');
+              const task = await tasksRepo.create(
+                {
+                  id: taskId,
+                  projectId: id,
+                  name: draft.name.trim(),
+                  description: null,
+                  notes: draft.notes || null,
+                  isDisabled: false,
+                  isRecurring: false,
+                  recurrencePattern: null,
+                  recurrenceStart: null,
+                  recurrenceDuration: 0,
+                  monthlyEffort: draft.monthlyEffort ?? 0,
+                  duration: draft.duration ?? 1,
+                  revenue: draft.revenue ?? 0,
+                  billingType: draft.billingType ?? billingType,
+                  billingFrequency: draft.billingFrequency ?? billingFrequency,
+                },
+                tx,
+              );
+              await userAssignmentsRepo.assignTaskToUser(userId, taskId, undefined, tx);
+              await userAssignmentsRepo.assignTaskToTopManagers(taskId, tx);
+              createdTasks.push({ id: taskId, name: task.name });
+            }
+            // Include automatic assignments in deleteVersion and derived billing for any drafts.
+            const completed =
+              (await projectsRepo.findById(id, tx, scopedTaskReader(request))) ?? project;
+            return { value: completed, resourceId: id };
+          },
+          replay: async (tx, id) => {
+            if (!id) throw new NotFoundError('Project');
+            if (
+              !hasPermission(request, 'projects.manage_all.view') &&
+              !(await userAssignmentsRepo.isProjectAssignedToUser(userId, id, tx, true))
+            )
+              throw new PermissionError();
+            const current = await projectsRepo.findById(id, tx, scopedTaskReader(request));
+            if (!current) throw new NotFoundError('Project');
+            return current;
           },
         });
+        const created = result.value;
+        if (!result.replayed) {
+          await logAudit({
+            request,
+            action: 'project.created',
+            entityType: 'project',
+            entityId: created.id,
+            details: { targetLabel: nameResult.value, secondaryLabel: created.clientId },
+          });
+          for (const task of createdTasks)
+            await logAudit({
+              request,
+              action: 'task.created',
+              entityType: 'task',
+              entityId: task.id,
+              details: { targetLabel: task.name, secondaryLabel: created.id },
+            });
+        }
         return reply
           .code(201)
           .send(projectResponseForPermissions(created, request.user.permissions));
       } catch (err) {
+        if (err instanceof PermissionError) return forbidden(reply, 'Insufficient permissions');
+        if (
+          err instanceof OrderClientMismatchError ||
+          err instanceof OrderStatusError ||
+          err instanceof OfferClientMismatchError
+        )
+          return badRequest(reply, err.message);
         if (err instanceof ForeignKeyError) {
           return replyError(request, reply, {
             statusCode: 400,
@@ -677,6 +780,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['projects'],
         summary: 'Delete project',
+        headers: mutationHeaders,
+        querystring: {
+          type: 'object',
+          properties: {
+            deleteVersion: {
+              ...versionSchema,
+              description: 'Cascade revision from list or detail, required with Idempotency-Key.',
+            },
+          },
+        },
         params: idParamSchema,
         response: {
           204: { type: 'null' },
@@ -688,33 +801,66 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const { id } = request.params as { id: string };
       const idResult = requireNonEmptyString(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
-      if (!(await canAccessProject(request, idResult.value, 'projects.manage_all.delete'))) {
-        return replyError(request, reply, {
-          statusCode: 403,
-          message: 'Insufficient permissions',
-          action: 'project.delete.denied',
-          entityType: 'project',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'project_access_denied' },
-        });
-      }
-
-      let deletedProject: { projectName: string; clientId: string };
-
+      if (!assertAuthenticated(request, reply)) return;
+      const userId = request.user.id;
+      const key = request.headers['idempotency-key'];
+      const { deleteVersion } = request.query as { deleteVersion?: string };
+      if (key && !deleteVersion)
+        return badRequest(reply, 'deleteVersion is required with Idempotency-Key');
       try {
-        deletedProject = await withDbTransaction(async (tx) => {
-          const locked = await projectsRepo.lockNameAndClientById(idResult.value, tx);
-          if (!locked) throw new NotFoundError('Project');
-
-          await projectsRepo.deleteByIdAndRemoveUnusedClientCascade(
-            idResult.value,
-            locked.clientId,
-            tx,
-          );
-
-          return { projectName: locked.name, clientId: locked.clientId };
+        const { value } = await runMutation<{ name: string; clientId: string } | null>({
+          userId,
+          key: typeof key === 'string' ? key : undefined,
+          action: 'project.delete',
+          input: { id: idResult.value, deleteVersion: deleteVersion ?? null },
+          execute: async (tx) => {
+            if (
+              !hasPermission(request, 'projects.manage_all.delete') &&
+              !(await userAssignmentsRepo.isProjectAssignedToUser(userId, idResult.value, tx))
+            )
+              throw new PermissionError();
+            const locked = await projectsRepo.lockNameAndClientById(idResult.value, tx);
+            if (
+              !hasPermission(request, 'projects.manage_all.delete') &&
+              !(await userAssignmentsRepo.isProjectAssignedToUser(userId, idResult.value, tx, true))
+            )
+              throw new PermissionError();
+            if (!locked) throw new NotFoundError('Project');
+            if (
+              deleteVersion &&
+              (await projectsRepo.lockDeleteVersion(idResult.value, tx)) !== deleteVersion
+            )
+              throw new ConflictError('Project or related data changed. Reload before deleting.');
+            await projectsRepo.deleteByIdAndRemoveUnusedClientCascade(
+              idResult.value,
+              locked.clientId,
+              tx,
+            );
+            return { value: locked, resourceId: idResult.value };
+          },
+          // Successful deletion removes the assignment. The authenticated
+          // receipt owner still needs delete permission and receives no data.
+          replay: async () => null,
         });
+        if (value)
+          await logAudit({
+            request,
+            action: 'project.deleted',
+            entityType: 'project',
+            entityId: idResult.value,
+            details: { targetLabel: value.name, secondaryLabel: value.clientId },
+          });
+        return reply.code(204).send();
       } catch (err) {
+        if (err instanceof PermissionError)
+          return replyError(request, reply, {
+            statusCode: 403,
+            message: 'Insufficient permissions',
+            action: 'project.delete.denied',
+            entityType: 'project',
+            entityId: idResult.value,
+            details: { secondaryLabel: 'project_access_denied' },
+          });
         if (err instanceof NotFoundError) {
           return replyError(request, reply, {
             statusCode: 404,
@@ -726,18 +872,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
         throw err;
       }
-
-      await logAudit({
-        request,
-        action: 'project.deleted',
-        entityType: 'project',
-        entityId: idResult.value,
-        details: {
-          targetLabel: deletedProject.projectName,
-          secondaryLabel: deletedProject.clientId,
-        },
-      });
-      return reply.code(204).send();
     },
   );
 
@@ -1030,6 +1164,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             previousClientId,
             tx,
           );
+          // Reassigned entries now have new tuple revisions in the deletion snapshot.
+          const completed = await projectsRepo.findById(
+            idResult.value,
+            tx,
+            scopedTaskReader(request),
+          );
+          if (!completed) throw new NotFoundError('Project');
+          return { value: completed, resourceId: completed.id };
         }
 
         return { value: updated, resourceId: updated.id };
@@ -1208,6 +1350,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['projects'],
         summary: 'Update project user assignments',
         params: idParamSchema,
+        headers: mutationHeaders,
         body: userIdsSchema,
         response: {
           200: messageResponseSchema,
@@ -1238,26 +1381,33 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       const userIdsResult = ensureArrayOfStrings(userIds, 'userIds');
       if (!userIdsResult.ok) return badRequest(reply, userIdsResult.message);
-      const validUserIds = userIdsResult.value;
-
-      let projectName: string;
-
       try {
-        projectName = await withDbTransaction(async (tx) => {
-          const locked = await projectsRepo.lockNameAndClientById(idResult.value, tx);
-          if (!locked) throw new NotFoundError('Project');
-
-          await projectsRepo.replaceNonTopManagerAssignments(
-            idResult.value,
-            validUserIds,
-            locked.clientId,
-            tx,
-          );
-
-          return locked.name;
-        });
+        const { value } = await saveAssignments(
+          request,
+          'project',
+          idResult.value,
+          userIdsResult.value,
+        );
+        if (value)
+          await logAudit({
+            request,
+            action: 'project.users_assigned',
+            entityType: 'project',
+            entityId: idResult.value,
+            details: { targetLabel: value.name, counts: { users: value.count } },
+          });
       } catch (err) {
-        if (err instanceof NotFoundError) {
+        if (err instanceof InvalidAssignee) return badRequest(reply, err.message);
+        if (err instanceof StaleAssignments)
+          return replyError(request, reply, {
+            statusCode: 409,
+            message: 'Assignments changed. Reload before saving.',
+            errorCode: 'stale_assignments',
+            action: 'project.assign_users.conflict',
+            entityType: 'project',
+            entityId: idResult.value,
+          });
+        if (err instanceof NotFoundError)
           return replyError(request, reply, {
             statusCode: 404,
             message: err.message,
@@ -1265,20 +1415,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             entityType: 'project',
             entityId: idResult.value,
           });
-        }
         throw err;
       }
-
-      await logAudit({
-        request,
-        action: 'project.users_assigned',
-        entityType: 'project',
-        entityId: idResult.value,
-        details: {
-          targetLabel: projectName,
-          counts: { users: validUserIds.length },
-        },
-      });
       return { message: 'Project assignments updated' };
     },
   );

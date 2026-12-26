@@ -13,6 +13,8 @@ Gli utenti applicativi con accesso a Praetor compaiono tra i dipendenti interni 
 
 ## Profili interni ed esterni
 
+La scheda invia solo i campi modificati. Salvare le note lascia invariati telefono e tariffe. Se qualcuno ha già modificato un campo che hai cambiato o lo stesso calendario delle tariffe, la scheda mantiene la bozza. Copia le modifiche e riapri la scheda per confrontarle prima di salvare di nuovo.
+
 Usa **Dipendenti Interni** per personale aziendale e utenti applicativi. Usa **Dipendenti Esterni** per collaboratori, consulenti, fornitori o altre risorse esterne che devono essere tracciate nei processi HR e di progetto ma non hanno un account applicativo.
 
 Le tabelle HR espongono i dati principali per lavorare rapidamente: codice dipendente, email e telefono aziendale in colonne separate, ruolo, dipartimento, responsabile e stato HR. Apri una riga per aggiornare il profilo quando hai il permesso di modifica corrispondente.
@@ -57,6 +59,8 @@ Il ruolo **Admin** non include più accesso HR predefinito: la creazione, la mod
 Senza i permessi HR corretti, i campi HR non vengono restituiti dalle API utenti e non sono disponibili nelle schermate. I controlli amministrativi dell'account restano governati dai permessi di amministrazione utenti.
 
 ## Competence Center
+
+Se la risposta non arriva, riprova dalla stessa finestra senza modificare i dati. Praetor riconosce il tentativo per 24 ore. Se nel frattempo qualcuno ha modificato nome, descrizione o stato, il salvataggio si interrompe. Copia le modifiche che vuoi conservare, chiudi la finestra e riaprila sui dati aggiornati. Anche un cambio di responsabili o membri interrompe una cancellazione già aperta.
 
 Se un altro operatore modifica le assegnazioni nel frattempo, il dialogo ricarica l’elenco e riapplica le tue aggiunte e rimozioni. Verifica la bozza e salva di nuovo per confermare.
 

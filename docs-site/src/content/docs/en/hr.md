@@ -13,6 +13,8 @@ Application users with Praetor access appear among internal employees when you h
 
 ## Internal and external profiles
 
+The editor sends only changed fields. Saving notes leaves phone numbers and hourly rates untouched. If someone else has already changed a field you edited or the same rate calendar, the form keeps your draft. Copy your edits and reopen the record to compare before saving again.
+
 Use **Internal Employees** for company personnel and application users. Use **External Employees** for contractors, consultants, suppliers, or other outside resources that need to be tracked in HR and project workflows but do not have an application account.
 
 The HR tables expose the fields needed for quick review: employee code, email and company phone in separate columns, role, department, responsible user, and HR status. Open a row to update the profile when you have the matching update permission.
@@ -57,6 +59,8 @@ The **Admin** role no longer includes HR access by default: account creation, ac
 Without the matching HR permissions, HR fields are omitted from user API responses and are unavailable in the screens. Account administration controls remain governed by user administration permissions.
 
 ## Competence centers
+
+If you lose the response, retry in the same dialog without changing the draft. Praetor recognizes the retry for 24 hours. If someone else changed the name, description or status, the save stops. Copy any edits you want to keep, close the dialog and reopen it to review the latest details. Changes to managers or members also stop a pending deletion.
 
 If someone else changes assignments while you edit, the dialog reloads the list and reapplies your additions and removals. Review the draft and save again to confirm.
 

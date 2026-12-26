@@ -36,7 +36,7 @@ const apiMocks = {
     Promise.resolve({ id, permissions }),
   ),
   rolesDelete: mock((_id: string): Promise<void> => Promise.resolve()),
-  workUnitsCreate: mock((data: unknown): Promise<unknown> =>
+  workUnitsCreate: mock((data: unknown, _key?: string): Promise<unknown> =>
     Promise.resolve({ id: 'wu-new', ...(data as object) }),
   ),
   workUnitsUpdate: mock((id: string, updates: unknown): Promise<unknown> =>
@@ -77,7 +77,7 @@ mock.module('../../services/api', () => ({
       delete: (id: string) => apiMocks.rolesDelete(id),
     },
     workUnits: {
-      create: (data: unknown) => apiMocks.workUnitsCreate(data),
+      create: (data: unknown, key?: string) => apiMocks.workUnitsCreate(data, key),
       update: (id: string, updates: unknown) => apiMocks.workUnitsUpdate(id, updates),
       delete: (id: string) => apiMocks.workUnitsDelete(id),
       list: () => apiMocks.workUnitsList(),
@@ -502,7 +502,9 @@ describe('makeUserHandlers - work units', () => {
       Promise.resolve({ id: 'wu-new', ...(data as object) }),
     );
     const ctx = buildHandlers();
-    expect(await ctx.handlers.addWorkUnit({ name: 'WU' })).toBe('wu-new');
+    expect(await ctx.handlers.addWorkUnit({ name: 'WU' }, 'intent')).toBe('wu-new');
+    await ctx.handlers.addWorkUnit({ name: 'WU' }, 'intent');
+    expect(apiMocks.workUnitsCreate).toHaveBeenCalledWith({ name: 'WU' }, 'intent');
     expect(ctx.workUnits.get()).toEqual([{ id: 'wu-new', name: 'WU' }]);
   });
 
@@ -511,7 +513,7 @@ describe('makeUserHandlers - work units', () => {
     const ctx = buildHandlers();
     const restore = silenceConsole();
     try {
-      await expect(ctx.handlers.addWorkUnit({})).rejects.toThrow('boom');
+      await expect(ctx.handlers.addWorkUnit({}, 'intent')).rejects.toThrow('boom');
     } finally {
       restore();
     }
@@ -523,7 +525,7 @@ describe('makeUserHandlers - work units', () => {
     );
     const ctx = buildHandlers();
     ctx.workUnits.setter([{ id: 'wu1', name: 'Old' }] as never);
-    await ctx.handlers.updateWorkUnit('wu1', { name: 'New' });
+    await ctx.handlers.updateWorkUnit('wu1', { name: 'New' }, 'intent');
     expect(ctx.workUnits.get()).toEqual([{ id: 'wu1', name: 'New' }]);
   });
 
@@ -532,7 +534,7 @@ describe('makeUserHandlers - work units', () => {
     const ctx = buildHandlers();
     const restore = silenceConsole();
     try {
-      await expect(ctx.handlers.updateWorkUnit('wu1', {})).rejects.toThrow('boom');
+      await expect(ctx.handlers.updateWorkUnit('wu1', {}, 'intent')).rejects.toThrow('boom');
     } finally {
       restore();
     }
@@ -542,7 +544,7 @@ describe('makeUserHandlers - work units', () => {
     apiMocks.workUnitsDelete.mockImplementation(() => Promise.resolve());
     const ctx = buildHandlers();
     ctx.workUnits.setter([{ id: 'wu1' }, { id: 'wu2' }] as never);
-    await ctx.handlers.deleteWorkUnit('wu1');
+    await ctx.handlers.deleteWorkUnit('wu1', 'version', 'intent');
     expect(ctx.workUnits.get()).toEqual([{ id: 'wu2' }]);
   });
 
@@ -551,7 +553,7 @@ describe('makeUserHandlers - work units', () => {
     const ctx = buildHandlers();
     const restore = silenceConsole();
     try {
-      await expect(ctx.handlers.deleteWorkUnit('wu1')).rejects.toThrow('boom');
+      await expect(ctx.handlers.deleteWorkUnit('wu1', 'version', 'intent')).rejects.toThrow('boom');
     } finally {
       restore();
     }

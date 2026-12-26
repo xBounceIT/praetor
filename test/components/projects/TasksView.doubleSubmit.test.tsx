@@ -15,7 +15,7 @@ const addTaskUser = mock(async (_taskId: string, _userId: string) => {});
 mock.module('../../../services/api/tasks', () => ({
   tasksApi: {
     getHoursForProjects: () => Promise.resolve({}),
-    getUsers: () => Promise.resolve([]),
+    getUsers: () => Promise.resolve(addTaskUser.mock.calls.length ? ['u-2'] : []),
     addUser: addTaskUser,
     updateUsers: () => Promise.resolve(),
   },
@@ -96,6 +96,7 @@ const renderTasksView = (
     onAddTask?: ReturnType<typeof mock>;
     onUpdateTask?: ReturnType<typeof mock>;
     onDeleteTask?: ReturnType<typeof mock>;
+    onTaskAssignmentsSaved?: (id: string) => Promise<void>;
     tasks?: ProjectTask[];
     users?: User[];
     permissions?: string[];
@@ -116,6 +117,7 @@ const renderTasksView = (
       currency="$"
       onAddTask={onAddTask as unknown as never}
       onUpdateTask={onUpdateTask as unknown as never}
+      onTaskAssignmentsSaved={overrides.onTaskAssignmentsSaved}
       onDeleteTask={onDeleteTask as unknown as never}
     />,
   );
@@ -139,6 +141,7 @@ const findEditForm = () => {
 
 test('the Users picker distinguishes people with the same name and adds the selected account', async () => {
   addTaskUser.mockClear();
+  const saved = mock(async (_id: string) => {});
   const people: User[] = [
     {
       id: 'u-1',
@@ -157,6 +160,7 @@ test('the Users picker distinguishes people with the same name and adds the sele
   ];
   renderTasksView({
     users: people,
+    onTaskAssignmentsSaved: saved,
     permissions: [...PERMISSIONS, 'projects.assignments.update', 'projects.assignments.tasks'],
   });
   const user = userEvent.setup();
@@ -167,7 +171,10 @@ test('the Users picker distinguishes people with the same name and adds the sele
   await user.click(await screen.findByRole('option', { name: 'Andrea Rossi (andrea.rossi2)' }));
   await user.click(screen.getByRole('button', { name: 'common:buttons.confirm' }));
 
-  await waitFor(() => expect(addTaskUser).toHaveBeenCalledWith(TASK.id, people[1].id));
+  await waitFor(() =>
+    expect(addTaskUser).toHaveBeenCalledWith(TASK.id, people[1].id, expect.any(String)),
+  );
+  expect(saved).toHaveBeenCalledWith(TASK.id);
   expect(await screen.findByText('Andrea Rossi (andrea.rossi2)')).toBeInTheDocument();
 });
 

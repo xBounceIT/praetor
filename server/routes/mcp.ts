@@ -527,6 +527,7 @@ const uploadFile = async (
   path: string,
   file: { fileName: string; mimeType: string; data: string },
   maxBytes: number,
+  key?: string,
 ) => {
   const { rawToken, clientIp, tokenScope } = requireMcpAuth(ctx);
   if (tokenScope === 'read_only') return toolError('MCP token is read-only');
@@ -538,10 +539,18 @@ const uploadFile = async (
   const multipart = new Response(form);
   const contentType = multipart.headers.get('content-type');
   if (!contentType) return toolError('Could not encode the file as multipart form data');
-  const response = await injectApi(fastify, rawToken, clientIp, 'POST', path, {
-    contentType,
-    payload: Buffer.from(await multipart.arrayBuffer()),
-  });
+  const response = await injectApi(
+    fastify,
+    rawToken,
+    clientIp,
+    'POST',
+    path,
+    {
+      contentType,
+      payload: Buffer.from(await multipart.arrayBuffer()),
+    },
+    key,
+  );
   return domainResult(formatApiResponse(response).response);
 };
 
@@ -1073,16 +1082,22 @@ const buildServer = (fastify: FastifyInstance) => {
     {
       title: 'Attach File to Supplier Quote',
       description: 'Upload a PDF, XLSX or DOCX to an editable supplier quote (up to 10 MiB).',
-      inputSchema: fileInput(ATTACHMENT_MAX_BYTES).extend({ quoteId: documentIdSchema }),
+      inputSchema: fileInput(ATTACHMENT_MAX_BYTES).extend({
+        quoteId: documentIdSchema,
+        expectedUpdatedAt: z.number().int().nonnegative().optional(),
+        idempotencyKey,
+      }),
       annotations: { destructiveHint: false, idempotentHint: false },
     },
-    async ({ quoteId, ...file }, ctx) =>
+    async ({ quoteId, expectedUpdatedAt, idempotencyKey: key, ...file }, ctx) =>
       uploadFile(
         fastify,
         ctx,
-        `/api/sales/supplier-quotes/${encodePathSegment(quoteId)}/attachments`,
+        `/api/sales/supplier-quotes/${encodePathSegment(quoteId)}/attachments` +
+          (expectedUpdatedAt === undefined ? '' : '?expectedUpdatedAt=' + expectedUpdatedAt),
         file,
         ATTACHMENT_MAX_BYTES,
+        key,
       ),
   );
 

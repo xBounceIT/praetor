@@ -6,6 +6,7 @@ import {
   buildRateLimitErrorResponse,
   registerErrorHandler,
 } from '../app.ts';
+import { SupplierOrderReferenceConflict } from '../utils/db-errors.ts';
 
 // Lightweight harness that registers the same `registerErrorHandler` used by buildApp(),
 // so the production error-handling path is exercised end-to-end without spinning up DB,
@@ -68,6 +69,11 @@ afterEach(() => {
 });
 
 describe('buildErrorResponseMessage', () => {
+  test('maps supplier order reference conflicts to 409 only at the HTTP boundary', () => {
+    const error = new SupplierOrderReferenceConflict();
+    expect(error).not.toHaveProperty('statusCode');
+    expect(buildErrorResponseMessage(error)).toEqual({ statusCode: 409, message: error.message });
+  });
   test('production + 500: masks message to "Internal server error"', () => {
     const result = buildErrorResponseMessage(new Error('SQL near "FROM" failed'), {
       NODE_ENV: 'production',

@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useCallback, useMemo, useReducer } from 'react';
+import { useCallback, useMemo, useReducer, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LinkedRecordHeaderButton } from '@/components/shared/LinkedRecordHeaderButton';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
+import type { OrderIntent } from '../../services/api/supplierOrders';
 import type {
   DurationUnit,
   Product,
@@ -19,6 +20,7 @@ import type {
   SupplierSaleOrderItem,
   SupplierUnitType,
 } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { formatDocumentCode } from '../../utils/document-code';
 import { createLineItemIndexResolver } from '../../utils/lineItemIndex';
 import {
@@ -257,8 +259,12 @@ export interface SupplierOrdersViewProps {
   suppliers: Supplier[];
   products: Product[];
   orderIdsWithInvoices: ReadonlySet<string>;
-  onUpdateOrder: (id: string, updates: Partial<SupplierSaleOrder>) => void | Promise<void>;
-  onDeleteOrder: (id: string) => void | Promise<void>;
+  onUpdateOrder: (
+    id: string,
+    updates: Partial<SupplierSaleOrder>,
+    intent: OrderIntent,
+  ) => void | Promise<void>;
+  onDeleteOrder: (id: string, intent: OrderIntent) => void | Promise<void>;
   onCreateInvoice?: (order: SupplierSaleOrder) => void | Promise<void>;
   onViewQuote?: (quoteId: string) => void;
   onOrderRestored?: (order: SupplierSaleOrder) => void | Promise<void>;
@@ -325,7 +331,11 @@ const useSupplierOrdersController = ({
     dispatch({ type: 'deleteSuccess' });
   }, []);
 
+  const editIntent = useRef<{ payload: string; key: string } | null>(null);
+  const deleteIntent = useRef('');
+  const sendKeys = useRef(new WeakMap<SupplierSaleOrder, string>());
   const openEditModal = useCallback((order: SupplierSaleOrder) => {
+    editIntent.current = null;
     dispatch({ type: 'openEdit', order });
   }, []);
 
@@ -350,12 +360,15 @@ const useSupplierOrdersController = ({
   );
 
   const confirmDelete = useCallback((order: SupplierSaleOrder) => {
+    deleteIntent.current = createBrowserUuid();
     dispatch({ type: 'confirmDelete', order });
   }, []);
 
   const handleDelete = useCallback(async () => {
     if (!orderToDelete) return;
-    await onDeleteOrder(orderToDelete.id);
+    const key = deleteIntent.current;
+    await onDeleteOrder(orderToDelete.id, { key, expectedUpdatedAt: orderToDelete.updatedAt });
+    if (key !== deleteIntent.current) return;
     dispatch({ type: 'deleteSuccess' });
   }, [onDeleteOrder, orderToDelete]);
 
@@ -440,7 +453,7 @@ const useSupplierOrdersController = ({
       }
 
       const { status: _status, ...fields } = formData;
-      await onUpdateOrder(editingOrder.id, {
+      const body: Partial<SupplierSaleOrder> = {
         ...fields,
         discount: Number(formData.discount ?? 0),
         items: (formData.items || []).map((item) => ({
@@ -451,9 +464,16 @@ const useSupplierOrdersController = ({
           unitType: item.unitType || 'hours',
           ...normalizeDurationForSubmit(item),
         })),
+      };
+      const payload = JSON.stringify(body);
+      if (editIntent.current?.payload !== payload)
+        editIntent.current = { payload, key: createBrowserUuid() };
+      const key = editIntent.current.key;
+      await onUpdateOrder(editingOrder.id, body, {
+        key,
+        expectedUpdatedAt: editingOrder.updatedAt,
       });
-
-      dispatch({ type: 'submitSuccess' });
+      if (key === editIntent.current?.key) dispatch({ type: 'submitSuccess' });
     },
     [editingOrder, formData, onUpdateOrder, t],
   );
@@ -688,7 +708,13 @@ const useSupplierOrdersController = ({
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();
-                          void onUpdateOrder(row.id, { status: 'sent' });
+                          const key = sendKeys.current.get(row) ?? createBrowserUuid();
+                          sendKeys.current.set(row, key);
+                          void onUpdateOrder(
+                            row.id,
+                            { status: 'sent' },
+                            { key, expectedUpdatedAt: row.updatedAt },
+                          );
                         }}
                         aria-label={t('accounting:supplierOrders.markSent')}
                         className="rounded-lg p-2 text-blue-700 transition-colors hover:bg-blue-50 hover:text-blue-600"
@@ -880,6 +906,7 @@ const SupplierOrderModal: React.FC<{ controller: SupplierOrdersController }> = (
               <SupplierOrderVersionsPanel
                 className="min-w-0 lg:justify-self-stretch"
                 orderId={controller.editingOrder.id}
+                expectedUpdatedAt={controller.editingOrder.updatedAt}
                 selectedVersionId={controller.previewVersion?.id ?? null}
                 onPreview={controller.handleVersionPreview}
                 onClearPreview={controller.handleClearPreview}

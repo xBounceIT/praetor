@@ -59,7 +59,11 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
-import { CurrentUserIdContext } from '../../contexts/currentUserIdContext';
+import {
+  CurrentUserIdContext,
+  ViewRoleContext,
+  viewStorageScope,
+} from '../../contexts/currentUserIdContext';
 import { TablePageSizeContext } from '../../contexts/tablePageSizeContext';
 import { useLatestRef } from '../../hooks/useLatestRef';
 import { ApiError } from '../../services/api/client';
@@ -463,11 +467,11 @@ const StandardTableToolbarButton = ({
 
 const slugify = (s: string) => s.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
 
-const getStorageKey = (t: string, suffix: StorageSuffix) => `praetor_table_${suffix}_${slugify(t)}`;
+const getStorageKey = (t: string, suffix: StorageSuffix) => `praetor_table_${suffix}_${t}`;
 
 // Client-local view ordering for server-backed mode. The server has no `sort_order`
 // column (v1), so the user's preferred ordering is persisted per `viewKey` on this device.
-const getViewOrderStorageKey = (viewKey: string) => `praetor_table_vieworder_${slugify(viewKey)}`;
+const getViewOrderStorageKey = (viewKey: string) => `praetor_table_vieworder_${viewKey}`;
 
 // Schema version stamped onto the server `config` payload. Mirrors the backend's
 // table-config validator so a future migration can detect and upgrade old payloads.
@@ -928,22 +932,24 @@ const readLegacyFontSize = (title: string): FontSize | null => {
   return isFontSize(saved) ? saved : null;
 };
 
-const readInitialFontSize = (title: string): FontSize => {
+const readInitialFontSize = (title: string, fontKey: string): FontSize => {
   if (typeof window === 'undefined') return DEFAULT_FONT_SIZE;
 
-  const saved = localStorage.getItem(FONT_SIZE_STORAGE_KEY);
+  const saved = localStorage.getItem(fontKey);
   if (isFontSize(saved)) return saved;
   if (saved !== null) return DEFAULT_FONT_SIZE;
 
   return readLegacyFontSize(title) ?? DEFAULT_FONT_SIZE;
 };
 
-const persistFontSize = (fontSize: FontSize) => {
+const persistFontSize = (fontSize: FontSize, fontKey: string) => {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(FONT_SIZE_STORAGE_KEY, fontSize);
+    localStorage.setItem(fontKey, fontSize);
   } catch {}
-  window.dispatchEvent(new CustomEvent<FontSize>(FONT_SIZE_CHANGE_EVENT, { detail: fontSize }));
+  window.dispatchEvent(
+    new CustomEvent<FontSize>(FONT_SIZE_CHANGE_EVENT + fontKey, { detail: fontSize }),
+  );
 };
 
 const readInitialColumnSizing = (title: string): ColumnSizingState => {
@@ -998,7 +1004,9 @@ const createInitialStandardTableUiState = ({
   title,
   isServerBacked,
   viewKey,
+  fontKey,
 }: {
+  fontKey: string;
   title: string;
   isServerBacked: boolean;
   viewKey: string | undefined;
@@ -1008,7 +1016,7 @@ const createInitialStandardTableUiState = ({
   openActionMenuRowId: null,
   openContextMenuRowId: null,
   rowsPerPageOverride: null,
-  fontSize: readInitialFontSize(title),
+  fontSize: readInitialFontSize(title, fontKey),
   autoFit: true,
   columnSizing: readInitialColumnSizing(title),
   customViews: readInitialCustomViews(title, isServerBacked),
@@ -1211,12 +1219,22 @@ const useStandardTableController = <T extends object>({
   viewKey,
 }: StandardTableProps<T>) => {
   const { t } = useTranslation('common');
-  const storageIdentity = persistenceKey ?? title;
   const userId = useContext(CurrentUserIdContext);
   const createView = useMemo(() => viewCreation(userId, viewsApi.create), [userId]);
   const copyView = useMemo(() => viewCreation(userId, viewsApi.create), [userId]);
+  const scope = viewStorageScope(userId, useContext(ViewRoleContext));
+  const tableId = persistenceKey ?? title;
+  const storageIdentity = scope ? encodeURIComponent(tableId) + scope : slugify(tableId);
+  const orderKey = viewKey && (scope ? encodeURIComponent(viewKey) + scope : slugify(viewKey));
+  const fontKey = FONT_SIZE_STORAGE_KEY + scope;
+  useEffect(() => {
+    if (!scope) return;
+    try {
+      localStorage.removeItem(getStorageKey(slugify(tableId), STORAGE_SUFFIX.filters));
+    } catch {}
+  }, [scope, tableId]);
   const preferredRowsPerPage = useContext(TablePageSizeContext);
-  const baseRowsKey = getStorageKey(storageIdentity, STORAGE_SUFFIX.rows);
+  const baseRowsKey = getStorageKey(slugify(tableId), STORAGE_SUFFIX.rows);
   // An old browser-wide value has no owner, so signed-in users only read their own key.
   const rowsKey = userId ? `${baseRowsKey}:${encodeURIComponent(userId)}` : baseRowsKey;
   const savedRowsPerPage = useMemo(() => readRowsPerPageOverride(rowsKey), [rowsKey]);
@@ -1229,7 +1247,7 @@ const useStandardTableController = <T extends object>({
 
   const localDefaultKey =
     !isServerBacked && userId
-      ? `${getStorageKey(localDefaultScope ?? storageIdentity, STORAGE_SUFFIX.defaultView)}:${encodeURIComponent(userId)}`
+      ? `${getStorageKey(encodeURIComponent(localDefaultScope ?? tableId), STORAGE_SUFFIX.defaultView)}${scope}`
       : null;
   const [localDefaultAtEntry] = useState(() => {
     if (!localDefaultKey || typeof window === 'undefined') return null;
@@ -1265,7 +1283,7 @@ const useStandardTableController = <T extends object>({
 
   const [tableUiState, dispatchTableUi] = useReducer(
     standardTableUiReducer,
-    { title: storageIdentity, isServerBacked, viewKey },
+    { title: storageIdentity, isServerBacked, viewKey, fontKey },
     createInitialStandardTableUiState,
   );
   const setTableUiField = useCallback(
@@ -1417,7 +1435,7 @@ const useStandardTableController = <T extends object>({
     };
     const handleFontSizeStorageChange = (event: StorageEvent) => {
       if (
-        event.key !== FONT_SIZE_STORAGE_KEY ||
+        event.key !== fontKey ||
         (event.storageArea !== null && event.storageArea !== localStorage)
       ) {
         return;
@@ -1425,22 +1443,22 @@ const useStandardTableController = <T extends object>({
       applyFontSize(isFontSize(event.newValue) ? event.newValue : DEFAULT_FONT_SIZE);
     };
 
-    window.addEventListener(FONT_SIZE_CHANGE_EVENT, handleFontSizeChange);
+    window.addEventListener(FONT_SIZE_CHANGE_EVENT + fontKey, handleFontSizeChange);
     window.addEventListener('storage', handleFontSizeStorageChange);
 
-    const saved = localStorage.getItem(FONT_SIZE_STORAGE_KEY);
+    const saved = localStorage.getItem(fontKey);
     if (isFontSize(saved)) {
       applyFontSize(saved);
     } else if (saved === null) {
       const legacyValue = readLegacyFontSize(storageIdentity);
-      if (legacyValue) persistFontSize(legacyValue);
+      if (legacyValue) persistFontSize(legacyValue, fontKey);
     }
 
     return () => {
-      window.removeEventListener(FONT_SIZE_CHANGE_EVENT, handleFontSizeChange);
+      window.removeEventListener(FONT_SIZE_CHANGE_EVENT + fontKey, handleFontSizeChange);
       window.removeEventListener('storage', handleFontSizeStorageChange);
     };
-  }, [fontSizeRef, setFontSize, storageIdentity]);
+  }, [fontSizeRef, setFontSize, storageIdentity, fontKey]);
 
   // Upsert a view's ownership/permission metadata from a server response (server-backed only).
   const rememberServerViewMeta = useCallback(
@@ -1492,16 +1510,16 @@ const useStandardTableController = <T extends object>({
             );
           } catch {}
         }
-        if (next !== prev && isServerBacked && viewKey) {
+        if (next !== prev && isServerBacked && orderKey) {
           writeViewOrder(
-            viewKey,
+            orderKey,
             next.map((v) => v.id),
           );
         }
         return next;
       });
     },
-    [storageIdentity, isServerBacked, setCustomViews, viewKey],
+    [storageIdentity, isServerBacked, setCustomViews, orderKey],
   );
 
   const updateActiveViewId = useCallback(
@@ -1536,7 +1554,7 @@ const useStandardTableController = <T extends object>({
     viewsAppliedOnceRef.current = !isServerBacked;
   }, [isServerBacked, viewsLoadKey]);
 
-  // One-time, best-effort migration of legacy localStorage views into the server store the first
+  // One-time, best-effort migration of account-scoped localStorage views into the server store the first
   // time a table gains a `viewKey`. Without it, existing users would lose the custom views they
   // created before the upgrade (server mode ignores the legacy title-slug key and hides clipboard
   // import). A per-`viewKey` sentinel tracks progress ('pending' → 'done'): a view is removed from
@@ -1547,8 +1565,8 @@ const useStandardTableController = <T extends object>({
     async (key: string, noOwnViews: boolean, signal: AbortSignal): Promise<boolean> => {
       if (typeof window === 'undefined') return false;
       const currentColumns = columnsRef.current;
-      if (!currentColumns) return false;
-      const sentinelKey = `praetor_table_viewsmigrated_${slugify(key)}`;
+      if (!scope || !currentColumns) return false;
+      const sentinelKey = `praetor_table_viewsmigrated_${orderKey ?? slugify(key)}`;
       const legacyKey = getStorageKey(storageIdentity, STORAGE_SUFFIX.customViews);
       let state: string | null = null;
       try {
@@ -1628,7 +1646,7 @@ const useStandardTableController = <T extends object>({
 
       return uploaded;
     },
-    [activeViewIdRef, columnsRef, storageIdentity, updateActiveViewId],
+    [activeViewIdRef, columnsRef, storageIdentity, updateActiveViewId, orderKey, scope],
   );
 
   const applySelectedView = useCallback(
@@ -1684,7 +1702,10 @@ const useStandardTableController = <T extends object>({
           }
         }
         if (!controller.signal.aborted) {
-          const views = applyViewOrder(dtos.map(serverViewToCustomView), readViewOrder(viewKey));
+          const views = applyViewOrder(
+            dtos.map(serverViewToCustomView),
+            readViewOrder(orderKey ?? viewKey),
+          );
           setServerViewMeta(
             new Map(
               dtos.map((dto) => [
@@ -1749,6 +1770,7 @@ const useStandardTableController = <T extends object>({
     columnsRef,
     hasResolvedColumns,
     migrateLegacyViews,
+    orderKey,
     setCustomViews,
     setServerViewMeta,
     setViewsLoadFailed,
@@ -2636,7 +2658,7 @@ const useStandardTableController = <T extends object>({
     const next = FONT_SIZES[targetIdx];
     fontSizeRef.current = next;
     setFontSize(next);
-    persistFontSize(next);
+    persistFontSize(next, fontKey);
   };
 
   // Exports the currently visible columns and the post-filter/sort rows so the
@@ -2782,13 +2804,33 @@ const useStandardTableController = <T extends object>({
     });
     setViewBusy(true);
     try {
-      if (editingId) {
-        const dto = await viewsApi.update(editingId, { name, config });
+      if (editingId && editingView) {
+        // Compare against the normalized snapshot that opened the modal. A rename
+        // must not submit its stale layout, sort or filters to the shared view.
+        const previousHidden = new Set(editingView.hiddenColIds);
+        const layoutChanged =
+          (allowColumnHiding &&
+            (hidden.length !== previousHidden.size ||
+              hidden.some((id) => !previousHidden.has(id)))) ||
+          savedColumnOrder.length !== editingView.columnOrder.length ||
+          savedColumnOrder.some((id, index) => id !== editingView.columnOrder[index]);
+        if (!layoutChanged && name === editingView.name) {
+          setModalState(null);
+          return;
+        }
+        const dto = await viewsApi.update(editingId, {
+          ...(name !== editingView.name && { name }),
+          ...(layoutChanged && { config }),
+        });
         const updated = serverViewToCustomView(dto);
         updateCustomViews((prev) => prev.map((v) => (v.id === editingId ? updated : v)));
         rememberServerViewMeta(dto);
         if (activeViewId === editingId) {
-          applySavedColumnLayout();
+          const current = getViewApplicationForColumns(updated, columns);
+          if (allowColumnHiding)
+            dispatchTableView({ type: 'set-hidden-columns', hiddenColIds: current.hiddenColIds });
+          dispatchTableView({ type: 'set-column-order', columnOrder: current.columnOrder });
+          clearSaveColumnLayoutTip();
         }
       } else {
         const dto = await createView(

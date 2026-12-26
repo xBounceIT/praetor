@@ -21,17 +21,18 @@ describe('getForUserMonth', () => {
 
   test('maps a row and passes the rows object through', async () => {
     const rows = { '3': { entrance: '09:00', exit: '17:00', notes: '', transfer: '', code: '' } };
-    exec.enqueue({ rows: [['2026-06', rows, new Date('2026-06-01T00:00:00.000Z')]] });
+    exec.enqueue({ rows: [['2026-06', rows, new Date('2026-06-01T00:00:00.000Z'), 'r1']] });
     const result = await rilDraftsRepo.getForUserMonth('user-2', '2026-06', testDb);
     expect(result).toEqual({
       monthKey: '2026-06',
       rows,
       updatedAt: '2026-06-01T00:00:00.000Z',
+      version: 'r1',
     });
   });
 
   test('coerces null rows to an empty object', async () => {
-    exec.enqueue({ rows: [['2026-06', null, new Date('2026-06-01T00:00:00.000Z')]] });
+    exec.enqueue({ rows: [['2026-06', null, new Date('2026-06-01T00:00:00.000Z'), 'r1']] });
     const result = await rilDraftsRepo.getForUserMonth('user-3', '2026-06', testDb);
     expect(result?.rows).toEqual({});
   });
@@ -63,7 +64,7 @@ describe('getForUserMonth', () => {
 
 describe('upsertForUserMonth', () => {
   test('emits ON CONFLICT DO UPDATE', async () => {
-    exec.enqueue({ rows: [['2026-06', {}, new Date('2026-06-01T00:00:00.000Z')]] });
+    exec.enqueue({ rows: [['2026-06', {}, new Date('2026-06-01T00:00:00.000Z'), 'r1']] });
     await rilDraftsRepo.upsertForUserMonth('user-7', '2026-06', {}, testDb);
     const sql = exec.calls[0].sql.toLowerCase();
     expect(sql).toContain('insert into "ril_drafts"');
@@ -84,30 +85,20 @@ describe('upsertForUserMonth', () => {
 
   test('returns the mapped RETURNING row', async () => {
     const rows = { '9': { entrance: '09:30', exit: '18:00', notes: '', transfer: '', code: '' } };
-    exec.enqueue({ rows: [['2026-09', rows, new Date('2026-09-15T12:00:00.000Z')]] });
+    exec.enqueue({ rows: [['2026-09', rows, new Date('2026-09-15T12:00:00.000Z'), 'r1']] });
     const result = await rilDraftsRepo.upsertForUserMonth('user-9', '2026-09', rows, testDb);
     expect(result).toEqual({
       monthKey: '2026-09',
       rows,
       updatedAt: '2026-09-15T12:00:00.000Z',
+      version: 'r1',
     });
   });
 });
 
-describe('deleteForUserMonth', () => {
-  test('returns true when RETURNING yields a row', async () => {
-    exec.enqueue({ rows: [[1]] });
-    const result = await rilDraftsRepo.deleteForUserMonth('user-10', '2026-06', testDb);
-    expect(result).toBe(true);
-    const sql = exec.calls[0].sql.toLowerCase();
-    expect(sql).toContain('delete from "ril_drafts"');
-    expect(exec.calls[0].params).toContain('user-10');
-    expect(exec.calls[0].params).toContain('2026-06');
-  });
-
-  test('returns false when RETURNING is empty', async () => {
-    exec.enqueue({ rows: [] });
-    const result = await rilDraftsRepo.deleteForUserMonth('user-11', '2026-06', testDb);
-    expect(result).toBe(false);
-  });
+test('reset retains an empty revision for stale editors', async () => {
+  exec.enqueue({ rows: [] });
+  await rilDraftsRepo.deleteForUserMonth('user-10', '2026-06', testDb);
+  expect(exec.calls[0].sql.toLowerCase()).toContain('on conflict');
+  expect(exec.calls[0].params).toContain('{}');
 });

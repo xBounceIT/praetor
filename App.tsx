@@ -94,7 +94,13 @@ import { useAuth } from './hooks/useAuth';
 import { useInbox } from './hooks/useInbox';
 import { useLatestRef } from './hooks/useLatestRef';
 import { listRequest, useModuleLoader } from './hooks/useModuleLoader';
-import api, { type McpTokenScope, type PersonalAccessToken, type Settings } from './services/api';
+import { type ConfirmStop, useRecurringStop } from './hooks/useRecurringStop';
+import api, {
+  ApiError,
+  type McpTokenScope,
+  type PersonalAccessToken,
+  type Settings,
+} from './services/api';
 import type {
   QuoteCommunicationChannel,
   ChannelIntent,
@@ -1000,7 +1006,7 @@ const TrackerView: React.FC<{
     entries: TimeEntryDraft[],
     options?: { silent?: boolean; keys?: string[] },
   ) => Promise<AddBulkResult>;
-  onRecurringAction: (taskId: string, action: 'stop' | 'delete_future' | 'delete_all') => void;
+  onRecurringAction: ConfirmStop;
   defaultLocation?: TimeEntryLocation;
   onAddCustomTask: (
     name: string,
@@ -1011,6 +1017,7 @@ const TrackerView: React.FC<{
       ProjectTask,
       'monthlyEffort' | 'duration' | 'revenue' | 'notes' | 'billingType' | 'billingFrequency'
     >,
+    key?: string,
   ) => Promise<ProjectTask>;
   currency: string;
 }> = ({
@@ -1055,7 +1062,12 @@ const TrackerView: React.FC<{
   const dailyTotal = useMemo(() => {
     return filteredEntries.reduce((sum, e) => sum + e.duration, 0);
   }, [filteredEntries]);
-  const [pendingDeleteEntry, setPendingDeleteEntry] = useState<TimeEntry | null>(null);
+  const {
+    target: pendingDeleteEntry,
+    open: openStop,
+    close: closeStop,
+    submit: submitStop,
+  } = useRecurringStop<TimeEntry>(onRecurringAction);
   const [editingEntry, setEditingEntry] = useState<TimeEntry | null>(null);
   const [duplicatingEntry, setDuplicatingEntry] = useState<TimeEntry | null>(null);
   const { t } = useTranslation('timesheets');
@@ -1134,10 +1146,10 @@ const TrackerView: React.FC<{
           ? t.id === entry.taskId
           : t.name === entry.task && t.projectId === entry.projectId,
       );
-      if (entry.isPlaceholder || task?.isRecurring) {
-        // Show modal for recurring entries
-        // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- This is an event handler, not a functional state updater.
-        setPendingDeleteEntry(entry);
+      if (task?.isRecurring) {
+        openStop(entry, task.id, entry);
+      } else if (entry.isPlaceholder && !task) {
+        toastError(t('entry.recurrenceIncomplete'));
       } else {
         // Direct delete for normal entries
         void onDeleteEntry(entry.id, entry.version).catch(() =>
@@ -1145,21 +1157,8 @@ const TrackerView: React.FC<{
         );
       }
     },
-    [projectTasks, onDeleteEntry, t],
+    [projectTasks, onDeleteEntry, openStop, t],
   );
-
-  const handleRecurringDelete = (action: 'stop' | 'delete_future' | 'delete_all') => {
-    if (!pendingDeleteEntry) return;
-    const task = projectTasks.find((t) =>
-      pendingDeleteEntry.taskId
-        ? t.id === pendingDeleteEntry.taskId
-        : t.name === pendingDeleteEntry.task && t.projectId === pendingDeleteEntry.projectId,
-    );
-    if (task) {
-      onRecurringAction(task.id, action);
-    }
-    setPendingDeleteEntry(null);
-  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -1266,8 +1265,8 @@ const TrackerView: React.FC<{
       {pendingDeleteEntry && (
         <RecurringEntryDeleteModal
           entry={pendingDeleteEntry}
-          onAction={handleRecurringDelete}
-          onCancel={() => setPendingDeleteEntry(null)}
+          onAction={submitStop}
+          onCancel={closeStop}
         />
       )}
     </div>
@@ -2165,13 +2164,15 @@ const useAppContentController = () => {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  // Only the server sees all same-name siblings when resolving legacy snapshots.
+  const reloadAfterStop = useRef(false);
   const reconcileLegacyEntries = useCallback(() => {
-    if (entriesRef.current.some((entry) => !entry.taskId)) invalidateModules(['timesheets']);
-  }, [entriesRef, invalidateModules]);
+    reloadAfterStop.current = true;
+    invalidateModules(['timesheets']);
+  }, [invalidateModules]);
 
+  const recurringIntents = useRef(new EntryIntents());
   const generateRecurringEntries = useCallback(
-    async (taskId?: string) => {
+    async (taskId?: string, change?: number) => {
       if (!currentUser) return;
 
       const today = new Date();
@@ -2181,14 +2182,20 @@ const useAppContentController = () => {
       const toDate = getLocalDateString(future);
 
       try {
-        const result = await api.entries.generateRecurring({ fromDate, toDate, taskId });
-        if (taskId) reconcileLegacyEntries();
-        if (taskId || result.generated.length > 0) {
+        const input = { fromDate, toDate, taskId };
+        const slot = JSON.stringify([currentUser.id, taskId]);
+        const key = recurringIntents.current.key(slot, { ...input, change });
+        const result = await api.entries.generateRecurring(input, key);
+        recurringIntents.current.acknowledge(slot, key);
+        if (taskId || result.replayed) {
+          // Refresh can preserve corrected placeholders. Reconcile the actual server scope.
+          invalidateModules(['timesheets']);
+        } else if (result.generated.length) {
           setEntries((prev) => {
-            const retained = taskId
-              ? prev.filter((e) => !e.isPlaceholder || e.taskId !== taskId)
-              : prev;
-            return [...result.generated, ...retained].sort((a, b) => b.createdAt - a.createdAt);
+            const known = new Set(prev.map((entry) => entry.id));
+            return [...result.generated.filter((entry) => !known.has(entry.id)), ...prev].sort(
+              (a, b) => b.createdAt - a.createdAt,
+            );
           });
         }
       } catch (err) {
@@ -2196,7 +2203,7 @@ const useAppContentController = () => {
         return false;
       }
     },
-    [currentUser, setEntries, reconcileLegacyEntries],
+    [currentUser, setEntries, invalidateModules],
   );
 
   useEffect(() => {
@@ -2469,9 +2476,11 @@ const useAppContentController = () => {
             // Reuse the already-loaded shared catalogs and refresh them only when
             // returning to self or entering the tracker from another view/module.
             const shouldReuseTrackerCatalogDatasets =
+              !reloadAfterStop.current &&
               activeView === 'timesheets/tracker' &&
               loadedTimesheetsViewRef.current === activeView &&
               viewingUserId !== currentUser.id;
+            reloadAfterStop.current = false;
             const shouldGenerateTrackerRecurrences =
               activeView === 'timesheets/tracker' && !shouldReuseTrackerCatalogDatasets;
             // Only rows that existed when this selected-user load began are part of
@@ -3085,6 +3094,19 @@ const useAppContentController = () => {
     [clients, projects, projectTasks, currentUser, viewingUserId, viewingUserCatalogState],
   );
 
+  useLayoutEffect(
+    () => () => {
+      taskUpdateQueueState.generation++;
+      taskUpdateQueueState.queuedTaskUpdates.clear();
+      taskUpdateQueueState.latestTaskUpdateSeqByField.clear();
+      taskUpdateQueueState.ruleKeys.clear();
+      taskUpdateQueueState.pendingRefresh.clear();
+      taskUpdateQueueState.pending.clear();
+      taskUpdateQueueState.confirmed.clear();
+      taskUpdateQueueState.queuedSignatures.clear();
+    },
+    [taskUpdateQueueState, currentUser?.id, currentUser?.role],
+  );
   const taskHandlers = useMemo(
     () =>
       makeTaskHandlers({
@@ -3110,31 +3132,38 @@ const useAppContentController = () => {
   const handleDeleteEntry = entryHandlers.delete;
   const handleUpdateEntry = entryHandlers.update;
 
+  const handleTaskAssignmentsSaved = taskHandlers.refreshAssignments;
   const handleUpdateTask = taskHandlers.update;
   const handleMakeRecurring = taskHandlers.makeRecurring;
   const handleRecurringAction = taskHandlers.recurringAction;
   const handleDeleteProjectTask = useCallback(
-    async (id: string) => {
+    async (id: string, deleteVersion: string | undefined, key: string) => {
+      if (!deleteVersion) {
+        toastError(tApp('projects:tasks.conflict'));
+        return false;
+      }
+      const actor = taskUpdateQueueState.generation;
       try {
-        await api.tasks.delete(id);
+        await api.tasks.delete(id, deleteVersion, key);
+        if (actor !== taskUpdateQueueState.generation) return false;
+        taskUpdateQueueState.confirmed.delete(id);
+        taskUpdateQueueState.pending.delete(id);
         setProjectTasks((prev) => prev.filter((task) => task.id !== id));
+        setEntries((prev) =>
+          prev.map((entry) => (entry.taskId === id ? { ...entry, taskId: null } : entry)),
+        );
+        return true;
       } catch (err) {
-        console.error('Failed to delete task:', err);
+        if (actor === taskUpdateQueueState.generation)
+          toastError(
+            err instanceof ApiError && err.status === 409
+              ? tApp('projects:tasks.conflict')
+              : 'Failed to delete task',
+          );
+        return false;
       }
     },
-    [setProjectTasks],
-  );
-  const handleDeleteProjectTaskWithToast = useCallback(
-    async (id: string) => {
-      try {
-        await api.tasks.delete(id);
-        setProjectTasks((prev) => prev.filter((task) => task.id !== id));
-      } catch (err) {
-        console.error('Failed to delete task:', err);
-        toastError('Failed to delete task');
-      }
-    },
-    [setProjectTasks],
+    [setProjectTasks, setEntries, tApp, taskUpdateQueueState],
   );
 
   const addClient = clientHandlers.add;
@@ -3451,11 +3480,11 @@ const useAppContentController = () => {
     handleAddBulkEntries,
     handleDeleteEntry,
     handleUpdateEntry,
+    handleTaskAssignmentsSaved,
     handleUpdateTask,
     handleMakeRecurring,
     handleRecurringAction,
     handleDeleteProjectTask,
-    handleDeleteProjectTaskWithToast,
     addClient,
     addClientsBulk,
     handleUpdateClient,
@@ -3670,6 +3699,7 @@ const AuthenticatedAppShell: React.FC<{ controller: AppContentController }> = ({
   return (
     <ActionContext.Provider value={currentUser.permissions ?? []}>
       <CurrentUserIdProvider
+        role={currentUser.role}
         userId={currentUser.id}
         defaultTableRowsPerPage={userSettings.defaultTableRowsPerPage}
       >
@@ -4477,8 +4507,9 @@ const ProjectsListRoute: React.FC<{
     currentUser,
     generalSettings,
     handleDeleteProject,
-    handleDeleteProjectTaskWithToast,
+    handleDeleteProjectTask,
     handleUpdateProject,
+    handleTaskAssignmentsSaved,
     handleUpdateTask,
     initialProjectOrder,
     projectTasks,
@@ -4510,8 +4541,9 @@ const ProjectsListRoute: React.FC<{
       onUpdateProject={handleUpdateProject}
       onDeleteProject={handleDeleteProject}
       onAddTask={addProjectTask}
+      onTaskAssignmentsSaved={handleTaskAssignmentsSaved}
       onUpdateTask={handleUpdateTask}
-      onDeleteTask={handleDeleteProjectTaskWithToast}
+      onDeleteTask={handleDeleteProjectTask}
       activeTab={activeTab}
       onTabChange={setProjectsViewTab}
       onViewOrder={(orderId) => {
@@ -4546,6 +4578,7 @@ const ProjectDetailRoute: React.FC<{ controller: AuthenticatedAppContentControll
     handleDeleteProject,
     handleDeleteProjectTask,
     handleUpdateProject,
+    handleTaskAssignmentsSaved,
     handleUpdateTask,
     projectTasks,
     roles,
@@ -4618,6 +4651,7 @@ const ProjectDetailRoute: React.FC<{ controller: AuthenticatedAppContentControll
         onUpdateProject={updateLoadedProject}
         onDeleteProject={handleDeleteProject}
         onAddTask={addProjectTask}
+        onTaskAssignmentsSaved={handleTaskAssignmentsSaved}
         onUpdateTask={handleUpdateTask}
         onDeleteTask={handleDeleteProjectTask}
         onViewOrder={(orderId) => {
