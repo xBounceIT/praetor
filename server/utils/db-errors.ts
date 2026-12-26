@@ -24,3 +24,5 @@ export const getUniqueViolation = (err: unknown): DatabaseError | null => findBy
 // PostgreSQL 18 reports RESTRICT on referenced rows separately from other FK violations.
 export const getForeignKeyViolation = (err: unknown): DatabaseError | null =>
   findByCode(err, '23503', '23001');
+
+export const isTransactionAborted = (error: unknown) => !!findByCode(error, '40001', '40P01');

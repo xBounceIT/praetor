@@ -92,3 +92,11 @@ For asset types, always supply `scope` as `personal` or `internal` when querying
 For REST, use `GET /api/inventory/types?scope=personal&limit=10&offset=0` for the paginated catalog. The optional `search` parameter matches part of the name before counting and paging. Supply the same `scope` to `GET /api/inventory/assets` for the register and its types. Include `scope` in the request body when creating, editing or deleting types at `/api/inventory/options`. Send `version` when updating or deleting at `/{id}`. A `409 typeInUse` error leaves the type and assets unchanged.
 
 To move an asset while retaining all other details, call `praetor_move_asset` with `target`, `effectiveOn` in `YYYY-MM-DD` format and `placement`. Use `personal` with `userId` to assign or omit the person to release. Use `internal` with an optional `destination` for shared equipment or `transferred` with `recipientId` to transfer it. To set a personal flag, send `userId`, `flagId` and `enabled`. Changes use the REST operations with their validation, audit and movement history.
+
+## Retrying a save
+
+If the connection drops during a save, retry in the same open form without changing the data. The app reuses the operation ID. A new form starts a new operation, even for an identical subscription.
+
+For every inventory write, supply a UUID v4 in the REST `Idempotency-Key` header or MCP `idempotencyKey` field. Use one key per operation, including each bulk item. Preserve the original payload, version and row order on retry. For 24 hours, the same account can repeat a successful operation after access checks without applying it again. Acknowledgments identify the earlier operation. Refresh to see current data. Reusing a key with different input returns 409. Without a key or after expiry, check the current state before resubmitting.
+
+For flags, send the person's `flagVersions[flagId]` from the directory as `version`, using 0 if missing. Omitting it allows an unconditional change. On a stale version, reload and review before starting a new operation. For an asset move, use `praetor_move_asset` or PUT with `placementOnly: true`, the current version, placement fields and any new type. Other fields remain unchanged.
