@@ -471,6 +471,20 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect([a.status, b.status, c.status]).toEqual([201, 201, 201]);
         expect(a.body.id).toBe(b.body.id);
         expect(c.body.id).not.toBe(a.body.id);
+        const mcp = {
+          path: '/api/views',
+          method: 'POST',
+          body: { kind: 'table', scopeKey: prefix, name: 'Layout', config: { hiddenColIds: [] } },
+          idempotencyKey: key,
+        };
+        const expected = { status: 201, body: { id: a.body.id } };
+        expect(
+          (await callTool(writer, 'praetor_mutate', mcp)).body.result.structuredContent,
+        ).toMatchObject(expected);
+        expect(
+          (await callTool(writer, 'praetor_bulk_mutate', { requests: [mcp, mcp] })).body.result
+            .structuredContent,
+        ).toMatchObject({ results: [expected, expected] });
         expect((await create(member, key, 'another')).status).toBe(409);
         expect((await create(secondMemberSession)).body.id).toBe(a.body.id);
         expect(

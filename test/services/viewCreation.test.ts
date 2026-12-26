@@ -7,7 +7,8 @@ test('view save shares the pending result, retries a lost response and releases 
   const dto = { id: 'first' } as SavedViewDto;
   const save = viewCreation('me', async (_, intent) => {
     expect(intent?.owner).toBe('me');
-    keys.push(intent!.key);
+    if (!intent) throw new Error('Missing intent');
+    keys.push(intent.key);
     if (keys.length === 1) throw new Error('lost response');
     return dto;
   });

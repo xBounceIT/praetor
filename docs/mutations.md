@@ -313,7 +313,7 @@ Hidden transport `POST /api/mcp` in `server/routes/mcp.ts`. GET and DELETE retur
 
 `POST /api/views` accepts a fresh UUID v4 in `Idempotency-Key` per intentional save. A matching key, account and normalized request returns the current owned view (201), 404 after deletion, 403 after loss of required permissions or 409 on key reuse with a different input. A duplicate report favorite with a distinct key retains its unique-name conflict. A missing key keeps legacy behavior. The UI supplies `X-Praetor-View-Owner` (URL-encoded account ID) as a precondition. It is never an authorization grant. An optional `X-Praetor-View-Role` checks the active role the same way.
 
-The desktop table dialog reuses its key after a lost response until the draft changes, a save succeeds or the editor unmounts. Dashboard and time-report forms use the same helper. No receipt survives beyond 24 hours. Automatic legacy uploads are separate from these explicit saves. Evidence in `view creation distinguishes` (PostgreSQL REST), `viewCreation.test.ts` and desktop double-click plus lost response. No dedicated MCP write tool for views.
+The desktop table dialog reuses its key after a lost response until the draft changes, a save succeeds or the editor unmounts. Dashboard and time-report forms use the same helper. No receipt survives beyond 24 hours. Automatic legacy uploads are separate from these explicit saves. Evidence in `view creation distinguishes` (PostgreSQL REST), `viewCreation.test.ts` and desktop double-click plus lost response. MCP uses `praetor_mutate` and `praetor_bulk_mutate` with the same per-item `idempotencyKey`.
 
 ## Other writers and handoffs
 
