@@ -2,6 +2,7 @@ import type React from 'react';
 import { useCallback, useEffect, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLatestRef } from '../../hooks/useLatestRef';
+import { useSupplierIntent } from '../../hooks/useSupplierIntent';
 import { supplierQuotesApi } from '../../services/api/supplierQuotes';
 import type { SupplierQuoteAttachment } from '../../types';
 import { formatInsertDateTime } from '../../utils/date';
@@ -38,7 +39,14 @@ const attachmentReducer = (state: AttachmentState, action: AttachmentAction): At
     case 'error':
       return { ...state, error: action.message };
     case 'prepend':
-      return { ...state, error: null, attachments: [action.attachment, ...state.attachments] };
+      return {
+        ...state,
+        error: null,
+        attachments: [
+          action.attachment,
+          ...state.attachments.filter((a) => a.id !== action.attachment.id),
+        ],
+      };
     case 'remove':
       return {
         ...state,
@@ -52,6 +60,7 @@ const attachmentReducer = (state: AttachmentState, action: AttachmentAction): At
 
 interface SupplierQuoteAttachmentsSectionProps {
   quoteId: string;
+  expectedUpdatedAt?: number;
   isReadOnly: boolean;
   /** Resolved string for the FieldTooltip status row (e.g. "Editable" or the read-only reason). */
   readOnlyStatus: string;
@@ -61,6 +70,7 @@ interface SupplierQuoteAttachmentsSectionProps {
 
 const SupplierQuoteAttachmentsSection: React.FC<SupplierQuoteAttachmentsSectionProps> = ({
   quoteId,
+  expectedUpdatedAt,
   isReadOnly,
   readOnlyStatus,
   statusLabel,
@@ -95,6 +105,8 @@ const SupplierQuoteAttachmentsSection: React.FC<SupplierQuoteAttachmentsSectionP
     reload();
   }, [reload]);
 
+  const upload = useSupplierIntent(),
+    detach = useSupplierIntent();
   const handleUpload = useCallback(
     async (file: File) => {
       const code = validateAttachmentFile(file);
@@ -105,7 +117,15 @@ const SupplierQuoteAttachmentsSection: React.FC<SupplierQuoteAttachmentsSectionP
       }
       setIsUploading(true);
       try {
-        const created = await supplierQuotesApi.uploadAttachment(quoteId, file);
+        const created = await supplierQuotesApi.uploadAttachment(
+          quoteId,
+          file,
+          upload.forInput(
+            [quoteId, file.name, file.type, file.size, file.lastModified],
+            expectedUpdatedAt,
+          ),
+        );
+        upload.reset();
         dispatchAttachments({ type: 'prepend', attachment: created });
       } catch (e) {
         dispatchAttachments({
@@ -121,7 +141,7 @@ const SupplierQuoteAttachmentsSection: React.FC<SupplierQuoteAttachmentsSectionP
         setIsUploading(false);
       }
     },
-    [quoteId, t],
+    [quoteId, t, upload, expectedUpdatedAt],
   );
 
   const handleDownload = useCallback(
@@ -147,7 +167,11 @@ const SupplierQuoteAttachmentsSection: React.FC<SupplierQuoteAttachmentsSectionP
   const handleDeleteConfirmed = useCallback(async () => {
     if (!pendingDelete) return;
     try {
-      await supplierQuotesApi.deleteAttachment(quoteId, pendingDelete.id);
+      await supplierQuotesApi.deleteAttachment(
+        quoteId,
+        pendingDelete.id,
+        detach.forInput([quoteId, pendingDelete.id]),
+      );
       dispatchAttachments({ type: 'remove', attachmentId: pendingDelete.id });
     } catch (e) {
       dispatchAttachments({
@@ -162,7 +186,7 @@ const SupplierQuoteAttachmentsSection: React.FC<SupplierQuoteAttachmentsSectionP
     } finally {
       setPendingDelete(null);
     }
-  }, [pendingDelete, quoteId, t]);
+  }, [pendingDelete, quoteId, t, detach]);
 
   return (
     <div className="space-y-3 border-t border-border pt-4">

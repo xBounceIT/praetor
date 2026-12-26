@@ -11,6 +11,7 @@ type RevisionWithSnapshot = RevisionRow & { snapshot: unknown };
 interface RevisionHistoryPanelProps<TRevision extends RevisionWithSnapshot, TRestored> {
   objectId: string;
   translationPrefix: string;
+  compareTitle?: boolean;
   selectedRevisionId: string | null;
   list: (id: string) => Promise<RevisionRow[]>;
   get: (id: string, revisionId: string) => Promise<TRevision>;
@@ -18,6 +19,7 @@ interface RevisionHistoryPanelProps<TRevision extends RevisionWithSnapshot, TRes
     id: string,
     revisionId: string,
     title: string | null,
+    expectedTitle?: string | null,
   ) => Promise<RevisionTitleUpdate>;
   restore: (id: string, revisionId: string) => Promise<TRestored>;
   onPreview: (revision: TRevision) => void;
@@ -36,6 +38,7 @@ interface RevisionHistoryPanelProps<TRevision extends RevisionWithSnapshot, TRes
 export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRestored>({
   objectId,
   translationPrefix,
+  compareTitle,
   selectedRevisionId,
   list,
   get,
@@ -126,7 +129,12 @@ export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRe
       setTitleInFlight(true);
       setTitleError(null);
       try {
-        const updated = await updateTitle(objectId, titleRow.id, title.trim() || null);
+        const updated = await updateTitle(
+          objectId,
+          titleRow.id,
+          title.trim() || null,
+          ...(compareTitle ? ([titleRow.title] as const) : ([] as const)),
+        );
         dispatch({
           type: 'loaded',
           rows: state.rows.map((row) =>
@@ -146,7 +154,7 @@ export function RevisionHistoryPanel<TRevision extends RevisionWithSnapshot, TRe
         setTitleInFlight(false);
       }
     },
-    [canEditTitle, objectId, state.rows, t, titleRow, updateTitle],
+    [canEditTitle, objectId, state.rows, t, titleRow, updateTitle, compareTitle],
   );
 
   const restoreButton = t(`${translationPrefix}.revisionHistory.restoreButton`, {

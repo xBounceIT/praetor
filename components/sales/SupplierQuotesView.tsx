@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useCallback, useMemo, useReducer } from 'react';
+import { useCallback, useMemo, useReducer, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LinkedRecordHeaderButton } from '@/components/shared/LinkedRecordHeaderButton';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useAction } from '@/contexts/actionContext';
 import { cn } from '@/lib/utils';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
+import { useSupplierIntent, type SupplierQuoteIntent } from '../../hooks/useSupplierIntent';
 import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import type {
   QuoteCommunicationChannel,
@@ -27,6 +28,7 @@ import type {
   SupplierQuoteVersion,
   SupplierUnitType,
 } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import {
   addMonthsToDateOnly,
   formatDateOnlyForLocale,
@@ -186,9 +188,16 @@ export interface SupplierQuotesViewProps {
   onDeleteCommunicationChannel?: ChannelActions['onDelete'];
 
   // Resolves to the created quote so the modal can upload any files staged during creation.
-  onAddQuote: (quoteData: Partial<SupplierQuote>) => Promise<SupplierQuote>;
-  onUpdateQuote: (id: string, updates: Partial<SupplierQuote>) => void | Promise<void>;
-  onDeleteQuote: (id: string) => void | Promise<void>;
+  onAddQuote: (
+    quoteData: Partial<SupplierQuote>,
+    intent: SupplierQuoteIntent,
+  ) => Promise<SupplierQuote>;
+  onUpdateQuote: (
+    id: string,
+    updates: Partial<SupplierQuote>,
+    intent: SupplierQuoteIntent,
+  ) => void | Promise<void>;
+  onDeleteQuote: (id: string, intent: SupplierQuoteIntent) => void | Promise<void>;
   onCreateOrder?: (quote: SupplierQuote) => void | Promise<void>;
   onQuoteRestored?: (quote: SupplierQuote) => void;
   quoteFilterId?: string | null;
@@ -233,7 +242,7 @@ const buildDuplicatedSupplierQuoteFormData = (quote: SupplierQuote): Partial<Sup
 
 interface SupplierQuotesViewState {
   editingQuote: SupplierQuote | null;
-  quoteToDelete: SupplierQuote | null;
+  quoteToDelete: (SupplierQuote & { attachmentIds: string }) | null;
   isModalOpen: boolean;
   isDeleteConfirmOpen: boolean;
   errors: Record<string, string>;
@@ -270,7 +279,7 @@ const getInitialSupplierQuotesState = (): SupplierQuotesViewState => ({
 
 type SupplierQuotesViewAction =
   | { type: 'setEditingQuote'; value: SupplierQuote | null }
-  | { type: 'setQuoteToDelete'; value: SupplierQuote | null }
+  | { type: 'setQuoteToDelete'; value: (SupplierQuote & { attachmentIds: string }) | null }
   | { type: 'setIsModalOpen'; value: boolean }
   | { type: 'setIsDeleteConfirmOpen'; value: boolean }
   | { type: 'setErrors'; value: Record<string, string> }
@@ -592,9 +601,13 @@ const useSupplierQuotesController = ({
 
   const itemInputClassName = 'font-medium';
 
+  const saveIntent = useSupplierIntent(),
+    deleteIntent = useSupplierIntent();
+  const stagedKeys = useRef(new WeakMap<File, string>());
   const closeModal = useCallback(() => {
+    saveIntent.reset();
     dispatch({ type: 'closeModal' });
-  }, []);
+  }, [saveIntent]);
 
   const openAddModal = useCallback(() => {
     dispatch({ type: 'openAddModal' });
@@ -1114,10 +1127,26 @@ const useSupplierQuotesController = ({
                     <span className="inline-flex">
                       <button
                         type="button"
-                        onClick={(event) => {
+                        onClick={async (event) => {
                           event.stopPropagation();
-                          dispatch({ type: 'setQuoteToDelete', value: row });
-                          dispatch({ type: 'setIsDeleteConfirmOpen', value: true });
+                          try {
+                            const attachments = await supplierQuotesApi.listAttachments(row.id);
+                            dispatch({
+                              type: 'setQuoteToDelete',
+                              value: {
+                                ...row,
+                                attachmentIds: attachments
+                                  .map((a) => a.id)
+                                  .sort()
+                                  .join(','),
+                              },
+                            });
+                            dispatch({ type: 'setIsDeleteConfirmOpen', value: true });
+                          } catch (err) {
+                            toastError(
+                              (err as Error).message || t('sales:supplierQuotes.failedToDelete'),
+                            );
+                          }
                         }}
                         aria-label={t('common:buttons.delete', { defaultValue: 'Delete' })}
                         className="p-2 rounded-lg transition-colors text-red-600 hover:text-red-600 hover:bg-red-50"
@@ -1209,18 +1238,26 @@ const useSupplierQuotesController = ({
       delete payload.status;
     }
 
+    const intent = saveIntent.forInput([editingQuote?.id, payload], editingQuote?.updatedAt);
     dispatch({ type: 'setIsSubmitting', value: true });
     try {
       if (editingQuote) {
-        await onUpdateQuote(editingQuote.id, payload);
+        await onUpdateQuote(editingQuote.id, payload, intent);
       } else {
-        const created = await onAddQuote(payload);
+        const created = await onAddQuote(payload, intent);
         if (stagedAttachments.length > 0) {
           // The quote now exists, so flush the files staged during creation to it.
           const { failed } = await uploadStagedAttachments(
             created.id,
             stagedAttachments.map(({ file }) => file),
-            (quoteId, file) => supplierQuotesApi.uploadAttachment(quoteId, file),
+            (quoteId, file) => {
+              const key = stagedKeys.current.get(file) ?? createBrowserUuid();
+              stagedKeys.current.set(file, key);
+              return supplierQuotesApi.uploadAttachment(quoteId, file, {
+                key,
+                expectedUpdatedAt: created.updatedAt,
+              });
+            },
           );
           if (failed.length > 0) {
             toastError(
@@ -1248,7 +1285,7 @@ const useSupplierQuotesController = ({
     } finally {
       dispatch({ type: 'setIsSubmitting', value: false });
     }
-    closeModal();
+    if (saveIntent.current(intent.key)) closeModal();
   };
 
   return {
@@ -1291,6 +1328,8 @@ const useSupplierQuotesController = ({
     onCreateCommunicationChannel,
     onDeleteCommunicationChannel,
     onDeleteQuote,
+    deleteIntent,
+    saveIntent,
     onUpdateCommunicationChannel,
     onUpdateQuote,
     onViewOrders,
@@ -1366,6 +1405,7 @@ const SupplierQuoteModal: React.FC<{ controller: SupplierQuotesController }> = (
                 <SupplierQuoteRevisionsPanel
                   className="min-w-0 lg:justify-self-stretch"
                   quoteId={editingQuoteId}
+                  expectedUpdatedAt={controller.editingQuote?.updatedAt}
                   selectedRevisionId={selectedRevisionId}
                   onPreview={(revision) =>
                     controller.handleVersionPreview({
@@ -1410,6 +1450,7 @@ const SupplierQuoteModal: React.FC<{ controller: SupplierQuotesController }> = (
           <SupplierQuoteVersionsPanel
             layout="dialog"
             quoteId={editingQuoteId}
+            expectedUpdatedAt={controller.editingQuote?.updatedAt}
             selectedVersionId={selectedVersionId}
             onPreview={bindPreview(controller.handleVersionPreview)}
             onClearPreview={controller.handleClearPreview}
@@ -1714,7 +1755,14 @@ const handleSupplierQuoteExpirationChange = (
   }
 
   Promise.resolve(
-    controller.onUpdateQuote(controller.editingQuote.id, { expirationDate: value }),
+    controller.onUpdateQuote(
+      controller.editingQuote.id,
+      { expirationDate: value },
+      controller.saveIntent.forInput(
+        [controller.editingQuote.id, value],
+        controller.editingQuote.updatedAt,
+      ),
+    ),
   ).catch((err: unknown) => {
     toastError(
       (err as Error).message ||
@@ -2165,6 +2213,7 @@ const SupplierQuoteAttachmentsArea: React.FC<{ controller: SupplierQuotesControl
     return (
       <SupplierQuoteAttachmentsSection
         quoteId={controller.editingQuote.id}
+        expectedUpdatedAt={controller.editingQuote.updatedAt}
         isReadOnly={controller.baseReadOnly}
         readOnlyStatus={controller.readOnlyStatus}
         statusLabel={controller.statusLabel}
@@ -2275,7 +2324,13 @@ const SupplierQuotesDeleteDialog: React.FC<{ controller: SupplierQuotesControlle
       if (!controller.quoteToDelete || controller.isDeleting) return;
       controller.dispatch({ type: 'setIsDeleting', value: true });
       try {
-        await controller.onDeleteQuote(controller.quoteToDelete.id);
+        await controller.onDeleteQuote(controller.quoteToDelete.id, {
+          ...controller.deleteIntent.forInput(
+            [controller.quoteToDelete.id, controller.quoteToDelete.attachmentIds],
+            controller.quoteToDelete.updatedAt,
+          ),
+          expectedAttachmentIds: controller.quoteToDelete.attachmentIds,
+        });
         controller.dispatch({ type: 'setIsDeleteConfirmOpen', value: false });
         controller.dispatch({ type: 'setQuoteToDelete', value: null });
       } catch (err) {

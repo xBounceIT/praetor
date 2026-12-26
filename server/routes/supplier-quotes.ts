@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
+import type { DbExecutor } from '../db/drizzle.ts';
 import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as clientsRepo from '../repositories/clientsRepo.ts';
@@ -15,10 +16,17 @@ import {
   allocateDocumentCode,
   reserveDocumentCodeCounterFromCode,
 } from '../services/documentCodes.ts';
+import { mutationHeaders } from '../services/mutation.ts';
 import {
   RevisionRestoreConflict,
   restoreSupplierQuoteRevision,
 } from '../services/revisionRestore.ts';
+import {
+  checkSupplierVersion,
+  supplierMutation,
+  supplierVersionQuery,
+  supplierConflict,
+} from '../services/supplierMutation.ts';
 import { logAudit } from '../utils/audit.ts';
 import { getUniqueViolation } from '../utils/db-errors.ts';
 import { replyDocumentCodeCollision } from '../utils/document-code-replies.ts';
@@ -39,6 +47,7 @@ import {
 import { createChildLogger } from '../utils/logger.ts';
 import { generatePrefixedId, ITEM_ID_PREFIXES } from '../utils/order-ids.ts';
 import { requirePathSegment } from '../utils/path-segments.ts';
+import { requestHasPermission } from '../utils/permissions.ts';
 import {
   effectiveSupplierQuoteStatusFromDate,
   normalizeQuoteStatus,
@@ -467,6 +476,27 @@ const resolveCommunicationChannel = async (
   return channel;
 };
 
+const identity = (quote: supplierQuotesRepo.SupplierQuote) => quote.createdAt + ':' + quote.id;
+async function replayQuote(request: FastifyRequest, tx: DbExecutor, token: string) {
+  if (!requestHasPermission(request, 'sales.supplier_quotes.view'))
+    supplierConflict('Insufficient permissions', 403);
+  const id = token.slice(token.indexOf(':') + 1);
+  if (!(await supplierQuotesRepo.lockEffectiveStatusById(id, tx)))
+    supplierConflict('Quote no longer exists', 404);
+  const quote = await supplierQuotesRepo.findById(id, tx);
+  if (!quote || identity(quote) !== token) supplierConflict('Quote no longer exists', 404);
+  return { quote, items: await supplierQuotesRepo.findItemsForQuote(id, tx) };
+}
+async function checkVersion(request: FastifyRequest, tx: DbExecutor, id: string) {
+  if (
+    !request.headers['idempotency-key'] &&
+    (request.query as { expectedUpdatedAt?: number }).expectedUpdatedAt === undefined
+  )
+    return;
+  const row = await supplierQuotesRepo.findById(id, tx);
+  if (!row) supplierConflict('Quote no longer exists', 404);
+  checkSupplierVersion(request, row.updatedAt);
+}
 export default async function (fastify: FastifyInstance, _opts: unknown) {
   fastify.addHook('onRequest', authenticateToken);
 
@@ -491,6 +521,18 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         isStatusSynced: Boolean(restored.linkedClientQuoteId),
         items: await supplierQuotesRepo.findItemsForQuote(quoteId, tx),
       };
+    },
+    intents: {
+      lock: async (tx, id, request) => {
+        if (!(await supplierQuotesRepo.lockEffectiveStatusById(id, tx)))
+          supplierConflict('Supplier quote not found', 404);
+        if (request) await checkVersion(request, tx, id);
+      },
+      identity: (quote) => identity(quote),
+      replay: async (request, tx, token) => {
+        const { quote, items } = await replayQuote(request, tx, token);
+        return { ...projectQuote(quote), items };
+      },
     },
     responseSchema: supplierQuoteSchema,
   });
@@ -605,6 +647,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requirePermission('sales.supplier_quotes.create')],
       schema: {
         tags: ['supplier-quotes'],
+        headers: mutationHeaders,
         summary: 'Create supplier quote',
         body: supplierQuoteCreateBodySchema,
         response: {
@@ -678,38 +721,49 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       // Status is fully derived from the linked client documents (issue #779): a new supplier
       // quote always stores the vestigial 'draft'; any client-sent status is ignored.
 
+      let replayed = false;
       let result: {
         quote: supplierQuotesRepo.SupplierQuote;
         items: supplierQuotesRepo.SupplierQuoteItem[];
       };
       try {
-        result = await withDbTransaction(async (tx) => {
-          let quoteId: string;
-          if (nextIdResult.value) {
-            await reserveDocumentCodeCounterFromCode('supplier_quote', nextIdResult.value, tx);
-            quoteId = nextIdResult.value;
-          } else {
-            quoteId = await allocateDocumentCode('supplier_quote', { exec: tx });
-          }
-          const quote = await supplierQuotesRepo.create(
-            {
-              id: quoteId,
-              description: description ?? null,
-              supplierId: supplierLink.supplierId,
-              supplierName: supplierLink.supplierName,
-              clientId: clientLink.clientId,
-              clientName: clientLink.clientName,
-              paymentTerms: paymentTerms || 'immediate',
-              status: 'draft',
-              expirationDate: expirationDateResult.value,
-              communicationChannelId: communicationChannel.id,
-              notes: notes ?? null,
-            },
-            tx,
-          );
-          const createdItems = await supplierQuotesRepo.insertItems(quote.id, normalizedItems, tx);
-          return { quote, items: createdItems };
-        });
+        ({ value: result, replayed } = await supplierMutation(
+          request,
+          'supplier_quote.create',
+          async (tx) => {
+            let quoteId: string;
+            if (nextIdResult.value) {
+              await reserveDocumentCodeCounterFromCode('supplier_quote', nextIdResult.value, tx);
+              quoteId = nextIdResult.value;
+            } else {
+              quoteId = await allocateDocumentCode('supplier_quote', { exec: tx });
+            }
+            const quote = await supplierQuotesRepo.create(
+              {
+                id: quoteId,
+                description: description ?? null,
+                supplierId: supplierLink.supplierId,
+                supplierName: supplierLink.supplierName,
+                clientId: clientLink.clientId,
+                clientName: clientLink.clientName,
+                paymentTerms: paymentTerms || 'immediate',
+                status: 'draft',
+                expirationDate: expirationDateResult.value,
+                communicationChannelId: communicationChannel.id,
+                notes: notes ?? null,
+              },
+              tx,
+            );
+            const createdItems = await supplierQuotesRepo.insertItems(
+              quote.id,
+              normalizedItems,
+              tx,
+            );
+            return { quote, items: createdItems };
+          },
+          (r) => identity(r.quote),
+          (tx, id) => replayQuote(request, tx, id),
+        ));
       } catch (error) {
         const codeCollision = replyDocumentCodeCollision(
           request,
@@ -732,19 +786,20 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         throw error;
       }
 
-      await logAudit({
-        request,
-        action: 'supplier_quote.created',
-        entityType: 'supplier_quote',
-        entityId: result.quote.id,
-        details: {
-          targetLabel: result.quote.id,
-          secondaryLabel: result.quote.supplierName,
-          changedFields: ['communicationChannelId'],
-          toValue: communicationChannel.name,
-          ...(preservesClientSyncedCost ? { reason: 'client_synced_cost_preserved' } : {}),
-        },
-      });
+      if (!replayed)
+        await logAudit({
+          request,
+          action: 'supplier_quote.created',
+          entityType: 'supplier_quote',
+          entityId: result.quote.id,
+          details: {
+            targetLabel: result.quote.id,
+            secondaryLabel: result.quote.supplierName,
+            changedFields: ['communicationChannelId'],
+            toValue: communicationChannel.name,
+            ...(preservesClientSyncedCost ? { reason: 'client_synced_cost_preserved' } : {}),
+          },
+        });
       return reply.code(201).send({
         ...projectQuote(result.quote),
         items: result.items.map(projectItem),
@@ -758,6 +813,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requirePermission('sales.supplier_quotes.update')],
       schema: {
         tags: ['supplier-quotes'],
+        headers: mutationHeaders,
+        querystring: supplierVersionQuery,
         summary: 'Update supplier quote',
         params: idParamSchema,
         body: supplierQuoteUpdateBodySchema,
@@ -892,7 +949,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           ? supplierQuotesRepo.findIdConflict(nextIdValue, idResult.value)
           : Promise.resolve(false),
       ]);
-      if (!current) {
+      if (!current && !request.headers['idempotency-key']) {
         return replyError(request, reply, {
           statusCode: 404,
           message: 'Supplier quote not found',
@@ -901,7 +958,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           entityId: idResult.value,
         });
       }
-      if (linkedOrderId) {
+      if (linkedOrderId && !request.headers['idempotency-key']) {
         return replyError(request, reply, {
           statusCode: 409,
           message: 'Quotes become read-only once an order exists',
@@ -911,8 +968,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           details: { secondaryLabel: 'order_exists' },
         });
       }
-      const currentEffective = supplierQuoteEffectiveStatus(current);
-      if (currentEffective !== 'draft' && hasNonExpirationContentUpdate) {
+      const currentEffective = current ? supplierQuoteEffectiveStatus(current) : 'draft';
+      if (
+        !request.headers['idempotency-key'] &&
+        currentEffective !== 'draft' &&
+        hasNonExpirationContentUpdate
+      ) {
         return replyError(request, reply, {
           statusCode: 409,
           message: 'Non-draft supplier quotes are read-only',
@@ -922,7 +983,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           details: { secondaryLabel: 'non_draft_read_only', fromValue: currentEffective },
         });
       }
-      if (idConflict) {
+      if (idConflict && !request.headers['idempotency-key']) {
         return replyError(request, reply, {
           statusCode: 409,
           message: 'Quote ID already exists',
@@ -937,7 +998,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       // form resubmits it on every save) leaves the stored supplierName intact so it survives later
       // supplier renames; a changed id re-resolves the canonical name. Caller-supplied supplierName
       // is never written.
-      if (incomingSupplierId !== null && incomingSupplierId !== current.supplierId) {
+      if (incomingSupplierId !== null && incomingSupplierId !== current?.supplierId) {
         const supplierLink = await resolveSupplierLink(incomingSupplierId, reply);
         if (!supplierLink) return;
         patch.supplierId = supplierLink.supplierId;
@@ -947,7 +1008,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       // Touch the customer link only when it actually changes. An unchanged clientId (the edit
       // form resubmits it on every save) leaves the stored clientName intact so it survives later
       // client renames; a changed link re-resolves the canonical name (or clears both on null).
-      if (clientIdProvided && incomingClientId !== current.clientId) {
+      if (clientIdProvided && incomingClientId !== current?.clientId) {
         if (incomingClientId === null) {
           patch.clientId = null;
           patch.clientName = null;
@@ -961,6 +1022,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         }
       }
 
+      let replayed = false;
       let updated: supplierQuotesRepo.SupplierQuote | null;
       let resultItems: supplierQuotesRepo.SupplierQuoteItem[];
       try {
@@ -970,7 +1032,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           | 'rename_sourced'
           | 'sourced_item_product_changed'
           | 'sourced_item_removed';
-        const txResult = await withDbTransaction(
+        const mutation = await supplierMutation(
+          request,
+          'supplier_quote.update',
           async (
             tx,
           ): Promise<{
@@ -984,6 +1048,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             // revalidates the source after this transaction commits.
             const locked = await supplierQuotesRepo.lockEffectiveStatusById(idResult.value, tx);
             if (!locked) return { quote: null, items: [] };
+            await checkVersion(request, tx, idResult.value);
             if (await supplierQuotesRepo.findLinkedOrderId(idResult.value, tx)) {
               return { quote: null, items: [], conflict: 'order_exists' };
             }
@@ -1048,6 +1113,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             // Snapshot only when the patch carries actual content. ID-only renames cascade
             // through the FK without altering snapshot fields, and empty PUTs are no-ops in
             // `update()` - both would otherwise create misleading "Save" rows.
+            if (normalizedItems) patch.touch = true;
             if (hasContentUpdate) {
               await snapshotPreState(idResult.value, 'update', request, tx);
             }
@@ -1072,7 +1138,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               : await supplierQuotesRepo.findItemsForQuote(quote.id, tx);
             return { quote, items: finalItems };
           },
+          (r) => (r.quote ? identity(r.quote) : null),
+          (tx, id) => replayQuote(request, tx, id),
         );
+        replayed = mutation.replayed;
+        const txResult = mutation.value;
         if (txResult.conflict) {
           const conflictMessages: Record<UpdateConflict, string> = {
             order_exists: 'Quotes become read-only once an order exists',
@@ -1127,29 +1197,30 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await logAudit({
-        request,
-        action: 'supplier_quote.updated',
-        entityType: 'supplier_quote',
-        entityId: updated.id,
-        details: {
-          targetLabel: updated.id,
-          secondaryLabel: updated.supplierName,
-        },
-      });
-      // update()/rename() return only the supplier_quotes columns (bare .returning()), so `updated`
-      // lacks the reverse-lookup link fields. This PUT cannot change them — the link is owned by
-      // quotes.linked_supplier_quote_id (renames survive via ON UPDATE CASCADE) and status is
-      // fully derived — so carry them over from `current` instead of re-reading the row (#779).
+      if (!replayed)
+        await logAudit({
+          request,
+          action: 'supplier_quote.updated',
+          entityType: 'supplier_quote',
+          entityId: updated.id,
+          details: {
+            targetLabel: updated.id,
+            secondaryLabel: updated.supplierName,
+          },
+        });
       return {
-        ...projectQuote({
-          ...updated,
-          linkedClientQuoteId: current.linkedClientQuoteId,
-          linkedClientQuoteStatus: current.linkedClientQuoteStatus,
-          linkedClientQuoteExpiration: current.linkedClientQuoteExpiration,
-          linkedOfferStatus: current.linkedOfferStatus,
-          linkedOfferExpiration: current.linkedOfferExpiration,
-        }),
+        ...projectQuote(
+          !replayed && current
+            ? {
+                ...updated,
+                linkedClientQuoteId: current.linkedClientQuoteId,
+                linkedClientQuoteStatus: current.linkedClientQuoteStatus,
+                linkedClientQuoteExpiration: current.linkedClientQuoteExpiration,
+                linkedOfferStatus: current.linkedOfferStatus,
+                linkedOfferExpiration: current.linkedOfferExpiration,
+              }
+            : updated,
+        ),
         items: resultItems.map(projectItem),
       };
     },
@@ -1288,6 +1359,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requirePermission('sales.supplier_quotes.update')],
       schema: {
         tags: ['supplier-quotes'],
+        headers: mutationHeaders,
+        querystring: supplierVersionQuery,
         summary: 'Restore a supplier quote to a prior version',
         params: versionParamSchema,
         response: {
@@ -1312,7 +1385,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         supplierQuotesRepo.isSourcedByClientDocuments(idResult.value),
       ]);
 
-      if (linkedOrderId) {
+      if (linkedOrderId && !request.headers['idempotency-key']) {
         return replyError(request, reply, {
           statusCode: 409,
           message: 'Quotes become read-only once an order exists',
@@ -1360,7 +1433,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       // lines that never surface as linkedClientQuoteId — would strand those lines' soft
       // supplierQuoteItemId references. The PUT and DELETE paths refuse a sourced quote for the
       // same reason; restore must too.
-      if (sourcedByClientDocuments) {
+      if (sourcedByClientDocuments && !request.headers['idempotency-key']) {
         return replyError(request, reply, {
           statusCode: 409,
           message:
@@ -1422,66 +1495,73 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         },
       );
 
-      const restored = await withDbTransaction(async (tx) => {
-        const locked = await supplierQuotesRepo.lockEffectiveStatusById(idResult.value, tx);
-        if (!locked) return { quote: null, items: [] as supplierQuotesRepo.SupplierQuoteItem[] };
-        if (await supplierQuotesRepo.findLinkedOrderId(idResult.value, tx)) {
-          return {
-            quote: null,
-            items: [] as supplierQuotesRepo.SupplierQuoteItem[],
-            orderConflict: true,
-          };
-        }
-        if (await supplierQuotesRepo.isSourcedByClientDocuments(idResult.value, tx)) {
-          return {
-            quote: null,
-            items: [] as supplierQuotesRepo.SupplierQuoteItem[],
-            sourcedConflict: true,
-          };
-        }
-        // Snapshot current with reason='restore' so the just-replaced data stays recoverable.
-        await snapshotPreState(idResult.value, 'restore', request, tx);
-        const snapshotCommunicationChannelId =
-          typeof version.snapshot.quote.communicationChannelId === 'string' &&
-          version.snapshot.quote.communicationChannelId.length > 0
-            ? version.snapshot.quote.communicationChannelId
-            : null;
-        const restoreCommunicationChannel = snapshotCommunicationChannelId
-          ? await quoteCommunicationChannelsRepo.findById(snapshotCommunicationChannelId, tx)
-          : await quoteCommunicationChannelsRepo.findDefault(tx);
-        if (!restoreCommunicationChannel) {
-          return {
-            quote: null,
-            items: [] as supplierQuotesRepo.SupplierQuoteItem[],
-            missingChannel: true,
-          };
-        }
+      const { value: restored, replayed } = await supplierMutation(
+        request,
+        'supplier_quote.restore',
+        async (tx) => {
+          const locked = await supplierQuotesRepo.lockEffectiveStatusById(idResult.value, tx);
+          if (!locked) return { quote: null, items: [] as supplierQuotesRepo.SupplierQuoteItem[] };
+          await checkVersion(request, tx, idResult.value);
+          if (await supplierQuotesRepo.findLinkedOrderId(idResult.value, tx)) {
+            return {
+              quote: null,
+              items: [] as supplierQuotesRepo.SupplierQuoteItem[],
+              orderConflict: true,
+            };
+          }
+          if (await supplierQuotesRepo.isSourcedByClientDocuments(idResult.value, tx)) {
+            return {
+              quote: null,
+              items: [] as supplierQuotesRepo.SupplierQuoteItem[],
+              sourcedConflict: true,
+            };
+          }
+          // Snapshot current with reason='restore' so the just-replaced data stays recoverable.
+          await snapshotPreState(idResult.value, 'restore', request, tx);
+          const snapshotCommunicationChannelId =
+            typeof version.snapshot.quote.communicationChannelId === 'string' &&
+            version.snapshot.quote.communicationChannelId.length > 0
+              ? version.snapshot.quote.communicationChannelId
+              : null;
+          const restoreCommunicationChannel = snapshotCommunicationChannelId
+            ? await quoteCommunicationChannelsRepo.findById(snapshotCommunicationChannelId, tx)
+            : await quoteCommunicationChannelsRepo.findDefault(tx);
+          if (!restoreCommunicationChannel) {
+            return {
+              quote: null,
+              items: [] as supplierQuotesRepo.SupplierQuoteItem[],
+              missingChannel: true,
+            };
+          }
 
-        const quote = await supplierQuotesRepo.restoreSnapshotQuote(
-          idResult.value,
-          {
-            ...(Object.hasOwn(version.snapshot.quote, 'description')
-              ? { description: version.snapshot.quote.description ?? null }
-              : {}),
-            supplierId: version.snapshot.quote.supplierId,
-            supplierName: version.snapshot.quote.supplierName,
-            // `?? null` tolerates pre-#759 snapshots that predate the customer columns.
-            clientId: version.snapshot.quote.clientId ?? null,
-            clientName: version.snapshot.quote.clientName ?? null,
-            paymentTerms: version.snapshot.quote.paymentTerms ?? 'immediate',
-            // Fold legacy received/approved/rejected (and any other pre-#779 spelling) to the
-            // canonical set so the tightened CHECK (migration 0083) accepts the restore write.
-            status: normalizeQuoteStatus(version.snapshot.quote.status),
-            expirationDate: snapshotExpirationDate,
-            communicationChannelId: restoreCommunicationChannel.id,
-            notes: version.snapshot.quote.notes,
-          },
-          tx,
-        );
-        if (!quote) return { quote: null, items: [] as supplierQuotesRepo.SupplierQuoteItem[] };
-        const items = await supplierQuotesRepo.replaceItems(quote.id, snapshotItems, tx);
-        return { quote, items };
-      });
+          const quote = await supplierQuotesRepo.restoreSnapshotQuote(
+            idResult.value,
+            {
+              ...(Object.hasOwn(version.snapshot.quote, 'description')
+                ? { description: version.snapshot.quote.description ?? null }
+                : {}),
+              supplierId: version.snapshot.quote.supplierId,
+              supplierName: version.snapshot.quote.supplierName,
+              // `?? null` tolerates pre-#759 snapshots that predate the customer columns.
+              clientId: version.snapshot.quote.clientId ?? null,
+              clientName: version.snapshot.quote.clientName ?? null,
+              paymentTerms: version.snapshot.quote.paymentTerms ?? 'immediate',
+              // Fold legacy received/approved/rejected (and any other pre-#779 spelling) to the
+              // canonical set so the tightened CHECK (migration 0083) accepts the restore write.
+              status: normalizeQuoteStatus(version.snapshot.quote.status),
+              expirationDate: snapshotExpirationDate,
+              communicationChannelId: restoreCommunicationChannel.id,
+              notes: version.snapshot.quote.notes,
+            },
+            tx,
+          );
+          if (!quote) return { quote: null, items: [] as supplierQuotesRepo.SupplierQuoteItem[] };
+          const items = await supplierQuotesRepo.replaceItems(quote.id, snapshotItems, tx);
+          return { quote, items };
+        },
+        (r) => (r.quote ? identity(r.quote) : null),
+        (tx, id) => replayQuote(request, tx, id),
+      );
 
       if ('orderConflict' in restored && restored.orderConflict) {
         return replyError(request, reply, {
@@ -1527,17 +1607,18 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await logAudit({
-        request,
-        action: 'supplier_quote.restored',
-        entityType: 'supplier_quote',
-        entityId: restored.quote.id,
-        details: {
-          targetLabel: restored.quote.id,
-          secondaryLabel: restored.quote.supplierName,
-          toValue: versionIdResult.value,
-        },
-      });
+      if (!replayed)
+        await logAudit({
+          request,
+          action: 'supplier_quote.restored',
+          entityType: 'supplier_quote',
+          entityId: restored.quote.id,
+          details: {
+            targetLabel: restored.quote.id,
+            secondaryLabel: restored.quote.supplierName,
+            toValue: versionIdResult.value,
+          },
+        });
 
       // The quote is necessarily unlinked here (linked quotes reject restore above), so the bare
       // restoreSnapshotQuote row already carries the correct (null) link/sync fields (issue #779).
@@ -1587,6 +1668,18 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     createdAt: attachment.createdAt,
   });
 
+  async function editable(tx: DbExecutor, id: string) {
+    const locked = await supplierQuotesRepo.lockEffectiveStatusById(id, tx);
+    if (!locked) supplierConflict('Supplier quote not found', 404);
+    const quote = await supplierQuotesRepo.findById(id, tx);
+    if (!quote) supplierConflict('Supplier quote not found', 404);
+    if (
+      (await supplierQuotesRepo.findLinkedOrderId(id, tx)) ||
+      supplierQuoteEffectiveStatus(quote) !== 'draft'
+    )
+      supplierConflict('Attachments require an editable quote');
+    return quote;
+  }
   // Mutation guard mirrors the existing supplier-quote edit rules: only `draft` quotes that
   // are not yet linked to an order may be modified. Returns the quote on success, or sends
   // the appropriate error response and returns null.
@@ -1679,6 +1772,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requirePermission('sales.supplier_quotes.update')],
       schema: {
         tags: ['supplier-quotes'],
+        headers: mutationHeaders,
+        querystring: supplierVersionQuery,
         summary: 'Upload an attachment to a supplier quote',
         params: idParamSchema,
         consumes: ['multipart/form-data'],
@@ -1706,10 +1801,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      const quote = await assertQuoteEditableForAttachments(idResult.value, request, reply);
-      if (!quote) return;
+      if (
+        !request.headers['idempotency-key'] &&
+        !(await assertQuoteEditableForAttachments(idResult.value, request, reply))
+      )
+        return;
 
-      let uploaded: { storedName: string; size: number } | null = null;
+      const pending: { file?: { storedName: string } } = {};
       try {
         const part = await request.file();
         if (!part) {
@@ -1768,38 +1866,65 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           });
         }
 
-        uploaded = await saveSupplierQuoteAttachment(buffer, originalName);
-
-        const attachment = await supplierQuoteAttachmentsRepo.insert({
-          id: generatePrefixedId('sqa'),
-          quoteId: idResult.value,
-          fileName: originalName,
-          storedName: uploaded.storedName,
-          mimeType,
-          fileSize: uploaded.size,
-          uploadedByUserId: request.user?.id ?? null,
-        });
-        // DB row is now the source of truth - clear the cleanup token before audit so a
-        // failing audit log doesn't unlink the file under a live row.
-        uploaded = null;
-
-        await logAudit({
+        const digest = createHash('sha256').update(buffer).digest('hex');
+        const {
+          value: { quote, attachment },
+          replayed,
+        } = await supplierMutation(
           request,
-          action: 'supplier_quote_attachment.uploaded',
-          entityType: 'supplier_quote',
-          entityId: idResult.value,
-          details: {
-            targetLabel: attachment.fileName,
-            secondaryLabel: quote.supplierName,
+          'supplier_quote.upload',
+          async (tx) => {
+            const quote = await editable(tx, idResult.value);
+            checkSupplierVersion(request, quote.updatedAt);
+            const saved = await saveSupplierQuoteAttachment(buffer, originalName);
+
+            pending.file = saved;
+            const attachment = await supplierQuoteAttachmentsRepo.insert(
+              {
+                id: generatePrefixedId('sqa'),
+                quoteId: idResult.value,
+                fileName: originalName,
+                storedName: saved.storedName,
+                mimeType,
+                fileSize: saved.size,
+                uploadedByUserId: request.user?.id ?? null,
+              },
+              tx,
+            );
+
+            return { quote, attachment };
           },
-        });
+          (r) => r.attachment.id,
+          async (tx, id) => {
+            if (!requestHasPermission(request, 'sales.supplier_quotes.view'))
+              supplierConflict('Insufficient permissions', 403);
+            const attachment = await supplierQuoteAttachmentsRepo.findById(id, tx);
+            const quote = await supplierQuotesRepo.findById(idResult.value, tx);
+            if (!quote || !attachment || attachment.quoteId !== quote.id)
+              supplierConflict('Attachment no longer exists', 404);
+            return { quote, attachment };
+          },
+          { digest, originalName, mimeType },
+        );
+        pending.file = undefined;
+        if (!replayed)
+          await logAudit({
+            request,
+            action: 'supplier_quote_attachment.uploaded',
+            entityType: 'supplier_quote',
+            entityId: idResult.value,
+            details: {
+              targetLabel: attachment.fileName,
+              secondaryLabel: quote.supplierName,
+            },
+          });
 
         return reply.code(201).send(projectAttachment(attachment));
       } finally {
-        if (uploaded) {
-          await deleteSupplierQuoteAttachment(uploaded.storedName).catch((err) => {
+        if (pending.file) {
+          await deleteSupplierQuoteAttachment(pending.file.storedName).catch((err) => {
             attachmentsLogger.warn(
-              { err, storedName: uploaded?.storedName },
+              { err, storedName: pending.file?.storedName },
               'Failed to clean up orphaned upload after error',
             );
           });
@@ -1889,6 +2014,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requirePermission('sales.supplier_quotes.update')],
       schema: {
         tags: ['supplier-quotes'],
+        headers: mutationHeaders,
         summary: 'Delete a supplier-quote attachment',
         params: attachmentParamSchema,
         response: {
@@ -1904,13 +2030,29 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const attachmentIdResult = requirePathSegment(attachmentId, 'attachmentId');
       if (!attachmentIdResult.ok) return badRequest(reply, attachmentIdResult.message);
 
-      const quote = await assertQuoteEditableForAttachments(idResult.value, request, reply);
-      if (!quote) return;
+      if (
+        !request.headers['idempotency-key'] &&
+        !(await assertQuoteEditableForAttachments(idResult.value, request, reply))
+      )
+        return;
 
-      const deleted = await supplierQuoteAttachmentsRepo.deleteById(
-        attachmentIdResult.value,
-        idResult.value,
+      const { value, replayed } = await supplierMutation(
+        request,
+        'supplier_quote.detach',
+        async (tx) => {
+          const quote = await editable(tx, idResult.value);
+          const deleted = await supplierQuoteAttachmentsRepo.deleteById(
+            attachmentIdResult.value,
+            idResult.value,
+            tx,
+          );
+          return { quote, deleted };
+        },
+        (r) => r?.deleted?.id ?? null,
+        async () => null,
       );
+      if (!value) return reply.code(204).send();
+      const { quote, deleted } = value;
       if (!deleted) {
         return replyError(request, reply, {
           statusCode: 404,
@@ -1928,16 +2070,17 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         );
       });
 
-      await logAudit({
-        request,
-        action: 'supplier_quote_attachment.deleted',
-        entityType: 'supplier_quote',
-        entityId: idResult.value,
-        details: {
-          targetLabel: deleted.fileName,
-          secondaryLabel: quote.supplierName,
-        },
-      });
+      if (!replayed)
+        await logAudit({
+          request,
+          action: 'supplier_quote_attachment.deleted',
+          entityType: 'supplier_quote',
+          entityId: idResult.value,
+          details: {
+            targetLabel: deleted.fileName,
+            secondaryLabel: quote.supplierName,
+          },
+        });
       return reply.code(204).send();
     },
   );
@@ -1948,6 +2091,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [requirePermission('sales.supplier_quotes.delete')],
       schema: {
         tags: ['supplier-quotes'],
+        headers: mutationHeaders,
+        querystring: {
+          type: 'object',
+          properties: {
+            ...supplierVersionQuery.properties,
+            expectedAttachmentIds: { type: 'string' },
+          },
+        },
         summary: 'Delete supplier quote',
         params: idParamSchema,
         response: {
@@ -1971,22 +2122,44 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         | { kind: 'not_found' }
         | { kind: 'order_conflict' }
         | { kind: 'sourced_conflict' };
-      const outcome = await withDbTransaction(async (tx): Promise<DeleteOutcome> => {
-        const locked = await supplierQuotesRepo.lockEffectiveStatusById(idResult.value, tx);
-        if (!locked) return { kind: 'not_found' };
-        if (await supplierQuotesRepo.findLinkedOrderId(idResult.value, tx)) {
-          return { kind: 'order_conflict' };
-        }
-        if (await supplierQuotesRepo.isSourcedByClientDocuments(idResult.value, tx)) {
-          return { kind: 'sourced_conflict' };
-        }
-        const deleted = await supplierQuotesRepo.deleteByIdWithAttachmentStoredNames(
-          idResult.value,
-          tx,
-        );
-        return deleted ? { kind: 'deleted', deleted } : { kind: 'not_found' };
-      });
-
+      const { value: outcome, replayed } = await supplierMutation<
+        DeleteOutcome | { kind: 'replayed' }
+      >(
+        request,
+        'supplier_quote.delete',
+        async (tx): Promise<DeleteOutcome> => {
+          const locked = await supplierQuotesRepo.lockEffectiveStatusById(idResult.value, tx);
+          if (!locked) return { kind: 'not_found' };
+          await checkVersion(request, tx, idResult.value);
+          if (await supplierQuotesRepo.findLinkedOrderId(idResult.value, tx)) {
+            return { kind: 'order_conflict' };
+          }
+          if (await supplierQuotesRepo.isSourcedByClientDocuments(idResult.value, tx)) {
+            return { kind: 'sourced_conflict' };
+          }
+          if (request.headers['idempotency-key']) {
+            const expected =
+              (request.query as { expectedAttachmentIds?: string }).expectedAttachmentIds ?? '';
+            const current = await supplierQuoteAttachmentsRepo.listForQuote(idResult.value, tx);
+            if (
+              expected !==
+              current
+                .map((a) => a.id)
+                .sort()
+                .join(',')
+            )
+              supplierConflict('Quote attachments changed. Refresh before deleting.');
+          }
+          const deleted = await supplierQuotesRepo.deleteByIdWithAttachmentStoredNames(
+            idResult.value,
+            tx,
+          );
+          return deleted ? { kind: 'deleted', deleted } : { kind: 'not_found' };
+        },
+        (r) => (r.kind === 'deleted' ? idResult.value : null),
+        async () => ({ kind: 'replayed' as const }),
+      );
+      if (outcome.kind === 'replayed') return reply.code(204).send();
       if (outcome.kind === 'order_conflict') {
         return replyError(request, reply, {
           statusCode: 409,
@@ -2036,16 +2209,17 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         ),
       );
 
-      await logAudit({
-        request,
-        action: 'supplier_quote.deleted',
-        entityType: 'supplier_quote',
-        entityId: idResult.value,
-        details: {
-          targetLabel: idResult.value,
-          secondaryLabel: deleted.supplierName,
-        },
-      });
+      if (!replayed)
+        await logAudit({
+          request,
+          action: 'supplier_quote.deleted',
+          entityType: 'supplier_quote',
+          entityId: idResult.value,
+          details: {
+            targetLabel: idResult.value,
+            secondaryLabel: deleted.supplierName,
+          },
+        });
       return reply.code(204).send();
     },
   );

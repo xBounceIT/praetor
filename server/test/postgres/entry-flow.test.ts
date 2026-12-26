@@ -453,6 +453,98 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
     });
 
+    test('supplier quote intents serialize item edits, history restore, attachments and deletion', async () => {
+      const path = '/api/sales/supplier-quotes';
+      const id = prefix + '-supplier';
+      const grants = ['create', 'delete', 'history', 'restore'].map(
+        (op) => 'sales.supplier_quotes.' + op,
+      );
+      type Quote = { id: string; updatedAt: number };
+      const send = (
+        url: string,
+        method: 'POST' | 'PUT' | 'DELETE',
+        payload?: object,
+        key: string = randomUUID(),
+        headers = member,
+      ) =>
+        request<Quote>(url, { method, headers: { ...headers, 'idempotency-key': key }, payload });
+      const version = (row: Quote) => '?expectedUpdatedAt=' + row.updatedAt;
+      const create = {
+        supplierId: id,
+        communicationChannelId: 'qcc_email',
+        expirationDate: '2099-12-31',
+        items: [{ productName: prefix, quantity: 1, unitPrice: 810 }],
+      };
+      try {
+        await db
+          .insert(rolePermissions)
+          .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        await db.insert(suppliers).values({ id, name: prefix });
+        const key = randomUUID();
+        const [a, b] = await Promise.all([
+          send(path, 'POST', create, key),
+          send(path, 'POST', create, key, secondMemberSession),
+        ]);
+        expect(a.status).toBe(201);
+        expect(a.body).toEqual(b.body);
+        const url = path + '/' + a.body.id;
+        const update = await send(url + version(a.body), 'PUT', { items: create.items });
+        expect(update.status).toBe(200);
+        expect(update.body.updatedAt).toBeGreaterThan(a.body.updatedAt);
+        expect((await send(url + version(a.body), 'DELETE')).status).toBe(409);
+        const history = () => request<{ id: string }[]>(url + '/versions', { headers: member });
+        const versions = await history();
+        expect(versions.body).toHaveLength(1);
+        const restore =
+          url + '/versions/' + versions.body[0].id + '/restore' + version(update.body);
+        const restoreKey = randomUUID();
+        const restored = await send(restore, 'POST', undefined, restoreKey);
+        expect(restored.status).toBe(200);
+        expect((await send(restore, 'POST', undefined, restoreKey)).body).toEqual(restored.body);
+        expect((await history()).body).toHaveLength(2);
+        const args = {
+          quoteId: a.body.id,
+          expectedUpdatedAt: restored.body.updatedAt,
+          fileName: 'fixture.pdf',
+          mimeType: 'application/pdf',
+          data: 'YWJj',
+          idempotencyKey: randomUUID(),
+        };
+        const upload = async () =>
+          (
+            await callTool<{ status: number; body: { id: string } }>(
+              writer,
+              'praetor_upload_supplier_quote_attachment',
+              args,
+            )
+          ).body.result.structuredContent;
+        const file = await upload();
+        expect(file.status).toBe(201);
+        expect((await upload()).body).toEqual(file.body);
+        const del = url + version(restored.body);
+        const deleteKey = randomUUID();
+        expect((await send(del, 'DELETE', undefined, deleteKey)).status).toBe(409);
+        const attachment = url + '/attachments/' + file.body.id;
+        const detach = randomUUID();
+        expect((await send(attachment, 'DELETE', undefined, detach)).status).toBe(204);
+        expect((await send(attachment, 'DELETE', undefined, detach)).status).toBe(204);
+        expect((await upload()).status).toBe(404);
+        expect((await send(del, 'DELETE', undefined, deleteKey)).status).toBe(204);
+        expect((await send(del, 'DELETE', undefined, deleteKey)).status).toBe(204);
+        expect((await send(path, 'POST', create, key)).status).toBe(404);
+      } finally {
+        await db.delete(supplierQuotes).where(eq(supplierQuotes.supplierId, id));
+        await db.delete(suppliers).where(eq(suppliers.id, id));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
     test('supplier invoice retries preserve payments, dates and authoritative totals', async () => {
       const path = '/api/accounting/supplier-invoices';
       const id = prefix + '-supplier';

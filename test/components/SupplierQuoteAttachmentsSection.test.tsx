@@ -195,7 +195,13 @@ describe('<SupplierQuoteAttachmentsSection />', () => {
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [file] } });
 
-    await waitFor(() => expect(uploadAttachmentMock).toHaveBeenCalledWith('sq-1', file));
+    await waitFor(() =>
+      expect(uploadAttachmentMock).toHaveBeenCalledWith(
+        'sq-1',
+        file,
+        expect.objectContaining({ key: expect.any(String) }),
+      ),
+    );
     await waitFor(() => expect(screen.getByText('new.xlsx')).toBeInTheDocument());
   });
 
@@ -264,7 +270,13 @@ describe('<SupplierQuoteAttachmentsSection />', () => {
     expect(screen.getByTestId('confirm-modal')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('confirm-yes'));
-    await waitFor(() => expect(deleteAttachmentMock).toHaveBeenCalledWith('sq-1', 'sqa-1'));
+    await waitFor(() =>
+      expect(deleteAttachmentMock).toHaveBeenCalledWith(
+        'sq-1',
+        'sqa-1',
+        expect.objectContaining({ key: expect.any(String) }),
+      ),
+    );
     await waitFor(() => expect(screen.queryByText('first.xlsx')).not.toBeInTheDocument());
   });
 

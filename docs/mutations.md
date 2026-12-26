@@ -217,14 +217,14 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 
 | Method | Path | Test |
 |---|---|---|
-| PATCH | `/api/sales/supplier-quotes/{id}/revisions/{revisionId}` | CAS |
-| POST | `/api/sales/supplier-quotes/{id}/revisions/{revisionId}/restore` | Transition |
-| POST | `/api/sales/supplier-quotes/` | Intent |
-| DELETE | `/api/sales/supplier-quotes/{id}` | CAS |
-| PUT | `/api/sales/supplier-quotes/{id}` | CAS |
-| POST | `/api/sales/supplier-quotes/{id}/versions/{versionId}/restore` | Transition |
-| POST | `/api/sales/supplier-quotes/{id}/attachments` | External |
-| DELETE | `/api/sales/supplier-quotes/{id}/attachments/{attachmentId}` | External |
+| PATCH | `/api/sales/supplier-quotes/{id}/revisions/{revisionId}` | REST + MCP replay on a populated revision |
+| POST | `/api/sales/supplier-quotes/{id}/revisions/{revisionId}/restore` | REST + MCP replay on a populated revision |
+| POST | `/api/sales/supplier-quotes/` | REST + MCP replay · PostgreSQL `supplier quote intents` |
+| DELETE | `/api/sales/supplier-quotes/{id}` | REST + MCP replay · PostgreSQL `supplier quote intents` |
+| PUT | `/api/sales/supplier-quotes/{id}` | REST + MCP replay · PostgreSQL `supplier quote intents` |
+| POST | `/api/sales/supplier-quotes/{id}/versions/{versionId}/restore` | REST + MCP replay · PostgreSQL `supplier quote intents` |
+| POST | `/api/sales/supplier-quotes/{id}/attachments` | REST + MCP replay · PostgreSQL `supplier quote intents` |
+| DELETE | `/api/sales/supplier-quotes/{id}/attachments/{attachmentId}` | REST + MCP replay · PostgreSQL `supplier quote intents` |
 | POST | `/api/accounting/supplier-orders/` | Intent |
 | DELETE | `/api/accounting/supplier-orders/{id}` | CAS |
 | PUT | `/api/accounting/supplier-orders/{id}` | CAS |
@@ -232,6 +232,8 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 | POST | `/api/accounting/supplier-invoices/` | Verified in `supplier invoice retries` (PostgreSQL HTTP + MCP create replay) |
 | DELETE | `/api/accounting/supplier-invoices/{id}` | Verified in `supplier invoice retries` (PostgreSQL HTTP + MCP create replay) |
 | PUT | `/api/accounting/supplier-invoices/{id}` | Verified in `supplier invoice retries` (PostgreSQL HTTP + MCP create replay) |
+
+For supplier quotes, send one UUID v4 per logical operation via `Idempotency-Key` or MCP `idempotencyKey`. Keyed PUT, both restores, upload and quote deletion require query `expectedUpdatedAt` (top-level on the MCP upload tool). On quote deletion also pass the sorted comma-separated IDs from the attachment list in `expectedAttachmentIds` (default empty). Revision title PATCH compares nullable `expectedTitle` in the body. Detach targets the immutable attachment ID. Authorized retries within 24 hours return the current resource or 404 if gone or replaced, and 204 for committed deletions. Upload receipts bind file bytes, name and MIME type. Database writes and receipts commit together. File cleanup after rollback or deletion and success audits are best effort. A process crash may leave orphaned files. Unkeyed clients have no replay guarantee.
 
 For supplier invoices, use one UUID v4 per intent in `Idempotency-Key` or MCP `idempotencyKey`. Keyed PUT and DELETE require query `expectedUpdatedAt` from the invoice. When creating from an order, send `expectedOrderUpdatedAt` in the body to reject stale source data. Missing keys retain legacy execution. Payment is a cumulative amount, never an increment. The server calculates both totals at currency precision from the lines, rejecting contradictory totals and underpaid settlements. During the 24-hour receipt lifetime an authorized retry returns the live invoice at its recorded code and creation timestamp, 404 if missing or replaced, or 204 for a successful deletion. After a later rename, refresh the list. Success audits are best effort after commit.
 

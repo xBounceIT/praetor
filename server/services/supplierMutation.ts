@@ -1,5 +1,6 @@
 import type { FastifyRequest } from 'fastify';
 import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
+import { getForeignKeyViolation } from '../utils/db-errors.ts';
 import { runMutation } from './mutation.ts';
 
 export const supplierVersionQuery = {
@@ -29,6 +30,7 @@ export async function supplierMutation<T>(
   execute: (tx: DbExecutor) => Promise<T>,
   identify: (value: T) => string | null,
   replay: (tx: DbExecutor, id: string) => Promise<T>,
+  body: unknown = request.body,
 ) {
   const key = request.headers['idempotency-key'];
   if (Array.isArray(key)) supplierConflict('Invalid Idempotency-Key', 400);
@@ -45,11 +47,12 @@ export async function supplierMutation<T>(
       userId: request.user.id,
       key,
       action,
-      input: JSON.parse(JSON.stringify([request.params, request.query, request.body])),
+      input: JSON.parse(JSON.stringify([request.params, request.query, body])),
       execute: write,
       replay: (tx, id) => replay(tx, id ?? supplierConflict('Missing receipt identity')),
     });
   } catch (error) {
+    if (getForeignKeyViolation(error)) supplierConflict('Linked records have changed');
     if (error instanceof Rejection) return { value: error.value as T, replayed: false };
     throw error;
   }
