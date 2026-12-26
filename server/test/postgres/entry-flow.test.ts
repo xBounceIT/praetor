@@ -459,7 +459,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const path = '/api/projects/resales';
       const categories = path + '/categories';
       const supplierId = prefix + '-resale';
-      const second = await signIn(ownerId);
+      const second = secondMemberSession;
       type Row = { id: string; updatedAt: number };
       type Resale = Row & { activities: (Row & { cost: number; released: boolean })[] };
       const write = <T = Resale>(
