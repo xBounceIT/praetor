@@ -6,18 +6,21 @@ export type RilDraft = {
   monthKey: string;
   rows: StoredRilDraftRows;
   updatedAt: string | null;
+  version: string;
 };
 
 const RIL_DRAFT_PROJECTION = {
   monthKey: rilDrafts.monthKey,
   rows: rilDrafts.rows,
   updatedAt: rilDrafts.updatedAt,
+  version: sql<string>`md5(id::text || ':' || xmin::text || ':' || ctid::text)`,
 } as const;
 
 type RilDraftRow = {
   monthKey: string;
   rows: StoredRilDraftRows | null;
   updatedAt: Date | string | null;
+  version: string;
 };
 
 const toIso = (value: Date | string | null): string | null => {
@@ -29,6 +32,7 @@ const mapRow = (row: RilDraftRow): RilDraft => ({
   monthKey: row.monthKey,
   rows: row.rows ?? {},
   updatedAt: toIso(row.updatedAt),
+  version: row.version,
 });
 
 export const getForUserMonth = async (
@@ -60,14 +64,17 @@ export const upsertForUserMonth = async (
   return mapRow(row);
 };
 
+// Keep an empty revision after reset. An old first save must never see "empty" again.
 export const deleteForUserMonth = async (
   userId: string,
   monthKey: string,
   exec: DbExecutor = db,
-): Promise<boolean> => {
-  const deleted = await exec
-    .delete(rilDrafts)
-    .where(and(eq(rilDrafts.userId, userId), eq(rilDrafts.monthKey, monthKey)))
-    .returning({ id: rilDrafts.id });
-  return deleted.length > 0;
+): Promise<void> => {
+  await exec
+    .insert(rilDrafts)
+    .values({ userId, monthKey, rows: {}, updatedAt: null })
+    .onConflictDoUpdate({
+      target: [rilDrafts.userId, rilDrafts.monthKey],
+      set: { rows: {}, updatedAt: null },
+    });
 };

@@ -1009,6 +1009,49 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       }
     });
 
+    test('RIL intents protect autosave and reset across sessions and MCP', async () => {
+      const path = '/api/ril-drafts/2026-08';
+      const rows = {
+        '4': { entrance: '08:00', exit: '17:00', notes: 'alpha', transfer: '', code: '' },
+      };
+      const key = randomUUID();
+      const save = (headers: typeof member, id = key, version = 'empty') =>
+        request<{ version: string }>(path, {
+          method: 'PUT',
+          headers: { ...headers, 'idempotency-key': id },
+          payload: { rows, version },
+        });
+      const [a, b] = await Promise.all([save(member), save(secondMemberSession)]);
+      expect([a.status, b.status]).toEqual([200, 200]);
+      expect(a.body.version).toBeTruthy();
+      expect(a.body.version).toBe(b.body.version);
+      expect((await save(member, randomUUID())).status).toBe(409);
+      const resetKey = randomUUID();
+      const reset = (version: string) =>
+        request(path + '?version=' + version, {
+          method: 'DELETE',
+          headers: { ...member, 'idempotency-key': resetKey },
+        });
+      expect((await reset('empty')).status).toBe(409);
+      expect((await reset(a.body.version)).status).toBe(204);
+      expect((await save(secondMemberSession, randomUUID())).status).toBe(409);
+      expect((await save(member)).status).toBe(409);
+      const cleared = await request<{ version: string }>(path, { headers: member });
+      expect(cleared.body.version).not.toBe('empty');
+      const next = {
+        method: 'PUT',
+        path,
+        body: { rows, version: cleared.body.version },
+        idempotencyKey: randomUUID(),
+      };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect(
+          (await callTool(writer, 'praetor_mutate', next)).body.result.structuredContent,
+        ).toMatchObject({ status: 200, body: { rows } });
+      }
+      expect((await reset(a.body.version)).status).toBe(204);
+      expect((await request(path, { headers: member })).body).toMatchObject({ rows });
+    });
     test('entry intents serialize retries, preserve distinct rows and reject stale deletes', async () => {
       const key = randomUUID();
       const create = (session: typeof member, intent = key, duration = 2) =>

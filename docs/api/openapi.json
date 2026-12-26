@@ -23992,6 +23992,10 @@
                         "additionalProperties": false
                       }
                     },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^(empty|[0-9a-f]{32})$"
+                    },
                     "updatedAt": {
                       "type": "string",
                       "nullable": true
@@ -24167,6 +24171,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "version": {
+                    "type": "string",
+                    "pattern": "^(empty|[0-9a-f]{32})$"
+                  },
                   "rows": {
                     "type": "object",
                     "maxProperties": 31,
@@ -24240,6 +24248,16 @@
             "in": "path",
             "name": "monthKey",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -24288,6 +24306,10 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^(empty|[0-9a-f]{32})$"
                     },
                     "updatedAt": {
                       "type": "string",
@@ -24449,11 +24471,30 @@
           {
             "schema": {
               "type": "string",
+              "pattern": "^(empty|[0-9a-f]{32})$"
+            },
+            "in": "query",
+            "name": "version",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
               "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
             },
             "in": "path",
             "name": "monthKey",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {

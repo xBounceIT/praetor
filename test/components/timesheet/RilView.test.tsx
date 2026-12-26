@@ -695,6 +695,19 @@ describe('<RilView />', () => {
       expect(screen.queryAllByText('ril.draft.saved').length).toBe(0);
     });
 
+    test('keeps a failed reset visible and retries the same intent', async () => {
+      renderWithMissingTransfer();
+      const input = (await screen.findByLabelText('ril.columns.entrance 4')) as HTMLInputElement;
+      fireEvent.change(input, { target: { value: '08:35' } });
+      api.rilDrafts.remove.mockRejectedValueOnce(new Error('503'));
+      fireEvent.click(screen.getByRole('button', { name: /ril.reset/ }));
+      await screen.findByText('ril.draft.saveError');
+      expect(input.value).toBe('08:35');
+      fireEvent.click(screen.getByText('ril.draft.retry'));
+      await waitFor(() => expect(api.rilDrafts.remove.mock.calls.length).toBe(2));
+      expect(api.rilDrafts.remove.mock.calls[0]).toEqual(api.rilDrafts.remove.mock.calls[1]);
+    });
+
     test('shows the remaining missing transfer after saving corrected times', async () => {
       renderWithMissingTransfer();
 
@@ -785,6 +798,7 @@ describe('<RilView />', () => {
           expect.objectContaining({ '4': expect.objectContaining({ exit: '17:00' }) }),
           'u1',
           [4],
+          expect.objectContaining({ key: expect.any(String) }),
         ),
       );
     });
@@ -897,7 +911,11 @@ describe('<RilView />', () => {
       fireEvent.click(screen.getByRole('button', { name: /ril.reset/ }));
 
       await waitFor(() => expect(api.rilDrafts.remove).toHaveBeenCalled());
-      expect(api.rilDrafts.remove).toHaveBeenCalledWith('2026-05', 'u1');
+      expect(api.rilDrafts.remove).toHaveBeenCalledWith(
+        '2026-05',
+        'u1',
+        expect.objectContaining({ key: expect.any(String) }),
+      );
     });
 
     test('defers the reset delete until an in-flight save resolves (no resurrection)', async () => {
@@ -932,7 +950,13 @@ describe('<RilView />', () => {
       expect(api.rilDrafts.remove).not.toHaveBeenCalled();
 
       resolveSave({ monthKey: '2026-05', rows: {}, updatedAt: null });
-      await waitFor(() => expect(api.rilDrafts.remove).toHaveBeenCalledWith('2026-05', 'u1'));
+      await waitFor(() =>
+        expect(api.rilDrafts.remove).toHaveBeenCalledWith(
+          '2026-05',
+          'u1',
+          expect.objectContaining({ key: expect.any(String) }),
+        ),
+      );
     });
 
     test('awaits an in-flight switch save before re-reading the same month draft', async () => {
@@ -1076,7 +1100,13 @@ describe('<RilView />', () => {
       // Edit then reset: the DELETE fires and stays in flight.
       fireEvent.change(exitInput, { target: { value: '17:00' } });
       fireEvent.click(screen.getByRole('button', { name: /ril.reset/ }));
-      await waitFor(() => expect(api.rilDrafts.remove).toHaveBeenCalledWith('2026-05', 'u1'));
+      await waitFor(() =>
+        expect(api.rilDrafts.remove).toHaveBeenCalledWith(
+          '2026-05',
+          'u1',
+          expect.objectContaining({ key: expect.any(String) }),
+        ),
+      );
 
       const mayGetCount = () =>
         api.rilDrafts.get.mock.calls.filter((call) => call[0] === '2026-05').length;

@@ -147,8 +147,8 @@ Verified² covers HTTP retries in `inventory retries preserve one intent` and th
 | PUT | `/api/entries/{id}` | Verified in entry intents and entry MCP retries (entry-flow.test.ts) |
 | POST | `/api/entries/recurring/generate` | Batch |
 | POST | `/api/entries/recurring/refresh` | Transition |
-| DELETE | `/api/ril-drafts/{monthKey}` | CAS |
-| PUT | `/api/ril-drafts/{monthKey}` | CAS |
+| DELETE | `/api/ril-drafts/{monthKey}` | RIL intents (entry-flow.test.ts) and RilView. Keyed PUT requires version in body, DELETE in query. |
+| PUT | `/api/ril-drafts/{monthKey}` | RIL intents (entry-flow.test.ts) and RilView. Keyed PUT requires version in body, DELETE in query. |
 
 ### Catalog
 
@@ -282,7 +282,7 @@ Verified¹ for single items — see `single inbox intents` and `distinct delete 
 | `reports.ts` | createSession, renameSession, chat, chatStream, editMessageStream, archiveSession |
 | `resales.ts` | create, update, delete, createActivity, updateActivity, deleteActivity, createCategory, updateCategory, deleteCategory |
 | `revisionCodeTemplate.ts` | update |
-| `rilDrafts.ts` | save, remove |
+| `rilDrafts.ts` | save, remove. Read version from GET (empty before first write). A reset keeps an empty revision. Use a fresh key per edit, replay unchanged failed operations only. Legacy writers without version can still replace the month. |
 | `roles.ts` | create, rename, updatePermissions, delete |
 | `settings.ts` | update, createMcpToken, revokeMcpToken, renewPersonalAccessToken |
 | `supplierInvoices.ts` | create, update, delete |
