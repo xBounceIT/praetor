@@ -22,6 +22,7 @@ import StatusBadge from '../shared/StatusBadge';
 import { TableActionTooltip } from '../shared/TableActionTooltip';
 import UserAssignmentModal from '../shared/UserAssignmentModal';
 import TaskFormModal, { type RecurringConfig } from './TaskFormModal';
+import { taskRelations } from './taskRelations';
 import TaskUsersPanel from './TaskUsersPanel';
 
 type TaskHoursLoadState = 'idle' | 'loading' | 'error';
@@ -135,8 +136,7 @@ export interface TasksViewProps {
 }
 
 type TaskColumnsInput = {
-  projects: Project[];
-  clients: Client[];
+  relations: ReturnType<typeof taskRelations>;
   canManageAssignments: boolean;
   canViewAssignments: boolean;
   canUpdateTasks: boolean;
@@ -153,8 +153,7 @@ type TaskColumnsInput = {
 };
 
 const useTaskColumns = ({
-  projects,
-  clients,
+  relations,
   canManageAssignments,
   canViewAssignments,
   canUpdateTasks,
@@ -170,27 +169,18 @@ const useTaskColumns = ({
   formatBillingFrequency,
 }: TaskColumnsInput): Column<ProjectTask>[] => {
   const { t, i18n } = useTranslation(['projects', 'common']);
-  const checkInheritedDisabled = useCallback(
-    (task: ProjectTask) => {
-      const project = projects.find((p) => p.id === task.projectId);
-      const client = clients.find((c) => c.id === project?.clientId);
-      return project?.isDisabled || false || client?.isDisabled || false;
-    },
-    [projects, clients],
-  );
+  const { projectFor, clientFor, inheritedDisabled } = relations;
 
   return useMemo(
     () => [
       {
         header: t('common:labels.client'),
         accessorFn: (task) => {
-          const project = projects.find((p) => p.id === task.projectId);
-          const client = clients.find((c) => c.id === project?.clientId);
+          const client = clientFor(task);
           return client?.name || '-';
         },
         cell: ({ row }) => {
-          const project = projects.find((p) => p.id === row.projectId);
-          const client = clients.find((c) => c.id === project?.clientId);
+          const client = clientFor(row);
           const isClientDisabled = client?.isDisabled || false;
           return client ? (
             <span
@@ -217,11 +207,11 @@ const useTaskColumns = ({
         header: t('tasks.project'),
         filterParents: [t('common:labels.client')],
         accessorFn: (task) => {
-          const project = projects.find((p) => p.id === task.projectId);
+          const project = projectFor(task);
           return project?.name || t('projects.unknown');
         },
         cell: ({ row }) => {
-          const project = projects.find((p) => p.id === row.projectId);
+          const project = projectFor(row);
           const isProjectDisabled = project?.isDisabled || false;
           return (
             <span
@@ -241,7 +231,7 @@ const useTaskColumns = ({
         accessorKey: 'name',
         filterParents: [t('common:labels.client'), t('tasks.project')],
         cell: ({ value, row }) => {
-          const isDisabled = row.isDisabled || checkInheritedDisabled(row);
+          const isDisabled = row.isDisabled || inheritedDisabled(row);
           return (
             <span
               className={`text-sm font-bold ${isDisabled ? 'text-zinc-600 line-through decoration-zinc-300' : 'text-zinc-800'}`}
@@ -255,7 +245,7 @@ const useTaskColumns = ({
         header: t('tasks.description'),
         accessorFn: (task) => task.description || '',
         cell: ({ value, row }) => {
-          const isDisabled = row.isDisabled || checkInheritedDisabled(row);
+          const isDisabled = row.isDisabled || inheritedDisabled(row);
           return (
             <p
               className={`text-xs truncate max-w-50 ${isDisabled ? 'text-zinc-400 italic' : 'text-zinc-500'}`}
@@ -403,21 +393,13 @@ const useTaskColumns = ({
       {
         header: t('projects.tableHeaders.status'),
         accessorFn: (task) => {
-          const project = projects.find((p) => p.id === task.projectId);
-          const client = clients.find((c) => c.id === project?.clientId);
-          const isProjectDisabled = project?.isDisabled || false;
-          const isClientDisabled = client?.isDisabled || false;
-          const isInheritedDisabled = isProjectDisabled || isClientDisabled;
+          const isInheritedDisabled = inheritedDisabled(task);
           if (task.isDisabled) return t('projects:projects.statusDisabled');
           if (isInheritedDisabled) return t('projects:projects.statusInheritedDisable');
           return t('projects:projects.statusActive');
         },
         cell: ({ row }) => {
-          const project = projects.find((p) => p.id === row.projectId);
-          const client = clients.find((c) => c.id === project?.clientId);
-          const isProjectDisabled = project?.isDisabled || false;
-          const isClientDisabled = client?.isDisabled || false;
-          const isInheritedDisabled = isProjectDisabled || isClientDisabled;
+          const isInheritedDisabled = inheritedDisabled(row);
           if (row.isDisabled) {
             return <StatusBadge type="disabled" label={t('projects:projects.statusDisabled')} />;
           }
@@ -439,9 +421,7 @@ const useTaskColumns = ({
         disableFiltering: true,
         cell: ({ row }) => {
           if (!canViewAssignments && !canUpdateTasks && !canDeleteTasks) return null;
-          const project = projects.find((p) => p.id === row.projectId);
-          const client = clients.find((c) => c.id === project?.clientId);
-          const isInheritedDisabled = project?.isDisabled || client?.isDisabled;
+          const isInheritedDisabled = inheritedDisabled(row);
           const isTaskDisabled = row.isDisabled;
 
           return (
@@ -556,14 +536,14 @@ const useTaskColumns = ({
     ],
     [
       t,
-      projects,
-      clients,
+      projectFor,
+      clientFor,
       canManageAssignments,
       canViewAssignments,
       canUpdateTasks,
       canDeleteTasks,
       onUpdateTask,
-      checkInheritedDisabled,
+      inheritedDisabled,
       onConfirmDelete,
       onOpenAssignments,
       onOpenEdit,
@@ -693,9 +673,9 @@ const TasksView: React.FC<TasksViewProps> = ({
     [canManageAssignments],
   );
 
+  const relations = useMemo(() => taskRelations(projects, clients), [projects, clients]);
   const columns = useTaskColumns({
-    projects,
-    clients,
+    relations,
     canManageAssignments,
     canViewAssignments,
     canUpdateTasks,
@@ -846,9 +826,7 @@ const TasksView: React.FC<TasksViewProps> = ({
         defaultRowsPerPage={5}
         onRowClick={canUpdateTasks || canViewAssignments ? openEditModal : undefined}
         rowClassName={(row) => {
-          const project = projects.find((p) => p.id === row.projectId);
-          const client = clients.find((c) => c.id === project?.clientId);
-          return row.isDisabled || project?.isDisabled || client?.isDisabled
+          return row.isDisabled || relations.inheritedDisabled(row)
             ? 'opacity-70 grayscale hover:grayscale-0'
             : '';
         }}
