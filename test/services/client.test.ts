@@ -7,8 +7,14 @@ const fetchMock = mock(async (_input: unknown, _init?: unknown): Promise<unknown
 );
 globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-const { fetchApi, fetchApiStream, clearSessionExpiry, getSessionExpiry, rotateSession } =
-  await import('../../services/api/client');
+const {
+  fetchApi,
+  fetchApiStream,
+  clearSessionExpiry,
+  getSessionExpiry,
+  getAbsoluteSessionExpiry,
+  rotateSession,
+} = await import('../../services/api/client');
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -48,6 +54,17 @@ describe('services/api/client', () => {
       );
       await fetchApi('/auth/me');
       expect(getSessionExpiry()).toBe(2000);
+      expect(getAbsoluteSessionExpiry()).toBe(3000);
+      fetchMock.mockResolvedValueOnce(
+        buildResponse({
+          status: 204,
+          headers: { 'x-session-expires-at': '3000', 'x-session-idle-expires-at': '4000' },
+        }),
+      );
+      await fetchApi('/auth/activity');
+      expect(getSessionExpiry()).toBe(getAbsoluteSessionExpiry());
+      clearSessionExpiry();
+      expect(getAbsoluteSessionExpiry()).toBeNull();
       expect(localStorage.getItem('praetor_auth_token')).toBeNull();
     });
 

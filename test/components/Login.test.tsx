@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import type { PublicSsoProvider } from '../../types';
 import { ApiErrorStub } from '../helpers/apiErrorStub';
@@ -68,7 +68,10 @@ test('shows credential errors without setting the active user', async () => {
   const onLogin = mock();
   render(<Login onLogin={onLogin} />);
   submit();
-  await screen.findByText('Invalid email or password');
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'auth:login.errors.invalidCredentials',
+  );
+  expect(screen.queryByText('Invalid email or password')).toBeNull();
   expect(onLogin).not.toHaveBeenCalled();
 });
 
@@ -126,4 +129,16 @@ test('failed automatic sign-in permits a manual retry', async () => {
   expect(window.sessionStorage.getItem('praetor.ssoReturnHash')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'First' }));
   expect(sso).toHaveBeenLastCalledWith('one');
+});
+
+test('links each visible sign-in label to the corresponding control', async () => {
+  await act(async () => {
+    render(<Login onLogin={() => {}} />);
+  });
+  for (const name of ['email', 'password']) {
+    const label = screen.getByText('common:labels.' + name, { selector: 'label' });
+    const input = screen.getByLabelText('common:labels.' + name);
+    expect(input.id).toBeTruthy();
+    expect(label).toHaveAttribute('for', input.id);
+  }
 });

@@ -283,7 +283,7 @@ type UserSettingsState = {
   isLoadingMcpTokens: boolean;
   isCreatingMcpToken: boolean;
   revokingMcpTokenId: string | null;
-  personalAccessToken: PersonalAccessToken | null;
+  personalAccessToken: PersonalAccessToken | 'revoked' | null;
   isLoadingToken: boolean;
   isRenewingToken: boolean;
   tokenError: string;
@@ -413,11 +413,12 @@ const useUserSettingsController = ({
     isLoadingMcpTokens,
     isCreatingMcpToken,
     revokingMcpTokenId,
-    personalAccessToken,
+    personalAccessToken: tokenState,
     isLoadingToken,
     isRenewingToken,
     tokenError,
   } = userSettingsState;
+  const personalAccessToken = tokenState === 'revoked' ? null : tokenState;
   const activeTab = selectedTab ?? internalActiveTab;
   const setFullName = useCallback(
     (update: StateUpdate<string>) => setUserSettingsField('fullName', update),
@@ -509,7 +510,7 @@ const useUserSettingsController = ({
     [setUserSettingsField],
   );
   const setPersonalAccessToken = useCallback(
-    (update: StateUpdate<PersonalAccessToken | null>) =>
+    (update: StateUpdate<UserSettingsState['personalAccessToken']>) =>
       setUserSettingsField('personalAccessToken', update),
     [setUserSettingsField],
   );
@@ -575,7 +576,7 @@ const useUserSettingsController = ({
   }, [t]);
 
   useEffect(() => {
-    if (activeTab !== 'security' || personalAccessToken || tokenLoadInFlightRef.current) return;
+    if (activeTab !== 'security' || tokenState || tokenLoadInFlightRef.current) return;
 
     const loadToken = async () => {
       tokenLoadInFlightRef.current = true;
@@ -583,7 +584,7 @@ const useUserSettingsController = ({
       setTokenError('');
       try {
         const tokenMetadata = await onGetPersonalAccessToken();
-        if (isMountedRef.current) setPersonalAccessToken(tokenMetadata);
+        if (isMountedRef.current) setPersonalAccessToken((current) => current ?? tokenMetadata);
       } catch (err: unknown) {
         console.error('Failed to load personal access token:', err);
         if (isMountedRef.current) {
@@ -599,7 +600,7 @@ const useUserSettingsController = ({
   }, [
     activeTab,
     onGetPersonalAccessToken,
-    personalAccessToken,
+    tokenState,
     setIsLoadingToken,
     setPersonalAccessToken,
     setTokenError,
@@ -687,10 +688,18 @@ const useUserSettingsController = ({
     setIsSavingPassword(true);
     try {
       await onUpdatePassword(currentPassword, newPassword);
-      setPasswordSuccess(true);
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
+      dispatchUserSettings({
+        type: 'patch',
+        values: {
+          personalAccessToken: 'revoked',
+          tokenError: '',
+          rawMcpToken: '',
+          passwordSuccess: true,
+          currentPassword: '',
+          newPassword: '',
+          confirmPassword: '',
+        },
+      });
       setTimeout(() => setPasswordSuccess(false), 3000);
     } catch (err: unknown) {
       console.error('Failed to update password:', err);
@@ -872,6 +881,7 @@ const useUserSettingsController = ({
     passwordError,
     passwordSuccess,
     personalAccessToken,
+    tokenRevoked: tokenState === 'revoked',
     rawMcpToken,
     revokingMcpTokenId,
     rilTransferOptions,
@@ -1375,6 +1385,8 @@ const PasswordSubmitButton: React.FC<{ controller: UserSettingsController }> = (
       className="justify-self-end"
       disabled={
         controller.isSavingPassword ||
+        controller.isRenewingToken ||
+        controller.isCreatingMcpToken ||
         !controller.currentPassword ||
         !controller.newPassword ||
         !controller.confirmPassword
@@ -1400,7 +1412,12 @@ const PersonalAccessTokenSettings: React.FC<{ controller: UserSettingsController
         variant="outline"
         size="sm"
         onClick={controller.handleRenewPersonalAccessToken}
-        disabled={!controller.canRenew || controller.isLoadingToken || controller.isRenewingToken}
+        disabled={
+          controller.isSavingPassword ||
+          !controller.canRenew ||
+          controller.isLoadingToken ||
+          controller.isRenewingToken
+        }
       >
         <RefreshCw
           aria-hidden="true"
@@ -1416,7 +1433,13 @@ const PersonalAccessTokenSettings: React.FC<{ controller: UserSettingsController
         {controller.tokenError}
       </div>
     )}
-    <PersonalAccessTokenField controller={controller} />
+    {controller.tokenRevoked ? (
+      <p role="status" className="text-sm text-muted-foreground">
+        {controller.t('security.personalAccessToken.revoked')}
+      </p>
+    ) : (
+      <PersonalAccessTokenField controller={controller} />
+    )}
     <PersonalAccessTokenMetadata controller={controller} />
   </>
 );
@@ -1606,7 +1629,11 @@ const McpTokenCreateForm: React.FC<{ controller: UserSettingsController }> = ({ 
       </Field>
       <Button
         type="submit"
-        disabled={controller.isCreatingMcpToken || !controller.mcpTokenName.trim()}
+        disabled={
+          controller.isSavingPassword ||
+          controller.isCreatingMcpToken ||
+          !controller.mcpTokenName.trim()
+        }
         className="self-end"
       >
         {controller.isCreatingMcpToken ? (

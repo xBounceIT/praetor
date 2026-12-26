@@ -3665,7 +3665,7 @@ const TechnicalDocsRoute: React.FC<{ controller: AppContentController }> = ({ co
   <>
     {controller.currentUser && (
       <SessionTimeoutHandler
-        onLogout={() => controller.handleLogout('inactivity')}
+        onLogout={controller.handleLogout}
         sessionIdleTimeoutMinutes={controller.generalSettings.sessionIdleTimeoutMinutes}
       />
     )}
@@ -3744,7 +3744,7 @@ const AuthenticatedAppShell: React.FC<{ controller: AppContentController }> = ({
         defaultTableRowsPerPage={userSettings.defaultTableRowsPerPage}
       >
         <SessionTimeoutHandler
-          onLogout={() => handleLogout('inactivity')}
+          onLogout={handleLogout}
           sessionIdleTimeoutMinutes={generalSettings.sessionIdleTimeoutMinutes}
         />
         <Layout

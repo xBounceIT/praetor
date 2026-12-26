@@ -823,3 +823,39 @@ describe('<UserSettings /> non-local auth', () => {
     expect(onUpdate).toHaveBeenCalledWith({ language: 'it' });
   });
 });
+
+const submitPasswordChange = () => {
+  for (const field of ['currentPassword', 'newPassword', 'confirmNewPassword']) {
+    fireEvent.change(screen.getByLabelText('password.' + field, { exact: false }), {
+      target: { value: field === 'currentPassword' ? 'old' : 'new' },
+    });
+  }
+  fireEvent.click(screen.getByRole('button', { name: /password.updatePassword/ }));
+};
+
+test('password rotation removes the renewed PAT and allows explicit replacement', async () => {
+  renderSettings();
+  fireEvent.click(screen.getByText('security.title'));
+  await screen.findByDisplayValue('praetor_pat_abc12345-secret');
+  const renew = screen.getByRole('button', { name: /security.personalAccessToken.renew/ });
+  fireEvent.click(renew);
+  await screen.findByDisplayValue('praetor_pat_new-secret');
+  submitPasswordChange();
+  await screen.findByText('security.personalAccessToken.revoked');
+  expect(screen.queryByDisplayValue('praetor_pat_new-secret')).toBeNull();
+  expect(screen.queryByRole('button', { name: /security.personalAccessToken.copy/ })).toBeNull();
+  fireEvent.click(renew);
+  await screen.findByDisplayValue('praetor_pat_new-secret');
+  expect(screen.queryByText('security.personalAccessToken.revoked')).toBeNull();
+});
+
+test('a late PAT response cannot restore a secret after a password change', async () => {
+  const pending = Promise.withResolvers<PersonalAccessToken>();
+  renderSettings({ onGetPersonalAccessToken: () => pending.promise });
+  fireEvent.click(screen.getByText('security.title'));
+  submitPasswordChange();
+  await screen.findByText('security.personalAccessToken.revoked');
+  await act(async () => pending.resolve({ ...tokenMetadata, token: 'stale-secret' }));
+  expect(screen.queryByDisplayValue('stale-secret')).toBeNull();
+  expect(screen.getByText('security.personalAccessToken.revoked')).toBeInTheDocument();
+});

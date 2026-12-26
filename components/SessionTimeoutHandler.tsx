@@ -12,14 +12,15 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import api from '../services/api';
-import { getSessionExpiry } from '../services/api/client';
+import { getAbsoluteSessionExpiry, getSessionExpiry } from '../services/api/client';
+import type { SessionEndReason } from '../types';
 import { getSessionTimeoutThresholds } from '../utils/sessionTimeout';
 
 const INTERACTION_EVENTS = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart'] as const;
 const ACTIVITY_INTERVAL_MS = 30_000;
 
 export interface SessionTimeoutHandlerProps {
-  onLogout: () => void;
+  onLogout: (reason?: SessionEndReason) => void;
   warnAfterMs?: number;
   logoutAfterMs?: number;
   absoluteSessionExpiresAtMs?: number | null;
@@ -36,7 +37,9 @@ const SessionTimeoutHandler: React.FC<SessionTimeoutHandlerProps> = ({
   expiryProvider = getSessionExpiry,
 }) => {
   const { t } = useTranslation('auth');
-  const [showWarning, setShowWarning] = useState(false);
+  const [warning, setWarning] = useState<SessionEndReason | null>(null);
+  const showWarning = warning !== null;
+  const dismissedExpiry = useRef<number | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const warningTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -54,10 +57,6 @@ const SessionTimeoutHandler: React.FC<SessionTimeoutHandlerProps> = ({
     onLogoutRef.current = onLogout;
   }, [onLogout]);
 
-  const handleLogoutNow = useCallback(() => {
-    onLogoutRef.current();
-  }, []);
-
   const resolveThresholds = useCallback(() => {
     if (sessionIdleTimeoutMinutes === undefined) {
       return { warnAfterMs, logoutAfterMs, absoluteSessionExpiresAtMs };
@@ -72,30 +71,30 @@ const SessionTimeoutHandler: React.FC<SessionTimeoutHandlerProps> = ({
   ]);
 
   const resetTimers = useCallback(() => {
-    setShowWarning(false);
+    setWarning(null);
 
     if (warningTimerRef.current) clearTimeout(warningTimerRef.current);
     if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current);
 
     const thresholds = resolveThresholds();
-    const effectiveLogoutAfterMs =
-      thresholds.absoluteSessionExpiresAtMs === null
-        ? thresholds.logoutAfterMs
-        : Math.min(
-            thresholds.logoutAfterMs,
-            Math.max(0, thresholds.absoluteSessionExpiresAtMs - Date.now()),
-          );
+    const deadline = thresholds.absoluteSessionExpiresAtMs;
+    const remaining = deadline === null ? Infinity : Math.max(0, deadline - Date.now());
+    const effectiveLogoutAfterMs = Math.min(thresholds.logoutAfterMs, remaining);
     const warningLeadMs = Math.max(0, thresholds.logoutAfterMs - thresholds.warnAfterMs);
     const effectiveWarnAfterMs = Math.max(0, effectiveLogoutAfterMs - warningLeadMs);
 
-    warningTimerRef.current = setTimeout(() => {
-      setShowWarning(true);
-    }, effectiveWarnAfterMs);
-
-    logoutTimerRef.current = setTimeout(() => {
-      handleLogoutNow();
-    }, effectiveLogoutAfterMs);
-  }, [handleLogoutNow, resolveThresholds]);
+    // The server reports both limits. Only the earlier deadline drives the timers.
+    const absolute =
+      sessionIdleTimeoutMinutes === undefined
+        ? absoluteSessionExpiresAtMs
+        : getAbsoluteSessionExpiry();
+    const reason =
+      remaining <= thresholds.logoutAfterMs && deadline === absolute ? 'expired' : 'inactivity';
+    if (reason === 'inactivity' || dismissedExpiry.current !== deadline) {
+      warningTimerRef.current = setTimeout(() => setWarning(reason), effectiveWarnAfterMs);
+    }
+    logoutTimerRef.current = setTimeout(() => onLogoutRef.current(reason), effectiveLogoutAfterMs);
+  }, [absoluteSessionExpiresAtMs, resolveThresholds, sessionIdleTimeoutMinutes]);
 
   const clearTimers = useCallback(() => {
     const warningTimer = warningTimerRef.current;
@@ -137,13 +136,18 @@ const SessionTimeoutHandler: React.FC<SessionTimeoutHandlerProps> = ({
   }, [clearTimers]);
 
   const handleStayLoggedIn = async () => {
+    if (warning === 'expired') {
+      dismissedExpiry.current = resolveThresholds().absoluteSessionExpiresAtMs;
+      setWarning(null);
+      return;
+    }
     setIsRefreshing(true);
     try {
       await api.auth.recordActivity();
       resetTimers();
     } catch (err) {
       console.error('Failed to extend session:', err);
-      handleLogoutNow();
+      onLogoutRef.current('expired');
     } finally {
       setIsRefreshing(false);
     }
@@ -169,7 +173,9 @@ const SessionTimeoutHandler: React.FC<SessionTimeoutHandlerProps> = ({
                   {t('sessionTimeout.title')}
                 </DialogTitle>
                 <DialogDescription className="mt-1 leading-6">
-                  {t('sessionTimeout.message')}
+                  {warning === 'expired'
+                    ? t('sessionTimeout.absoluteMessage')
+                    : t('sessionTimeout.message')}
                 </DialogDescription>
               </div>
             </div>
@@ -190,9 +196,11 @@ const SessionTimeoutHandler: React.FC<SessionTimeoutHandlerProps> = ({
             ) : (
               <ShieldCheck data-icon="inline-start" />
             )}
-            {t('sessionTimeout.stayLoggedIn')}
+            {warning === 'expired'
+              ? t('sessionTimeout.continue')
+              : t('sessionTimeout.stayLoggedIn')}
           </Button>
-          <Button type="button" variant="outline" onClick={handleLogoutNow}>
+          <Button type="button" variant="outline" onClick={() => onLogoutRef.current()}>
             <LogOut data-icon="inline-start" />
             {t('sessionTimeout.logout')}
           </Button>
