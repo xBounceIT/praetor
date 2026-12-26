@@ -282,7 +282,10 @@ const buildCsv = (
       };
   const columns: Array<'date' | ReportField> = ['date', ...definition.fields];
   const valueFor = (row: TimeReportResult['rows'][number], column: 'date' | ReportField) => {
-    if (column === 'date') return row.kind === 'subtotal' ? row.label : row.date;
+    if (column === 'date') {
+      if (row.kind === 'detail') return row.date;
+      return `${it ? 'Subtotale' : 'Subtotal'} ${(row.groupLevel ?? 0) + 1}: ${row.label}`;
+    }
     if (column === 'user') return row.userName;
     if (column === 'client') return row.clientName;
     if (column === 'project') return row.projectName;
@@ -358,7 +361,7 @@ export default async function timeReportRoutes(fastify: FastifyInstance) {
         tags: ['reports'],
         summary: 'Export a complete grouped time entry report as CSV',
         description:
-          'Requires time report access and reports.time_report.export. Cost requires reports.cost.view and projects.economics.view. Read-only MCP tokens are supported.',
+          'Requires time report access and reports.time_report.export. Cost requires reports.cost.view and projects.economics.view. Read-only MCP tokens are supported. The date column labels subtotals with their one-based grouping level. Sum only detail rows or a single subtotal level.',
         body: responseObjectSchema,
       },
     },

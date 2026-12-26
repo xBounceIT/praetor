@@ -139,6 +139,7 @@ describe('TimeReportView', () => {
           fireEvent.click(await screen.findByText(reports.timeReport.actions.generate));
           const results = await screen.findByTestId('time-report-results');
           expect(within(results).getByText(label)).toBeTruthy();
+          expect(results).not.toHaveTextContent(reports.timeReport.results.totalCost);
         } finally {
           installI18nMock();
         }
@@ -201,6 +202,23 @@ describe('TimeReportView', () => {
         block: 'start',
       }),
     );
+  });
+
+  test('keeps report-wide totals beside pagination even for partial results', async () => {
+    generateMock.mockResolvedValue({
+      rows: [{ kind: 'subtotal', label: 'Acme', duration: 2, cost: 130 }],
+      matchedEntryCount: 5,
+      outputRowCount: 1,
+      truncated: true,
+      totals: { duration: 11.5, cost: 747.5 },
+    });
+    renderView(['reports.time_report.view', 'reports.cost.view', 'projects.economics.view']);
+    fireEvent.click(await screen.findByText('timeReport.columns.cost'));
+    fireEvent.click(await screen.findByText('timeReport.actions.generate'));
+    const results = await screen.findByTestId('time-report-results');
+    expect(results).toHaveTextContent('timeReport.results.totalDuration: 11:30');
+    expect(results).toHaveTextContent(/timeReport.results.totalCost: 747[.,]50 €/);
+    expect(results).toHaveTextContent('1 / 1');
   });
 
   test('defers revoking the CSV object URL until after the download click', async () => {

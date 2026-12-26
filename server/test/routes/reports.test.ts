@@ -1,4 +1,14 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  setSystemTime,
+  test,
+} from 'bun:test';
 import Fastify, { type FastifyInstance, type FastifyPluginAsync } from 'fastify';
 import rateLimit from 'fastify-rate-limit';
 import * as realDrizzle from '../../db/drizzle.ts';
@@ -309,6 +319,21 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await testApp.close();
+});
+
+test('reporting dates follow the local calendar across DST and fall back to UTC', async () => {
+  const { getReportingRange } = await import('../../routes/reports.ts');
+  expect(getReportingRange('Europe/Rome', new Date('2026-03-29T22:09:00Z'))).toEqual({
+    fromDate: '2025-12-30',
+    toDate: '2026-03-30',
+  });
+  const now = new Date('2026-10-26T00:09:00Z');
+  expect(getReportingRange('America/New_York', now)).toEqual({
+    fromDate: '2026-07-27',
+    toDate: '2026-10-25',
+  });
+  expect(getReportingRange(undefined, now).toDate).toBe('2026-10-26');
+  expect(getReportingRange('Invalid/Zone', now)).toEqual(getReportingRange(undefined, now));
 });
 
 const authHeader = (userId = 'u1') => ({
@@ -1819,17 +1844,25 @@ describe('POST /api/reports/ai-reporting/chat (non-streaming)', () => {
       }),
     );
 
-    const res = await testApp.inject({
-      method: 'POST',
-      url: '/api/reports/ai-reporting/chat',
-      headers: authHeader(),
-      payload: { sessionId: 'rpt-chat-1', message: 'Hi' },
-    });
+    setSystemTime(new Date('2026-12-25T23:09:00Z'));
+    const res = await testApp
+      .inject({
+        method: 'POST',
+        url: '/api/reports/ai-reporting/chat',
+        headers: authHeader(),
+        payload: { sessionId: 'rpt-chat-1', message: 'Hi', timeZone: 'Europe/Rome' },
+      })
+      .finally(() => setSystemTime());
 
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body).text).toBe('Local answer');
     const [url, options] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('http://127.0.0.1:11434/v1/chat/completions');
+    expect(JSON.parse(String(options.body)).messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ content: expect.stringContaining('"toDate":"2026-12-26"') }),
+      ]),
+    );
     expect(options.headers).toEqual({ 'Content-Type': 'application/json' });
     expect(options.redirect).toBe('error');
     expect(JSON.parse(String(options.body))).toEqual(

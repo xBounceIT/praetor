@@ -17,6 +17,14 @@ export const getDatePartsFormatter = (timeZone: string) => {
   return formatter;
 };
 
+export const isoDateInTimeZone = (now: Date, timeZone?: string): string => {
+  if (!timeZone) return now.toISOString().slice(0, 10);
+  const parts = getDatePartsFormatter(timeZone).formatToParts(now);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? '';
+  return `${value('year')}-${value('month')}-${value('day')}`;
+};
+
 const extractDateOnlyString = (value: string) => {
   const separatorIndex = value.search(DATE_TIME_SEPARATOR);
   return separatorIndex >= 0 ? value.slice(0, separatorIndex) : value;

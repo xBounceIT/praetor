@@ -4442,7 +4442,8 @@ const StandardTableFooter = <T extends object>({
     <div
       className={`py-1 ${footerClassName ?? 'flex justify-between items-center flex-wrap gap-4'}`}
     >
-      {data && columns ? renderInternalFooter() : externalFooter}
+      {data && columns ? renderInternalFooter() : null}
+      {externalFooter}
     </div>
   );
 };

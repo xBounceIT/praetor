@@ -31,3 +31,11 @@ describe('reportsApi.getSessionMessages', () => {
     );
   });
 });
+
+test('chat includes the browser time zone', async () => {
+  await reportsApi.chat({ message: 'Today' });
+  const request = fetchMock.mock.calls[0][1] as RequestInit;
+  expect(JSON.parse(String(request.body)).timeZone).toBe(
+    Intl.DateTimeFormat().resolvedOptions().timeZone,
+  );
+});

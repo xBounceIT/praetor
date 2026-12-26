@@ -48,3 +48,5 @@ I periodi relativi vengono ricalcolati quando applichi il preferito; un interval
 **Esporta** usa l'ultima configurazione effettivamente generata, non le modifiche ancora presenti nel modulo. Il CSV include dettagli, subtotali e totale generale, ma non le azioni dell'interfaccia. È codificato UTF-8 con BOM e protegge le celle dall'esecuzione come formule.
 
 L'esportazione completa è limitata a 50.000 registrazioni. Oltre tale limite il server restituisce un errore esplicito: restringi periodo o filtri e riprova.
+
+Nella colonna Data ogni subtotale riporta il livello di raggruppamento, ad esempio **Subtotale 1**. Per evitare doppi conteggi, somma solo le righe con una data oppure, in modalità **Solo totali**, solo i subtotali di primo livello.
