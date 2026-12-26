@@ -53,6 +53,7 @@ import StandardTable from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
 import { PackagesTab } from './PackagesTab';
+import { productEditBaseline } from './productEditBaseline';
 
 export interface InternalListingViewProps {
   products: Product[];
@@ -425,6 +426,19 @@ const useInternalListingController = ({
     retries.current.set(action, { signature, intent, pending });
     return pending;
   }
+  // A local rename or removal also updates matching products on the server.
+  // Track only its predicted effects, never overwrite unsaved form values.
+  const propagated = useRef<Product | null>(null);
+  function propagate(match: Partial<Product>, changes: Partial<Product>) {
+    if (!editingProduct || editingProduct.supplierId) return;
+    const base = propagated.current ?? editingProduct;
+    if (
+      base.id === editingProduct.id &&
+      Object.entries(match).every(([key, value]) => base[key as keyof Product] === value)
+    ) {
+      propagated.current = { ...base, ...changes };
+    }
+  }
   const openAddModal = () => {
     retries.current.delete('onAddProduct');
 
@@ -455,6 +469,7 @@ const useInternalListingController = ({
   const openProductModal = (product: Product, mode: 'edit' | 'clone') => {
     retries.current.delete('onUpdateProduct');
     retries.current.delete('onAddProduct');
+    propagated.current = null;
     const clone = mode === 'clone';
     // Look up cost unit from product types, fallback to the product's current value
     const typeData = productTypes.find((t) => t.name === product.type);
@@ -545,15 +560,16 @@ const useInternalListingController = ({
     try {
       const { costUnit: _costUnit, ...productPayload } = { ...formData, costo, molPercentage };
       if (editingProduct) {
+        const baseline = productEditBaseline(editingProduct, propagated.current, products);
         // Do not resubmit unchanged fields from a potentially stale dialog.
         const changes = Object.fromEntries(
           Object.entries(productPayload).filter(
-            ([key, value]) => value !== (editingProduct[key as keyof Product] ?? ''),
+            ([key, value]) => value !== (baseline[key as keyof Product] ?? ''),
           ),
         );
         await submit(
           'onUpdateProduct',
-          editingProduct.version,
+          baseline.version,
           onUpdateProduct,
           editingProduct.id,
           changes,
@@ -666,9 +682,11 @@ const useInternalListingController = ({
           editingCategory.version,
           onUpdateInternalCategory,
           editingCategory.id,
-          {
-            name,
-          },
+          { name },
+        );
+        propagate(
+          { type: editingCategory.type, category: editingCategory.name },
+          { category: name },
         );
       } else {
         await submit('onCreateInternalCategory', undefined, onCreateInternalCategory, {
@@ -730,6 +748,10 @@ const useInternalListingController = ({
         category.id,
       );
 
+      propagate(
+        { type: category.type, category: category.name },
+        { category: undefined, subcategory: undefined },
+      );
       // If the deleted category was selected, clear it
       if (formData.category === category.name && formData.type === category.type) {
         dispatch({ type: 'patchForm', patch: { category: '', subcategory: '' } });
@@ -789,11 +811,9 @@ const useInternalListingController = ({
           editingType.version,
           onUpdateProductType,
           editingType.id,
-          {
-            name,
-            costUnit: newTypeCostUnit,
-          },
+          { name, costUnit: newTypeCostUnit },
         );
+        propagate({ type: editingType.name }, { type: name, costUnit: newTypeCostUnit });
       } else {
         await submit('onCreateProductType', undefined, onCreateProductType, {
           name,
@@ -943,6 +963,10 @@ const useInternalListingController = ({
           selectedType,
           formData.category || '',
         );
+        propagate(
+          { type: selectedType, category: formData.category, subcategory: editingSubcategory.name },
+          { subcategory: name },
+        );
       } else {
         await submit('onCreateInternalSubcategory', undefined, onCreateInternalSubcategory, {
           name,
@@ -1011,6 +1035,10 @@ const useInternalListingController = ({
         formData.category || '',
       );
 
+      propagate(
+        { type: selectedType, category: formData.category, subcategory: subcategory.name },
+        { subcategory: undefined },
+      );
       // If the deleted subcategory was selected, clear it
       if (formData.subcategory === subcategory.name) {
         dispatch({ type: 'patchForm', patch: { subcategory: '' } });

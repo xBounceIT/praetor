@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, mock } from 'bun:test';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { productEditBaseline } from '../../../components/catalog/productEditBaseline';
 import { PageHeaderOutletContext } from '../../../contexts/PageHeaderOutletContext';
 import type {
   InternalProductCategory,
@@ -988,4 +989,26 @@ describe('catalog row cloning', () => {
       fireEvent.keyDown(menu, { key: 'Escape' });
     }
   });
+});
+
+test('local classification propagation advances only an exact product baseline', () => {
+  const original = buildProduct({ version: 'before', category: 'Energy', subcategory: 'Solar' });
+  const predicted = {
+    ...original,
+    category: 'Electricity',
+    subcategory: 'PV',
+    type: 'days',
+    costUnit: 'days' as const,
+  };
+  const fresh = { ...predicted, version: 'after' };
+  expect(productEditBaseline(original, predicted, [fresh])).toBe(fresh);
+  expect(productEditBaseline(original, null, [fresh])).toBe(original);
+  for (const change of [
+    { description: 'concurrent' },
+    { costo: original.costo + 1 },
+    { subcategory: 'Other' },
+    { isDisabled: true },
+  ]) {
+    expect(productEditBaseline(original, predicted, [{ ...fresh, ...change }])).toBe(original);
+  }
 });
