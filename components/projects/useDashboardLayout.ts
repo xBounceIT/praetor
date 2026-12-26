@@ -1,12 +1,14 @@
 import {
   type SetStateAction,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useReducer,
   useRef,
   useState,
 } from 'react';
+import { ViewRoleContext, viewStorageScope } from '../../contexts/currentUserIdContext';
 import { useLatestRef } from '../../hooks/useLatestRef';
 import { ApiError } from '../../services/api/client';
 import { type SavedViewDto, viewsApi } from '../../services/api/views';
@@ -202,9 +204,10 @@ export const useDashboardLayout = (
   widgets: readonly DashboardWidgetDef[],
   currentUserId: string | undefined,
 ): UseDashboardLayout => {
-  const globalLayoutKey = getDashboardStorageKey(globalId, 'layout');
-  const overrideKey = getDashboardStorageKey(projectId, 'override');
-  const activeKey = getDashboardStorageKey(projectId, 'activeview');
+  const scope = viewStorageScope(currentUserId, useContext(ViewRoleContext));
+  const globalLayoutKey = getDashboardStorageKey(globalId, 'layout') + scope;
+  const overrideKey = getDashboardStorageKey(projectId, 'override') + scope;
+  const activeKey = getDashboardStorageKey(projectId, 'activeview') + scope;
   // The server namespace for this dashboard's named-view library.
   const scopeKey = globalId;
 
@@ -300,8 +303,8 @@ export const useDashboardLayout = (
   // its marker is re-pointed at the new server id so the preset stays applied after upgrade.
   const migrateLegacyDashboardViews = useCallback(
     async (key: string, noOwnViews: boolean, isCurrent: () => boolean): Promise<boolean> => {
-      const sentinelKey = `praetor_dashboard_v2_viewsmigrated_${key}`;
-      const legacyViewsKey = getDashboardStorageKey(key, 'views');
+      const sentinelKey = `praetor_dashboard_v2_viewsmigrated_${key}${scope}`;
+      const legacyViewsKey = getDashboardStorageKey(key, 'views') + scope;
       const state = readLS(sentinelKey);
       if (state === 'done') return false;
 
@@ -365,7 +368,7 @@ export const useDashboardLayout = (
       }
       return uploaded;
     },
-    [activeViewIdRef, persistActiveView, widgetsRef],
+    [activeViewIdRef, persistActiveView, widgetsRef, scope],
   );
 
   // Load the server view library for this scope. Guarded by a per-call token so a

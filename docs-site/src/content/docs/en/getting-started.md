@@ -55,7 +55,9 @@ In **Columns → Custom views**, select the **Set as default** star next to a vi
 
 Named views are stored on the server and owned by whoever creates them, so they stay available from any device and can be shared. The owner can **share** a view with specific users, granting each one **read** access (apply only) or **write** access (edit, rename, and re-save it — and the change then applies to everyone the view is shared with). Only the owner can **delete** a view or manage its sharing; read recipients can still **duplicate** it into their own editable copy. Views shared with you show a badge with the author and your access level, and edits made by write recipients propagate the next time you load or apply the view, not in real time.
 
-Individual table page sizes, text size, column widths, and the active view are stored in the browser. Text size is a single preference shared by all common tables: changing it in one view also applies it to the others and scales status badges consistently.
+This browser remembers filters, column widths, local views, their order and the active view separately for each account and role. The text size applies to all common tables and status badges within the same account and role. Switching back restores those preferences. Page size stays with your account across roles.
+
+After an upgrade, Praetor removes old filters without an owner when you open the table. It leaves unowned local views on the device without applying or uploading them. Recreate them under your own account if needed. Views already saved on the server remain available under their existing permissions.
 
 Shared views are backed by the `GET/POST/PUT/DELETE /api/views/*` endpoints documented in the **API** section. On the development side, a table enables the server-backed, shareable mode only when it receives a stable `viewKey` (for example `projects.directory`): the key namespaces the view and prevents collisions between different tables; tables without a `viewKey` keep saving views in the browser only.
 

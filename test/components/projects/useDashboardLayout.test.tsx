@@ -225,7 +225,7 @@ describe('useDashboardLayout — local tiers (global default + per-project overr
   });
 
   test('a dangling active-view id is reconciled to null after the server load', async () => {
-    localStorage.setItem('praetor_dashboard_v2_activeview_projA', 'ghost-view-id');
+    localStorage.setItem('praetor_dashboard_v2_activeview_projA:user-1:', 'ghost-view-id');
     // The server returns no view matching the stored id → it drops to null once the
     // load resolves and the reconcile guard runs.
     const { result } = await renderAReady();
@@ -288,7 +288,7 @@ describe('useDashboardLayout — local tiers (global default + per-project overr
 
   test('migrates legacy localStorage dashboard views and re-points the active marker', async () => {
     localStorage.setItem(
-      'praetor_dashboard_v2_views_project-analytics-test',
+      'praetor_dashboard_v2_views_project-analytics-test:user-1:',
       JSON.stringify([
         {
           id: 'old-d1',
@@ -298,7 +298,7 @@ describe('useDashboardLayout — local tiers (global default + per-project overr
       ]),
     );
     // The project had that legacy view active before the upgrade.
-    localStorage.setItem('praetor_dashboard_v2_activeview_projA', 'old-d1');
+    localStorage.setItem('praetor_dashboard_v2_activeview_projA:user-1:', 'old-d1');
 
     let listCalls = 0;
     backing.list = async () => {
@@ -321,9 +321,23 @@ describe('useDashboardLayout — local tiers (global default + per-project overr
     expect(result.current.activeViewId).toBe('sv-d');
   });
 
-  test('still migrates legacy dashboard views when the only server row is shared (not owned)', async () => {
+  test('does not assign unowned dashboard presets to the first signed-in user', async () => {
     localStorage.setItem(
       'praetor_dashboard_v2_views_project-analytics-test',
+      JSON.stringify([{ id: 'old', name: 'Unowned', layout: [] }]),
+    );
+    let uploads = 0;
+    backing.create = async () => {
+      uploads++;
+      return makeDto({ id: 'unexpected', name: 'Unowned' });
+    };
+    await renderAReady();
+    expect(uploads).toBe(0);
+  });
+
+  test('still migrates legacy dashboard views when the only server row is shared (not owned)', async () => {
+    localStorage.setItem(
+      'praetor_dashboard_v2_views_project-analytics-test:user-1:',
       JSON.stringify([{ id: 'old-d1', name: 'Legacy Dash', layout: [] }]),
     );
     // The list is non-empty but holds ONLY a shared view — migration must still run.

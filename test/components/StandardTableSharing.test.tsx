@@ -161,12 +161,53 @@ describe('<StandardTable /> server-backed sharing', () => {
     localStorage.clear();
   });
 
+  test('never adopts browser-wide filters or uploads unowned presets', async () => {
+    localStorage.setItem('praetor_table_filters_people', JSON.stringify({ name: ['Alice'] }));
+    localStorage.setItem(
+      'praetor_table_customviews_people',
+      JSON.stringify([
+        {
+          id: 'old',
+          name: 'Unowned',
+          hiddenColIds: [],
+          sortState: null,
+          filterState: { name: ['Alice'] },
+        },
+      ]),
+    );
+    renderTable({ viewKey: 'people.directory' });
+    await waitFor(() => expect(listMock).toHaveBeenCalled());
+    expect(screen.getByText('Bob')).toBeInTheDocument();
+    expect(createMock).not.toHaveBeenCalled();
+    expect(localStorage.getItem('praetor_table_filters_people')).toBeNull();
+  });
+
+  test('switching role or account resets filters and returning restores only that scope', () => {
+    const table = (userId: string, role: string) => (
+      <CurrentUserIdProvider userId={userId} role={role}>
+        <StandardTable<Row> title="People" data={sampleRows} columns={sampleColumns} />
+      </CurrentUserIdProvider>
+    );
+    localStorage.setItem(
+      'praetor_table_filters_People:a%3Ab:c',
+      JSON.stringify({ name: ['Alice'] }),
+    );
+    const { rerender } = render(table('a:b', 'c'));
+    expect(screen.queryByText('Bob')).toBeNull();
+    rerender(table('a:b', 'd'));
+    expect(screen.getByText('Bob')).toBeInTheDocument();
+    rerender(table('a', 'b:c'));
+    expect(screen.getByText('Bob')).toBeInTheDocument();
+    rerender(table('a:b', 'c'));
+    expect(screen.queryByText('Bob')).toBeNull();
+  });
+
   test('a shared default wins on entry without changing the last local selection', async () => {
-    localStorage.setItem('praetor_table_activeview_people', OWNED_VIEW.id);
+    localStorage.setItem('praetor_table_activeview_People:me:', OWNED_VIEW.id);
     listMock.mockImplementation(async () => [OWNED_VIEW, { ...READ_SHARED_VIEW, isDefault: true }]);
     renderTable({ viewKey: 'people.directory' });
     await waitFor(() => expect(screen.queryByText('Age')).toBeNull());
-    expect(localStorage.getItem('praetor_table_activeview_people')).toBe(OWNED_VIEW.id);
+    expect(localStorage.getItem('praetor_table_activeview_People:me:')).toBe(OWNED_VIEW.id);
     await openCustomViews();
     await screen.findByText(/table.columns · Bob Shared View/);
     fireEvent.click(screen.getByLabelText('table.removeDefaultView'));
@@ -207,12 +248,12 @@ describe('<StandardTable /> server-backed sharing', () => {
     fireEvent.click(await screen.findByText('Bob Shared View'));
     await screen.findByText('Age');
     await waitFor(() => expect(screen.queryByText('Bob')).toBeNull());
-    expect(localStorage.getItem('praetor_table_filters_people')).toBeNull();
+    expect(localStorage.getItem('praetor_table_filters_People:me:')).toBeNull();
     await openCustomViews();
     listMock.mockImplementation(async () => []);
     fireEvent.click(await screen.findByText('Updated'));
     await screen.findByText('Bob');
-    expect(localStorage.getItem('praetor_table_activeview_people')).toBeNull();
+    expect(localStorage.getItem('praetor_table_activeview_People:me:')).toBeNull();
     await openCustomViews();
     expect(screen.queryByText('Updated')).toBeNull();
   });
@@ -226,7 +267,7 @@ describe('<StandardTable /> server-backed sharing', () => {
     fireEvent.click(await screen.findByText('Bob Shared View'));
     await waitFor(() => expect(listMock).toHaveBeenCalledTimes(2));
     expect(screen.getByText('Age')).toBeInTheDocument();
-    expect(localStorage.getItem('praetor_table_activeview_people')).toBeNull();
+    expect(localStorage.getItem('praetor_table_activeview_People:me:')).toBeNull();
   });
 
   test('a failed refresh never applies the cached layout and retry honors the selection over the default', async () => {
@@ -243,7 +284,7 @@ describe('<StandardTable /> server-backed sharing', () => {
     expect(document.querySelector('thead')?.textContent).toContain('Age');
     fireEvent.click(screen.getByText('views.retry'));
     await waitFor(() =>
-      expect(localStorage.getItem('praetor_table_activeview_people')).toBe(READ_SHARED_VIEW.id),
+      expect(localStorage.getItem('praetor_table_activeview_People:me:')).toBe(READ_SHARED_VIEW.id),
     );
     expect(document.querySelector('thead')?.textContent).not.toContain('Age');
   });
@@ -260,7 +301,7 @@ describe('<StandardTable /> server-backed sharing', () => {
     await act(async () => pending.resolve([READ_SHARED_VIEW]));
     expect(screen.getByText('Age')).toBeInTheDocument();
     expect(document.querySelector('tbody tr')?.textContent).toContain('Alice');
-    expect(localStorage.getItem('praetor_table_activeview_people')).toBeNull();
+    expect(localStorage.getItem('praetor_table_activeview_People:me:')).toBeNull();
   });
 
   test('a deep link wins over the default', async () => {
@@ -313,7 +354,7 @@ describe('<StandardTable /> server-backed sharing', () => {
   });
 
   test('keeps the persisted active view when the initial load fails (does not clear it)', async () => {
-    localStorage.setItem('praetor_table_activeview_people', 'sv-keep');
+    localStorage.setItem('praetor_table_activeview_People:me:', 'sv-keep');
     // The initial list fails (transient outage / 500).
     listMock.mockImplementationOnce(async () => {
       throw new Error('boom');
@@ -325,13 +366,13 @@ describe('<StandardTable /> server-backed sharing', () => {
     // The failed load surfaces the error/retry row (so the apply guard has run)...
     await screen.findByText('views.loadViewsFailed');
     // ...and the persisted active marker is NOT cleared — a later retry could still resolve it.
-    expect(localStorage.getItem('praetor_table_activeview_people')).toBe('sv-keep');
+    expect(localStorage.getItem('praetor_table_activeview_People:me:')).toBe('sv-keep');
   });
 
   test('migrates legacy localStorage views to the server on the first server-backed load', async () => {
     // A view the user created before the upgrade, under the legacy title-slug key.
     localStorage.setItem(
-      'praetor_table_customviews_people',
+      'praetor_table_customviews_People:me:',
       JSON.stringify([
         {
           id: 'old-1',
@@ -366,7 +407,7 @@ describe('<StandardTable /> server-backed sharing', () => {
 
   test('waits for asynchronously resolved columns before migrating legacy views', async () => {
     localStorage.setItem(
-      'praetor_table_customviews_people',
+      'praetor_table_customviews_People:me:',
       JSON.stringify([
         {
           id: 'old-1',
@@ -381,27 +422,33 @@ describe('<StandardTable /> server-backed sharing', () => {
     listMock.mockImplementation(async () => []);
 
     const { rerender } = render(
-      <StandardTable<Row>
-        title="People"
-        data={sampleRows}
-        columns={undefined}
-        viewKey="people.directory"
-      />,
+      <CurrentUserIdProvider userId={CURRENT_USER_ID}>
+        <StandardTable<Row>
+          title="People"
+          data={sampleRows}
+          columns={undefined}
+          viewKey="people.directory"
+        />
+      </CurrentUserIdProvider>,
     );
 
     await Promise.resolve();
     expect(listMock).not.toHaveBeenCalled();
     expect(createMock).not.toHaveBeenCalled();
-    expect(localStorage.getItem('praetor_table_customviews_people')).toContain('Async Legacy View');
-    expect(localStorage.getItem('praetor_table_viewsmigrated_people_directory')).toBeNull();
+    expect(localStorage.getItem('praetor_table_customviews_People:me:')).toContain(
+      'Async Legacy View',
+    );
+    expect(localStorage.getItem('praetor_table_viewsmigrated_people.directory:me:')).toBeNull();
 
     rerender(
-      <StandardTable<Row>
-        title="People"
-        data={sampleRows}
-        columns={sampleColumns}
-        viewKey="people.directory"
-      />,
+      <CurrentUserIdProvider userId={CURRENT_USER_ID}>
+        <StandardTable<Row>
+          title="People"
+          data={sampleRows}
+          columns={sampleColumns}
+          viewKey="people.directory"
+        />
+      </CurrentUserIdProvider>,
     );
 
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
@@ -414,7 +461,7 @@ describe('<StandardTable /> server-backed sharing', () => {
 
   test('leaves migration retryable (pending) when an upload fails, preserving legacy views', async () => {
     localStorage.setItem(
-      'praetor_table_customviews_people',
+      'praetor_table_customviews_People:me:',
       JSON.stringify([
         { id: 'old-1', name: 'Legacy View', hiddenColIds: [], sortState: null, filterState: {} },
       ]),
@@ -431,14 +478,16 @@ describe('<StandardTable /> server-backed sharing', () => {
     // The sentinel stays 'pending' (not 'done') and the legacy view is preserved, so a later
     // load retries it instead of stranding the user's pre-upgrade views.
     await waitFor(() =>
-      expect(localStorage.getItem('praetor_table_viewsmigrated_people_directory')).toBe('pending'),
+      expect(localStorage.getItem('praetor_table_viewsmigrated_people.directory:me:')).toBe(
+        'pending',
+      ),
     );
-    expect(localStorage.getItem('praetor_table_customviews_people')).toContain('Legacy View');
+    expect(localStorage.getItem('praetor_table_customviews_People:me:')).toContain('Legacy View');
   });
 
   test('re-points the active view to the new server id when migrating the active legacy view', async () => {
     localStorage.setItem(
-      'praetor_table_customviews_people',
+      'praetor_table_customviews_People:me:',
       JSON.stringify([
         {
           id: 'old-1',
@@ -450,7 +499,7 @@ describe('<StandardTable /> server-backed sharing', () => {
       ]),
     );
     // The user had that legacy view active before the upgrade.
-    localStorage.setItem('praetor_table_activeview_people', 'old-1');
+    localStorage.setItem('praetor_table_activeview_People:me:', 'old-1');
 
     let listCalls = 0;
     listMock.mockImplementation(async () => {
@@ -468,13 +517,13 @@ describe('<StandardTable /> server-backed sharing', () => {
 
     // The active marker now points at the new server id, so the preset stays applied after upgrade.
     await waitFor(() =>
-      expect(localStorage.getItem('praetor_table_activeview_people')).toBe('sv-mig'),
+      expect(localStorage.getItem('praetor_table_activeview_People:me:')).toBe('sv-mig'),
     );
   });
 
   test('still migrates when the only server rows are shared (not owned) views', async () => {
     localStorage.setItem(
-      'praetor_table_customviews_people',
+      'praetor_table_customviews_People:me:',
       JSON.stringify([
         { id: 'old-1', name: 'Legacy View', hiddenColIds: [], sortState: null, filterState: {} },
       ]),
@@ -496,7 +545,7 @@ describe('<StandardTable /> server-backed sharing', () => {
 
   test('does not migrate when the server already has views (no duplication)', async () => {
     localStorage.setItem(
-      'praetor_table_customviews_people',
+      'praetor_table_customviews_People:me:',
       JSON.stringify([
         { id: 'old-1', name: 'Legacy View', hiddenColIds: [], sortState: null, filterState: {} },
       ]),
@@ -648,7 +697,7 @@ describe('<StandardTable /> legacy localStorage mode (no viewKey)', () => {
       filterState: {},
     };
     for (const key of ['first', 'second'])
-      localStorage.setItem('praetor_table_customviews_' + key, JSON.stringify([view]));
+      localStorage.setItem('praetor_table_customviews_' + key + ':a:', JSON.stringify([view]));
     const table = (userId: string, persistenceKey: string, localDefaultScope?: string) => (
       <CurrentUserIdProvider userId={userId}>
         <StandardTable
@@ -677,7 +726,7 @@ describe('<StandardTable /> legacy localStorage mode (no viewKey)', () => {
     expect(screen.queryByText('Age')).toBeNull();
     await openCustomViews();
     fireEvent.click(screen.getByLabelText('table.deleteView'));
-    expect(localStorage.getItem('praetor_table_defaultview_first:a')).toBeNull();
+    expect(localStorage.getItem('praetor_table_defaultview_first:a:')).toBeNull();
     expect(setDefaultMock).not.toHaveBeenCalled();
   });
 
@@ -695,7 +744,7 @@ describe('<StandardTable /> legacy localStorage mode (no viewKey)', () => {
     act(() => fireEvent.change(nameInput, { target: { value: 'Local Only View' } }));
     act(() => fireEvent.click(screen.getByText('table.save')));
 
-    const stored = localStorage.getItem('praetor_table_customviews_people');
+    const stored = localStorage.getItem('praetor_table_customviews_People:me:');
     expect(stored).toContain('Local Only View');
     expect(createMock).not.toHaveBeenCalled();
 
