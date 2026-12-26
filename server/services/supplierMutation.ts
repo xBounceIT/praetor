@@ -1,5 +1,6 @@
 import type { FastifyRequest } from 'fastify';
 import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
+import { getForeignKeyViolation } from '../utils/db-errors.ts';
 import { runMutation } from './mutation.ts';
 
 export const supplierVersionQuery = {
@@ -50,6 +51,7 @@ export async function supplierMutation<T>(
       replay: (tx, id) => replay(tx, id ?? supplierConflict('Missing receipt identity')),
     });
   } catch (error) {
+    if (getForeignKeyViolation(error)) supplierConflict('Linked records have changed');
     if (error instanceof Rejection) return { value: error.value as T, replayed: false };
     throw error;
   }

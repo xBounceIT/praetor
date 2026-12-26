@@ -453,6 +453,98 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
     });
 
+    test('supplier order retries preserve customer links and one version per edit', async () => {
+      const id = prefix + '-purchase',
+        next = id + '2',
+        path = '/api/accounting/supplier-orders';
+      const grants = ['view', 'update', 'history', 'restore', 'delete'].map(
+        (op) => 'accounting.supplier_orders.' + op,
+      );
+      type Row = { id: string; updatedAt: number; items: { id: string }[] };
+      const send = (
+        url: string,
+        method: 'POST' | 'PUT' | 'DELETE',
+        payload?: object,
+        key: string = randomUUID(),
+        headers = member,
+      ) => request<Row>(url, { method, headers: { ...headers, 'idempotency-key': key }, payload });
+      const version = (row: Row) => '?expectedUpdatedAt=' + row.updatedAt;
+      const line = { id, productName: prefix, unitPrice: 100, quantity: 1 };
+      const versions = async () =>
+        (await request<{ id: string }[]>(path + '/' + next + '/versions', { headers: member }))
+          .body;
+      try {
+        await db
+          .insert(rolePermissions)
+          .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        await db.insert(suppliers).values({ id, name: prefix });
+        await db.insert(supplierSales).values({ id, supplierId: id, supplierName: prefix });
+        await db
+          .insert(supplierSaleItems)
+          .values({ ...line, saleId: id, quantity: '1', unitPrice: '100' });
+        await db
+          .insert(saleItems)
+          .values({
+            id,
+            saleId: orderIds[0],
+            supplierSaleId: id,
+            supplierSaleItemId: id,
+            productName: prefix,
+          });
+        const row = (await request<Row[]>(path, { headers: member })).body.find((r) => r.id === id);
+        if (!row) throw new Error('Missing supplier order');
+        const edit = path + '/' + id + version(row),
+          key = randomUUID(),
+          payload = { id: next, items: [line] };
+        const [a, b] = await Promise.all([
+          send(edit, 'PUT', payload, key),
+          send(edit, 'PUT', payload, key, secondMemberSession),
+        ]);
+        expect(a.status).toBe(200);
+        expect(a.body).toEqual(b.body);
+        expect(a.body.items[0].id).toBe(id);
+        expect((await db.select().from(saleItems).where(eq(saleItems.id, id)))[0]).toMatchObject({
+          supplierSaleId: next,
+          supplierSaleItemId: id,
+        });
+        const current = path + '/' + next + version(a.body);
+        expect((await send(current, 'PUT', { items: [{ ...line, id: 'new' }] })).status).toBe(409);
+        const history = await versions();
+        expect(history).toHaveLength(1);
+        const restore = path + '/' + next + '/versions/' + history[0].id + '/restore',
+          restoreKey = randomUUID();
+        const restored = await send(restore + version(a.body), 'POST', undefined, restoreKey);
+        expect(restored.status).toBe(200);
+        const mcp = await callTool<{ body: Row }>(writer, 'praetor_mutate', {
+          path: restore,
+          method: 'POST',
+          query: { expectedUpdatedAt: a.body.updatedAt },
+          idempotencyKey: restoreKey,
+        });
+        expect(mcp.body.result.structuredContent.body).toEqual(restored.body);
+        expect(await versions()).toHaveLength(2);
+        expect((await send(current, 'DELETE')).status).toBe(409);
+        const del = path + '/' + next + version(restored.body),
+          delKey = randomUUID();
+        expect((await send(del, 'DELETE', undefined, delKey)).status).toBe(409);
+        await db.delete(saleItems).where(eq(saleItems.id, id));
+        expect((await send(del, 'DELETE', undefined, delKey)).status).toBe(204);
+        expect((await send(del, 'DELETE', undefined, delKey)).status).toBe(204);
+      } finally {
+        await db.delete(saleItems).where(eq(saleItems.id, id));
+        await db.delete(supplierSales).where(eq(supplierSales.supplierId, id));
+        await db.delete(suppliers).where(eq(suppliers.id, id));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
+
     test('supplier invoice retries preserve payments, dates and authoritative totals', async () => {
       const path = '/api/accounting/supplier-invoices';
       const id = prefix + '-supplier';

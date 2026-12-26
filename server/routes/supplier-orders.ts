@@ -974,13 +974,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
                 sourceItemIds.map((id) => ({ id })),
                 existingItems,
               );
-              versionedItems = normalizedItems.map((item, index) => ({
-                ...item,
-                id: owned.has(sourceItemIds?.[index] ?? '')
-                  ? (sourceItemIds?.[index] ?? item.id)
-                  : item.id,
-                pricingSemanticsVersion: sourceMarkers[index].pricingSemanticsVersion,
-              }));
+              const ids = sourceItemIds;
+              versionedItems = normalizedItems.map((item, index) => {
+                const id = ids[index];
+                return {
+                  ...item,
+                  id: id && owned.delete(id) ? id : item.id,
+                  pricingSemanticsVersion: sourceMarkers[index].pricingSemanticsVersion,
+                };
+              });
             }
             const replacementItems =
               versionedItems && itemInputs && preState
@@ -1359,8 +1361,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           const items = await supplierOrdersRepo.replaceItems(order.id, snapshotItems, tx);
           return { ok: true, order, items };
         },
-        (r) => (r.ok ? identity(r.order) : null),
-        async (tx, id) => ({ ok: true as const, ...(await replayOrder(request, tx, id)) }),
+        (r) => (r.ok ? r.order.status + ':' + identity(r.order) : null),
+        async (tx, token) => {
+          const split = token.indexOf(':');
+          const status = token.slice(0, split);
+          if (status !== 'draft')
+            requireDocumentStatus(request, 'accounting.supplier_orders', status);
+          return { ok: true as const, ...(await replayOrder(request, tx, token.slice(split + 1))) };
+        },
       );
 
       if (!result.ok) {

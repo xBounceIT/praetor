@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, ne, sql } from 'drizzle-orm';
 import { type DbExecutor, db, runAtomically } from '../db/drizzle.ts';
 import { customerOffers } from '../db/schema/customerOffers.ts';
 import { quotes } from '../db/schema/quotes.ts';
@@ -7,6 +7,7 @@ import { supplierQuotes } from '../db/schema/supplierQuotes.ts';
 import { supplierSaleItems, supplierSales } from '../db/schema/supplierSales.ts';
 import { readProductCostSnapshot } from '../utils/client-line-pricing.ts';
 import type { ProductCostSnapshot } from '../utils/cost-unit.ts';
+import { isLockUnavailable } from '../utils/db-errors.ts';
 import { type DurationUnit, normalizeDurationUnit } from '../utils/duration-unit.ts';
 import type { PackageGroup } from '../utils/packageGroup.ts';
 import { numericForDb, parseDbNumber, parseNullableDbNumber } from '../utils/parse.ts';
@@ -545,6 +546,44 @@ export type NewClientOrderItem = ProductCostSnapshot & {
   pricingSemanticsVersion?: PricingSemanticsVersion;
 };
 
+// Serialize customer line writes with supplier order rename, replacement and deletion.
+// Take the parent locks in a consistent order before removing existing customer lines.
+async function lockSupplierOrders(items: NewClientOrderItem[], tx: DbExecutor) {
+  const ids = [...new Set(items.flatMap((i) => (i.supplierSaleId ? [i.supplierSaleId] : [])))];
+  const lines = [
+    ...new Set(items.flatMap((i) => (i.supplierSaleItemId ? [i.supplierSaleItemId] : []))),
+  ];
+  if (!ids.length && !lines.length) return;
+  const conflict = () =>
+    Object.assign(new Error('Supplier order references have changed'), { statusCode: 409 });
+  const parents = await tx
+    .select({ id: supplierSales.id })
+    .from(supplierSales)
+    .where(inArray(supplierSales.id, ids))
+    .orderBy(asc(supplierSales.id))
+    // The customer header may already be locked. A concurrent supplier rename
+    // triggers a customer version update, so waiting here could deadlock.
+    .for('share', { noWait: true })
+    .catch((error) => {
+      if (isLockUnavailable(error)) throw conflict();
+      throw error;
+    });
+  if (parents.length !== ids.length) throw conflict();
+  if (!lines.length) return;
+  const rows = await tx
+    .select({ id: supplierSaleItems.id, order: supplierSaleItems.saleId })
+    .from(supplierSaleItems)
+    .where(inArray(supplierSaleItems.id, lines));
+  const owners = new Map(rows.map((r) => [r.id, r.order]));
+  if (
+    items.some(
+      (i) =>
+        i.supplierSaleItemId &&
+        (!i.supplierSaleId || owners.get(i.supplierSaleItemId) !== i.supplierSaleId),
+    )
+  )
+    throw conflict();
+}
 export const insertItems = async (
   orderId: string,
   items: NewClientOrderItem[],
@@ -553,6 +592,7 @@ export const insertItems = async (
   runAtomically(exec, async (tx) => {
     if (items.length === 0) return [];
     await lockClientDocumentSupplierReferences(items, tx);
+    await lockSupplierOrders(items, tx);
     const rows = await tx
       .insert(saleItems)
       .values(
@@ -595,6 +635,7 @@ export const replaceItems = async (
   exec: DbExecutor = db,
 ): Promise<ClientOrderItem[]> =>
   runAtomically(exec, async (tx) => {
+    await lockSupplierOrders(items, tx);
     const storedItems = await tx
       .delete(saleItems)
       .where(eq(saleItems.saleId, orderId))
