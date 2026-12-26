@@ -40,7 +40,7 @@ Use GET and POST on `/api/inventory/archive` or MCP tools `praetor_list_asset_ar
 
 ## Internal assets
 
-Use **Configuration → Internal asset types** for shared or transferred equipment such as servers, NAS devices and UPS units. Select **Internal use** and enter a location for shared equipment. To transfer an asset, create an organization in **Configuration → Recipients**, edit the asset, choose **Transferred** and select the recipient. History preserves the name at transfer time even after renaming or deactivation.
+Use **Configuration → Internal asset types** for shared or transferred equipment such as servers, NAS devices and UPS units. Select **Internal use** and enter a location for shared equipment. To transfer an asset, create an organization in **Configuration → Recipients**, edit the asset, choose **Transferred** and select the recipient. The register, filter and asset editor show the current recipient name. History preserves the name at transfer time even after renaming or deactivation.
 
 To move an asset between **User assets** and **Internal assets**, change its placement and select a type from the destination register. Its ID and history stay the same.
 
@@ -83,7 +83,7 @@ Tools at `/api/mcp` use the current permissions of the role bound to the token a
 | Search by product or supplier, read or save a subscription | `praetor_list_subscriptions`, `praetor_save_subscription` |
 | Find people and catalog entries, save an option or change a personal flag | `praetor_inventory_directory`, `praetor_save_inventory_option`, `praetor_delete_asset_type`, `praetor_set_user_flag` |
 
-Use `search` or `id` in lists. Pages default to 25 items, up to 50 with `limit`. Pass `nextOffset` as `offset` until it is null. Use `expiry` with `expired`, `soon`, `later` or `none` for warranties and subscriptions. Set `active` to `true` for active subscriptions only. Asset filters include `placement`, `type`, `userId`, `recipientId` and `available` for available or assigned personal assets.
+Use `search` or `id` in lists. Pages default to 25 items, up to 50 with `limit`. Pass `nextOffset` as `offset` until it is null. Use `expiry` with `expired`, `soon`, `later` or `none` for warranties and subscriptions. Set `active` to `true` for active subscriptions only. Asset filters include `placement`, `type`, `userId`, `recipientId` and `available` for available or assigned personal assets. For transfers, `search` matches the current `recipientName`. The `destination` field keeps the original name.
 
 Look up IDs using the directory with `kind` set to `people`, `type`, `flag` or `recipient`. Omit `target` to create. For replacements, supply the current `id` and `version` in `target` and send the complete record. Omitted optional fields are cleared. Read the current version again after a conflict.
 

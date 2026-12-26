@@ -4925,6 +4925,10 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           },
           200,
         );
+        expect((await list('praetor_list_assets', { search: names[3] })).items).toMatchObject([
+          { id, recipientName: names[3], destination: names[2] },
+        ]);
+        expect((await list('praetor_list_assets', { search: names[2] })).items).toEqual([]);
         const detail = await callTool(reader, 'praetor_get_asset', { id });
         expect(detail.body.result.structuredContent).toMatchObject({
           asset: { id, version: 6, amount: 812.54, model: 'Studio', destination: names[2] },
