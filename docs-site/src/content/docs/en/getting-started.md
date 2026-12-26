@@ -19,6 +19,8 @@ The source Compose template comes with a sample administrator for local developm
 
 The top bar shows the current section and page, for example **Timesheets › Time Tracker**. On pages with tabs, the last item shows the active tab. For example, selecting **Tasks** in **Projects › Jobs** changes the path from **Projects › Jobs › Jobs** to **Projects › Jobs › Tasks**. The top bar also shows the date and notifications. Look for the main action at the right edge of the first row in the content area, alongside the tabs on pages with tabs.
 
+Open notifications with the bell. Press **Tab** to reach the actions, including **Delete**, or **Esc** to close the panel and return focus to the bell.
+
 The sidebar groups the main modules. Available items depend on your role:
 
 - **Timesheets** for time entries and recurring tasks.

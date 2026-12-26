@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'bun:test';
-import { fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import type { Notification } from '../../types';
 import { ApiErrorStub } from '../helpers/apiErrorStub';
 import { installI18nMock } from '../helpers/i18n';
@@ -281,6 +281,7 @@ describe('<NotificationBell />', () => {
     fireEvent.click(screen.getByText('notifications.markAllAsRead'));
 
     expect(onMarkAllAsRead).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /^notifications\.title/ })).toHaveFocus();
   });
 
   test('"Mark all as read" is hidden when unreadCount is zero', () => {
@@ -302,8 +303,48 @@ describe('<NotificationBell />', () => {
     fireEvent.click(deleteButtons[0]);
 
     expect(onDelete).toHaveBeenCalledWith('n1');
+    expect(screen.getByRole('button', { name: /^notifications\.title/ })).toHaveFocus();
     // Propagation must be stopped, otherwise the row's mark-as-read fires too.
     expect(onMarkAsRead).not.toHaveBeenCalled();
+  });
+
+  test('keyboard focus reveals Delete and Escape returns to the bell without deleting', async () => {
+    const onDelete = mock(() => {});
+    render(<NotificationBell {...baseProps} onDelete={onDelete} />);
+    const bell = screen.getByRole('button');
+    openDropdown();
+    const remove = screen.getAllByRole('button', { name: 'notifications.delete' })[0];
+    await act(async () => remove.focus());
+    expect(remove).toHaveClass('focus-visible:opacity-100');
+    fireEvent.keyDown(remove, { key: 'Escape' });
+    expect(bell).toHaveFocus();
+    expect(bell).toHaveAttribute('aria-expanded', 'false');
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  test('Escape dismisses the empty panel and restores focus', () => {
+    render(<NotificationBell {...baseProps} notifications={[]} unreadCount={0} />);
+    const bell = screen.getByRole('button');
+    bell.focus();
+    openDropdown();
+    expect(screen.getByText('notifications.noNotifications')).toBeInTheDocument();
+    fireEvent.keyDown(bell, { key: 'Escape' });
+    expect(screen.queryByText('notifications.noNotifications')).not.toBeInTheDocument();
+    expect(bell).toHaveFocus();
+  });
+
+  test('moving focus outside dismisses the panel without reclaiming focus', async () => {
+    render(
+      <>
+        <NotificationBell {...baseProps} />
+        <button type="button">Next</button>
+      </>,
+    );
+    openDropdown();
+    const next = screen.getByText('Next');
+    await act(async () => next.focus());
+    expect(screen.queryByText('A generic notification')).not.toBeInTheDocument();
+    expect(next).toHaveFocus();
   });
 
   test('clicking outside the dropdown closes it', () => {

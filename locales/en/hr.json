@@ -92,7 +92,7 @@
     "assignedRoles": "Assigned Roles",
     "primaryRole": "Primary Role",
     "primary": "Primary",
-    "primaryRoleHelp": "Primary role is used as the default on login; you can switch roles from the top-right menu.",
+    "primaryRoleHelp": "Primary role is used as the default on login; you can switch roles from the account menu at the bottom left.",
     "loadingRoles": "Loading roles...",
     "assignedRolesRequired": "At least one role must be assigned.",
     "primaryRoleMustBeAssigned": "Primary role must be included in assigned roles.",

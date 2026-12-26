@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -40,23 +41,30 @@ const NotificationBell: React.FC<NotificationBellProps> = ({
   // Store current time in state to avoid impure Date.now() calls during render
   const [currentTime, setCurrentTime] = useState(() => Date.now());
 
-  // Close dropdown when clicking outside
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+    if (!isOpen) return;
+
+    const closeOutside = (event: Event) => {
+      if (event.target instanceof Node && !dropdownRef.current?.contains(event.target)) {
         setIsOpen(false);
       }
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setIsOpen(false);
+      triggerRef.current?.focus();
+    };
 
-  // Update current time periodically while dropdown is open
-  useEffect(() => {
-    if (isOpen) {
-      const interval = setInterval(() => setCurrentTime(Date.now()), 60000);
-      return () => clearInterval(interval);
-    }
+    const interval = setInterval(() => setCurrentTime(Date.now()), 60000);
+    document.addEventListener('mousedown', closeOutside);
+    document.addEventListener('focusin', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('mousedown', closeOutside);
+      document.removeEventListener('focusin', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
   }, [isOpen]);
 
   const handleToggleDropdown = () => {
@@ -76,6 +84,7 @@ const NotificationBell: React.FC<NotificationBellProps> = ({
 
   const handleDelete = (e: React.MouseEvent, notificationId: string) => {
     e.stopPropagation();
+    triggerRef.current?.focus();
     onDelete(notificationId);
   };
 
@@ -140,6 +149,7 @@ const NotificationBell: React.FC<NotificationBellProps> = ({
     <div className="relative" ref={dropdownRef}>
       <button
         ref={triggerRef}
+        aria-expanded={isOpen}
         type="button"
         onClick={handleToggleDropdown}
         className="relative rounded-full p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -162,6 +172,7 @@ const NotificationBell: React.FC<NotificationBellProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  triggerRef.current?.focus();
                   onMarkAllAsRead();
                 }}
                 className="text-xs font-medium text-primary transition-colors hover:text-primary/80"
@@ -234,14 +245,16 @@ const NotificationBell: React.FC<NotificationBellProps> = ({
                     </button>
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="icon-xs"
                           onClick={(e) => handleDelete(e, notification.id)}
-                          className="flex size-6 flex-shrink-0 items-center justify-center rounded-full text-destructive opacity-0 transition-[color,background-color,opacity] hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100"
+                          className="rounded-full text-destructive opacity-0 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
                           aria-label={t('notifications.delete', 'Delete notification')}
                         >
-                          <i className="fa-solid fa-xmark text-xs"></i>
-                        </button>
+                          <X aria-hidden="true" />
+                        </Button>
                       </TooltipTrigger>
                       <TooltipContent>
                         {t('notifications.delete', 'Delete notification')}

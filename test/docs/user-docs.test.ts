@@ -36,6 +36,12 @@ describe('Starlight user documentation', () => {
     }
   });
 
+  test('ships the Praetor icon at the default Starlight favicon path', () => {
+    expect(readFileSync(path.join(docsSiteDir, 'public/favicon.svg'), 'utf8')).toBe(
+      readFileSync(path.join(docsSiteDir, '../public/favicon.svg'), 'utf8'),
+    );
+  });
+
   test('uses /docs as the Astro base path', () => {
     expect(astroConfig).toContain("base: '/docs'");
     expect(astroConfig).toContain("trailingSlash: 'always'");

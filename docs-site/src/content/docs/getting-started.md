@@ -19,6 +19,8 @@ Il modello Compose per l'avvio dai sorgenti include un amministratore di esempio
 
 La barra superiore mostra il percorso della pagina corrente, per esempio **Presenze › Time Tracker**. Nelle pagine con più schede, l’ultima voce indica la scheda attiva. In **Progetti › Commesse**, per esempio, il percorso passa da **Progetti › Commesse › Commesse** a **Progetti › Commesse › Attività** quando selezioni **Attività**. Qui trovi anche la data e le notifiche. L'azione principale, quando disponibile, si trova a destra nella prima riga dell'area dei contenuti, accanto alle tab nelle pagine che le prevedono.
 
+Apri le notifiche dalla campanella. Premi **Tab** per raggiungere le azioni, inclusa **Elimina**, oppure **Esc** per chiudere il pannello e tornare alla campanella.
+
 La barra laterale raggruppa i moduli principali. Le voci disponibili dipendono dal ruolo assegnato:
 
 - **Presenze** per registrare ore e attività ricorrenti.
