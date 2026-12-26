@@ -328,6 +328,32 @@ describe('time report RBAC routes', () => {
     expect(response.body).toContain('Total');
   });
 
+  test('CSV distinguishes details and nested subtotals without changing the column count', async () => {
+    const date = '2026-07-10';
+    generateCompleteTimeReportMock.mockResolvedValue({
+      rows: [
+        { kind: 'detail', date, duration: 2 },
+        { kind: 'subtotal', groupLevel: 1, label: date, duration: 2 },
+        { kind: 'subtotal', groupLevel: 0, label: 'Acme', duration: 2 },
+      ],
+      totals: { duration: 2, cost: null },
+    });
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/reports/time-report/export.csv',
+      headers: auth(),
+      payload: { definition: { ...definition, groupBy: ['client', 'date'] }, language: 'en' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.body.trim().split('\r\n')).toEqual([
+      '"Date","Duration"',
+      '"2026-07-10","2:00"',
+      '"Subtotal 2: 2026-07-10","2:00"',
+      '"Subtotal 1: Acme","2:00"',
+      '"Total","2:00"',
+    ]);
+  });
+
   test('CSV export reports the explicit 50,000-entry limit', async () => {
     generateCompleteTimeReportMock.mockImplementation(async () => {
       throw new serviceSnap.TimeReportExportLimitError(50_001);

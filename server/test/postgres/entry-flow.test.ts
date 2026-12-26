@@ -2254,7 +2254,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         task: null,
         noteContains: '',
         fields: ['duration', 'note'],
-        groupBy: [],
+        groupBy: ['date'],
         totalsOnly: false,
       };
       const created = await request<EntryResponse>('/api/entries', {
@@ -2294,6 +2294,9 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           format: 'csv',
           language: 'en',
         });
+        expect(exported.body.result.structuredContent.body).toContain(
+          `"Subtotal 1: ${entry.date}"`,
+        );
         expect(exported.body.result.structuredContent.body).toBe(
           Buffer.from(await csv.arrayBuffer()).toString(),
         );

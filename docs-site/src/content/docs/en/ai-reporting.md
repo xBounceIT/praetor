@@ -7,6 +7,8 @@ sidebar:
 
 History is private to the user, active role and read permissions. Changing access may hide conversations. Earlier conversations also require job detail access, financial read access and cost reporting.
 
+For date-range data, the period covers today and the previous 90 days in your browser’s time zone. Praetor uses UTC if the zone is missing or unrecognized.
+
 ## Availability
 
 AI reporting is visible only when enabled by administration and when your role has access permission.

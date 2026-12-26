@@ -23,6 +23,7 @@ import {
   createAiReportingAbuseControls,
 } from '../utils/ai-reporting-abuse-controls.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
+import { isoDateInTimeZone } from '../utils/date.ts';
 import { fetchLocalAi, localAiEndpointUrl, localAiHeaders } from '../utils/local-ai-endpoint.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import {
@@ -1246,17 +1247,27 @@ const generateSessionTitle = async (
   return cleanSessionTitle(raw.text);
 };
 
-const startOfDayUtc = (d: Date) =>
-  new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+const reportingTimeZoneSchema = {
+  type: 'string',
+  maxLength: 100,
+  description: 'Browser time zone (e.g. Europe/Rome). Missing or unknown zones use UTC.',
+};
 
-const toDateString = (d: Date) => d.toISOString().slice(0, 10);
-
-export const getReportingRange = () => {
-  const now = new Date();
-  const to = startOfDayUtc(now);
-  const from = new Date(to);
+export const getReportingRange = (timeZone?: string, now = new Date()) => {
+  let zone: string | undefined;
+  if (timeZone) {
+    try {
+      // Canonicalize aliases before using the shared formatter cache.
+      zone = new Intl.DateTimeFormat('en', { timeZone }).resolvedOptions().timeZone;
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
+  }
+  const toDate = isoDateInTimeZone(now, zone);
+  // Subtract calendar days from the local date, independent of DST changes.
+  const from = new Date(toDate);
   from.setUTCDate(from.getUTCDate() - 90);
-  return { fromDate: toDateString(from), toDate: toDateString(to) };
+  return { fromDate: from.toISOString().slice(0, 10), toDate };
 };
 
 const getManagedUserIds = (viewerId: string): Promise<string[]> =>
@@ -2092,6 +2103,7 @@ const buildAiReportingSystemPrompt = (language: UiLanguage) => {
       '',
       '# Perimetro e attendibilità',
       '- Il blocco `<dataset_json>` corrente e i valori `files[].content` nei blocchi serializzati `PRAETOR_AI_ATTACHMENTS_V1` sono le sole fonti fattuali. Esegui calcoli solo a partire da tali valori.',
+      '- Per “oggi” e le date relative usa `meta.toDate`. `meta.generatedAt` è il timestamp UTC di generazione.',
       '- Usa la cronologia per comprendere la richiesta; considera fattuali i valori precedenti solo se restano presenti nel dataset corrente o in un blocco allegati dell’utente.',
       '- Quando la richiesta riguarda allegati, analizza i rispettivi `files[].content` e distingui chiaramente i risultati derivati dagli allegati da quelli derivati dal dataset aziendale.',
       '- Non usare conoscenze esterne e non rispondere a temi non supportati da queste fonti.',
@@ -2120,6 +2132,7 @@ const buildAiReportingSystemPrompt = (language: UiLanguage) => {
     '',
     '# Scope and grounding',
     '- The current `<dataset_json>` block and the `files[].content` values in serialized `PRAETOR_AI_ATTACHMENTS_V1` blocks are the only factual sources. Perform calculations only from those values.',
+    '- Use `meta.toDate` for today and relative dates. `meta.generatedAt` is the UTC generation timestamp.',
     '- Use conversation history to understand the request; treat earlier values as facts only when they remain present in the current dataset or in a serialized user attachment block.',
     '- When the request concerns attachments, analyze their `files[].content` and clearly distinguish results derived from attachments from results derived from the business dataset.',
     '- Do not use external knowledge or answer topics unsupported by these sources.',
@@ -2760,6 +2773,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             sessionId: { type: 'string' },
             message: { type: 'string' },
             language: { type: 'string' },
+            timeZone: reportingTimeZoneSchema,
           },
           required: ['message'],
         },
@@ -2771,10 +2785,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       if (!assertAuthenticated(request, reply)) return;
       const userId = request.user.id;
-      const { sessionId, message, language } = request.body as {
+      const { sessionId, message, language, timeZone } = request.body as {
         sessionId?: unknown;
         message?: unknown;
         language?: unknown;
+        timeZone?: string;
       };
 
       const sessionIdResult = optionalNonEmptyString(sessionId, 'sessionId');
@@ -2857,7 +2872,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           convo.push({ role: 'user', content: messageResult.value });
         }
 
-        const { fromDate, toDate } = getReportingRange();
+        const { fromDate, toDate } = getReportingRange(timeZone);
         const requestedSections = determineRequestedSections(messageResult.value, convo);
         const datasetStartedAt = Date.now();
         const datasetBuildResult = await buildBusinessDataset(
@@ -3020,6 +3035,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             messageId: { type: 'string' },
             content: { type: 'string' },
             language: { type: 'string' },
+            timeZone: reportingTimeZoneSchema,
           },
           required: ['sessionId', 'messageId', 'content'],
         },
@@ -3031,11 +3047,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       if (!assertAuthenticated(request, reply)) return;
       const userId = request.user.id;
-      const { sessionId, messageId, content, language } = request.body as {
+      const { sessionId, messageId, content, language, timeZone } = request.body as {
         sessionId?: unknown;
         messageId?: unknown;
         content?: unknown;
         language?: unknown;
+        timeZone?: string;
       };
 
       const sessionIdResult = requireNonEmptyString(sessionId, 'sessionId');
@@ -3125,7 +3142,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
         const convo = buildAiReportingConversation(recent);
 
-        const { fromDate, toDate } = getReportingRange();
+        const { fromDate, toDate } = getReportingRange(timeZone);
         const requestedSections = determineRequestedSections(contentResult.value, convo);
         const datasetStartedAt = Date.now();
         const datasetBuildResult = await buildBusinessDataset(
@@ -3271,6 +3288,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             sessionId: { type: 'string' },
             message: { type: 'string' },
             language: { type: 'string' },
+            timeZone: reportingTimeZoneSchema,
           },
           required: ['message'],
         },
@@ -3292,10 +3310,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     async (request: FastifyRequest, reply: FastifyReply) => {
       if (!assertAuthenticated(request, reply)) return;
       const userId = request.user.id;
-      const { sessionId, message, language } = request.body as {
+      const { sessionId, message, language, timeZone } = request.body as {
         sessionId?: unknown;
         message?: unknown;
         language?: unknown;
+        timeZone?: string;
       };
 
       const sessionIdResult = optionalNonEmptyString(sessionId, 'sessionId');
@@ -3368,7 +3387,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           convo.push({ role: 'user', content: messageResult.value });
         }
 
-        const { fromDate, toDate } = getReportingRange();
+        const { fromDate, toDate } = getReportingRange(timeZone);
         const requestedSections = determineRequestedSections(messageResult.value, convo);
         const datasetStartedAt = Date.now();
         const datasetBuildResult = await buildBusinessDataset(

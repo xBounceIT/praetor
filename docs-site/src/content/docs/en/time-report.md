@@ -47,3 +47,5 @@ Relative periods are recalculated when the favorite is applied; custom ranges re
 
 **Export** uses the last configuration that was actually generated, not pending form changes. The CSV contains details, subtotals, and the grand total, but no UI actions. It uses UTF-8 with BOM and protects cells against spreadsheet formula injection.
 A complete export is limited to 50,000 entries. Above that threshold the server returns an explicit error; narrow the dates or filters and try again.
+
+In the Date column, each subtotal includes its grouping level, for example **Subtotal 1**. To avoid double counting, sum only rows with dates or, in **Totals only**, only first-level subtotals.

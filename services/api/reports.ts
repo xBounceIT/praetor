@@ -6,6 +6,9 @@ import type {
 import { fetchApi, fetchApiStream } from './client';
 import type { ReportChatStreamDoneEvent, ReportChatStreamHandlers } from './contracts';
 
+const serializeChatRequest = (data: object) =>
+  JSON.stringify({ ...data, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+
 const parseSseEventBlock = (rawBlock: string): { event: string; data: string } | null => {
   const lines = rawBlock.replace(/\r/g, '').split('\n');
   let event = 'message';
@@ -185,7 +188,7 @@ export const reportsApi = {
   }> =>
     fetchApi('/reports/ai-reporting/chat', {
       method: 'POST',
-      body: JSON.stringify(data),
+      body: serializeChatRequest(data),
       signal,
       // AI completions can exceed the default 30s budget; rely on the
       // caller-supplied signal for cancellation instead.
@@ -206,7 +209,7 @@ export const reportsApi = {
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(data),
+      body: serializeChatRequest(data),
       signal,
     });
 
@@ -228,7 +231,7 @@ export const reportsApi = {
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(data),
+      body: serializeChatRequest(data),
       signal,
     });
 
