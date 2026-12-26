@@ -141,6 +141,8 @@ Le offerte clienti seguono lo stesso modello di scadenza dei preventivi: ogni of
 
 ## Preventivi fornitori
 
+Se un altro utente modifica il preventivo o il titolo di una revisione, riapri il preventivo e controlla le modifiche prima di salvare o ripristinare. L’eliminazione si interrompe se l’elenco degli allegati cambia dopo l’apertura della conferma. Se perdi la risposta durante il caricamento, seleziona di nuovo lo stesso file senza chiudere l’editor. Dopo la conferma del caricamento, selezionarlo ancora crea un allegato distinto.
+
 I preventivi fornitori aiutano a confrontare costi e condizioni d'acquisto. Associa le righe ai prodotti corretti quando possibile, così i dati restano tracciabili nei flussi successivi.
 
 Il campo libero **Descrizione** identifica sinteticamente il preventivo fornitore. Puoi compilarlo nella sezione **Informazioni Fornitore** durante la creazione o la modifica; nella lista compare subito dopo il codice del preventivo.

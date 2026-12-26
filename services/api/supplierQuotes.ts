@@ -1,3 +1,4 @@
+import type { SupplierQuoteIntent } from '../../hooks/useSupplierIntent';
 import type {
   RevisionRow,
   RevisionTitleUpdate,
@@ -13,25 +14,46 @@ import { encodePathSegment } from './path';
 
 const supplierQuotePath = (id: string): string => `/sales/supplier-quotes/${encodePathSegment(id)}`;
 
+const headers = (intent?: SupplierQuoteIntent) =>
+  intent ? { 'Idempotency-Key': intent.key } : undefined;
+const version = (intent?: SupplierQuoteIntent) =>
+  intent?.expectedUpdatedAt === undefined ? '' : '?expectedUpdatedAt=' + intent.expectedUpdatedAt;
 export const supplierQuotesApi = {
   list: (): Promise<SupplierQuote[]> =>
     fetchApi<SupplierQuote[]>('/sales/supplier-quotes').then((quotes) =>
       quotes.map(normalizeSupplierQuote),
     ),
 
-  create: (quoteData: Partial<SupplierQuote>): Promise<SupplierQuote> =>
+  create: (
+    quoteData: Partial<SupplierQuote>,
+    intent?: SupplierQuoteIntent,
+  ): Promise<SupplierQuote> =>
     fetchApi<SupplierQuote>('/sales/supplier-quotes', {
+      headers: headers(intent),
       method: 'POST',
       body: JSON.stringify(quoteData),
     }).then(normalizeSupplierQuote),
 
-  update: (id: string, updates: Partial<SupplierQuote>): Promise<SupplierQuote> =>
-    fetchApi<SupplierQuote>(supplierQuotePath(id), {
+  update: (
+    id: string,
+    updates: Partial<SupplierQuote>,
+    intent?: SupplierQuoteIntent,
+  ): Promise<SupplierQuote> =>
+    fetchApi<SupplierQuote>(supplierQuotePath(id) + version(intent), {
+      headers: headers(intent),
       method: 'PUT',
       body: JSON.stringify(updates),
     }).then(normalizeSupplierQuote),
 
-  delete: (id: string): Promise<void> => fetchApi(supplierQuotePath(id), { method: 'DELETE' }),
+  delete: (id: string, intent?: SupplierQuoteIntent): Promise<void> =>
+    fetchApi(
+      supplierQuotePath(id) +
+        version(intent) +
+        (intent?.expectedAttachmentIds
+          ? '&expectedAttachmentIds=' + encodeURIComponent(intent.expectedAttachmentIds)
+          : ''),
+      { headers: headers(intent), method: 'DELETE' },
+    ),
 
   listVersions: (id: string): Promise<SupplierQuoteVersionRow[]> =>
     fetchApi<SupplierQuoteVersionRow[]>(`${supplierQuotePath(id)}/versions`),
@@ -41,10 +63,14 @@ export const supplierQuotesApi = {
       `${supplierQuotePath(id)}/versions/${encodePathSegment(versionId)}`,
     ),
 
-  restoreVersion: (id: string, versionId: string): Promise<SupplierQuote> =>
+  restoreVersion: (
+    id: string,
+    versionId: string,
+    intent?: SupplierQuoteIntent,
+  ): Promise<SupplierQuote> =>
     fetchApi<SupplierQuote>(
-      `${supplierQuotePath(id)}/versions/${encodePathSegment(versionId)}/restore`,
-      { method: 'POST' },
+      `${supplierQuotePath(id)}/versions/${encodePathSegment(versionId)}/restore` + version(intent),
+      { headers: headers(intent), method: 'POST' },
     ).then(normalizeSupplierQuote),
 
   listRevisions: (id: string): Promise<RevisionRow[]> =>
@@ -59,33 +85,48 @@ export const supplierQuotesApi = {
     id: string,
     revisionId: string,
     title: string | null,
+    intent?: SupplierQuoteIntent,
   ): Promise<RevisionTitleUpdate> =>
     fetchApi<RevisionTitleUpdate>(
       `${supplierQuotePath(id)}/revisions/${encodePathSegment(revisionId)}`,
       {
+        headers: headers(intent),
         method: 'PATCH',
-        body: JSON.stringify({ title }),
+        body: JSON.stringify({ title, expectedTitle: intent?.expectedTitle }),
       },
     ),
 
-  restoreRevision: (id: string, revisionId: string): Promise<SupplierQuote> =>
+  restoreRevision: (
+    id: string,
+    revisionId: string,
+    intent?: SupplierQuoteIntent,
+  ): Promise<SupplierQuote> =>
     fetchApi<SupplierQuote>(
-      `${supplierQuotePath(id)}/revisions/${encodePathSegment(revisionId)}/restore`,
-      { method: 'POST' },
+      `${supplierQuotePath(id)}/revisions/${encodePathSegment(revisionId)}/restore` +
+        version(intent),
+      { headers: headers(intent), method: 'POST' },
     ).then(normalizeSupplierQuote),
 
   listAttachments: (id: string): Promise<SupplierQuoteAttachment[]> =>
     fetchApi<SupplierQuoteAttachment[]>(`${supplierQuotePath(id)}/attachments`),
 
-  uploadAttachment: async (id: string, file: File): Promise<SupplierQuoteAttachment> => {
+  uploadAttachment: async (
+    id: string,
+    file: File,
+    intent?: SupplierQuoteIntent,
+  ): Promise<SupplierQuoteAttachment> => {
     const formData = new FormData();
     formData.append('file', file, file.name);
     // fetchApiStream avoids the auto Content-Type: application/json that fetchApi adds when a
     // body is present - we need fetch to set the multipart boundary itself.
-    const response = await fetchApiStream(`${supplierQuotePath(id)}/attachments`, {
-      method: 'POST',
-      body: formData,
-    });
+    const response = await fetchApiStream(
+      `${supplierQuotePath(id)}/attachments` + version(intent),
+      {
+        headers: headers(intent),
+        method: 'POST',
+        body: formData,
+      },
+    );
     return (await response.json()) as SupplierQuoteAttachment;
   },
 
@@ -96,8 +137,13 @@ export const supplierQuotesApi = {
     return await response.blob();
   },
 
-  deleteAttachment: (id: string, attachmentId: string): Promise<void> =>
+  deleteAttachment: (
+    id: string,
+    attachmentId: string,
+    intent?: SupplierQuoteIntent,
+  ): Promise<void> =>
     fetchApi(`${supplierQuotePath(id)}/attachments/${encodePathSegment(attachmentId)}`, {
+      headers: headers(intent),
       method: 'DELETE',
     }),
 };

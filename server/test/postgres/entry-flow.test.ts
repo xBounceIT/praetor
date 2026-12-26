@@ -18,6 +18,8 @@ import {
   productPackages,
   productPackageItems,
   quotes,
+  quoteCandidates,
+  quoteItems,
   quoteCommunicationChannels,
   customerOffers,
   internalAssets,
@@ -457,6 +459,139 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
     });
 
+    test('supplier quote intents serialize item edits, history restore, attachments and deletion', async () => {
+      const path = '/api/sales/supplier-quotes';
+      const id = prefix + '-supplier';
+      const grants = ['create', 'delete', 'history', 'restore'].map(
+        (op) => 'sales.supplier_quotes.' + op,
+      );
+      type Quote = { id: string; updatedAt: number; items: { id: string }[] };
+      const send = (
+        url: string,
+        method: 'POST' | 'PUT' | 'DELETE',
+        payload?: object,
+        key: string = randomUUID(),
+        headers = member,
+      ) =>
+        request<Quote>(url, { method, headers: { ...headers, 'idempotency-key': key }, payload });
+      const version = (row: Quote) => '?expectedUpdatedAt=' + row.updatedAt;
+      const create = {
+        supplierId: id,
+        communicationChannelId: 'qcc_email',
+        expirationDate: '2099-12-31',
+        items: [{ productName: prefix, quantity: 1, unitPrice: 810 }],
+      };
+      try {
+        await db
+          .insert(rolePermissions)
+          .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        await db.insert(suppliers).values({ id, name: prefix });
+        const key = randomUUID();
+        const [a, b] = await Promise.all([
+          send(path, 'POST', create, key),
+          send(path, 'POST', create, key, secondMemberSession),
+        ]);
+        expect(a.status).toBe(201);
+        expect(a.body).toEqual(b.body);
+        const url = path + '/' + a.body.id;
+        const update = await send(url + version(a.body), 'PUT', { items: create.items });
+        expect(update.status).toBe(200);
+        expect(update.body.updatedAt).toBeGreaterThan(a.body.updatedAt);
+        expect((await send(url + version(a.body), 'DELETE')).status).toBe(409);
+        const history = () => request<{ id: string }[]>(url + '/versions', { headers: member });
+        const versions = await history();
+        expect(versions.body).toHaveLength(1);
+        const restore =
+          url + '/versions/' + versions.body[0].id + '/restore' + version(update.body);
+        const restoreKey = randomUUID();
+        const restored = await send(restore, 'POST', undefined, restoreKey);
+        expect(restored.status).toBe(200);
+        expect((await send(restore, 'POST', undefined, restoreKey)).body).toEqual(restored.body);
+        expect((await history()).body).toHaveLength(2);
+        // A client can source the newly restored line before the browser retries.
+        await db.insert(clients).values({ id, name: id });
+        try {
+          const fields = {
+            id,
+            expirationDate: create.expirationDate,
+            communicationChannelId: create.communicationChannelId,
+          };
+          await db.insert(quotes).values({ ...fields, clientId: id, clientName: id });
+          await db.insert(quoteCandidates).values({ ...fields, name: id, quoteId: id });
+          await db.insert(quoteItems).values({
+            id,
+            quoteId: id,
+            candidateId: id,
+            productName: id,
+            supplierQuoteId: a.body.id,
+            supplierQuoteItemId: restored.body.items[0].id,
+          });
+          const retry = await send(restore, 'POST', undefined, restoreKey);
+          expect(retry.status).toBe(200);
+          expect(retry.body).toMatchObject({ linkedClientQuoteId: id, items: restored.body.items });
+          expect((await send(restore.split('?')[0] + version(retry.body), 'POST')).status).toBe(
+            409,
+          );
+          expect((await history()).body).toHaveLength(2);
+        } finally {
+          await db.delete(quotes).where(eq(quotes.id, id));
+          await db.delete(clients).where(eq(clients.id, id));
+        }
+        const args = {
+          quoteId: a.body.id,
+          expectedUpdatedAt: restored.body.updatedAt,
+          fileName: 'fixture.pdf',
+          mimeType: 'application/pdf',
+          data: 'YWJj',
+          idempotencyKey: randomUUID(),
+        };
+        const upload = () => {
+          const body = new FormData();
+          body.append('file', new Blob(['abc'], { type: args.mimeType }), args.fileName);
+          return fetch(origin + url + '/attachments' + version(restored.body), {
+            method: 'POST',
+            body,
+            headers: {
+              ...member,
+              origin: authConfiguration().origin,
+              'idempotency-key': args.idempotencyKey,
+            },
+          });
+        };
+        const response = await upload();
+        expect(response.status).toBe(201);
+        const file = (await response.json()) as { id: string };
+        // Replay the browser upload through MCP with the same actor and file bytes.
+        const replay = await callTool<{ status: number; body: { id: string } }>(
+          writer,
+          'praetor_upload_supplier_quote_attachment',
+          args,
+        );
+        expect(replay.body.result.structuredContent).toMatchObject({ status: 201, body: file });
+        const del = url + version(restored.body);
+        const deleteKey = randomUUID();
+        expect((await send(del, 'DELETE', undefined, deleteKey)).status).toBe(409);
+        const attachment = url + '/attachments/' + file.id;
+        const detach = randomUUID();
+        expect((await send(attachment, 'DELETE', undefined, detach)).status).toBe(204);
+        expect((await send(attachment, 'DELETE', undefined, detach)).status).toBe(204);
+        expect((await upload()).status).toBe(404);
+        expect((await send(del, 'DELETE', undefined, deleteKey)).status).toBe(204);
+        expect((await send(del, 'DELETE', undefined, deleteKey)).status).toBe(204);
+        expect((await send(path, 'POST', create, key)).status).toBe(404);
+      } finally {
+        await db.delete(supplierQuotes).where(eq(supplierQuotes.supplierId, id));
+        await db.delete(suppliers).where(eq(suppliers.id, id));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
     test('supplier order retries preserve customer links and one version per edit', async () => {
       const id = prefix + '-purchase',
         next = id + '2',

@@ -11,6 +11,7 @@ import type {
 import { createBrowserUuid } from '../../utils/browserUuid';
 import { roundCurrency, roundToDecimalPlaces } from '../../utils/numbers';
 import { toastError } from '../../utils/toast';
+import type { SupplierQuoteIntent } from '../useSupplierIntent';
 
 const toSupplierOrderLinePricing = (
   item: SupplierQuoteItem,
@@ -77,10 +78,15 @@ export const makeSupplierQuoteHandlers = (deps: SupplierQuoteHandlersDeps) => {
 
   // Returns the created quote so the caller can act on its server id — the supplier-quote
   // modal flushes any files staged during creation to /attachments once the id exists.
-  const addSupplierQuote = async (quoteData: Partial<SupplierQuote>): Promise<SupplierQuote> => {
+  const addSupplierQuote = async (
+    quoteData: Partial<SupplierQuote>,
+    intent?: SupplierQuoteIntent,
+  ): Promise<SupplierQuote> => {
     try {
-      const quote = await api.supplierQuotes.create(quoteData);
-      setSupplierQuotes((prev) => [...prev, quote]);
+      const quote = await api.supplierQuotes.create(quoteData, intent);
+      setSupplierQuotes((prev) =>
+        prev.some((row) => row.id === quote.id) ? prev : [...prev, quote],
+      );
       return quote;
     } catch (err) {
       console.error('Failed to add supplier quote:', err);
@@ -88,9 +94,13 @@ export const makeSupplierQuoteHandlers = (deps: SupplierQuoteHandlersDeps) => {
     }
   };
 
-  const updateSupplierQuote = async (id: string, updates: Partial<SupplierQuote>) => {
+  const updateSupplierQuote = async (
+    id: string,
+    updates: Partial<SupplierQuote>,
+    intent?: SupplierQuoteIntent,
+  ) => {
     try {
-      const updated = await api.supplierQuotes.update(id, updates);
+      const updated = await api.supplierQuotes.update(id, updates, intent);
       // Re-read the filter via the getter so we observe the latest value, not
       // the one captured when this handler was created. A navigation effect in
       // App.tsx can clear the filter while the API call is in flight.
@@ -98,16 +108,19 @@ export const makeSupplierQuoteHandlers = (deps: SupplierQuoteHandlersDeps) => {
         setSupplierQuoteFilterId(updated.id);
       }
       await refreshSupplierQuoteFlow();
+      return updated;
     } catch (err) {
       console.error('Failed to update supplier quote:', err);
       throw err;
     }
   };
 
-  const deleteSupplierQuote = async (id: string) => {
+  const deleteSupplierQuote = async (id: string, intent?: SupplierQuoteIntent) => {
     try {
-      await api.supplierQuotes.delete(id);
-      setSupplierQuotes((prev) => prev.filter((q) => q.id !== id));
+      await api.supplierQuotes.delete(id, intent);
+      setSupplierQuotes((prev) =>
+        prev.filter((q) => q.id !== id || (intent && q.updatedAt !== intent.expectedUpdatedAt)),
+      );
     } catch (err) {
       console.error('Failed to delete supplier quote:', err);
       throw err;

@@ -2,6 +2,7 @@ import type React from 'react';
 import { useCallback, useEffect, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLatestRef } from '../../hooks/useLatestRef';
+import { useSupplierIntent } from '../../hooks/useSupplierIntent';
 import { supplierQuotesApi } from '../../services/api/supplierQuotes';
 import type { SupplierQuote, SupplierQuoteVersion, SupplierQuoteVersionRow } from '../../types';
 import { asyncRowsReducer, createInitialAsyncRowsState } from '../shared/asyncRowsState';
@@ -10,6 +11,7 @@ import { VersionHistoryPanel } from '../shared/VersionHistoryPanel';
 
 interface SupplierQuoteVersionsPanelProps {
   quoteId: string;
+  expectedUpdatedAt?: number;
   selectedVersionId: string | null;
   onPreview: (version: SupplierQuoteVersion) => void;
   onClearPreview: () => void;
@@ -21,6 +23,7 @@ interface SupplierQuoteVersionsPanelProps {
 
 const SupplierQuoteVersionsPanel: React.FC<SupplierQuoteVersionsPanelProps> = ({
   quoteId,
+  expectedUpdatedAt,
   selectedVersionId,
   onPreview,
   onClearPreview,
@@ -69,11 +72,16 @@ const SupplierQuoteVersionsPanel: React.FC<SupplierQuoteVersionsPanelProps> = ({
     [quoteId, onPreview, selectedVersionId, t],
   );
 
+  const intent = useSupplierIntent();
   const handleRestoreConfirmed = useCallback(async () => {
     if (!selectedVersionId) return;
     setRestoreInFlight(true);
     try {
-      const updated = await supplierQuotesApi.restoreVersion(quoteId, selectedVersionId);
+      const updated = await supplierQuotesApi.restoreVersion(
+        quoteId,
+        selectedVersionId,
+        intent.forInput([quoteId, selectedVersionId], expectedUpdatedAt),
+      );
       dispatchHistory({ type: 'setError', error: null });
       onRestored(updated);
       setConfirmOpen(false);
@@ -89,7 +97,7 @@ const SupplierQuoteVersionsPanel: React.FC<SupplierQuoteVersionsPanelProps> = ({
     } finally {
       setRestoreInFlight(false);
     }
-  }, [selectedVersionId, quoteId, onRestored, reload, t]);
+  }, [intent, expectedUpdatedAt, selectedVersionId, quoteId, onRestored, reload, t]);
 
   return (
     <>

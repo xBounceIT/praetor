@@ -1,11 +1,18 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { DbExecutor } from '../db/drizzle.ts';
 import { withDbTransaction } from '../db/drizzle.ts';
 import { requirePermission } from '../middleware/auth.ts';
 import type { RevisionRow, RevisionTitleUpdate } from '../repositories/revisionsRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
+import { mutationHeaders } from '../services/mutation.ts';
 import { RevisionRestoreConflict } from '../services/revisionRestore.ts';
+import {
+  supplierMutation,
+  supplierConflict,
+  supplierVersionQuery,
+} from '../services/supplierMutation.ts';
 import { logAudit } from '../utils/audit.ts';
+import { requestHasPermission } from '../utils/permissions.ts';
 import type { Permission } from '../utils/permissions.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { replyError } from '../utils/replyError.ts';
@@ -70,6 +77,11 @@ export const registerRevisionHistoryRoutes = <
       createdByUserId: string | null,
       tx: DbExecutor,
     ) => Promise<TResult | null>;
+    intents?: {
+      lock: (tx: DbExecutor, id: string, request?: FastifyRequest) => Promise<void>;
+      identity: (value: TResult) => string;
+      replay: (request: FastifyRequest, tx: DbExecutor, token: string) => Promise<TResult>;
+    };
     responseSchema: object;
   },
 ) => {
@@ -150,11 +162,17 @@ export const registerRevisionHistoryRoutes = <
         ),
       ],
       schema: {
+        ...(options.intents ? { headers: mutationHeaders } : {}),
         summary: `Update a ${options.entityType} revision title`,
         body: {
           type: 'object',
           additionalProperties: false,
           properties: {
+            ...(options.intents
+              ? {
+                  expectedTitle: { type: ['string', 'null'], maxLength: REVISION_TITLE_MAX_LENGTH },
+                }
+              : {}),
             title: { type: ['string', 'null'], maxLength: REVISION_TITLE_MAX_LENGTH },
           },
           required: ['title'],
@@ -163,19 +181,41 @@ export const registerRevisionHistoryRoutes = <
       },
     },
     async (request, reply) => {
-      const { id, revisionId } = request.params as { id: string; revisionId: string };
-      const objectIdResult = requireNonEmptyString(id, 'id');
+      const { id: rawId, revisionId } = request.params as { id: string; revisionId: string };
+      const objectIdResult = requireNonEmptyString(rawId, 'id');
       if (!objectIdResult.ok) return badRequest(reply, objectIdResult.message);
       const revisionIdResult = requireNonEmptyString(revisionId, 'revisionId');
       if (!revisionIdResult.ok) return badRequest(reply, revisionIdResult.message);
       const titleResult = parseRevisionTitle((request.body as { title?: unknown }).title, 'title');
       if (!titleResult.ok) return badRequest(reply, titleResult.message);
 
-      const updated = await options.updateTitle(
-        objectIdResult.value,
-        revisionIdResult.value,
-        titleResult.value,
-      );
+      const id = objectIdResult.value,
+        rid = revisionIdResult.value;
+      const intents = options.intents;
+      const { value: updated, replayed } = intents
+        ? await supplierMutation(
+            request,
+            'supplier_quote.retitle',
+            async (tx) => {
+              await intents.lock(tx, id);
+              const revision = await options.find(id, rid, tx);
+              if (!revision) return null;
+              const { expectedTitle } = request.body as { expectedTitle?: string | null };
+              if (request.headers['idempotency-key'] && expectedTitle === undefined)
+                supplierConflict('expectedTitle is required', 400);
+              if (expectedTitle !== undefined && expectedTitle !== revision.title)
+                supplierConflict('Revision title has changed');
+              return options.updateTitle(id, rid, titleResult.value, tx);
+            },
+            (row) => row?.id ?? null,
+            async (tx, token) => {
+              if (!requestHasPermission(request, options.viewPermission))
+                supplierConflict('Insufficient permissions', 403);
+              const current = await options.find(id, token, tx);
+              return current ? { id: current.id, title: current.title } : null;
+            },
+          )
+        : { value: await options.updateTitle(id, rid, titleResult.value), replayed: false };
       if (!updated) {
         return replyError(request, reply, {
           statusCode: 404,
@@ -186,13 +226,14 @@ export const registerRevisionHistoryRoutes = <
         });
       }
 
-      await logAudit({
-        request,
-        action: `${options.entityType}.revision.title_updated`,
-        entityType: options.entityType,
-        entityId: objectIdResult.value,
-        details: { secondaryLabel: revisionIdResult.value },
-      });
+      if (!replayed)
+        await logAudit({
+          request,
+          action: `${options.entityType}.revision.title_updated`,
+          entityType: options.entityType,
+          entityId: objectIdResult.value,
+          details: { secondaryLabel: revisionIdResult.value },
+        });
       return updated;
     },
   );
@@ -208,6 +249,7 @@ export const registerRevisionHistoryRoutes = <
         ),
       ],
       schema: {
+        ...(options.intents ? { headers: mutationHeaders, querystring: supplierVersionQuery } : {}),
         summary: `Restore a ${options.entityType} revision into draft`,
         response: { 200: options.responseSchema, ...standardErrorResponses },
       },
@@ -215,11 +257,22 @@ export const registerRevisionHistoryRoutes = <
     async (request, reply) => {
       const { id, revisionId } = request.params as { id: string; revisionId: string };
       try {
-        const result = await withDbTransaction(async (tx) => {
+        const intents = options.intents;
+        const execute = async (tx: DbExecutor) => {
+          if (intents) await intents.lock(tx, id, request);
           const revision = await options.find(id, revisionId, tx);
           if (!revision) return null;
           return options.restore(id, revision, request.user?.id ?? null, tx);
-        });
+        };
+        const { value: result, replayed } = intents
+          ? await supplierMutation(
+              request,
+              'supplier_quote.restore_revision',
+              execute,
+              (value) => (value ? intents.identity(value) : null),
+              (tx, token) => intents.replay(request, tx, token),
+            )
+          : { value: await withDbTransaction(execute), replayed: false };
         if (!result) {
           return replyError(request, reply, {
             statusCode: 404,
@@ -229,13 +282,14 @@ export const registerRevisionHistoryRoutes = <
             entityId: id,
           });
         }
-        await logAudit({
-          request,
-          action: `${options.entityType}.revision.restored`,
-          entityType: options.entityType,
-          entityId: id,
-          details: { secondaryLabel: revisionId },
-        });
+        if (!replayed)
+          await logAudit({
+            request,
+            action: `${options.entityType}.revision.restored`,
+            entityType: options.entityType,
+            entityId: id,
+            details: { secondaryLabel: revisionId },
+          });
         return result;
       } catch (error) {
         if (error instanceof RevisionRestoreConflict) {

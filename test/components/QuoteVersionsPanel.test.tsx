@@ -313,6 +313,7 @@ test('supplier quote restore requires confirmation and stays disabled until the 
     <SupplierQuoteVersionsPanel
       {...baseProps}
       quoteId={version.quoteId}
+      expectedUpdatedAt={42}
       selectedVersionId={version.id}
     />,
   );
@@ -323,7 +324,10 @@ test('supplier quote restore requires confirmation and stays disabled until the 
   fireEvent.click(button);
   expect(restore).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('confirm-yes'));
-  expect(restore).toHaveBeenCalledWith(version.quoteId, version.id);
+  expect(restore).toHaveBeenCalledWith(version.quoteId, version.id, {
+    key: expect.any(String),
+    expectedUpdatedAt: 42,
+  });
   expect(button).toBeDisabled();
 
   await act(async () => pending.reject(new Error('Quote is read-only')));
