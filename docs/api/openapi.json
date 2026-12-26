@@ -1819,7 +1819,7 @@
         "tags": [
           "users"
         ],
-        "description": "Role changes in this payload require an interactive session and both administration.user_management.update and administration.user_management.assign. Other updates follow their field-specific permissions and scope rules.",
+        "description": "Role changes in this payload require an interactive session and both administration.user_management.update and administration.user_management.assign. Other updates follow their field-specific permissions and scope rules. Idempotency-Key applies only to HR fields and hourly rates. Supply expectedHr for changed fields and expectedHourlyCostPeriods for rate changes. Conflicts return 409. Identity and account operations are outside this contract.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1827,6 +1827,38 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "expectedHr": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "description": "Original values of precisely the edited HR fields, including null. Use with Idempotency-Key for HR profile edits only."
+                  },
+                  "expectedHourlyCostPeriods": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "effectiveFrom": {
+                          "type": "string",
+                          "format": "date",
+                          "nullable": true
+                        },
+                        "costPerHour": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "effectiveFrom",
+                        "costPerHour"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "description": "Full original calendar including the baseline. Required for keyed rate edits."
+                  },
                   "name": {
                     "type": "string"
                   },
@@ -1997,6 +2029,16 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {

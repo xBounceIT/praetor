@@ -133,3 +133,42 @@ describe('useEmployeeViewState employee delete', () => {
     expect(result.current.state.deleteError).toBe('Network down');
   });
 });
+
+test('reopening the same employee ignores older calendars and retries only edited fields', async () => {
+  const { result } = renderHook(() => useEmployeeViewState());
+  const employee = buildEmployee('same', 10);
+  let old = 0;
+  act(() => {
+    result.current.openEditEmployeeModal(employee);
+    old = result.current.startHourlyCostPeriodsLoad(employee.id);
+  });
+  act(() => {
+    result.current.openEditEmployeeModal(employee);
+    result.current.startHourlyCostPeriodsLoad(employee.id);
+  });
+  act(() => result.current.completeHourlyCostPeriodsLoad(employee.id, [], old));
+  expect(result.current.state.isHourlyCostPeriodsLoading).toBe(true);
+  act(() => {
+    result.current.completeHourlyCostPeriodsLoad(employee.id, loadedPeriods);
+    result.current.setFormData((form) => ({ ...form, notes: 'draft' }));
+  });
+  const calls: unknown[] = [];
+  const submit = () =>
+    result.current.saveEmployeeChanges(
+      async (...args) => {
+        calls.push(args);
+        return { success: false };
+      },
+      true,
+      true,
+      false,
+    );
+  await submit();
+  await submit();
+  expect(calls[0]).toEqual([
+    'same',
+    { notes: 'draft' },
+    { expectedHr: { notes: null }, key: expect.any(String), expectedHourlyCostPeriods: undefined },
+  ]);
+  expect(calls[1]).toEqual(calls[0]);
+});

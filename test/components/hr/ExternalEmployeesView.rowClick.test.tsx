@@ -152,7 +152,7 @@ describe('<ExternalEmployeesView /> row click', () => {
     expect(screen.queryByDisplayValue('Mario Rossi')).not.toBeInTheDocument();
   });
 
-  test('cost-only editor opens the calendar and submits only hourly cost periods', async () => {
+  test('cost-only editor does not rewrite an unchanged calendar', async () => {
     const onUpdateEmployee = mock<
       (id: string, updates: Partial<User>) => Promise<{ success: boolean; error?: string }>
     >(async () => ({ success: true }));
@@ -174,10 +174,8 @@ describe('<ExternalEmployeesView /> row click', () => {
     await waitFor(() => expect(saveButton).toBeEnabled());
     fireEvent.click(saveButton);
 
-    await waitFor(() => expect(onUpdateEmployee).toHaveBeenCalledTimes(1));
-    expect(onUpdateEmployee).toHaveBeenCalledWith('u1', {
-      hourlyCostPeriods: [{ effectiveFrom: null, costPerHour: 31.5 }],
-    });
+    await waitFor(() => expect(saveButton.isConnected).toBe(false));
+    expect(onUpdateEmployee).not.toHaveBeenCalled();
   });
 
   test('does not synthesize table values for unset HR profile fields', () => {
@@ -290,6 +288,9 @@ describe('<ExternalEmployeesView /> row click', () => {
     const row = screen.getByText('Mario Rossi').closest('tr');
     if (!row) throw new Error('employee row not found');
     fireEvent.click(row);
+    fireEvent.change(screen.getByLabelText('employeeProfile.phone'), {
+      target: { value: '1234567' },
+    });
 
     fireEvent.click(screen.getByText('externalEmployees.saveChanges'));
 

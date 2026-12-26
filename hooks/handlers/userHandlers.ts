@@ -116,9 +116,12 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
   const updateEmployee = async (
     id: string,
     updates: Partial<User>,
+    intent?: import('../../services/api/employees').EmployeeIntent,
   ): Promise<{ success: boolean; error?: string }> => {
     try {
-      const updated = await api.employees.update(id, updates);
+      const updated = intent
+        ? await api.employees.update(id, updates, intent)
+        : await api.employees.update(id, updates);
       setUsers((prev) => prev.map((u) => (u.id === id ? updated : u)));
       return { success: true };
     } catch (err) {
