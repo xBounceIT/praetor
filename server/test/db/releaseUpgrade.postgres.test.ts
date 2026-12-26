@@ -105,6 +105,10 @@ for (const [version, previous, encoding] of releaseServers) {
 
           await client.query(`
             INSERT INTO clients(id,name) VALUES ('doc-client','Customer');
+            INSERT INTO projects(id,name,client_id) VALUES ('legacy-rec','Schedule','doc-client');
+            INSERT INTO time_entries(id,user_id,date,client_id,client_name,project_id,project_name,task,is_placeholder,version,notes)
+            VALUES ('manual','u1',CURRENT_DATE,'doc-client','Customer','legacy-rec','Schedule','Legacy',true,2,'keep'),
+                   ('generated','u1',CURRENT_DATE,'doc-client','Customer','legacy-rec','Schedule','Generated',true,1,'template');
             INSERT INTO sales(id,client_id,client_name,discount) VALUES ('doc-order','doc-client','Customer',18);
             INSERT INTO invoices(id,linked_sale_id,client_id,client_name,issue_date,due_date,total,amount_paid)
             VALUES ('doc-inv','doc-order','doc-client','Customer',CURRENT_DATE,CURRENT_DATE,100,70);
@@ -114,6 +118,14 @@ for (const [version, previous, encoding] of releaseServers) {
             JOIN invoices i ON i.linked_sale_id=s.id WHERE i.id='doc-inv'`);
           const originalDocuments = await documents();
           const checkDocuments = async () => {
+            expect(
+              await rows(
+                "SELECT id, notes, manually_edited FROM time_entries WHERE project_id='legacy-rec' ORDER BY id",
+              ),
+            ).toEqual([
+              { id: 'generated', notes: 'template', manually_edited: false },
+              { id: 'manual', notes: 'keep', manually_edited: true },
+            ]);
             expect(await documents()).toEqual(originalDocuments);
             const update = () =>
               rows(

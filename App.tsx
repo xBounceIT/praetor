@@ -2173,11 +2173,12 @@ const useAppContentController = () => {
 
   // Only the server sees all same-name siblings when resolving legacy snapshots.
   const reconcileLegacyEntries = useCallback(() => {
-    if (entriesRef.current.some((entry) => !entry.taskId)) invalidateModules(['timesheets']);
-  }, [entriesRef, invalidateModules]);
+    invalidateModules(['timesheets']);
+  }, [invalidateModules]);
 
+  const recurringIntents = useRef(new EntryIntents());
   const generateRecurringEntries = useCallback(
-    async (taskId?: string) => {
+    async (taskId?: string, change?: number) => {
       if (!currentUser) return;
 
       const today = new Date();
@@ -2187,14 +2188,20 @@ const useAppContentController = () => {
       const toDate = getLocalDateString(future);
 
       try {
-        const result = await api.entries.generateRecurring({ fromDate, toDate, taskId });
-        if (taskId) reconcileLegacyEntries();
-        if (taskId || result.generated.length > 0) {
+        const input = { fromDate, toDate, taskId };
+        const slot = JSON.stringify([currentUser.id, taskId]);
+        const key = recurringIntents.current.key(slot, { ...input, change });
+        const result = await api.entries.generateRecurring(input, key);
+        recurringIntents.current.acknowledge(slot, key);
+        if (taskId || result.replayed) {
+          // Refresh can preserve corrected placeholders. Reconcile the actual server scope.
+          invalidateModules(['timesheets']);
+        } else if (result.generated.length) {
           setEntries((prev) => {
-            const retained = taskId
-              ? prev.filter((e) => !e.isPlaceholder || e.taskId !== taskId)
-              : prev;
-            return [...result.generated, ...retained].sort((a, b) => b.createdAt - a.createdAt);
+            const known = new Set(prev.map((entry) => entry.id));
+            return [...result.generated.filter((entry) => !known.has(entry.id)), ...prev].sort(
+              (a, b) => b.createdAt - a.createdAt,
+            );
           });
         }
       } catch (err) {
@@ -2202,7 +2209,7 @@ const useAppContentController = () => {
         return false;
       }
     },
-    [currentUser, setEntries, reconcileLegacyEntries],
+    [currentUser, setEntries, invalidateModules],
   );
 
   useEffect(() => {
@@ -3096,6 +3103,8 @@ const useAppContentController = () => {
       taskUpdateQueueState.generation++;
       taskUpdateQueueState.queuedTaskUpdates.clear();
       taskUpdateQueueState.latestTaskUpdateSeqByField.clear();
+      taskUpdateQueueState.ruleKeys.clear();
+      taskUpdateQueueState.pendingRefresh.clear();
       taskUpdateQueueState.pending.clear();
       taskUpdateQueueState.confirmed.clear();
       taskUpdateQueueState.queuedSignatures.clear();

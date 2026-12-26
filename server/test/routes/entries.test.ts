@@ -109,6 +109,7 @@ beforeAll(async () => {
   }));
   mock.module('../../repositories/entriesRepo.ts', () => ({
     ...entriesRepoSnap,
+    lockRecurring: async () => new Set(['t1', 't2', 't3', 't4', 't5', 't-extra']),
     listAll: entriesListAllMock,
     listForUser: entriesListForUserMock,
     listForManagerView: entriesListForManagerViewMock,
@@ -2379,6 +2380,7 @@ describe('POST /api/entries/recurring/generate', () => {
         projectId: 'p1',
         task: 'Daily standup',
         taskId: 't1',
+        preserve: expect.objectContaining({ userId: 'u1', dates: ['2025-06-09'] }),
         restrictToManagerScopeOf: 'u1',
         placeholderOnly: true,
       },
@@ -2424,8 +2426,7 @@ describe('POST /api/entries/recurring/generate', () => {
     expect(body.range).toEqual({ fromDate: '2025-06-09', toDate: '2025-06-13' });
     expect(entriesCreateManyMock).toHaveBeenCalledTimes(1);
     expect(withDbTransactionMock.mock.calls[0][1]).toEqual({
-      isolationLevel: 'serializable',
-      accessMode: 'read write',
+      isolationLevel: 'read committed',
     });
     expect(entriesFindExistingRecurringKeysMock).toHaveBeenCalledWith(
       'u1',
@@ -2478,7 +2479,7 @@ describe('POST /api/entries/recurring/generate', () => {
     expect(res.statusCode).toBe(200);
     const inserted = entriesCreateManyMock.mock.calls[0][0] as Array<Record<string, unknown>>;
     expect(inserted.map((entry) => entry.hourlyCost)).toEqual([40, 40, 55, 55, 55]);
-    expect(lockUserByIdMock).toHaveBeenCalledWith('u1', TX_SENTINEL);
+    expect(lockUserByIdMock).toHaveBeenCalledWith('u1', TX_SENTINEL, 'no key update');
     expect(listHourlyCostPeriodsForUserMock).toHaveBeenLastCalledWith('u1', TX_SENTINEL);
     expect(listHourlyCostPeriodsForUserMock).toHaveBeenCalledTimes(1);
   });
@@ -2500,7 +2501,12 @@ describe('POST /api/entries/recurring/generate', () => {
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body).generatedCount).toBe(2);
     expect(notifyTrackerOvertimeForDateMock).toHaveBeenCalledTimes(1);
-    expect(notifyTrackerOvertimeForDateMock).toHaveBeenCalledWith('u1', '2025-06-09', 'u1');
+    expect(notifyTrackerOvertimeForDateMock).toHaveBeenCalledWith(
+      'u1',
+      '2025-06-09',
+      'u1',
+      TX_SENTINEL,
+    );
   });
 
   test('200: skips Saturdays/Sundays and Italian holidays', async () => {
@@ -2843,7 +2849,7 @@ describe('POST /api/entries/recurring/generate', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(listRecurringForUserMock).toHaveBeenCalledWith('u2');
+    expect(listRecurringForUserMock).toHaveBeenCalledWith('u2', TX_SENTINEL);
     expect(findCostPerHourMock).toHaveBeenCalledWith('u2');
     const inserted = entriesCreateManyMock.mock.calls[0][0] as Array<Record<string, unknown>>;
     expect(inserted[0].userId).toBe('u2');
@@ -2960,9 +2966,9 @@ describe('POST /api/entries/recurring/generate', () => {
     expect(body.generatedCount).toBe(0);
     expect(body.skippedExistingCount).toBe(0);
     expect(entriesCreateManyMock).not.toHaveBeenCalled();
-    expect(filterAssignedClientIdsMock).toHaveBeenCalledWith('u1', ['c1']);
-    expect(filterAssignedProjectIdsMock).toHaveBeenCalledWith('u1', ['p1']);
-    expect(filterAssignedTaskIdsMock).toHaveBeenCalledWith('u1', ['t1']);
+    expect(filterAssignedClientIdsMock).toHaveBeenCalledWith('u1', ['c1'], TX_SENTINEL);
+    expect(filterAssignedProjectIdsMock).toHaveBeenCalledWith('u1', ['p1'], TX_SENTINEL);
+    expect(filterAssignedTaskIdsMock).toHaveBeenCalledWith('u1', ['t1'], TX_SENTINEL);
   });
 
   test('200: filters out a recurring task whose project assignment was revoked', async () => {
@@ -3025,6 +3031,7 @@ describe('DELETE /api/entries (bulk)', () => {
         restrictToManagerScopeOf: 'u1',
         placeholderOnly: false,
       }),
+      TX_SENTINEL,
     );
   });
 
@@ -3045,6 +3052,7 @@ describe('DELETE /api/entries (bulk)', () => {
     expect(res.statusCode).toBe(204);
     expect(entriesBulkDeleteMock).toHaveBeenCalledWith(
       expect.objectContaining({ restrictToManagerScopeOf: undefined }),
+      TX_SENTINEL,
     );
   });
 
@@ -3090,6 +3098,7 @@ describe('DELETE /api/entries (bulk)', () => {
     expect(res.statusCode).toBe(204);
     expect(entriesBulkDeleteMock).toHaveBeenCalledWith(
       expect.objectContaining({ placeholderOnly: true }),
+      TX_SENTINEL,
     );
   });
 
@@ -3159,6 +3168,7 @@ describe('DELETE /api/entries (bulk)', () => {
         task: 'Dev',
         restrictToManagerScopeOf: undefined,
       }),
+      TX_SENTINEL,
     );
   });
 
@@ -3184,6 +3194,7 @@ describe('DELETE /api/entries (bulk)', () => {
         restrictToManagerScopeOf: 'u1',
         placeholderOnly: true,
       }),
+      TX_SENTINEL,
     );
   });
 });

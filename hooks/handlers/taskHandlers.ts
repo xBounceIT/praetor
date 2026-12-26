@@ -10,7 +10,10 @@ export type TaskHandlersDeps = {
   projectTasks: ProjectTask[];
   setProjectTasks: React.Dispatch<React.SetStateAction<ProjectTask[]>>;
   setEntries: React.Dispatch<React.SetStateAction<TimeEntry[]>>;
-  generateRecurringEntries: (refreshTaskId?: string) => Promise<void | boolean> | void;
+  generateRecurringEntries: (
+    refreshTaskId?: string,
+    change?: number,
+  ) => Promise<void | boolean> | void;
   taskUpdateQueueState: TaskUpdateQueueState;
   reconcileLegacyEntries?: () => void;
 };
@@ -26,6 +29,8 @@ export type TaskUpdateQueueState = {
   queuedTaskUpdates: Map<string, Promise<TaskWrite>>;
   latestTaskUpdateSeqByField: Map<string, number>;
   nextTaskUpdateSeq: number;
+  ruleKeys: Map<string, { key: string; signature: string }>;
+  pendingRefresh: Map<string, { taskId?: string; change: number }>;
 };
 
 const taskUpdateFieldKey = (taskId: string, field: string): string => `${taskId}\u0000${field}`;
@@ -38,6 +43,8 @@ export const createTaskUpdateQueueState = (): TaskUpdateQueueState => ({
   queuedTaskUpdates: new Map(),
   latestTaskUpdateSeqByField: new Map(),
   nextTaskUpdateSeq: 0,
+  ruleKeys: new Map(),
+  pendingRefresh: new Map(),
 });
 
 export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
@@ -158,6 +165,13 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
     }
   };
 
+  const refresh = async (id: string, pending: { taskId?: string; change: number }) => {
+    if ((await generateRecurringEntries(pending.taskId, pending.change)) === false) return false;
+    if (taskUpdateQueueState.pendingRefresh.get(id) === pending)
+      taskUpdateQueueState.pendingRefresh.delete(id);
+    return true;
+  };
+
   const refreshDeleteVersion = async (updated: ProjectTask, generation: number) => {
     const taskId = updated.id;
     try {
@@ -189,21 +203,56 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
     startDate?: string,
     endDate?: string,
     duration?: number,
+    editingVersion?: string,
   ) => {
     try {
       const { generation } = taskUpdateQueueState;
       const previous = projectTasks.find((task) => task.id === taskId);
-      const updated = await api.tasks.update(taskId, {
+      if (
+        previous?.isRecurring &&
+        previous.recurrencePattern === pattern &&
+        (previous.recurrenceStart || getLocalDateString()) ===
+          (startDate || getLocalDateString()) &&
+        (previous.recurrenceEnd || null) === (endDate || null) &&
+        (previous.recurrenceDuration ?? 0) === (duration ?? 0)
+      ) {
+        const pending = taskUpdateQueueState.pendingRefresh.get(taskId);
+        return pending ? await refresh(taskId, pending) : true;
+      }
+      const version = editingVersion ?? previous?.version;
+      const patch = {
         isRecurring: true,
         recurrencePattern: pattern,
         recurrenceStart: startDate || getLocalDateString(),
         recurrenceEnd: endDate ?? (previous?.recurrenceEnd ? null : undefined),
         recurrenceDuration: duration,
-      });
+      };
+      const signature = JSON.stringify([version, patch]);
+      const last = taskUpdateQueueState.ruleKeys.get(taskId);
+      const key = last?.signature === signature ? last.key : createBrowserUuid();
+      taskUpdateQueueState.ruleKeys.set(taskId, { signature, key });
+      const updated = version
+        ? await api.tasks.update(taskId, { ...patch, version }, key)
+        : await api.tasks.update(taskId, patch);
+      if (taskUpdateQueueState.ruleKeys.get(taskId)?.key !== key) return false;
+      taskUpdateQueueState.ruleKeys.delete(taskId);
       if (generation !== taskUpdateQueueState.generation) return false;
+      if (
+        version &&
+        (!updated.isRecurring ||
+          updated.recurrencePattern !== pattern ||
+          updated.recurrenceStart !== patch.recurrenceStart ||
+          (updated.recurrenceEnd || null) !== (endDate || null) ||
+          (duration !== undefined && updated.recurrenceDuration !== duration))
+      ) {
+        deps.reconcileLegacyEntries?.();
+        return false;
+      }
       // Functional updater so a concurrent task edit/add during the awaited
       // api.tasks.update above is not clobbered by a stale snapshot.
-      setProjectTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
+      setProjectTasks((prev) =>
+        prev.map((t) => (t.id === taskId && (!version || t.version === version) ? updated : t)),
+      );
       // Removing only the end date leaves existing placeholders valid, including
       // those outside the generation window. Other edits need an atomic refresh.
       const onlyRemovedEnd =
@@ -213,10 +262,12 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
         previous.recurrenceStart === updated.recurrenceStart &&
         previous.recurrenceDuration === updated.recurrenceDuration;
       const refreshTaskId = previous?.isRecurring && !onlyRemovedEnd ? taskId : undefined;
-      const generated = (await generateRecurringEntries(refreshTaskId)) !== false;
+      const pending = { taskId: refreshTaskId, change: ++taskUpdateQueueState.nextTaskUpdateSeq };
+      taskUpdateQueueState.pendingRefresh.set(taskId, pending);
+      const complete = await refresh(taskId, pending);
       if (generation === taskUpdateQueueState.generation)
         await refreshDeleteVersion(updated, generation);
-      return generated;
+      return complete;
     } catch (err) {
       console.error('Failed to make task recurring:', err);
       return false;
@@ -255,7 +306,9 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
       if (action === 'stop') {
         await api.entries.bulkDelete(task.projectId, task.name, { taskId, placeholderOnly: true });
         if (generation !== taskUpdateQueueState.generation) return;
-        setEntries((prev) => prev.filter((e) => !(e.isPlaceholder && e.taskId === taskId)));
+        setEntries((prev) =>
+          prev.filter((e) => !(e.isPlaceholder && (e.version ?? 1) === 1 && e.taskId === taskId)),
+        );
       } else if (action === 'delete_future') {
         await api.entries.bulkDelete(task.projectId, task.name, { taskId, futureOnly: true });
         const today = getLocalDateString();
