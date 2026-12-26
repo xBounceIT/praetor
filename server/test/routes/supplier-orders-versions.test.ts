@@ -86,6 +86,7 @@ beforeAll(async () => {
   }));
   mock.module('../../repositories/supplierOrdersRepo.ts', () => ({
     ...supplierOrdersRepoSnap,
+    reconcileCustomerLinks: async () => true,
     existsById: soExistsByIdMock,
     findExisting: soFindExistingMock,
     lockExistingById: soLockExistingByIdMock,
@@ -505,6 +506,11 @@ describe('PUT /api/accounting/supplier-orders/:id document discount validation',
       discount: 150,
       discountType: 'percentage',
     });
+    soLockExistingByIdMock.mockResolvedValue({
+      ...SAMPLE_ORDER,
+      discount: 150,
+      discountType: 'percentage',
+    });
     soUpdateMock.mockResolvedValue({ ...SAMPLE_ORDER, discount: 150, notes: 'edited' });
 
     const res = await testApp.inject({
@@ -520,6 +526,11 @@ describe('PUT /api/accounting/supplier-orders/:id document discount validation',
 
   test('400 rejects changing an over-100 currency discount to percentage', async () => {
     soFindExistingMock.mockResolvedValue({
+      ...SAMPLE_ORDER,
+      discount: 150,
+      discountType: 'currency',
+    });
+    soLockExistingByIdMock.mockResolvedValue({
       ...SAMPLE_ORDER,
       discount: 150,
       discountType: 'currency',

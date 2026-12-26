@@ -226,13 +226,15 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 | POST | `/api/sales/supplier-quotes/{id}/versions/{versionId}/restore` | Transition |
 | POST | `/api/sales/supplier-quotes/{id}/attachments` | External |
 | DELETE | `/api/sales/supplier-quotes/{id}/attachments/{attachmentId}` | External |
-| POST | `/api/accounting/supplier-orders/` | Intent |
-| DELETE | `/api/accounting/supplier-orders/{id}` | CAS |
-| PUT | `/api/accounting/supplier-orders/{id}` | CAS |
-| POST | `/api/accounting/supplier-orders/{id}/versions/{versionId}/restore` | Transition |
+| POST | `/api/accounting/supplier-orders/` | HTTP race with two sessions on one accepted quote |
+| DELETE | `/api/accounting/supplier-orders/{id}` | PostgreSQL `supplier order retries` including restore replay via MCP |
+| PUT | `/api/accounting/supplier-orders/{id}` | PostgreSQL `supplier order retries` including restore replay via MCP |
+| POST | `/api/accounting/supplier-orders/{id}/versions/{versionId}/restore` | PostgreSQL `supplier order retries` including restore replay via MCP |
 | POST | `/api/accounting/supplier-invoices/` | Verified in `supplier invoice retries` (PostgreSQL HTTP + MCP create replay) |
 | DELETE | `/api/accounting/supplier-invoices/{id}` | Verified in `supplier invoice retries` (PostgreSQL HTTP + MCP create replay) |
 | PUT | `/api/accounting/supplier-invoices/{id}` | Verified in `supplier invoice retries` (PostgreSQL HTTP + MCP create replay) |
+
+Supplier orders accept one UUID v4 per action via `Idempotency-Key` or MCP `idempotencyKey`. Send `expectedQuoteUpdatedAt` in the create payload for the selected quote and query `expectedUpdatedAt` for keyed updates, restores and deletes. Replays within 24 hours return the live authorized order at its original recorded code and creation time, 404 after removal or a subsequent rename, or 204 for acknowledged deletion. Client order links follow a rename. Removing a referenced line or deleting its order returns 409. Legacy calls without a key have no replay guarantee.
 
 For supplier invoices, use one UUID v4 per intent in `Idempotency-Key` or MCP `idempotencyKey`. Keyed PUT and DELETE require query `expectedUpdatedAt` from the invoice. When creating from an order, send `expectedOrderUpdatedAt` in the body to reject stale source data. Missing keys retain legacy execution. Payment is a cumulative amount, never an increment. The server calculates both totals at currency precision from the lines, rejecting contradictory totals and underpaid settlements. During the 24-hour receipt lifetime an authorized retry returns the live invoice at its recorded code and creation timestamp, 404 if missing or replaced, or 204 for a successful deletion. After a later rename, refresh the list. Success audits are best effort after commit.
 

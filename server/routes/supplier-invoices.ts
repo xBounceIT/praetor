@@ -18,11 +18,7 @@ import {
   supplierConflict,
 } from '../services/supplierMutation.ts';
 import { logAudit } from '../utils/audit.ts';
-import {
-  type DatabaseError,
-  getForeignKeyViolation,
-  getUniqueViolation,
-} from '../utils/db-errors.ts';
+import { type DatabaseError, getUniqueViolation } from '../utils/db-errors.ts';
 import { replyDocumentCodeCollision } from '../utils/document-code-replies.ts';
 import {
   DOCUMENT_CODE_MAX_LENGTH,
@@ -632,8 +628,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           'supplier_invoice',
         );
         if (codeCollision) return codeCollision;
-        if (getForeignKeyViolation(error))
-          supplierConflict('Referenced supplier or product no longer exists');
         const dup = getUniqueViolation(error);
         if (dup) {
           return replyError(request, reply, {
@@ -964,8 +958,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           },
         ));
       } catch (error) {
-        if (getForeignKeyViolation(error))
-          supplierConflict('Referenced supplier or product no longer exists');
         const dup = getUniqueViolation(error);
         if (dup) {
           return replyError(request, reply, {
