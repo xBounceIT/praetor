@@ -787,6 +787,16 @@ describe('PATCH /api/sales/client-offers/:id/revisions/:revisionId', () => {
 });
 
 describe('client-offer transactional update guards', () => {
+  test('rejects acceptance of the previous send when the latest offer is also sent', async () => {
+    const latest = gate({ status: 'sent', updatedAt: 101 });
+    coFindExistingMock.mockResolvedValue(latest);
+    coLockExistingByIdMock.mockResolvedValue(latest);
+    const response = await putOffer({ updatedAt: 100, status: 'accepted' });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().errorCode).toBe('stale_offer');
+    expect(coUpdateMock).not.toHaveBeenCalled();
+  });
+
   test('rejects a notes-only race between validation and the row lock', async () => {
     coFindExistingMock.mockResolvedValue(gate());
     coLockExistingByIdMock.mockResolvedValue(gate({ updatedAt: 101 }));

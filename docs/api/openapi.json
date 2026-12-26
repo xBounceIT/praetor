@@ -36644,6 +36644,11 @@
                     "maxLength": 100,
                     "description": "Quote code. A renamed code must use at most 100 letters, numbers, underscores, or hyphens; an unchanged legacy code remains accepted."
                   },
+                  "updatedAt": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Pass the updatedAt in milliseconds from the displayed quote. A stale version returns 409."
+                  },
                   "description": {
                     "type": "string",
                     "nullable": true

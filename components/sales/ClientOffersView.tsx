@@ -608,9 +608,12 @@ const useClientOffersController = ({
     setFormData(offerToFormData(next));
   }, []);
 
-  const handleStatusUpdate = async (id: string, updates: Partial<ClientOffer>) => {
+  const handleStatusUpdate = async (
+    { id, updatedAt }: ClientOffer,
+    updates: Partial<ClientOffer>,
+  ) => {
     try {
-      const updated = await onUpdateOffer(id, updates);
+      const updated = await onUpdateOffer(id, { ...updates, updatedAt });
       if (editingOffer?.id === id && updates.status === 'draft') {
         applyOfferDraftLocally(updated || editingOffer);
       }
@@ -940,7 +943,7 @@ const useClientOffersController = ({
                       onClick={(e) => {
                         e.stopPropagation();
                         if (expired) return;
-                        handleStatusUpdate(row.id, { status: 'sent' });
+                        handleStatusUpdate(row, { status: 'sent' });
                       }}
                       disabled={expired}
                       aria-label={t('sales:clientOffers.markSent', {
@@ -970,7 +973,7 @@ const useClientOffersController = ({
                           onClick={(e) => {
                             e.stopPropagation();
                             if (expired) return;
-                            handleStatusUpdate(row.id, { status: 'accepted' });
+                            handleStatusUpdate(row, { status: 'accepted' });
                           }}
                           disabled={expired}
                           aria-label={t('sales:clientOffers.markAccepted', {
@@ -1000,7 +1003,7 @@ const useClientOffersController = ({
                           onClick={(e) => {
                             e.stopPropagation();
                             if (expired) return;
-                            handleStatusUpdate(row.id, { status: 'denied' });
+                            handleStatusUpdate(row, { status: 'denied' });
                           }}
                           disabled={expired}
                           aria-label={t('sales:clientOffers.markDenied', {
@@ -1033,7 +1036,7 @@ const useClientOffersController = ({
                           onClick={(e) => {
                             e.stopPropagation();
                             if (expired) return;
-                            handleStatusUpdate(row.id, { status: 'draft' });
+                            handleStatusUpdate(row, { status: 'draft' });
                           }}
                           disabled={expired}
                           className={`text-emerald-700 hover:text-emerald-700 hover:bg-emerald-50 ${expired ? 'cursor-not-allowed opacity-50' : ''}`}
@@ -1345,7 +1348,10 @@ const useClientOffersController = ({
       }
       dispatch({ type: 'setIsSubmitting', value: true });
       try {
-        await onUpdateOffer(editingOffer.id, { expirationDate: formData.expirationDate });
+        await onUpdateOffer(editingOffer.id, {
+          updatedAt: editingOffer.updatedAt,
+          expirationDate: formData.expirationDate,
+        });
       } catch (err) {
         toastError((err as Error).message || t('sales:clientOffers.failedToSave'));
         return;
@@ -1396,6 +1402,7 @@ const useClientOffersController = ({
         const { status: _status, ...updates } = payload;
         await onUpdateOffer(editingOffer.id, {
           ...updates,
+          updatedAt: editingOffer.updatedAt,
           ...packageRemovalPatch(editingOffer.items, updates.items ?? []),
         });
       } else if (onAddOffer) {
@@ -1673,7 +1680,7 @@ function getOfferRestoreAction(controller: ClientOffersController) {
       } else {
         restoreDisabled = false;
         onRestoreClick = () => {
-          void handleStatusUpdate(editingOffer.id, { status: 'draft' });
+          void handleStatusUpdate(editingOffer, { status: 'draft' });
         };
       }
     } else if (editingOffer.status === 'accepted' || editingOffer.status === 'denied') {
