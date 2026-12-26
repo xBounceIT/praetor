@@ -192,6 +192,77 @@ describe('<StandardTable /> server-backed sharing', () => {
     expect(screen.queryByText('Bob Shared View')).toBeNull();
   });
 
+  test('reapplying an active shared view refreshes its name and layout, then drops a revoked view', async () => {
+    listMock.mockImplementation(async () => [{ ...READ_SHARED_VIEW, isDefault: true }]);
+    renderTable({ viewKey: 'people.directory' });
+    await waitFor(() => expect(screen.queryByText('Age')).toBeNull());
+    await openCustomViews();
+    listMock.mockImplementation(async () => [
+      {
+        ...READ_SHARED_VIEW,
+        name: 'Updated',
+        config: { ...READ_SHARED_VIEW.config, hiddenColIds: [], filterState: { name: ['Alice'] } },
+      },
+    ]);
+    fireEvent.click(await screen.findByText('Bob Shared View'));
+    await screen.findByText('Age');
+    await waitFor(() => expect(screen.queryByText('Bob')).toBeNull());
+    expect(localStorage.getItem('praetor_table_filters_people')).toBeNull();
+    await openCustomViews();
+    listMock.mockImplementation(async () => []);
+    fireEvent.click(await screen.findByText('Updated'));
+    await screen.findByText('Bob');
+    expect(localStorage.getItem('praetor_table_activeview_people')).toBeNull();
+    await openCustomViews();
+    expect(screen.queryByText('Updated')).toBeNull();
+  });
+
+  test('a revoked menu entry cannot replace a different default', async () => {
+    const preferred = { ...OWNED_VIEW, isDefault: true };
+    listMock.mockImplementation(async () => [preferred, READ_SHARED_VIEW]);
+    renderTable({ viewKey: 'people.directory' });
+    await openCustomViews();
+    listMock.mockImplementation(async () => [preferred]);
+    fireEvent.click(await screen.findByText('Bob Shared View'));
+    await waitFor(() => expect(listMock).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Age')).toBeInTheDocument();
+    expect(localStorage.getItem('praetor_table_activeview_people')).toBeNull();
+  });
+
+  test('a failed refresh never applies the cached layout and retry honors the selection over the default', async () => {
+    const preferred = { ...OWNED_VIEW, isDefault: true };
+    listMock.mockImplementation(async () => [preferred, READ_SHARED_VIEW]);
+    renderTable({ viewKey: 'people.directory' });
+    await openCustomViews();
+    listMock.mockImplementationOnce(async () => {
+      throw new Error('offline');
+    });
+    fireEvent.click(await screen.findByText('Bob Shared View'));
+    await openCustomViews();
+    await screen.findByText('views.loadViewsFailed');
+    expect(document.querySelector('thead')?.textContent).toContain('Age');
+    fireEvent.click(screen.getByText('views.retry'));
+    await waitFor(() =>
+      expect(localStorage.getItem('praetor_table_activeview_people')).toBe(READ_SHARED_VIEW.id),
+    );
+    expect(document.querySelector('thead')?.textContent).not.toContain('Age');
+  });
+
+  test('a slow selection cannot overwrite a newer manual sort', async () => {
+    listMock.mockImplementation(async () => [READ_SHARED_VIEW]);
+    renderTable({ viewKey: 'people.directory', data: [...sampleRows].reverse() });
+    await openCustomViews();
+    const pending = Promise.withResolvers<SavedViewDto[]>();
+    listMock.mockImplementationOnce(() => pending.promise);
+    fireEvent.click(await screen.findByText('Bob Shared View'));
+    await waitFor(() => expect(listMock).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByText('Name'));
+    await act(async () => pending.resolve([READ_SHARED_VIEW]));
+    expect(screen.getByText('Age')).toBeInTheDocument();
+    expect(document.querySelector('tbody tr')?.textContent).toContain('Alice');
+    expect(localStorage.getItem('praetor_table_activeview_people')).toBeNull();
+  });
+
   test('a deep link wins over the default', async () => {
     listMock.mockImplementation(async () => [{ ...READ_SHARED_VIEW, isDefault: true }]);
     renderTable({ viewKey: 'people.directory', initialFilterState: { name: ['Alice'] } });

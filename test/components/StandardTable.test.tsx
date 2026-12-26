@@ -2924,6 +2924,14 @@ describe('<StandardTable />', () => {
       expect(screen.getByText('N5')).toBeInTheDocument();
       expect(col?.style.width).toBe('511px');
       expect(col?.closest('table')).toHaveClass('w-max', 'min-w-full');
+      clickSortHeader('Name');
+      expect(col?.style.width).toBe('511px');
+      expect(container.querySelector('[inert]')).toBeNull();
+      const changed = rows.map((row) => (row.age === 490 ? { ...row, age: 491 } : row));
+      rerender(
+        <StandardTable title="Sample" data={changed} columns={columns} defaultRowsPerPage={5} />,
+      );
+      await waitFor(() => expect(col?.style.width).toBe('120px'));
       rerender(
         <StandardTable title="Sample" data={sampleRows} columns={columns} totalCount={9000} />,
       );
