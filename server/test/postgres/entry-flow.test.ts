@@ -298,13 +298,15 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       method = 'GET',
       headers,
       payload,
+      serverOrigin = origin,
     }: {
+      serverOrigin?: string;
       method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
       headers?: Record<string, string>;
       payload?: object;
     } = {},
   ) {
-    const response = await fetch(origin + url, {
+    const response = await fetch(serverOrigin + url, {
       method,
       headers: {
         connection: 'close',
@@ -414,6 +416,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       token: string,
       name: string,
       args: Record<string, unknown> = {},
+      serverOrigin = origin,
     ) =>
       request<{
         result: {
@@ -422,6 +425,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           content: Array<{ text?: string; resource?: { blob: string; mimeType: string } }>;
         };
       }>('/api/mcp', {
+        serverOrigin,
         method: 'POST',
         headers: {
           authorization: `Bearer ${token}`,
@@ -831,14 +835,19 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         { roleId: memberRole, permission },
         { roleId: memberRole, permission: 'access.views.delete' },
       ]);
-      const key = randomUUID();
-      const create = (session: typeof member, intent = key, name = 'Layout') =>
-        request<{ id: string }>('/api/views', {
-          method: 'POST',
-          headers: { ...session, 'idempotency-key': intent },
-          payload: { kind: 'table', scopeKey: prefix, name, config: { hiddenColIds: [] } },
-        });
+      // Keep this burst independent of the shared Fastify instance used by other workflows.
+      let viewsApp: FastifyInstance | undefined;
       try {
+        viewsApp = await buildApp();
+        const serverOrigin = await viewsApp.listen({ host: '127.0.0.1', port: 0 });
+        const key = randomUUID();
+        const create = (session: typeof member, intent = key, name = 'Layout') =>
+          request<{ id: string }>('/api/views', {
+            serverOrigin,
+            method: 'POST',
+            headers: { ...session, 'idempotency-key': intent },
+            payload: { kind: 'table', scopeKey: prefix, name, config: { hiddenColIds: [] } },
+          });
         const [a, b, c] = await Promise.all([
           create(member),
           create(secondMemberSession),
@@ -855,11 +864,12 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         };
         const expected = { status: 201, body: { id: a.body.id } };
         expect(
-          (await callTool(writer, 'praetor_mutate', mcp)).body.result.structuredContent,
+          (await callTool(writer, 'praetor_mutate', mcp, serverOrigin)).body.result
+            .structuredContent,
         ).toMatchObject(expected);
         expect(
-          (await callTool(writer, 'praetor_bulk_mutate', { requests: [mcp, mcp] })).body.result
-            .structuredContent,
+          (await callTool(writer, 'praetor_bulk_mutate', { requests: [mcp, mcp] }, serverOrigin))
+            .body.result.structuredContent,
         ).toMatchObject({ results: [expected, expected] });
         expect((await create(member, key, 'another')).status).toBe(409);
         expect((await create(secondMemberSession)).body.id).toBe(a.body.id);
@@ -873,6 +883,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         ).toHaveLength(1);
         const save = (intent: string, kind: string, config: object, owner = ownerId) =>
           request<{ id: string }>('/api/views', {
+            serverOrigin,
             method: 'POST',
             headers: { ...member, 'idempotency-key': intent, 'x-praetor-view-owner': owner },
             payload: {
@@ -917,18 +928,28 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect((await create(member)).status).toBe(403);
         await db.insert(rolePermissions).values({ roleId: memberRole, permission });
         expect(
-          (await request('/api/views/' + a.body.id, { method: 'DELETE', headers: member })).status,
+          (
+            await request('/api/views/' + a.body.id, {
+              serverOrigin,
+              method: 'DELETE',
+              headers: member,
+            })
+          ).status,
         ).toBe(204);
         expect((await create(member)).status).toBe(404);
       } finally {
-        await db
-          .delete(rolePermissions)
-          .where(
-            and(
-              eq(rolePermissions.roleId, memberRole),
-              inArray(rolePermissions.permission, [permission, 'access.views.delete']),
-            ),
-          );
+        try {
+          await viewsApp?.close();
+        } finally {
+          await db
+            .delete(rolePermissions)
+            .where(
+              and(
+                eq(rolePermissions.roleId, memberRole),
+                inArray(rolePermissions.permission, [permission, 'access.views.delete']),
+              ),
+            );
+        }
       }
     });
 
