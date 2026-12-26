@@ -466,20 +466,18 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect((await del(initial.deleteVersion)).status).toBe(409);
         const beforeEntry = await read();
         expect(beforeEntry.version).toBe(initial.version);
-        await db
-          .insert(timeEntries)
-          .values({
-            id: entryId,
-            projectId: id,
-            taskId: task,
-            userId: ownerId,
-            date: '2026-02-01',
-            clientId,
-            clientName: 'Client',
-            projectName: 'Delete project',
-            task: 'Added',
-            duration: '1',
-          });
+        await db.insert(timeEntries).values({
+          id: entryId,
+          projectId: id,
+          taskId: task,
+          userId: ownerId,
+          date: '2026-02-01',
+          clientId,
+          clientName: 'Client',
+          projectName: 'Delete project',
+          task: 'Added',
+          duration: '1',
+        });
         expect((await del(beforeEntry.deleteVersion)).status).toBe(409);
         const old = await read();
         await db.update(timeEntries).set({ duration: '2' }).where(eq(timeEntries.id, entryId));
