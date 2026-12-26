@@ -1,5 +1,6 @@
 import type React from 'react';
 import api from '../../services/api';
+import type { OrderIntent } from '../../services/api/supplierOrders';
 import type {
   SupplierInvoice,
   SupplierQuote,
@@ -7,6 +8,7 @@ import type {
   SupplierSaleOrder,
   View,
 } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import { roundCurrency, roundToDecimalPlaces } from '../../utils/numbers';
 import { toastError } from '../../utils/toast';
 import type { SupplierQuoteIntent } from '../useSupplierIntent';
@@ -125,9 +127,13 @@ export const makeSupplierQuoteHandlers = (deps: SupplierQuoteHandlersDeps) => {
     }
   };
 
-  const updateSupplierOrder = async (id: string, updates: Partial<SupplierSaleOrder>) => {
+  const updateSupplierOrder = async (
+    id: string,
+    updates: Partial<SupplierSaleOrder>,
+    intent?: OrderIntent,
+  ) => {
     try {
-      await api.supplierOrders.update(id, updates);
+      await api.supplierOrders.update(id, updates, intent);
       await refreshSupplierOrderFlow();
     } catch (err) {
       console.error('Failed to update supplier order:', err);
@@ -135,19 +141,27 @@ export const makeSupplierQuoteHandlers = (deps: SupplierQuoteHandlersDeps) => {
     }
   };
 
-  const deleteSupplierOrder = async (id: string) => {
+  const deleteSupplierOrder = async (id: string, intent?: OrderIntent) => {
     try {
-      await api.supplierOrders.delete(id);
-      setSupplierOrders((prev) => prev.filter((order) => order.id !== id));
+      await api.supplierOrders.delete(id, intent);
+      setSupplierOrders((prev) =>
+        prev.filter(
+          (order) => order.id !== id || (intent && order.updatedAt !== intent.expectedUpdatedAt),
+        ),
+      );
     } catch (err) {
       console.error('Failed to delete supplier order:', err);
       throw err;
     }
   };
 
+  const createKeys = new WeakMap<SupplierQuote, string>();
   const createSupplierOrderFromQuote = async (quote: SupplierQuote) => {
     try {
-      await api.supplierOrders.create({
+      const key = createKeys.get(quote) ?? createBrowserUuid();
+      createKeys.set(quote, key);
+      const data: Partial<SupplierSaleOrder> & { expectedQuoteUpdatedAt: number } = {
+        expectedQuoteUpdatedAt: quote.updatedAt,
         linkedQuoteId: quote.id,
         supplierId: quote.supplierId,
         supplierName: quote.supplierName,
@@ -172,7 +186,9 @@ export const makeSupplierQuoteHandlers = (deps: SupplierQuoteHandlersDeps) => {
             productId: item.productId ?? '',
           };
         }),
-      });
+      };
+      await api.supplierOrders.create(data, { key });
+      createKeys.delete(quote);
       setSupplierQuoteFilterId(quote.id);
       setActiveView('accounting/supplier-orders');
       try {

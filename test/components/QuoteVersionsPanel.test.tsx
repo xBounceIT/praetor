@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import type { CustomerIntent } from '../../services/api/customerIntent';
 import type { Quote, QuoteVersion, QuoteVersionRow, SupplierQuote } from '../../types';
 import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 import { render } from '../helpers/render';
@@ -23,15 +24,16 @@ const listVersionsMock = mock<(id: string) => Promise<QuoteVersionRow[]>>(() =>
 const getVersionMock = mock<(id: string, versionId: string) => Promise<QuoteVersion>>(() =>
   Promise.reject(new Error('not configured')),
 );
-const restoreVersionMock = mock<(id: string, versionId: string) => Promise<Quote>>(() =>
-  Promise.reject(new Error('not configured')),
-);
+const restoreVersionMock = mock<
+  (id: string, versionId: string, intent?: CustomerIntent) => Promise<Quote>
+>(() => Promise.reject(new Error('not configured')));
 
 mock.module('../../services/api/clientQuotes', () => ({
   clientQuotesApi: {
     listVersions: (id: string) => listVersionsMock(id),
     getVersion: (id: string, vid: string) => getVersionMock(id, vid),
-    restoreVersion: (id: string, vid: string) => restoreVersionMock(id, vid),
+    restoreVersion: (id: string, vid: string, intent?: CustomerIntent) =>
+      restoreVersionMock(id, vid, intent),
   },
 }));
 
@@ -143,6 +145,7 @@ const RESTORED_QUOTE = {
 };
 
 const baseProps = {
+  updatedAt: 1700000000000,
   quoteId: 'cq-1',
   selectedVersionId: null,
   onPreview: () => {},
@@ -263,7 +266,12 @@ describe('<QuoteVersionsPanel />', () => {
     listVersionsMock.mockClear();
     fireEvent.click(screen.getByText('confirm-yes'));
 
-    await waitFor(() => expect(restoreVersionMock).toHaveBeenCalledWith('cq-1', 'qv-1'));
+    await waitFor(() =>
+      expect(restoreVersionMock).toHaveBeenCalledWith('cq-1', 'qv-1', {
+        key: expect.any(String),
+        version: String(baseProps.updatedAt),
+      }),
+    );
     expect(onRestored).toHaveBeenCalledWith(RESTORED_QUOTE);
     // After success, the panel reloads the list.
     await waitFor(() => expect(listVersionsMock).toHaveBeenCalled());
@@ -286,6 +294,9 @@ describe('<QuoteVersionsPanel />', () => {
     await waitFor(() =>
       expect(screen.getByText('Quote is linked to an offer and is read-only')).toBeInTheDocument(),
     );
+    fireEvent.click(screen.getByText('confirm-yes'));
+    await waitFor(() => expect(restoreVersionMock).toHaveBeenCalledTimes(2));
+    expect(restoreVersionMock.mock.calls[1][2]).toEqual(restoreVersionMock.mock.calls[0][2]);
   });
 });
 

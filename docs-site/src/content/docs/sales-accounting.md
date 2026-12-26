@@ -171,6 +171,8 @@ Le righe che hanno generato automaticamente un **ordine fornitore** (identificab
 
 Gli **ordini fornitore** mantengono la stessa sequenza di colonne del preventivo: **Prodotto**, **Prezzo listino**, **Sconto a noi**, **Costo unitario**, **Qtà**, **Durata**, **Totale** e **Note**. La quantità mostra accanto al valore la propria unità (**Ore**, **Giorno** o **Unità**), riportata dal preventivo fornitore; nelle bozze può essere modificata insieme alla quantità senza ricalcolare il prezzo unitario. Il simbolo `%` compare nella cella dello sconto e non nell'intestazione. Prezzo listino, sconto, quantità e durata restano modificabili finché l'ordine è in bozza; il costo unitario è derivato in sola lettura. Lo **Sconto a noi** è sempre limitato all'intervallo inclusivo 0–100%, anche nelle richieste API. Quando da un ordine fornitore viene creata una fattura, l'ordine sorgente diventa di sola lettura e non può più essere rinominato, modificato, eliminato o ripristinato a una versione precedente, così il collegamento della fattura resta integro.
 
+Se un altro utente modifica un ordine fornitore aperto, ricaricalo prima di salvare o ripristinare una versione. La rinomina mantiene i riferimenti negli ordini cliente. Non puoi eliminare un ordine o una riga ancora collegati a un ordine cliente.
+
 Creando un ordine da un preventivo fornitore (con il pulsante dedicato o nella conversione automatica), ogni riga mantiene prezzo di listino, sconto, unità della quantità, valore e unità della durata. Se il preventivo contiene un costo netto esplicito sincronizzato che differisce dalla formula per effetto degli arrotondamenti, la riga dell'ordine conserva invece quel costo come prezzo netto senza applicare un secondo sconto. Il **Totale** dell'ordine è calcolato come `Costo unitario × Qtà × valore Durata`, così coincide con quello del preventivo. Come nel preventivo, eventuali frazioni di centesimo del costo scontato vengono conservate durante i moltiplicatori e il risultato viene arrotondato ai centesimi soltanto alla fine; la stessa regola prosegue nelle fatture fornitore generate dall'ordine e nei report. La durata resta modificabile, con il selettore **Mesi** / **Anni** / **N/D**, finché l'ordine è in bozza; scegliendo **N/D** il moltiplicatore resta 1.
 
 ## Fatture
@@ -206,3 +208,9 @@ Se il salvataggio di un canale non riceve risposta, riprova nella stessa finestr
 ## Modifiche simultanee a ordini e fatture cliente
 
 Se un altro utente modifica il documento o lo sostituisce riutilizzando il codice, il salvataggio, il cambio di stato, il ripristino o l'eliminazione dalla versione precedente vengono bloccati. Copia gli eventuali appunti prima di ricaricare e controlla la versione corrente. Se la risposta si interrompe, riprova dalla stessa finestra senza cambiare i dati. Entro 24 ore il sistema riconosce la stessa operazione. Riaprire il modulo di creazione avvia una nuova operazione.
+
+## Ripristino di preventivi e offerte cliente
+
+Apri lo storico completo, seleziona una versione salvata e conferma il ripristino. Il documento corrente appare in una riga distinta. Se la risposta si interrompe, riprova dalla stessa finestra entro 24 ore. Se un altro utente ha modificato la bozza, ricarica e verifica i valori aggiornati.
+
+Un ordine collegato blocca il ripristino anche quando è in bozza. Per annullare una promozione usa il comando dedicato. Se il ripristino di una versione inviata cambia il contenuto commerciale, Praetor registra una nuova revisione prima della promozione o dell’accettazione. Per generare l’ordine usa il normale flusso di accettazione.

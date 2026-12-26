@@ -217,19 +217,11 @@ describe('linked-sale guards', () => {
     expect(exec.calls[0].params).toContain('cq-1');
   });
 
-  test('findNonDraftLinkedSale filters out draft sales', async () => {
+  test('findAnyLinkedSale checks linked orders regardless of status', async () => {
     exec.enqueue({ rows: [['s-1']] });
-    await clientQuotesRepo.findNonDraftLinkedSale('cq-1', testDb);
+    expect(await clientQuotesRepo.findAnyLinkedSale('cq-1', testDb)).toBe('s-1');
     expect(exec.calls[0].params).toContain('cq-1');
-    expect(exec.calls[0].params).toContain('draft');
-  });
-
-  test('deleteDraftSalesForQuote scopes the delete to draft sales', async () => {
-    exec.enqueue({ rows: [], rowCount: 2 });
-    await clientQuotesRepo.deleteDraftSalesForQuote('cq-1', testDb);
-    expect(exec.calls[0].sql.toLowerCase()).toContain('delete from "sales"');
-    expect(exec.calls[0].params).toContain('cq-1');
-    expect(exec.calls[0].params).toContain('draft');
+    expect(exec.calls[0].sql).not.toContain('"status"');
   });
 });
 

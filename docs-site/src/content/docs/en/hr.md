@@ -13,6 +13,8 @@ Application users with Praetor access appear among internal employees when you h
 
 ## Internal and external profiles
 
+The editor sends only changed fields. Saving notes leaves phone numbers and hourly rates untouched. If someone else has already changed a field you edited or the same rate calendar, the form keeps your draft. Copy your edits and reopen the record to compare before saving again.
+
 Use **Internal Employees** for company personnel and application users. Use **External Employees** for contractors, consultants, suppliers, or other outside resources that need to be tracked in HR and project workflows but do not have an application account.
 
 The HR tables expose the fields needed for quick review: employee code, email and company phone in separate columns, role, department, responsible user, and HR status. Open a row to update the profile when you have the matching update permission.
