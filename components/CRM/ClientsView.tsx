@@ -149,11 +149,24 @@ const addressFields = (formData: Partial<Client>) => ({
   addressLine: formData.addressLine?.trim() || '',
 });
 
-// Only a fully unstructured legacy address belongs in the street input.
+// Legacy records can mix free text with structured fields. Remove only matching
+// trailing components, keeping the rest of the address as the editable street.
 const editAddressFields = (client: Client) => {
   const fields = addressFields(client);
-  if (!buildAddress(fields)) fields.addressLine = client.address?.trim() || '';
-  return fields;
+  if (fields.addressLine || !client.address) return fields;
+  const { addressCountry, addressProvince, addressState, addressCap, addressCivicNumber } = fields;
+  let street = client.address.trim();
+  const stripSuffix = (part: string, separator: string) => {
+    const suffix = separator + part;
+    if (!part || (street !== part && !street.endsWith(suffix))) return false;
+    street = street === part ? '' : street.slice(0, -suffix.length).trim();
+    return true;
+  };
+  stripSuffix(addressCountry, ', ');
+  const locality = buildAddress({ addressProvince, addressState, addressCap });
+  if (!stripSuffix(locality, ', ')) stripSuffix(addressState, ', ');
+  stripSuffix(addressCivicNumber, ' ');
+  return { ...fields, addressLine: street };
 };
 
 const normalizeContact = (contact?: ClientContact | null): ClientContact => ({

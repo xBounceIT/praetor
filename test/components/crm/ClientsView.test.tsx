@@ -815,7 +815,9 @@ describe('<ClientsView /> contact validation', () => {
       });
       const user = userEvent.setup();
       await user.click(await screen.findByText('Roma'));
-      expect(screen.getByPlaceholderText('crm:clients.addressPlaceholder')).toHaveValue('');
+      expect(screen.getByPlaceholderText('crm:clients.addressPlaceholder')).toHaveValue(
+        clientCode === 'MIXED' ? 'Via Esempio' : '',
+      );
       await user.type(await screen.findByPlaceholderText('crm:clients.description'), 'Note');
       await submitClientForm(user);
       expect(props.onUpdateClient).toHaveBeenCalledWith(
@@ -824,6 +826,44 @@ describe('<ClientsView /> contact validation', () => {
       );
       const payload = (props.onUpdateClient as ReturnType<typeof mock>).mock.calls[0][1];
       expect(Object.keys(payload).filter((k) => k.startsWith('address'))).toEqual([]);
+    },
+  );
+
+  test.each([
+    ['Via Roma 10', '', 'Via Roma 10'],
+    ['Via Roma 10, Italia', '10', 'Via Roma'],
+    ['10, Italia', '10', ''],
+  ])(
+    'keeps legacy street content when changing the country in %s',
+    async (address, addressCivicNumber, street) => {
+      const props = renderClientsView({
+        clients: [
+          {
+            id: 'c',
+            name: 'Legacy',
+            clientCode: 'Old',
+            fiscalCode: 'IT1',
+            address,
+            addressCivicNumber,
+            addressCountry: 'Italia',
+          },
+        ],
+      });
+      const user = userEvent.setup();
+      await user.click(await screen.findByText('Legacy'));
+      expect(screen.getByPlaceholderText('crm:clients.addressPlaceholder')).toHaveValue(street);
+      fireEvent.change(screen.getByPlaceholderText('crm:clients.countryPlaceholder'), {
+        target: { value: 'Francia' },
+      });
+      await submitClientForm(user);
+      expect(props.onUpdateClient).toHaveBeenCalledWith(
+        'c',
+        expect.objectContaining({
+          addressLine: street,
+          addressCountry: 'Francia',
+          address: street ? 'Via Roma 10, Francia' : '10, Francia',
+        }),
+      );
     },
   );
 
