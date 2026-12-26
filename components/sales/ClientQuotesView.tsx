@@ -2518,6 +2518,7 @@ const ClientQuoteFormModal: React.FC<{ controller: ClientQuotesController }> = (
           })}
         >
           <QuoteVersionsPanel
+            updatedAt={editingQuote.updatedAt}
             layout="dialog"
             quoteId={editingQuote.id}
             selectedVersionId={selectedVersionId}
