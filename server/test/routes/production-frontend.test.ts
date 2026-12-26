@@ -132,3 +132,22 @@ test('serves compressed assets with safe caching and revalidates the shell', asy
   expect(conditional.statusCode).toBe(304);
   expect(conditional.headers['cache-control']).toBe('no-cache');
 });
+
+const published = await Bun.file(new URL('../../../docs/api/openapi.json', import.meta.url)).json();
+
+test('Swagger UI publishes the current Fastify operations and schemas', async () => {
+  await app.ready();
+  const paths = app.swagger().paths ?? {};
+  expect(Object.keys(published.paths).sort()).toEqual(Object.keys(paths).sort());
+  for (const [path, methods] of Object.entries(paths)) {
+    expect(published.paths[path], path).toEqual(methods);
+  }
+});
+
+test('client updates accept an optional, non-nullable code', () => {
+  const { requestBody } = published.paths['/api/clients/{id}'].put;
+  const { schema } = requestBody.content['application/json'];
+  expect(schema.properties.clientCode.type).toBe('string');
+  expect(schema.properties.clientCode.nullable).not.toBe(true);
+  expect(schema.required ?? []).not.toContain('clientCode');
+});
