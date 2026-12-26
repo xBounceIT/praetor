@@ -1096,9 +1096,26 @@ const useProjectsController = ({
       disableSorting: true,
       disableFiltering: true,
       cell: ({ row }) => {
-        if (!canUpdateProjects && !canDeleteProjects && !canManageAssignments) return null;
+        if (
+          !onNavigateToProject &&
+          !canUpdateProjects &&
+          !canDeleteProjects &&
+          !canManageAssignments
+        )
+          return null;
         return (
           <div className="flex items-center justify-end gap-2">
+            {onNavigateToProject && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t('projects:projects.projectDetails')}
+                onClick={() => onNavigateToProject(row.id)}
+              >
+                <i className="fa-solid fa-eye" aria-hidden="true" />
+              </Button>
+            )}
             {canManageAssignments && (
               <TableActionTooltip label={t('projects:projects.manageMembers')}>
                 {() => (
