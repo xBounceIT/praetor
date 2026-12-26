@@ -491,6 +491,7 @@ export interface ProjectRuleSchedule {
 }
 
 export interface ProjectRule {
+  configVersion: number;
   id: string;
   projectId: string;
   name: string;

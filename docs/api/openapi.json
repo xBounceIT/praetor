@@ -10969,6 +10969,11 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "configVersion": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value."
+                      },
                       "id": {
                         "type": "string"
                       },
@@ -11517,6 +11522,16 @@
             "in": "path",
             "name": "projectId",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -11527,6 +11542,11 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "configVersion": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value."
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -12057,6 +12077,11 @@
                   },
                   "isEnabled": {
                     "type": "boolean"
+                  },
+                  "configVersion": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value."
                   }
                 },
                 "additionalProperties": false
@@ -12080,6 +12105,16 @@
             "in": "path",
             "name": "ruleId",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -12090,6 +12125,11 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "configVersion": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value."
+                    },
                     "id": {
                       "type": "string"
                     },
@@ -12450,6 +12490,16 @@
         "parameters": [
           {
             "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "in": "query",
+            "name": "configVersion",
+            "required": false,
+            "description": "Rule configuration revision. Required on keyed updates and deletes. Evaluation progress does not change this value."
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "path",
@@ -12463,6 +12513,16 @@
             "in": "path",
             "name": "ruleId",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
