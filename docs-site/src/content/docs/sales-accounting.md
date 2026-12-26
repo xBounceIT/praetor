@@ -51,7 +51,7 @@ Il campo libero **Descrizione** identifica sinteticamente preventivi, offerte e 
 
 Nelle offerte clienti, anche una modifica alla sola descrizione crea una nuova revisione al successivo invio. Il ripristino recupera la descrizione salvata. Se la revisione è precedente all’introduzione del campo, conserva il testo corrente. Quando esiste già un ordine, il menu dell’offerta nasconde la creazione e il ritorno in bozza. Chi può consultare gli ordini può aprire quello collegato con **Visualizza Ordine**.
 
-Nei preventivi clienti il ripristino di una revisione recupera anche la descrizione salvata, se presente nella revisione. Nelle offerte, **Corrente** mostra il documento in lavorazione. Per consultare l’ultimo invio seleziona il suo codice di revisione. Anche quando crei manualmente un ordine dall’offerta, l’ordine ne eredita la descrizione.
+Nei preventivi clienti il ripristino di una revisione recupera anche la descrizione salvata, se presente nella revisione. Nelle offerte, **Corrente** mostra il documento in lavorazione. Per consultare l’ultimo invio seleziona il suo codice di revisione. La conferma di **Ripristina revisione** riguarda la revisione in anteprima quando apri la finestra. Per sceglierne un’altra, annulla e seleziona il nuovo codice. Anche quando crei manualmente un ordine dall’offerta, l’ordine ne eredita la descrizione.
 
 Se la risposta si interrompe durante il salvataggio o la duplicazione di un preventivo, riprova nello stesso modulo senza cambiare i dati. Aprire una nuova copia avvia una creazione distinta. Per le offerte, se dopo un ritorno in bozza qualcuno registra una nuova decisione, ricarica il documento prima di procedere.
 
