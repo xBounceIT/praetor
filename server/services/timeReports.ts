@@ -63,8 +63,7 @@ export const collectTimeReportEntryBatches = async (
   return entries;
 };
 
-const compareText = (left: string, right: string) =>
-  left.localeCompare(right, undefined, { sensitivity: 'base', numeric: true });
+const compareText = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }).compare;
 
 const groupKey = (entry: TimeReportEntry, group: TimeReportGroup): string => {
   switch (group) {

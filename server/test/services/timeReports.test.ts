@@ -42,6 +42,26 @@ const entry = (id: string, patch: Partial<TimeReportEntry> = {}): TimeReportEntr
 });
 
 describe('time report grouping', () => {
+  test('sorts numeric groups and breaks accent-insensitive name ties by project and id', () => {
+    const rows = buildTimeReportRows(
+      [
+        entry('e1', { clientId: 'c10' }),
+        entry('e2', { clientId: 'c2', userName: 'Ada', projectName: 'Portal 10' }),
+        entry('e4', { clientId: 'c2', userName: 'Áda', projectName: 'Portal 2' }),
+        entry('e3', { clientId: 'c2', userName: 'ada', projectName: 'Portal 2' }),
+      ],
+      definition({ groupBy: ['client'] }),
+      false,
+    );
+
+    expect(rows.filter((row) => row.kind === 'detail').map((row) => row.key)).toEqual([
+      'detail:e3',
+      'detail:e4',
+      'detail:e2',
+      'detail:e1',
+    ]);
+  });
+
   test('emits hierarchical subtotals for three ordered levels', () => {
     const rows = buildTimeReportRows(
       [
