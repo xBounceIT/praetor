@@ -514,21 +514,33 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           data: 'YWJj',
           idempotencyKey: randomUUID(),
         };
-        const upload = async () =>
-          (
-            await callTool<{ status: number; body: { id: string } }>(
-              writer,
-              'praetor_upload_supplier_quote_attachment',
-              args,
-            )
-          ).body.result.structuredContent;
-        const file = await upload();
-        expect(file.status).toBe(201);
-        expect((await upload()).body).toEqual(file.body);
+        const upload = () => {
+          const body = new FormData();
+          body.append('file', new Blob(['abc'], { type: args.mimeType }), args.fileName);
+          return fetch(origin + url + '/attachments' + version(restored.body), {
+            method: 'POST',
+            body,
+            headers: {
+              ...member,
+              origin: authConfiguration().origin,
+              'idempotency-key': args.idempotencyKey,
+            },
+          });
+        };
+        const response = await upload();
+        expect(response.status).toBe(201);
+        const file = (await response.json()) as { id: string };
+        // Replay the browser upload through MCP with the same actor and file bytes.
+        const replay = await callTool<{ status: number; body: { id: string } }>(
+          writer,
+          'praetor_upload_supplier_quote_attachment',
+          args,
+        );
+        expect(replay.body.result.structuredContent).toMatchObject({ status: 201, body: file });
         const del = url + version(restored.body);
         const deleteKey = randomUUID();
         expect((await send(del, 'DELETE', undefined, deleteKey)).status).toBe(409);
-        const attachment = url + '/attachments/' + file.body.id;
+        const attachment = url + '/attachments/' + file.id;
         const detach = randomUUID();
         expect((await send(attachment, 'DELETE', undefined, detach)).status).toBe(204);
         expect((await send(attachment, 'DELETE', undefined, detach)).status).toBe(204);
