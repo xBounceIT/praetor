@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -38,6 +38,7 @@ import {
   mutationReceipts,
   notifications,
   projects,
+  projectRules,
   rolePermissions,
   roles,
   sales,
@@ -61,6 +62,7 @@ import {
 } from '../../db/schema/index.ts';
 import { findSsoUser } from '../../repositories/authRepo.ts';
 import * as clientOrders from '../../repositories/clientsOrdersRepo.ts';
+import * as taskWrites from '../../repositories/tasksRepo.ts';
 import { lockById } from '../../repositories/usersRepo.ts';
 import { runMutation } from '../../services/mutation.ts';
 import { formatLocalDateOnly } from '../../utils/date.ts';
@@ -935,6 +937,212 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         await db.delete(saleItems).where(eq(saleItems.id, supplierId));
         await db.delete(supplierSales).where(eq(supplierSales.id, supplierId));
         await db.delete(suppliers).where(eq(suppliers.id, supplierId));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
+
+    test('project creation commits one aggregate per intent and checks draft permissions on replay', async () => {
+      const grants = [
+        'projects.manage_all.create',
+        'projects.manage.link',
+        'projects.tasks.create',
+      ];
+      const key = randomUUID();
+      const payload = {
+        name: prefix + '-aggregate',
+        clientId,
+        tipo: 'attivo',
+        orderId: orderIds[2],
+        startDate: '2026-01-01',
+        endDate: '2026-12-31',
+        billingType: 'time_and_materials',
+        draftTasks: [{ name: 'one', billingType: 'retainer', duration: 1.5 }, { name: 'two' }],
+      };
+      const create = (intent: string = key, body: object = payload) =>
+        request<{ id: string; billingType: string }>('/api/projects', {
+          method: 'POST',
+          headers: { ...member, 'Idempotency-Key': intent },
+          payload: body,
+        });
+      await db
+        .insert(rolePermissions)
+        .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+      try {
+        const insert = taskWrites.create;
+        const failed = spyOn(taskWrites, 'create').mockImplementation(async (task, tx) => {
+          if (task.name === 'two') throw new Error('synthetic failure after first draft');
+          return insert(task, tx);
+        });
+        try {
+          expect((await create()).status).toBe(500);
+          expect(failed).toHaveBeenCalledTimes(2);
+          expect(
+            await db.select().from(projects).where(eq(projects.name, payload.name)),
+          ).toHaveLength(0);
+        } finally {
+          failed.mockRestore();
+        }
+        const [a, b] = await Promise.all([create(), create()]);
+        expect([a.status, b.status]).toEqual([201, 201]);
+        expect(a.body.id).toBe(b.body.id);
+        expect([a.body.billingType, b.body.billingType]).toEqual(['mixed', 'mixed']);
+        expect((await create()).body.id).toBe(a.body.id);
+        const mcp = await callTool<{ status: number; body: { id: string } }>(
+          writer,
+          'praetor_mutate',
+          { path: '/api/projects/', method: 'POST', body: payload, idempotencyKey: key },
+        );
+        expect(mcp.body.result.structuredContent).toMatchObject({
+          status: 201,
+          body: { id: a.body.id },
+        });
+        expect(
+          await db
+            .select()
+            .from(auditLogs)
+            .where(and(eq(auditLogs.entityId, a.body.id), eq(auditLogs.action, 'project.created'))),
+        ).toHaveLength(1);
+        const rows = await db
+          .select()
+          .from(tasks)
+          .where(eq(tasks.projectId, a.body.id))
+          .orderBy(tasks.name);
+        expect(rows.map((row) => [row.name, row.duration])).toEqual([
+          ['one', '1.50'],
+          ['two', '1.00'],
+        ]);
+        expect((await create(key, { ...payload, draftTasks: [] })).status).toBe(409);
+        const otherKey = randomUUID();
+        const other = await create(otherKey);
+        expect(other.status).toBe(201);
+        expect(other.body.id).not.toBe(a.body.id);
+        await db.delete(projects).where(eq(projects.id, other.body.id));
+        // Deletion also removes the scoped creator’s assignment.
+        expect((await create(otherKey)).status).toBe(403);
+        const invalid = await create(randomUUID(), {
+          ...payload,
+          draftTasks: [{ name: 'valid' }, { name: '  ' }],
+        });
+        expect(invalid.status).toBe(400);
+        expect(
+          await db.select().from(projects).where(eq(projects.name, payload.name)),
+        ).toHaveLength(1);
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              eq(rolePermissions.permission, 'projects.tasks.create'),
+            ),
+          );
+        expect((await create()).status).toBe(403);
+      } finally {
+        await db.delete(projects).where(eq(projects.name, payload.name));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
+
+    test('rule intents serialize configuration edits without replaying stale writes or deletes', async () => {
+      const path = '/api/projects/' + projectId + '/rules';
+      const grants = [
+        'projects.rules.view',
+        'projects.rules.create',
+        'projects.rules.update',
+        'projects.rules.delete',
+      ];
+      const key = randomUUID();
+      const payload = {
+        name: 'Draft warning',
+        field: 'hours_to_date',
+        operator: 'gte',
+        value: '80',
+        actionType: 'notify',
+        actionConfig: { recipientUserIds: [ownerId] },
+        isEnabled: false,
+      };
+      type Rule = { id: string; configVersion: number; name: string };
+      const write = (
+        method: 'POST' | 'PUT' | 'DELETE',
+        suffix: string,
+        body?: object,
+        intent: string = randomUUID(),
+      ) =>
+        request<Rule>(path + suffix, {
+          headers: { ...member, 'Idempotency-Key': intent },
+          method,
+          payload: body,
+        });
+      await db
+        .insert(rolePermissions)
+        .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+      try {
+        const create = () => write('POST', '', payload, key);
+        const [a, b] = await Promise.all([create(), create()]);
+        expect(a.status, JSON.stringify(a.body)).toBe(201);
+        expect(b.body.id).toBe(a.body.id);
+        expect(a.body.configVersion).toBe(0);
+        const suffix = '/' + a.body.id;
+        expect((await write('PUT', suffix, { name: 'missing' })).status).toBe(400);
+        expect((await write('DELETE', suffix)).status).toBe(400);
+        expect((await write('POST', '', { ...payload, name: 'mismatch' }, key)).status).toBe(409);
+        const distinct = await write('POST', '', payload);
+        expect(distinct.status).toBe(201);
+        expect(distinct.body.id).not.toBe(a.body.id);
+        expect((await write('DELETE', '/' + distinct.body.id + '?configVersion=0')).status).toBe(
+          204,
+        );
+        await db
+          .update(projectRules)
+          .set({ conditionMet: true })
+          .where(eq(projectRules.id, a.body.id));
+        const edit = (name: string) => write('PUT', suffix, { name, configVersion: 0 });
+        const race = await Promise.all([edit('first'), edit('second')]);
+        expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
+        const current = race[0].status === 200 ? race[0].body : race[1].body;
+        expect(current.configVersion).toBe(1);
+        expect((await create()).body.name).toBe(current.name);
+        expect((await write('DELETE', suffix + '?configVersion=0')).status).toBe(409);
+        const toggleKey = randomUUID();
+        const toggle = () => write('PUT', suffix, { configVersion: 1, isEnabled: true }, toggleKey);
+        const [x, y] = await Promise.all([toggle(), toggle()]);
+        expect([x.status, y.status]).toEqual([200, 200]);
+        expect([x.body.configVersion, y.body.configVersion]).toEqual([2, 2]);
+        await db
+          .delete(userProjects)
+          .where(and(eq(userProjects.projectId, projectId), eq(userProjects.userId, ownerId)));
+        try {
+          expect((await toggle()).status).toBe(403);
+        } finally {
+          await db.insert(userProjects).values({ projectId, userId: ownerId });
+        }
+        const deletion = randomUUID();
+        expect(
+          (await write('DELETE', suffix + '?configVersion=2', undefined, deletion)).status,
+        ).toBe(204);
+        const mcp = await callTool<{ status: number }>(writer, 'praetor_mutate', {
+          method: 'DELETE',
+          path: path + suffix,
+          query: { configVersion: 2 },
+          idempotencyKey: deletion,
+        });
+        expect(mcp.body.result.structuredContent.status).toBe(204);
+        expect((await create()).status).toBe(404);
+        expect((await toggle()).status).toBe(404);
+      } finally {
         await db
           .delete(rolePermissions)
           .where(

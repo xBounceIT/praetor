@@ -97,13 +97,13 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 
 | Method | Path | Test |
 |---|---|---|
-| POST | `/api/projects/` | Intent |
+| POST | `/api/projects/` | Verified keyed project creation with optional atomic `draftTasks` and assignments. See `project creation commits` in `server/test/postgres/entry-flow.test.ts` and `projectHandlers.test.ts`. A new key creates a distinct project. |
 | DELETE | `/api/projects/{id}` | CAS |
 | PUT | `/api/projects/{id}` | Verified for versioned edits — `project edits serialize` in `server/test/postgres/entry-flow.test.ts`, `projectEditPatch.test.ts` and `projectHandlers.test.ts`. Send the opaque project `version` with the UUID. Legacy unversioned edits remain unconditional. |
 | POST | `/api/projects/{id}/users` | Transition |
-| POST | `/api/projects/{projectId}/rules` | Intent |
-| DELETE | `/api/projects/{projectId}/rules/{ruleId}` | CAS |
-| PUT | `/api/projects/{projectId}/rules/{ruleId}` | CAS |
+| POST | `/api/projects/{projectId}/rules` | Create with a distinct key per rule. Verified by `rule intents serialize` in `server/test/postgres/entry-flow.test.ts`. |
+| DELETE | `/api/projects/{projectId}/rules/{ruleId}` | Send configVersion in the query with the key. Verified by `rule intents serialize` in `server/test/postgres/entry-flow.test.ts`. |
+| PUT | `/api/projects/{projectId}/rules/{ruleId}` | Send configVersion in the body with the key. Verified by `rule intents serialize` in `server/test/postgres/entry-flow.test.ts`. |
 | POST | `/api/projects/resales/categories` | Verified · resale intents |
 | DELETE | `/api/projects/resales/categories/{id}` | Verified · resale intents |
 | PUT | `/api/projects/resales/categories/{id}` | Verified · resale intents |

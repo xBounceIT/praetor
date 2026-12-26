@@ -13,6 +13,7 @@ import * as clientsOrdersRepo from '../repositories/clientsOrdersRepo.ts';
 import * as clientsRepo from '../repositories/clientsRepo.ts';
 import * as entriesRepo from '../repositories/entriesRepo.ts';
 import * as projectsRepo from '../repositories/projectsRepo.ts';
+import * as tasksRepo from '../repositories/tasksRepo.ts';
 import * as userAssignmentsRepo from '../repositories/userAssignmentsRepo.ts';
 import * as workUnitsRepo from '../repositories/workUnitsRepo.ts';
 import {
@@ -21,7 +22,7 @@ import {
   standardRateLimitedErrorResponses,
 } from '../schemas/common.ts';
 import { mutationHeaders, runMutation } from '../services/mutation.ts';
-import { canReadEconomics } from '../utils/actionCatalog.ts';
+import { canEditEconomics, canReadEconomics } from '../utils/actionCatalog.ts';
 import { deriveToggleAction, getAuditChangedFields, logAudit } from '../utils/audit.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
 import {
@@ -34,6 +35,7 @@ import {
 import { ConflictError, ForeignKeyError, NotFoundError } from '../utils/http-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import {
+  hasScopedActionPermission,
   canViewProjectDetails,
   requestHasPermission as hasPermission,
   makeAccessChecker,
@@ -179,9 +181,37 @@ const rilProjectCatalogItemSchema = {
   required: ['id', 'name', 'orderId'],
 } as const;
 
+type DraftTask = {
+  name: string;
+  monthlyEffort?: number;
+  duration?: number;
+  revenue?: number;
+  notes?: string;
+  billingType?: (typeof STORED_BILLING_TYPES)[number];
+  billingFrequency?: (typeof BILLING_FREQUENCIES)[number];
+};
+const draftQuantity = { type: 'number', minimum: 0, maximum: 99999999.99 } as const;
+const draftTaskSchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    name: { type: 'string', maxLength: 255, pattern: '\\S' },
+    notes: { type: 'string' },
+    monthlyEffort: draftQuantity,
+    duration: draftQuantity,
+    revenue: { type: 'number', minimum: 0, maximum: 9999999999999.99 },
+    billingType: { type: 'string', enum: STORED_BILLING_TYPES },
+    billingFrequency: { type: 'string', enum: BILLING_FREQUENCIES },
+  },
+  required: ['name'],
+} as const;
+
 const projectCreateBodySchema = {
   type: 'object',
+  additionalProperties: false,
   properties: {
+    draftTasks: { type: 'array', items: draftTaskSchema },
+
     name: { type: 'string' },
     clientId: { type: ['string', 'null'] },
     description: { type: ['string', 'null'] },
@@ -470,6 +500,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         summary: 'Create project',
         description:
           'Non-default status and commercial links require projects.manage.transition and projects.manage.link respectively. Providing revenue also requires projects.economics.view and projects.economics.edit.',
+        headers: mutationHeaders,
         body: projectCreateBodySchema,
         response: {
           201: projectListItemSchema,
@@ -479,15 +510,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
       if (!assertAuthenticated(request, reply)) return;
-      const { name, clientId, description, orderId } = request.body as {
+      const body = request.body as {
         name: string;
         clientId?: string | null;
         description?: string | null;
         orderId?: string | null;
-        billingType?: string;
-        billingFrequency?: string;
-      };
-      const body = request.body as {
+        draftTasks?: DraftTask[];
         billingType?: string;
         billingFrequency?: string;
         offerId?: string | null;
@@ -498,6 +526,15 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         status?: string;
       };
 
+      const { name, clientId, description, orderId } = body;
+      const drafts = body.draftTasks ?? [];
+      if (
+        drafts.length &&
+        (!hasScopedActionPermission(request.user.permissions, 'projects.tasks', 'create') ||
+          (drafts.some((d) => Object.hasOwn(d, 'revenue')) &&
+            !canEditEconomics(request.user.permissions)))
+      )
+        return forbidden(reply, 'Insufficient permissions');
       const nameResult = requireNonEmptyString(name, 'name');
       if (!nameResult.ok) return badRequest(reply, nameResult.message);
 
@@ -575,86 +612,155 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!billingFrequencyResult.ok) return badRequest(reply, billingFrequencyResult.message);
       const billingFrequency = normalizeBillingFrequency(billingFrequencyResult.value);
 
-      const id = generatePrefixedId('p');
-
-      if (!isInternalProject) {
-        // The two FK lookups are independent — run them concurrently.
-        const [orderLink, offerClientId] = await Promise.all([
-          clientsOrdersRepo.findProjectLinkById(orderIdResult.value as string),
-          offerIdResult.value
-            ? clientOffersRepo.findClientIdById(offerIdResult.value)
-            : Promise.resolve(null),
-        ]);
-        if (orderLink === null || orderLink.clientId !== requestedClientId) {
-          return badRequest(reply, 'orderId does not belong to the specified clientId');
-        }
-        if (orderLink.status !== 'confirmed') {
-          return badRequest(reply, 'orderId must reference a confirmed client order');
-        }
-        if (offerIdResult.value && offerClientId !== null && offerClientId !== requestedClientId) {
-          return badRequest(reply, 'offerId does not belong to the specified clientId');
-        }
-      }
-
+      const userId = request.user.id;
+      const key = request.headers['idempotency-key'];
+      const createdTasks: { id: string; name: string }[] = [];
       try {
-        // Atomicity: project insert + auto-assignments must all succeed or all roll back.
-        // Without the transaction, an assignment failure left the project committed but
-        // unassigned (orphan) while the handler still returned 500.
-        const created = await withDbTransaction(async (tx) => {
-          const projectClientId = isInternalProject
-            ? (
-                await clientsRepo.ensureOwnCompanyClient(
-                  (await brandingRepo.get(tx))?.companyName ?? null,
+        const result = await runMutation({
+          userId,
+          key: typeof key === 'string' ? key : undefined,
+          action: 'project.create',
+          input: body,
+          execute: async (tx) => {
+            if (!isInternalProject) {
+              if (
+                !hasPermission(request, 'projects.manage_all.create') &&
+                !hasPermission(request, 'crm.clients_all.view') &&
+                !(await userAssignmentsRepo.isClientAssignedToUser(
+                  userId,
+                  requestedClientId as string,
                   tx,
-                )
-              ).id
-            : (requestedClientId as string);
-          const project = await projectsRepo.create(
-            {
-              id,
-              name: nameResult.value,
-              clientId: projectClientId,
-              description: description || null,
-              isDisabled: false,
-              orderId: orderIdResult.value,
-              offerId: offerIdResult.value,
-              startDate: startDateResult.value,
-              endDate: endDateResult.value,
-              revenue: revenueResult.value,
-              billingType,
-              billingFrequency,
-              tipo: tipoResult.value,
-              status: statusResult.value ?? undefined,
-            },
-            tx,
-          );
+                  true,
+                ))
+              )
+                throw new PermissionError();
+              const orderLink = await clientsOrdersRepo.findProjectLinkById(
+                orderIdResult.value as string,
+                tx,
+              );
+              if (!orderLink || orderLink.clientId !== requestedClientId)
+                throw new OrderClientMismatchError(
+                  'orderId does not belong to the specified clientId',
+                );
+              if (orderLink.status !== 'confirmed')
+                throw new OrderStatusError('orderId must reference a confirmed client order');
+              if (
+                offerIdResult.value &&
+                (await clientOffersRepo.findClientIdById(offerIdResult.value, tx)) !==
+                  requestedClientId
+              )
+                throw new OfferClientMismatchError(
+                  'offerId does not belong to the specified clientId',
+                );
+            }
+            const id = generatePrefixedId('p');
+            const projectClientId = isInternalProject
+              ? (
+                  await clientsRepo.ensureOwnCompanyClient(
+                    (await brandingRepo.get(tx))?.companyName ?? null,
+                    tx,
+                  )
+                ).id
+              : (requestedClientId as string);
+            const project = await projectsRepo.create(
+              {
+                id,
+                name: nameResult.value,
+                clientId: projectClientId,
+                description: description || null,
+                isDisabled: false,
+                orderId: orderIdResult.value,
+                offerId: offerIdResult.value,
+                startDate: startDateResult.value,
+                endDate: endDateResult.value,
+                revenue: revenueResult.value,
+                billingType,
+                billingFrequency,
+                tipo: tipoResult.value,
+                status: statusResult.value ?? undefined,
+              },
+              tx,
+            );
 
-          await Promise.all([
-            userAssignmentsRepo.assignClientToUser(request.user.id, projectClientId, undefined, tx),
-            userAssignmentsRepo.assignProjectToUser(request.user.id, id, undefined, tx),
-            userAssignmentsRepo.assignClientToTopManagers(projectClientId, tx),
-            userAssignmentsRepo.assignProjectToTopManagers(id, tx),
-          ]);
+            await userAssignmentsRepo.assignClientToUser(userId, projectClientId, undefined, tx);
+            await userAssignmentsRepo.assignProjectToUser(userId, id, undefined, tx);
+            await userAssignmentsRepo.assignClientToTopManagers(projectClientId, tx);
+            await userAssignmentsRepo.assignProjectToTopManagers(id, tx);
 
-          return project;
-        });
-
-        // Audit log is best-effort and intentionally outside the transaction: a logging
-        // failure must not roll back the resource that was successfully created.
-        await logAudit({
-          request,
-          action: 'project.created',
-          entityType: 'project',
-          entityId: id,
-          details: {
-            targetLabel: nameResult.value,
-            secondaryLabel: created.clientId,
+            for (const draft of drafts) {
+              const taskId = generatePrefixedId('t');
+              const task = await tasksRepo.create(
+                {
+                  id: taskId,
+                  projectId: id,
+                  name: draft.name.trim(),
+                  description: null,
+                  notes: draft.notes || null,
+                  isDisabled: false,
+                  isRecurring: false,
+                  recurrencePattern: null,
+                  recurrenceStart: null,
+                  recurrenceDuration: 0,
+                  monthlyEffort: draft.monthlyEffort ?? 0,
+                  duration: draft.duration ?? 1,
+                  revenue: draft.revenue ?? 0,
+                  billingType: draft.billingType ?? billingType,
+                  billingFrequency: draft.billingFrequency ?? billingFrequency,
+                },
+                tx,
+              );
+              await userAssignmentsRepo.assignTaskToUser(userId, taskId, undefined, tx);
+              await userAssignmentsRepo.assignTaskToTopManagers(taskId, tx);
+              createdTasks.push({ id: taskId, name: task.name });
+            }
+            // Draft billing can make the job mixed. Use the same projection as a replay.
+            const completed = drafts.length
+              ? await projectsRepo.findById(id, tx, scopedTaskReader(request))
+              : project;
+            if (!completed) throw new NotFoundError('Project');
+            return { value: completed, resourceId: id };
+          },
+          replay: async (tx, id) => {
+            if (!id) throw new NotFoundError('Project');
+            if (
+              !hasPermission(request, 'projects.manage_all.view') &&
+              !(await userAssignmentsRepo.isProjectAssignedToUser(userId, id, tx, true))
+            )
+              throw new PermissionError();
+            const current = await projectsRepo.findById(id, tx, scopedTaskReader(request));
+            if (!current) throw new NotFoundError('Project');
+            return current;
           },
         });
+        const created = result.value;
+        if (!result.replayed) {
+          await logAudit({
+            request,
+            action: 'project.created',
+            entityType: 'project',
+            entityId: created.id,
+            details: { targetLabel: nameResult.value, secondaryLabel: created.clientId },
+          });
+          for (const task of createdTasks)
+            await logAudit({
+              request,
+              action: 'task.created',
+              entityType: 'task',
+              entityId: task.id,
+              details: { targetLabel: task.name, secondaryLabel: created.id },
+            });
+        }
         return reply
           .code(201)
           .send(projectResponseForPermissions(created, request.user.permissions));
       } catch (err) {
+        if (err instanceof PermissionError) return forbidden(reply, 'Insufficient permissions');
+        if (
+          err instanceof OrderClientMismatchError ||
+          err instanceof OrderStatusError ||
+          err instanceof OfferClientMismatchError
+        )
+          return badRequest(reply, err.message);
         if (err instanceof ForeignKeyError) {
           return replyError(request, reply, {
             statusCode: 400,
