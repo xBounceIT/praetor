@@ -1,7 +1,10 @@
 import type React from 'react';
-import { useCallback, useReducer } from 'react';
+import { useCallback, useReducer, useRef } from 'react';
 import type { HourlyCostPeriod, User } from '../../types';
+import { createBrowserUuid } from '../../utils/browserUuid';
 import {
+  buildEmployeeHrPayload,
+  buildHourlyCostPeriodInputs,
   createEmployeeHrForm,
   createEmptyEmployeeHrForm,
   createHourlyCostPeriodDrafts,
@@ -10,6 +13,11 @@ import {
   type EmployeeHrFormData,
 } from './employeeHrProfile';
 
+export type EmployeeSave = (
+  id: string,
+  updates: Partial<User>,
+  intent?: import('../../services/api/employees').EmployeeIntent,
+) => Promise<{ success: boolean; error?: string }>;
 type EmployeeViewState = {
   isModalOpen: boolean;
   editingEmployee: User | null;
@@ -22,6 +30,7 @@ type EmployeeViewState = {
   isSubmitting: boolean;
   formData: EmployeeHrFormData;
   hourlyCostPeriods: EmployeeHourlyCostPeriodDraft[];
+  loadedCosts?: HourlyCostPeriod[];
   isHourlyCostPeriodsLoading: boolean;
   hourlyCostPeriodsLoadingUserId: string | null;
   hourlyCostPeriodsLoadError: string | null;
@@ -98,6 +107,7 @@ const employeeViewReducer = (
         ...state,
         isModalOpen: true,
         editingEmployee: action.employee,
+        loadedCosts: undefined,
         formData: createEmployeeHrForm(action.employee),
         hourlyCostPeriods: createInitialHourlyCostPeriods(action.employee.costPerHour ?? ''),
         isHourlyCostPeriodsLoading: false,
@@ -162,6 +172,7 @@ const employeeViewReducer = (
       return {
         ...state,
         hourlyCostPeriods: createHourlyCostPeriodDrafts(action.periods),
+        loadedCosts: action.periods,
         isHourlyCostPeriodsLoading: false,
         hourlyCostPeriodsLoadingUserId: null,
         hourlyCostPeriodsLoadError: null,
@@ -195,15 +206,58 @@ export const useEmployeeViewState = () => {
     React.Dispatch<React.SetStateAction<EmployeeHourlyCostPeriodDraft[]>>
   >((update) => dispatch({ type: 'setHourlyCostPeriods', update }), []);
 
+  const loadGeneration = useRef(0);
+  const intent = useRef<{ payload: string; key: string; time: number } | null>(null);
   return {
     state,
+    async saveEmployeeChanges(
+      save: EmployeeSave,
+      editProfile: boolean,
+      editCosts: boolean,
+      identityReadOnly: boolean,
+    ) {
+      const { editingEmployee: employee, formData, loadedCosts, hourlyCostPeriods } = state;
+      if (!employee) throw new Error('Employee not selected');
+      const identity = { includeIdentity: !identityReadOnly };
+      const before = buildEmployeeHrPayload(createEmployeeHrForm(employee), identity);
+      const after = editProfile ? buildEmployeeHrPayload(formData, identity) : {};
+      const changes = Object.entries(after).filter(
+        ([field, value]) => before[field as keyof User] !== value,
+      );
+      const updates: Partial<User> = Object.fromEntries(changes);
+      const expectedHr = Object.fromEntries(
+        changes.map(([field]) => [field, before[field as keyof User]]),
+      );
+      const original = loadedCosts?.map(({ effectiveFrom, costPerHour }) => ({
+        effectiveFrom,
+        costPerHour,
+      }));
+      const periods = editCosts ? buildHourlyCostPeriodInputs(hourlyCostPeriods) : undefined;
+      if (periods && JSON.stringify(original) !== JSON.stringify(periods))
+        updates.hourlyCostPeriods = periods;
+      if (!Object.keys(updates).length) return { success: true };
+      // Identity changes continue through the existing account workflow.
+      if (changes.some(([field]) => ['name', 'email', 'firstName', 'lastName'].includes(field)))
+        return save(employee.id, updates);
+      const expected = {
+        expectedHr,
+        expectedHourlyCostPeriods: updates.hourlyCostPeriods ? original : undefined,
+      };
+      const payload = JSON.stringify([employee.id, updates, expected]);
+      if (intent.current?.payload !== payload)
+        intent.current = { payload, key: createBrowserUuid(), time: Date.now() };
+      if (Date.now() - intent.current.time >= 86400000)
+        return { success: false, error: 'Edit expired. Reopen the employee.' };
+      return save(employee.id, updates, { ...expected, key: intent.current.key });
+    },
     setFormData,
     setHourlyCostPeriods,
     openAddEmployeeModal: useCallback(() => dispatch({ type: 'openAdd' }), []),
-    openEditEmployeeModal: useCallback(
-      (employee: User) => dispatch({ type: 'openEdit', employee }),
-      [],
-    ),
+    openEditEmployeeModal: useCallback((employee: User) => {
+      loadGeneration.current++;
+      intent.current = null;
+      dispatch({ type: 'openEdit', employee });
+    }, []),
     closeEmployeeModal: useCallback(() => dispatch({ type: 'closeModal' }), []),
     setManagingEmployee: useCallback(
       (employee: User | null) => dispatch({ type: 'setManagingEmployee', employee }),
@@ -223,18 +277,22 @@ export const useEmployeeViewState = () => {
     startEmployeeSubmit: useCallback(() => dispatch({ type: 'submitStart' }), []),
     finishEmployeeSubmit: useCallback(() => dispatch({ type: 'submitDone' }), []),
     completeEmployeeSubmit: useCallback(() => dispatch({ type: 'submitSuccess' }), []),
-    startHourlyCostPeriodsLoad: useCallback(
-      (userId: string) => dispatch({ type: 'hourlyCostPeriodsLoadStart', userId }),
-      [],
-    ),
+    startHourlyCostPeriodsLoad: useCallback((userId: string) => {
+      dispatch({ type: 'hourlyCostPeriodsLoadStart', userId });
+      return ++loadGeneration.current;
+    }, []),
     completeHourlyCostPeriodsLoad: useCallback(
-      (userId: string, periods: HourlyCostPeriod[]) =>
-        dispatch({ type: 'hourlyCostPeriodsLoadSuccess', userId, periods }),
+      (userId: string, periods: HourlyCostPeriod[], generation = loadGeneration.current) =>
+        generation === loadGeneration.current
+          ? dispatch({ type: 'hourlyCostPeriodsLoadSuccess', userId, periods })
+          : undefined,
       [],
     ),
     failHourlyCostPeriodsLoad: useCallback(
-      (userId: string, error: string) =>
-        dispatch({ type: 'hourlyCostPeriodsLoadError', userId, error }),
+      (userId: string, error: string, generation = loadGeneration.current) =>
+        generation === loadGeneration.current
+          ? dispatch({ type: 'hourlyCostPeriodsLoadError', userId, error })
+          : undefined,
       [],
     ),
   };

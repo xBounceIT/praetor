@@ -13,6 +13,8 @@ Gli utenti applicativi con accesso a Praetor compaiono tra i dipendenti interni 
 
 ## Profili interni ed esterni
 
+La scheda invia solo i campi modificati. Salvare le note lascia invariati telefono e tariffe. Se qualcuno ha già modificato un campo che hai cambiato o lo stesso calendario delle tariffe, la scheda mantiene la bozza. Copia le modifiche e riapri la scheda per confrontarle prima di salvare di nuovo.
+
 Usa **Dipendenti Interni** per personale aziendale e utenti applicativi. Usa **Dipendenti Esterni** per collaboratori, consulenti, fornitori o altre risorse esterne che devono essere tracciate nei processi HR e di progetto ma non hanno un account applicativo.
 
 Le tabelle HR espongono i dati principali per lavorare rapidamente: codice dipendente, email e telefono aziendale in colonne separate, ruolo, dipartimento, responsabile e stato HR. Apri una riga per aggiornare il profilo quando hai il permesso di modifica corrispondente.

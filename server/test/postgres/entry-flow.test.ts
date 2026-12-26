@@ -1749,6 +1749,124 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       }
     });
 
+    test('HR edits preserve independent fields and historical rates after retries', async () => {
+      const id = prefix + '-hr';
+      const grants = [
+        'hr.external.view',
+        'hr.external.update',
+        'hr.costs_all.view',
+        'hr.costs_all.update',
+      ];
+      const baseline = [{ effectiveFrom: null, costPerHour: 25 }];
+      const calendar = [...baseline, { effectiveFrom: '2025-01-01', costPerHour: 77 }];
+      const edit = (payload: object, key: string = randomUUID()) =>
+        request('/api/users/' + id, {
+          method: 'PUT',
+          headers: { ...member, 'idempotency-key': key },
+          payload,
+        });
+      const historical = async () =>
+        (await db.select().from(timeEntries).where(eq(timeEntries.id, id)))[0];
+      await db
+        .insert(rolePermissions)
+        .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+      try {
+        await db.insert(users).values({
+          id,
+          username: id,
+          name: 'HR fixture',
+          employeeType: 'external',
+          avatarInitials: 'HR',
+          role: memberRole,
+          costPerHour: '25.00',
+        });
+        await db.insert(timeEntries).values({
+          id,
+          userId: id,
+          clientId,
+          projectId,
+          clientName: 'Client',
+          projectName: 'Project',
+          task: 'Task',
+          date: '2025-01-02',
+          duration: '2',
+          hourlyCost: '25',
+        });
+        const key = randomUUID();
+        const first = {
+          phone: '777',
+          expectedHr: { phone: null },
+          hourlyCostPeriods: calendar,
+          expectedHourlyCostPeriods: baseline,
+        };
+        expect(
+          (await Promise.all([edit(first, key), edit(first, key)])).map((r) => r.status),
+        ).toEqual([200, 200]);
+        expect(await historical()).toMatchObject({ hourlyCost: '77.00', version: 2 });
+        expect((await edit({ notes: 'draft', expectedHr: { notes: null } })).status).toBe(200);
+        const staleKey = randomUUID();
+        expect(
+          (
+            await edit(
+              {
+                hourlyCostPeriods: baseline,
+                expectedHourlyCostPeriods: baseline,
+                notes: 'lost',
+                expectedHr: { notes: 'draft' },
+              },
+              staleKey,
+            )
+          ).status,
+        ).toBe(409);
+        expect(
+          await db.select().from(mutationReceipts).where(eq(mutationReceipts.key, staleKey)),
+        ).toHaveLength(0);
+        const race = await Promise.all(
+          ['888', '999'].map((phone) => edit({ phone, expectedHr: { phone: '777' } })),
+        );
+        expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
+        expect((await edit(first, key)).status).toBe(200);
+        const [row] = await db.select().from(users).where(eq(users.id, id));
+        expect(row.notes).toBe('draft');
+        expect(['888', '999']).toContain(row.phone ?? '');
+        expect(await historical()).toMatchObject({ hourlyCost: '77.00', version: 2 });
+        expect(
+          await db
+            .select()
+            .from(auditLogs)
+            .where(and(eq(auditLogs.entityId, id), eq(auditLogs.action, 'user.updated'))),
+        ).toHaveLength(3);
+        const dateKey = randomUUID();
+        const june = { hireDate: '2025-06-01', expectedHr: { hireDate: null } };
+        expect((await edit(june, dateKey)).status).toBe(200);
+        expect(
+          (
+            await edit({
+              hireDate: '2025-01-01',
+              terminationDate: '2025-03-01',
+              expectedHr: { hireDate: '2025-06-01', terminationDate: null },
+            })
+          ).status,
+        ).toBe(200);
+        const replay = await edit(june, dateKey);
+        expect(replay.status).toBe(200);
+        expect(replay.body).toMatchObject({
+          hireDate: '2025-01-01',
+          terminationDate: '2025-03-01',
+        });
+      } finally {
+        await db.delete(users).where(eq(users.id, id));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    }, 30000);
+
     test('competence center intents, independent edits, stale rosters and deletion across HTTP and MCP', async () => {
       const grants = [
         'hr.work_units_all.view',

@@ -28,7 +28,7 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | POST | `/api/auth/sso/saml2/sp/acs/{providerId}` | Credential |
 | POST | `/api/users/` | Intent |
 | DELETE | `/api/users/{id}` | CAS |
-| PUT | `/api/users/{id}` | CAS |
+| PUT | `/api/users/{id}` | HR fields and rates only · expectedHr and expectedHourlyCostPeriods with key · `HR edits preserve` in entry-flow.test.ts. Account and identity edits remain outside this contract. |
 | PUT | `/api/users/{id}/roles` | CAS |
 | POST | `/api/users/{id}/assignments` | Transition |
 | POST | `/api/settings/mcp-tokens` | Credential |
