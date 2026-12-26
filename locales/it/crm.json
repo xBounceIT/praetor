@@ -171,7 +171,7 @@
     "createFirst": "Crea il tuo primo cliente per iniziare",
     "clientSaved": "Cliente salvato con successo",
     "clientDeleted": "Cliente eliminato",
-    "deleteConfirm": "Sei sicuro di voler eliminare questo cliente? Tutti i progetti e attività associati verranno anche eliminati.",
+    "deleteConfirm": "Vuoi eliminare {{name}}? I documenti commerciali o contabili collegati impediscono l’eliminazione. Se consentita, l’eliminazione rimuove anche i progetti e le attività associati.",
     "isDisabled": "Il cliente è disabilitato",
     "disableClient": "Disabilita Cliente",
     "activeClients": "Clienti Attivi",
@@ -214,8 +214,9 @@
       "atLeastOneContact": "Aggiungi almeno un contatto",
       "contactNameRequired": "Ogni contatto richiede un nome completo"
     },
-    "deleteClient": "Elimina Cliente?",
-    "manageBusinessContacts": "Gestisci contatti aziendali e informazioni di fatturazione"
+    "deleteClient": "Elimina Cliente",
+    "manageBusinessContacts": "Gestisci contatti aziendali e informazioni di fatturazione",
+    "deleteBlocked": "Impossibile eliminare il cliente perché ha documenti collegati, come preventivi, offerte, ordini o fatture."
   },
   "packages": {
     "search": "Cerca per nome o codice pacchetto",

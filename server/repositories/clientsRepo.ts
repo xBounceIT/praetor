@@ -1,5 +1,5 @@
 import { and, eq, getTableColumns, ne, type SQL, sql } from 'drizzle-orm';
-import { type DbExecutor, db, executeRows } from '../db/drizzle.ts';
+import { type DbExecutor, db, executeRows, runAtomically } from '../db/drizzle.ts';
 import { clients } from '../db/schema/clients.ts';
 import { formatClientAddress } from '../utils/client-address.ts';
 import { getUniqueViolation } from '../utils/db-errors.ts';
@@ -48,10 +48,13 @@ export type Client = {
   createdAt: number | undefined;
 };
 
+export class DuplicateClientCodeError extends Error {}
+
 export type ClientUniqueViolationKind = 'fiscal_code' | 'client_code';
 
 // Decouples callers from raw Postgres index names.
 export const classifyUniqueViolation = (err: unknown): ClientUniqueViolationKind | null => {
+  if (err instanceof DuplicateClientCodeError) return 'client_code';
   const dup = getUniqueViolation(err);
   if (!dup) return null;
   if (dup.constraint === 'idx_clients_client_code_unique') return 'client_code';
@@ -351,7 +354,7 @@ export const findByClientCode = async (
   excludeId: string | null,
   exec: DbExecutor = db,
 ): Promise<boolean> => {
-  const conditions = [eq(clients.clientCode, clientCode)];
+  const conditions = [sql`lower(${clients.clientCode} collate "C") = ${clientCode.toLowerCase()}`];
   if (excludeId) conditions.push(ne(clients.id, excludeId));
   const rows = await exec
     .select({ id: clients.id })
@@ -366,7 +369,7 @@ export const findExistingIdentifiers = async (
   fiscalCodes: string[],
   exec: DbExecutor = db,
 ): Promise<{ clientCodes: Set<string>; fiscalCodes: Set<string> }> => {
-  const uniqueClientCodes = [...new Set(clientCodes)];
+  const uniqueClientCodes = [...new Set(clientCodes.map((code) => code.toLowerCase()))];
   const normalizedFiscalCodes = [...new Set(fiscalCodes.map((value) => value.toLowerCase()))];
   if (uniqueClientCodes.length === 0 && normalizedFiscalCodes.length === 0) {
     return { clientCodes: new Set(), fiscalCodes: new Set() };
@@ -374,7 +377,9 @@ export const findExistingIdentifiers = async (
 
   const conditions: SQL[] = [];
   if (uniqueClientCodes.length > 0) {
-    conditions.push(sql`client_code = ANY(${sql.param(uniqueClientCodes)}::text[])`);
+    conditions.push(
+      sql`lower(client_code collate "C") = ANY(${sql.param(uniqueClientCodes)}::text[])`,
+    );
   }
   if (normalizedFiscalCodes.length > 0) {
     conditions.push(sql`LOWER(fiscal_code) = ANY(${sql.param(normalizedFiscalCodes)}::text[])`);
@@ -389,7 +394,9 @@ export const findExistingIdentifiers = async (
 
   return {
     clientCodes: new Set(
-      rows.map((row) => row.client_code).filter((value): value is string => Boolean(value)),
+      rows
+        .map((row) => row.client_code?.toLowerCase())
+        .filter((value): value is string => Boolean(value)),
     ),
     fiscalCodes: new Set(
       rows
@@ -398,6 +405,23 @@ export const findExistingIdentifiers = async (
     ),
   };
 };
+
+// Existing exact-case indexes cannot enforce folded uniqueness on legacy databases.
+// Serialize competing writers, then read a fresh READ COMMITTED snapshot.
+async function checkClientCode(code: string, id: string | null, tx: DbExecutor) {
+  if (id) {
+    const [current] = await tx
+      .select({ code: clients.clientCode })
+      .from(clients)
+      .where(eq(clients.id, id))
+      .for('update');
+    if (!current || current.code === code) return;
+  }
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext('clients.client_code'), hashtext(${code.toLowerCase()}))`,
+  );
+  if (await findByClientCode(code, id, tx)) throw new DuplicateClientCodeError();
+}
 
 export type NewClient = {
   classificationId?: string;
@@ -430,76 +454,78 @@ export type NewClient = {
 
 const returningClassification = sql<string>`(SELECT name FROM client_classifications WHERE id = clients.classification_id)`;
 
-export const create = async (input: NewClient, exec: DbExecutor = db): Promise<Client> => {
-  const rows = await exec
-    .insert(clients)
-    .values({
-      id: input.id,
-      classificationId: input.classificationId,
-      name: input.name,
-      isDisabled: false,
-      type: input.type,
-      contacts: input.contacts,
-      contactName: input.contactName,
-      clientCode: input.clientCode,
-      email: input.email,
-      phone: input.phone,
-      address: input.address,
-      addressCountry: input.addressCountry,
-      addressState: input.addressState,
-      addressCap: input.addressCap,
-      addressProvince: input.addressProvince,
-      addressCivicNumber: input.addressCivicNumber,
-      addressLine: input.addressLine,
-      description: input.description,
-      atecoCode: input.atecoCode,
-      website: input.website,
-      sector: input.sector,
-      numberOfEmployees: input.numberOfEmployees,
-      revenue: input.revenue,
-      fiscalCode: input.fiscalCode,
-      vatNumber: input.vatNumber,
-      taxCode: input.taxCode,
-      officeCountRange: input.officeCountRange,
-    })
-    .returning({ ...getTableColumns(clients), classification: returningClassification });
-  // Re-shape Drizzle's $inferSelect into the snake_case Record<string, unknown> that
-  // mapClientRow expects. mapClientRow is shared with the executeRows-based paths above,
-  // which receive raw snake_case rows.
-  const row = rows[0];
-  return mapClientRow({
-    id: row.id,
-    classification_id: row.classificationId,
-    classification: row.classification,
-    name: row.name,
-    is_disabled: row.isDisabled,
-    is_own_company: row.isOwnCompany,
-    created_at: row.createdAt,
-    type: row.type,
-    contact_name: row.contactName,
-    client_code: row.clientCode,
-    email: row.email,
-    phone: row.phone,
-    address: row.address,
-    description: row.description,
-    ateco_code: row.atecoCode,
-    website: row.website,
-    sector: row.sector,
-    number_of_employees: row.numberOfEmployees,
-    revenue: row.revenue,
-    fiscal_code: row.fiscalCode,
-    vat_number: row.vatNumber,
-    tax_code: row.taxCode,
-    office_count_range: row.officeCountRange,
-    contacts: row.contacts,
-    address_country: row.addressCountry,
-    address_state: row.addressState,
-    address_cap: row.addressCap,
-    address_province: row.addressProvince,
-    address_civic_number: row.addressCivicNumber,
-    address_line: row.addressLine,
+export const create = async (input: NewClient, exec: DbExecutor = db): Promise<Client> =>
+  runAtomically(exec, async (tx) => {
+    if (input.clientCode) await checkClientCode(input.clientCode, null, tx);
+    const rows = await tx
+      .insert(clients)
+      .values({
+        id: input.id,
+        classificationId: input.classificationId,
+        name: input.name,
+        isDisabled: false,
+        type: input.type,
+        contacts: input.contacts,
+        contactName: input.contactName,
+        clientCode: input.clientCode,
+        email: input.email,
+        phone: input.phone,
+        address: input.address,
+        addressCountry: input.addressCountry,
+        addressState: input.addressState,
+        addressCap: input.addressCap,
+        addressProvince: input.addressProvince,
+        addressCivicNumber: input.addressCivicNumber,
+        addressLine: input.addressLine,
+        description: input.description,
+        atecoCode: input.atecoCode,
+        website: input.website,
+        sector: input.sector,
+        numberOfEmployees: input.numberOfEmployees,
+        revenue: input.revenue,
+        fiscalCode: input.fiscalCode,
+        vatNumber: input.vatNumber,
+        taxCode: input.taxCode,
+        officeCountRange: input.officeCountRange,
+      })
+      .returning({ ...getTableColumns(clients), classification: returningClassification });
+    // Re-shape Drizzle's $inferSelect into the snake_case Record<string, unknown> that
+    // mapClientRow expects. mapClientRow is shared with the executeRows-based paths above,
+    // which receive raw snake_case rows.
+    const row = rows[0];
+    return mapClientRow({
+      id: row.id,
+      classification_id: row.classificationId,
+      classification: row.classification,
+      name: row.name,
+      is_disabled: row.isDisabled,
+      is_own_company: row.isOwnCompany,
+      created_at: row.createdAt,
+      type: row.type,
+      contact_name: row.contactName,
+      client_code: row.clientCode,
+      email: row.email,
+      phone: row.phone,
+      address: row.address,
+      description: row.description,
+      ateco_code: row.atecoCode,
+      website: row.website,
+      sector: row.sector,
+      number_of_employees: row.numberOfEmployees,
+      revenue: row.revenue,
+      fiscal_code: row.fiscalCode,
+      vat_number: row.vatNumber,
+      tax_code: row.taxCode,
+      office_count_range: row.officeCountRange,
+      contacts: row.contacts,
+      address_country: row.addressCountry,
+      address_state: row.addressState,
+      address_cap: row.addressCap,
+      address_province: row.addressProvince,
+      address_civic_number: row.addressCivicNumber,
+      address_line: row.addressLine,
+    });
   });
-};
 
 export type ClientUpdate = {
   classificationId?: string;
@@ -545,14 +571,16 @@ export const update = async (
   id: string,
   patch: ClientUpdate,
   exec: DbExecutor = db,
-): Promise<Client | null> => {
-  // The COALESCE/CASE WHEN hybrid encodes two separate semantics (null = keep, *Provided
-  // flag = explicit set). The structure is preserved as-is via executeRows - rewriting in
-  // the builder would obscure the dual semantics encoded in the ClientUpdate type.
-  const contactsJson = patch.contacts === null ? null : JSON.stringify(patch.contacts);
-  const rows = await executeRows<Record<string, unknown>>(
-    exec,
-    sql`UPDATE clients SET
+): Promise<Client | null> =>
+  runAtomically(exec, async (tx) => {
+    if (patch.clientCode) await checkClientCode(patch.clientCode, id, tx);
+    // The COALESCE/CASE WHEN hybrid encodes two separate semantics (null = keep, *Provided
+    // flag = explicit set). The structure is preserved as-is via executeRows - rewriting in
+    // the builder would obscure the dual semantics encoded in the ClientUpdate type.
+    const contactsJson = patch.contacts === null ? null : JSON.stringify(patch.contacts);
+    const rows = await executeRows<Record<string, unknown>>(
+      tx,
+      sql`UPDATE clients SET
         classification_id = COALESCE(${patch.classificationId ?? null}, classification_id),
         name = COALESCE(${patch.name}, name),
         is_disabled = COALESCE(${patch.isDisabled}, is_disabled),
@@ -581,9 +609,9 @@ export const update = async (
         office_count_range = CASE WHEN ${patch.officeCountRangeProvided} THEN ${patch.officeCountRange} ELSE office_count_range END
       WHERE id = ${id}
       RETURNING *, ${returningClassification} AS classification`,
-  );
-  return rows[0] ? mapClientRow(rows[0]) : null;
-};
+    );
+    return rows[0] ? mapClientRow(rows[0]) : null;
+  });
 
 export const deleteById = async (
   id: string,

@@ -399,6 +399,10 @@ describe('<ClientsView /> bulk creation actions', () => {
     expect(
       within(dialog).getAllByPlaceholderText('crm:clients.clientCodePlaceholder'),
     ).toHaveLength(2);
+    expect(
+      within(dialog).getAllByRole('combobox', { name: /crm:clients.clientType/ }),
+    ).toHaveLength(2);
+    expect(within(dialog).getAllByRole('button', { name: /crm:clients.sector, / })).toHaveLength(2);
   });
 
   test('keeps only failed rows, displays cell errors, and closes after the retry succeeds', async () => {
@@ -791,6 +795,111 @@ describe('<ClientsView /> contact validation', () => {
       expect(createPayload[field]).not.toBeNull();
     }
     expect(screen.queryByText('common:validation.required')).not.toBeInTheDocument();
+  });
+
+  test.each(['CAP', 'x1', 'MIXED'])(
+    'preserves a streetless address and unchanged legacy code %s',
+    async (clientCode) => {
+      const client = {
+        id: 'c',
+        name: 'Roma',
+        clientCode,
+        fiscalCode: 'IT1',
+        address: clientCode === 'MIXED' ? 'Via Esempio, Roma' : '00100 Roma, Italia',
+        addressState: 'Roma',
+        addressCap: '00100',
+        addressCountry: 'Italia',
+      };
+      const props = renderClientsView({
+        clients: [client, { id: 'd', name: 'Other', clientCode: 'X1' }],
+      });
+      const user = userEvent.setup();
+      await user.click(await screen.findByText('Roma'));
+      expect(screen.getByPlaceholderText('crm:clients.addressPlaceholder')).toHaveValue(
+        clientCode === 'MIXED' ? 'Via Esempio' : '',
+      );
+      await user.type(await screen.findByPlaceholderText('crm:clients.description'), 'Note');
+      await submitClientForm(user);
+      expect(props.onUpdateClient).toHaveBeenCalledWith(
+        'c',
+        expect.objectContaining({ description: 'Note' }),
+      );
+      const payload = (props.onUpdateClient as ReturnType<typeof mock>).mock.calls[0][1];
+      expect(Object.keys(payload).filter((k) => k.startsWith('address'))).toEqual([]);
+    },
+  );
+
+  test.each([
+    ['Via Roma 10', '', 'Via Roma 10'],
+    ['Via Roma 10, Italia', '10', 'Via Roma'],
+    ['10, Italia', '10', ''],
+  ])(
+    'keeps legacy street content when changing the country in %s',
+    async (address, addressCivicNumber, street) => {
+      const props = renderClientsView({
+        clients: [
+          {
+            id: 'c',
+            name: 'Legacy',
+            clientCode: 'Old',
+            fiscalCode: 'IT1',
+            address,
+            addressCivicNumber,
+            addressCountry: 'Italia',
+          },
+        ],
+      });
+      const user = userEvent.setup();
+      await user.click(await screen.findByText('Legacy'));
+      expect(screen.getByPlaceholderText('crm:clients.addressPlaceholder')).toHaveValue(street);
+      fireEvent.change(screen.getByPlaceholderText('crm:clients.countryPlaceholder'), {
+        target: { value: 'Francia' },
+      });
+      await submitClientForm(user);
+      expect(props.onUpdateClient).toHaveBeenCalledWith(
+        'c',
+        expect.objectContaining({
+          addressLine: street,
+          addressCountry: 'Francia',
+          address: street ? 'Via Roma 10, Francia' : '10, Francia',
+        }),
+      );
+    },
+  );
+
+  test('keeps a legacy street and composes an explicitly changed locality once', async () => {
+    const props = renderClientsView({
+      clients: [
+        { id: 'c', name: 'Legacy', clientCode: 'Old', fiscalCode: 'IT1', address: 'Via Roma' },
+      ],
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByText('Legacy'));
+    expect(screen.getByPlaceholderText('crm:clients.addressPlaceholder')).toHaveValue('Via Roma');
+    await user.type(screen.getByPlaceholderText('crm:clients.statePlaceholder'), 'Milano');
+    await submitClientForm(user);
+    expect(props.onUpdateClient).toHaveBeenCalledWith(
+      'c',
+      expect.objectContaining({
+        addressLine: 'Via Roma',
+        addressState: 'Milano',
+        address: 'Via Roma, Milano',
+      }),
+    );
+  });
+
+  test('focuses and describes the first invalid field in a named dialog', async () => {
+    renderClientsView();
+    const user = await openAddClientModal();
+    await submitClientForm(user);
+    const code = screen.getByPlaceholderText('crm:clients.clientCodePlaceholder');
+    expect(document.activeElement === code).toBe(true);
+    expect(code).toHaveAccessibleDescription('common:validation.required');
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('crm:clients.addClient');
+    expect(screen.getByPlaceholderText('crm:clients.namePlaceholder')).toHaveAttribute(
+      'maxlength',
+      '255',
+    );
   });
 
   const contactCases: Partial<Client>[] = [

@@ -1,5 +1,5 @@
 import { FileDown, FileSpreadsheet, FolderOpen, Info, Plus, Rows3, Trash2 } from 'lucide-react';
-import { useCallback, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useId, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -43,6 +43,7 @@ export type CreateBulkClients = (
 ) => Promise<BulkClientCreateResponse>;
 
 type ClientDraftRow = BulkClientCreateInput & { _rowId: string };
+type TableDraftRow = ClientDraftRow & { rowLabel: string };
 type DraftErrors = Record<string, Partial<Record<keyof BulkClientCreateInput | 'general', string>>>;
 
 const createDraftRow = (sequence: number): ClientDraftRow => ({
@@ -68,6 +69,8 @@ const fieldErrorMessage = (error: BulkClientError, t: Translate) => {
 };
 
 const DraftField = ({
+  label,
+  maxLength,
   value,
   error,
   placeholder,
@@ -75,6 +78,8 @@ const DraftField = ({
   disabled = false,
   onChange,
 }: {
+  label: string;
+  maxLength?: number;
   value: string;
   error?: string;
   placeholder: string;
@@ -84,6 +89,8 @@ const DraftField = ({
 }) => (
   <div className="space-y-1">
     <Input
+      aria-label={label}
+      maxLength={maxLength}
       type={type}
       value={value}
       onChange={(event) => onChange(event.target.value)}
@@ -105,8 +112,8 @@ const BulkClientDraftTable = ({
   onAddRow,
   t,
 }: {
-  rows: ClientDraftRow[];
-  columns: Column<ClientDraftRow>[];
+  rows: TableDraftRow[];
+  columns: Column<TableDraftRow>[];
   summary: { succeeded: number; failed: number } | null;
   generalError: string | null;
   isSubmitting: boolean;
@@ -128,7 +135,7 @@ const BulkClientDraftTable = ({
         <AlertDescription>{generalError}</AlertDescription>
       </Alert>
     )}
-    <StandardTable<ClientDraftRow>
+    <StandardTable<TableDraftRow>
       title={t('crm:clients.bulk.tableTitle')}
       persistenceKey="crm.clients.bulk-create"
       data={rows}
@@ -190,13 +197,22 @@ export function ClientBulkCreateDialog({
     [isSubmitting],
   );
 
+  const formId = useId();
+  const tableRows = useMemo(
+    () =>
+      rows.map((row, index) => ({
+        ...row,
+        rowLabel: t('crm:clients.bulk.excel.rowLabel', { row: index + 1 }),
+      })),
+    [rows, t],
+  );
   const textColumn = useCallback(
     (
       field: keyof BulkClientCreateInput,
       header: string,
       placeholder: string,
       type = 'text',
-    ): Column<ClientDraftRow> => ({
+    ): Column<TableDraftRow> => ({
       header,
       accessorKey: field,
       minWidth: field === 'description' || field === 'addressLine' ? 240 : 190,
@@ -204,6 +220,8 @@ export function ClientBulkCreateDialog({
       disableFiltering: true,
       cell: ({ row }) => (
         <DraftField
+          label={`${header}, ${row.rowLabel}`}
+          maxLength={field === 'name' ? 255 : undefined}
           value={String(row[field] ?? '')}
           error={errors[row._rowId]?.[field]}
           placeholder={placeholder}
@@ -223,7 +241,7 @@ export function ClientBulkCreateDialog({
       header: string,
       options: Array<{ id: string; name: string }>,
       searchable = true,
-    ): Column<ClientDraftRow> => ({
+    ): Column<TableDraftRow> => ({
       header,
       accessorKey: field,
       minWidth: 210,
@@ -232,6 +250,9 @@ export function ClientBulkCreateDialog({
       cell: ({ row }) => (
         <div className="min-w-48 space-y-1">
           <SelectControl
+            id={`${formId}-${row._rowId}-${field}`}
+            label={`${header}, ${row.rowLabel}`}
+            labelClassName="sr-only"
             options={options}
             value={String(
               row[field] ?? (field === 'classificationId' ? defaultClassificationId : '') ?? '',
@@ -249,10 +270,10 @@ export function ClientBulkCreateDialog({
         </div>
       ),
     }),
-    [defaultClassificationId, errors, isSubmitting, patchRow, t],
+    [defaultClassificationId, errors, isSubmitting, patchRow, t, formId],
   );
 
-  const columns = useMemo<Column<ClientDraftRow>[]>(
+  const columns = useMemo<Column<TableDraftRow>[]>(
     () => [
       textColumn(
         'clientCode',
@@ -427,7 +448,7 @@ export function ClientBulkCreateDialog({
           disabled={isSubmitting}
         />
         <BulkClientDraftTable
-          rows={rows}
+          rows={tableRows}
           columns={columns}
           summary={summary}
           generalError={generalError}

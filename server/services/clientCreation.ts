@@ -63,8 +63,10 @@ export type ClientProfileOptionMaps = Record<ProfileField, ReadonlyMap<string, s
 
 export type NormalizedClientCreate = clientsRepo.NewClient;
 
+export const CLIENT_NAME_MAX_LENGTH = 255;
+
 const MAX_LENGTHS: Partial<Record<BulkClientField | 'vatNumber' | 'taxCode', number>> = {
-  name: 255,
+  name: CLIENT_NAME_MAX_LENGTH,
   type: 20,
   fiscalCode: 50,
   contactName: 255,
@@ -410,7 +412,7 @@ export const getClientIdentifierCandidates = (input: Record<string, unknown>) =>
     taxCode: trimmedString(input.taxCode),
   });
   return {
-    clientCode,
+    clientCode: clientCode?.toLowerCase() ?? null,
     fiscalCode: fiscalCode?.toLowerCase() ?? null,
   };
 };

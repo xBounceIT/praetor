@@ -1,5 +1,6 @@
+import i18next from 'i18next';
 import type React from 'react';
-import api from '../../services/api';
+import api, { ApiError } from '../../services/api';
 import type {
   BulkClientCreateInput,
   BulkClientCreateResponse,
@@ -81,7 +82,13 @@ export const makeClientHandlers = (deps: ClientHandlersDeps) => {
       setProjectTasks((prev) => prev.filter((t) => !projectIdsForClient.has(t.projectId)));
     } catch (err) {
       console.error('Failed to delete client:', err);
-      toastError('Failed to delete client');
+      toastError(
+        i18next.t(
+          err instanceof ApiError && err.status === 409
+            ? 'crm:clients.deleteBlocked'
+            : 'common:messages.errorOccurred',
+        ),
+      );
     }
   };
 

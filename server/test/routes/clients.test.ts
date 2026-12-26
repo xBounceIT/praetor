@@ -34,7 +34,6 @@ const getRolePermissionsMock = mock();
 // clientsRepo
 const listClientsMock = mock();
 const findByFiscalCodeMock = mock();
-const findByClientCodeMock = mock();
 const findExistingIdentifiersMock = mock();
 const findContactsForUpdateMock = mock();
 const createClientMock = mock();
@@ -80,7 +79,6 @@ beforeAll(async () => {
     ...clientsRepoSnap,
     list: listClientsMock,
     findByFiscalCode: findByFiscalCodeMock,
-    findByClientCode: findByClientCodeMock,
     findExistingIdentifiers: findExistingIdentifiersMock,
     findContactsForUpdate: findContactsForUpdateMock,
     create: createClientMock,
@@ -199,7 +197,6 @@ const allMocks = [
   getRolePermissionsMock,
   listClientsMock,
   findByFiscalCodeMock,
-  findByClientCodeMock,
   findExistingIdentifiersMock,
   findContactsForUpdateMock,
   createClientMock,
@@ -376,7 +373,6 @@ describe('POST /api/clients', () => {
 
   test('201 happy path creates, assigns user + top managers, audits', async () => {
     findByFiscalCodeMock.mockResolvedValue(false);
-    findByClientCodeMock.mockResolvedValue(false);
     createClientMock.mockResolvedValue(SAMPLE_CLIENT);
 
     const res = await testApp.inject({
@@ -402,7 +398,6 @@ describe('POST /api/clients', () => {
 
   test('201 generated id keeps c- prefix and is a UUID (no Date.now collision risk)', async () => {
     findByFiscalCodeMock.mockResolvedValue(false);
-    findByClientCodeMock.mockResolvedValue(false);
     createClientMock.mockImplementation(async (entry: { id: string }) => ({
       ...SAMPLE_CLIENT,
       id: entry.id,
@@ -423,7 +418,6 @@ describe('POST /api/clients', () => {
 
   test('201 back-to-back creates produce unique ids', async () => {
     findByFiscalCodeMock.mockResolvedValue(false);
-    findByClientCodeMock.mockResolvedValue(false);
     createClientMock.mockImplementation(async (entry: { id: string }) => ({
       ...SAMPLE_CLIENT,
       id: entry.id,
@@ -461,7 +455,6 @@ describe('POST /api/clients', () => {
   test('201 accepts crm.clients_all.create without base create', async () => {
     getRolePermissionsMock.mockResolvedValue(['crm.clients.import', 'crm.clients_all.create']);
     findByFiscalCodeMock.mockResolvedValue(false);
-    findByClientCodeMock.mockResolvedValue(false);
     createClientMock.mockResolvedValue(SAMPLE_CLIENT);
 
     const res = await testApp.inject({
@@ -477,7 +470,6 @@ describe('POST /api/clients', () => {
 
   test('preserves standalone email and phone without requiring a contact name', async () => {
     findByFiscalCodeMock.mockResolvedValue(false);
-    findByClientCodeMock.mockResolvedValue(false);
     createClientMock.mockImplementation(async (entry: Record<string, unknown>) => ({
       ...SAMPLE_CLIENT,
       ...entry,
@@ -531,7 +523,6 @@ describe('POST /api/clients', () => {
   test('201 POST with taxCode only populates fiscal_code shadow from taxCode', async () => {
     // No vatNumber, no fiscalCode — resolveFiscalCode falls through to taxCode.
     findByFiscalCodeMock.mockResolvedValue(false);
-    findByClientCodeMock.mockResolvedValue(false);
     createClientMock.mockResolvedValue(SAMPLE_CLIENT);
 
     const res = await testApp.inject({
@@ -560,7 +551,6 @@ describe('POST /api/clients', () => {
     // vatNumber takes precedence in resolveFiscalCode; vat_number / tax_code are stored
     // independently.
     findByFiscalCodeMock.mockResolvedValue(false);
-    findByClientCodeMock.mockResolvedValue(false);
     createClientMock.mockResolvedValue(SAMPLE_CLIENT);
 
     const res = await testApp.inject({
@@ -590,7 +580,6 @@ describe('POST /api/clients', () => {
 
   test('400 duplicate fiscal code', async () => {
     findByFiscalCodeMock.mockResolvedValue(true);
-    findByClientCodeMock.mockResolvedValue(false);
 
     const res = await testApp.inject({
       method: 'POST',
@@ -605,7 +594,7 @@ describe('POST /api/clients', () => {
 
   test('400 duplicate client code', async () => {
     findByFiscalCodeMock.mockResolvedValue(false);
-    findByClientCodeMock.mockResolvedValue(true);
+    createClientMock.mockRejectedValue(new clientsRepoSnap.DuplicateClientCodeError());
 
     const res = await testApp.inject({
       method: 'POST',
@@ -619,7 +608,6 @@ describe('POST /api/clients', () => {
 
   test('400 unique violation from create maps to friendly error', async () => {
     findByFiscalCodeMock.mockResolvedValue(false);
-    findByClientCodeMock.mockResolvedValue(false);
     createClientMock.mockRejectedValue(makeDbError('23505', 'idx_clients_client_code_unique'));
 
     const res = await testApp.inject({
@@ -635,7 +623,6 @@ describe('POST /api/clients', () => {
   test('canonicalizes configured profile values case-insensitively for single creation', async () => {
     cpoListValuesMock.mockResolvedValue([{ category: 'sector', value: 'Technology' }]);
     findByFiscalCodeMock.mockResolvedValue(false);
-    findByClientCodeMock.mockResolvedValue(false);
     createClientMock.mockImplementation(async (entry: Record<string, unknown>) => ({
       ...SAMPLE_CLIENT,
       ...entry,
@@ -696,7 +683,6 @@ describe('POST /api/clients', () => {
     // propagate — that's the same shape `db.transaction` exposes for callers, so
     // the route's behavior on rollback is what we're asserting.
     findByFiscalCodeMock.mockResolvedValue(false);
-    findByClientCodeMock.mockResolvedValue(false);
     let createInvoked = false;
     createClientMock.mockImplementation(async () => {
       createInvoked = true;
@@ -868,9 +854,9 @@ describe('POST /api/clients/bulk', () => {
     expect(createClientMock).not.toHaveBeenCalled();
   });
 
-  test('matches client codes case-sensitively and fiscal codes case-insensitively', async () => {
+  test('matches both client codes and fiscal codes case-insensitively', async () => {
     findExistingIdentifiersMock.mockResolvedValue({
-      clientCodes: new Set(['EXISTING']),
+      clientCodes: new Set(['existing']),
       fiscalCodes: new Set(['it-existing']),
     });
     const response = await testApp.inject({
@@ -892,14 +878,14 @@ describe('POST /api/clients/bulk', () => {
     expect(body.results[0].errors).toEqual(
       expect.arrayContaining([expect.objectContaining({ field: 'fiscalCode', code: 'duplicate' })]),
     );
-    expect(body.results[0].errors).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ field: 'clientCode' })]),
+    expect(body.results[0].errors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: 'clientCode', code: 'duplicate' })]),
     );
     expect(body.results[1].errors).toEqual(
       expect.arrayContaining([expect.objectContaining({ field: 'fiscalCode', code: 'duplicate' })]),
     );
-    expect(body.results[1].errors).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ field: 'clientCode' })]),
+    expect(body.results[1].errors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: 'clientCode', code: 'duplicate' })]),
     );
     expect(body.results[2].errors).toEqual(
       expect.arrayContaining([
@@ -971,6 +957,18 @@ describe('POST /api/clients/bulk', () => {
 });
 
 describe('PUT /api/clients/:id', () => {
+  test('rejects a name longer than 255 characters before updating', async () => {
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/clients/c-1',
+      headers: authHeader(),
+      payload: { name: 'x'.repeat(256) },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toContain('255');
+    expect(updateClientMock).not.toHaveBeenCalled();
+  });
+
   test('200 happy update emits client.updated audit', async () => {
     findContactsForUpdateMock.mockResolvedValue({ contacts: [] });
     updateClientMock.mockResolvedValue({ ...SAMPLE_CLIENT, name: 'Renamed' });

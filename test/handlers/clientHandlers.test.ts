@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
+import i18next from 'i18next';
 import { ApiErrorStub } from '../helpers/apiErrorStub';
 import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 import { toastMock } from '../helpers/toastMock';
@@ -171,8 +172,14 @@ describe('makeClientHandlers', () => {
     expect(clients.get()[1]).toEqual({ id: 'c2', name: 'Beta' });
   });
 
-  test('delete surfaces error via toast and swallows on api error', async () => {
-    apiMocks.clientsDelete.mockImplementation(() => Promise.reject(new Error('boom')));
+  test.each([
+    [409, 'crm:clients.deleteBlocked'],
+    [500, 'common:messages.errorOccurred'],
+  ] as const)('delete reports %i and preserves state', async (status, key) => {
+    const translate = spyOn(i18next, 't').mockReturnValue('translated');
+    apiMocks.clientsDelete.mockImplementation(() =>
+      Promise.reject(new ApiErrorStub('boom', status)),
+    );
     const clients = makeStubSetter<ClientLike>([{ id: 'c1' }]);
     const handlers = makeClientHandlers({
       getProjects: () => [],
@@ -187,10 +194,10 @@ describe('makeClientHandlers', () => {
       await handlers.delete('c1');
       expect(clients.get()).toEqual([{ id: 'c1' }]);
       expect(toastErrorMock).toHaveBeenCalledTimes(1);
-      expect((toastErrorMock.mock.calls[0]?.[0] as string) ?? '').toContain(
-        'Failed to delete client',
-      );
+      expect(translate).toHaveBeenCalledWith(key);
+      expect(toastErrorMock).toHaveBeenCalledWith('translated');
     } finally {
+      translate.mockRestore();
       console.error = originalError;
     }
   });

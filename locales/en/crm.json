@@ -171,7 +171,7 @@
     "createFirst": "Create your first client to get started",
     "clientSaved": "Client saved successfully",
     "clientDeleted": "Client deleted",
-    "deleteConfirm": "Are you sure you want to delete this client? All associated projects and tasks will also be deleted.",
+    "deleteConfirm": "Delete {{name}}? Linked sales or accounting documents prevent deletion. If allowed, deletion also removes associated projects and tasks.",
     "isDisabled": "Client is disabled",
     "disableClient": "Disable Client",
     "activeClients": "Active Clients",
@@ -214,8 +214,9 @@
       "atLeastOneContact": "Add at least one contact",
       "contactNameRequired": "Each contact requires a full name"
     },
-    "deleteClient": "Delete Client?",
-    "manageBusinessContacts": "Manage business contacts and billing info"
+    "deleteClient": "Delete Client",
+    "manageBusinessContacts": "Manage business contacts and billing info",
+    "deleteBlocked": "This client cannot be deleted because it has linked documents such as quotes, offers, orders or invoices."
   },
   "packages": {
     "search": "Search by package name or code",
