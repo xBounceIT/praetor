@@ -1,6 +1,6 @@
 import { ChevronDown, FileSpreadsheet, Rows3, Settings2 } from 'lucide-react';
 import type React from 'react';
-import { useCallback, useEffect, useId, useMemo, useReducer, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import HeaderAddButton from '@/components/shared/HeaderAddButton';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -138,6 +138,22 @@ const buildAddress = (formData: Partial<Client>) => {
   ]
     .filter((part): part is string => typeof part === 'string' && part.length > 0)
     .join(', ');
+};
+
+const addressFields = (formData: Partial<Client>) => ({
+  addressCountry: formData.addressCountry?.trim() || '',
+  addressState: formData.addressState?.trim() || '',
+  addressCap: formData.addressCap?.trim() || '',
+  addressProvince: formData.addressProvince?.trim() || '',
+  addressCivicNumber: formData.addressCivicNumber?.trim() || '',
+  addressLine: formData.addressLine?.trim() || '',
+});
+
+// Only a fully unstructured legacy address belongs in the street input.
+const editAddressFields = (client: Client) => {
+  const fields = addressFields(client);
+  if (!buildAddress(fields)) fields.addressLine = client.address?.trim() || '';
+  return fields;
 };
 
 const normalizeContact = (contact?: ClientContact | null): ClientContact => ({
@@ -551,13 +567,7 @@ const useClientsController = ({
           clientCode: client.clientCode || '',
           email: client.email || primaryContact?.email || '',
           phone: client.phone || primaryContact?.phone || '',
-          address: client.address || '',
-          addressCountry: client.addressCountry || '',
-          addressState: client.addressState || '',
-          addressCap: client.addressCap || '',
-          addressProvince: client.addressProvince || '',
-          addressCivicNumber: client.addressCivicNumber || '',
-          addressLine: client.addressLine || client.address || '',
+          ...editAddressFields(client),
           description: client.description || '',
           atecoCode: client.atecoCode || '',
           website: client.website || '',
@@ -703,12 +713,14 @@ const useClientsController = ({
 
     if (!trimmedName) {
       newErrors.name = t('common:validation.required');
+    } else if (trimmedName.length > 255) {
+      newErrors.name = t('common:validation.maxLength', { max: 255 });
     }
     if (!trimmedClientCode) {
       newErrors.clientCode = t('common:validation.required');
     } else if (!/^[a-zA-Z0-9_-]+$/.test(trimmedClientCode)) {
       newErrors.clientCode = t('common:validation.clientCodeInvalid');
-    } else {
+    } else if (trimmedClientCode !== editingClient?.clientCode) {
       const isDuplicate = clients.some(
         (client) =>
           (client.clientCode || '').toLowerCase() === trimmedClientCode.toLowerCase() &&
@@ -733,6 +745,13 @@ const useClientsController = ({
     // only accepts strings, and a missing key correctly defaults the column
     // to NULL.
     const emptySentinel: null | undefined = editingClient ? null : undefined;
+    const address = addressFields(formData);
+    const originalAddress = editingClient && editAddressFields(editingClient);
+    const addressChanged =
+      !originalAddress ||
+      (Object.keys(address) as Array<keyof typeof address>).some(
+        (key) => address[key] !== originalAddress[key],
+      );
     const payload: Partial<Client> = {
       ...(canClassify &&
         formData.classificationId !== editingClient?.classificationId && {
@@ -747,13 +766,7 @@ const useClientsController = ({
         email: primaryContact?.email || emptySentinel,
         phone: primaryContact?.phone || emptySentinel,
       }),
-      addressCountry: formData.addressCountry?.trim() || '',
-      addressState: formData.addressState?.trim() || '',
-      addressCap: formData.addressCap?.trim() || '',
-      addressProvince: formData.addressProvince?.trim() || '',
-      addressCivicNumber: formData.addressCivicNumber?.trim() || '',
-      addressLine: formData.addressLine?.trim() || '',
-      address: buildAddress(formData),
+      ...(addressChanged && { ...address, address: buildAddress(address) }),
       description: formData.description?.trim() || emptySentinel,
       atecoCode: formData.atecoCode?.trim() || emptySentinel,
       website: formData.website?.trim() || emptySentinel,
@@ -1603,45 +1616,61 @@ const ClientProfileOptionActions: React.FC<{
   );
 };
 
-const ClientFormModal: React.FC<{ controller: ClientsController }> = ({ controller }) => (
-  <Modal isOpen={controller.isModalOpen} onClose={controller.handleModalClose}>
-    <ModalContent size="6xl" className="max-h-[90vh]">
-      <form onSubmit={controller.handleSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
-        <ModalHeader>
-          <ModalTitle className="gap-3">
-            <span className="flex size-10 items-center justify-center rounded-md bg-muted text-primary">
-              <i
-                className={`fa-solid ${controller.editingClient ? 'fa-pen-to-square' : 'fa-plus'}`}
-                aria-hidden="true"
-              ></i>
-            </span>
-            {controller.editingClient
-              ? controller.t('crm:clients.editClient')
-              : controller.t('crm:clients.addClient')}
-          </ModalTitle>
-          <ModalCloseButton onClick={controller.handleModalClose} />
-        </ModalHeader>
-        <ModalBody className="flex-1 space-y-8">
-          <ClientIdentifyingSection controller={controller} />
-          <ClientContactsSection controller={controller} />
-          <ClientFiscalSection controller={controller} />
-          <ClientCompanyProfileSection controller={controller} />
-          <ClientGeneralError controller={controller} />
-        </ModalBody>
-        <ModalFooter>
-          <Button type="button" variant="outline" onClick={controller.handleModalClose}>
-            {controller.t('common:buttons.cancel')}
-          </Button>
-          <Button type="submit" disabled={!controller.canSubmit}>
-            {controller.editingClient
-              ? controller.t('common:buttons.update')
-              : controller.t('common:buttons.save')}
-          </Button>
-        </ModalFooter>
-      </form>
-    </ModalContent>
-  </Modal>
-);
+const ClientFormModal: React.FC<{ controller: ClientsController }> = ({ controller }) => {
+  const form = useRef<HTMLFormElement>(null);
+  const { errors, contactDraftError } = controller;
+  useEffect(() => {
+    // Clearing a single error while typing must not move focus to another field.
+    if (!contactDraftError && Object.values(errors).includes('')) return;
+    const invalid = form.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
+    invalid?.focus();
+    invalid?.scrollIntoView?.({ block: 'center' });
+  }, [errors, contactDraftError]);
+  return (
+    <Modal ariaLabel={null} isOpen={controller.isModalOpen} onClose={controller.handleModalClose}>
+      <ModalContent size="6xl" className="max-h-[90vh]">
+        <form
+          ref={form}
+          onSubmit={controller.handleSubmit}
+          className="flex min-h-0 flex-1 flex-col"
+          noValidate
+        >
+          <ModalHeader>
+            <ModalTitle className="gap-3">
+              <span className="flex size-10 items-center justify-center rounded-md bg-muted text-primary">
+                <i
+                  className={`fa-solid ${controller.editingClient ? 'fa-pen-to-square' : 'fa-plus'}`}
+                  aria-hidden="true"
+                ></i>
+              </span>
+              {controller.editingClient
+                ? controller.t('crm:clients.editClient')
+                : controller.t('crm:clients.addClient')}
+            </ModalTitle>
+            <ModalCloseButton onClick={controller.handleModalClose} />
+          </ModalHeader>
+          <ModalBody className="flex-1 space-y-8">
+            <ClientIdentifyingSection controller={controller} />
+            <ClientContactsSection controller={controller} />
+            <ClientFiscalSection controller={controller} />
+            <ClientCompanyProfileSection controller={controller} />
+            <ClientGeneralError controller={controller} />
+          </ModalBody>
+          <ModalFooter>
+            <Button type="button" variant="outline" onClick={controller.handleModalClose}>
+              {controller.t('common:buttons.cancel')}
+            </Button>
+            <Button type="submit" disabled={!controller.canSubmit}>
+              {controller.editingClient
+                ? controller.t('common:buttons.update')
+                : controller.t('common:buttons.save')}
+            </Button>
+          </ModalFooter>
+        </form>
+      </ModalContent>
+    </Modal>
+  );
+};
 
 const ClientSectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <h4 className="text-xs font-semibold text-praetor uppercase tracking-widest flex items-center gap-2">
@@ -1679,6 +1708,7 @@ const ClientTextField: React.FC<{
       <Input
         id={inputId}
         type={type}
+        maxLength={field === 'name' ? 255 : undefined}
         value={value ?? String(controller.formData[field] ?? '')}
         onChange={(event) => {
           controller.dispatch({ type: 'patchFormData', value: { [field]: event.target.value } });
@@ -1686,8 +1716,13 @@ const ClientTextField: React.FC<{
         }}
         placeholder={placeholder}
         aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${inputId}-error` : undefined}
       />
-      {error && <p className="text-red-500 text-[10px] font-bold ml-1">{error}</p>}
+      {error && (
+        <p id={`${inputId}-error`} className="text-red-500 text-[10px] font-bold ml-1">
+          {error}
+        </p>
+      )}
     </div>
   );
 };
@@ -1897,14 +1932,7 @@ const ClientContactDraftForm: React.FC<{ controller: ClientsController }> = ({ c
         placeholder={controller.t('crm:clients.phone')}
         onChange={(value) => controller.updateContactDraft('phone', value)}
       />
-      <div className="col-span-full flex items-center justify-between">
-        <div>
-          {controller.contactDraftError && (
-            <p className="text-red-500 text-[10px] font-bold ml-1">
-              {controller.contactDraftError}
-            </p>
-          )}
-        </div>
+      <div className="col-span-full flex items-center justify-end">
         <div className="flex items-center gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={controller.cancelContactDraft}>
             {controller.t('common:buttons.cancel')}
@@ -1942,7 +1970,13 @@ const ClientContactDraftField: React.FC<{
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
         aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${inputId}-error` : undefined}
       />
+      {error && (
+        <p id={`${inputId}-error`} className="text-red-500 text-[10px] font-bold ml-1">
+          {error}
+        </p>
+      )}
     </div>
   );
 };
@@ -2083,9 +2117,9 @@ const ClientDeleteDialog: React.FC<{ controller: ClientsController }> = ({ contr
       void controller.handleDelete();
     }}
     title={controller.t('crm:clients.deleteClient')}
-    description={`${controller.t('common:messages.deleteConfirmNamed', {
+    description={controller.t('crm:clients.deleteConfirm', {
       name: controller.clientToDelete?.name,
-    })}${controller.t('crm:clients.deleteConfirm')}`}
+    })}
   />
 );
 

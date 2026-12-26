@@ -2825,6 +2825,69 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       expect((await fetch(origin + '/api/branding/logo')).status).toBe(404);
     });
 
+    test('client codes serialize case variants and preserve unchanged legacy duplicates across HTTP and MCP', async () => {
+      const grants = [
+        'crm.clients.view',
+        'crm.clients.create',
+        'crm.clients.import',
+        'crm.clients.update',
+      ];
+      const code = prefix + '-crm';
+      const codes = [code, code.toUpperCase()];
+      const mixed = prefix + '-Crm';
+      const create = (clientCode: string, index: number) =>
+        request<{ id: string; clientCode: string }>('/api/clients', {
+          method: 'POST',
+          headers: member,
+          payload: { clientCode, name: 'New', fiscalCode: code + index },
+        });
+      await db
+        .insert(rolePermissions)
+        .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+      try {
+        const results = await Promise.all(codes.map(create));
+        expect(results.map((r) => r.status).sort()).toEqual([201, 400]);
+        const winnerIndex = results.findIndex((r) => r.status === 201);
+        const winner = results[winnerIndex].body;
+        expect(winner.clientCode).toBe(codes[winnerIndex]);
+        const other = codes[1 - winnerIndex];
+        const imported = await callTool(writer, 'praetor_import_crm', {
+          resource: 'clients',
+          rows: [{ name: 'Import', clientCode: other, fiscalCode: code + '3' }],
+        });
+        expect(imported.body.result.structuredContent).toMatchObject({
+          status: 200,
+          body: {
+            results: [{ success: false, errors: [{ field: 'clientCode', code: 'duplicate' }] }],
+          },
+        });
+        await db.insert(clients).values({ id: code, name: 'Legacy', clientCode: other });
+        const update = (payload: object) =>
+          request('/api/clients/' + winner.id, { method: 'PUT', headers: member, payload });
+        expect(
+          await update({ clientCode: winner.clientCode, name: 'x'.repeat(255) }),
+        ).toMatchObject({
+          status: 200,
+          body: { clientCode: winner.clientCode, name: 'x'.repeat(255) },
+        });
+        expect(await update({ clientCode: mixed })).toMatchObject({
+          status: 400,
+          body: { error: 'Client ID already exists' },
+        });
+        expect((await update({ name: 'x'.repeat(256) })).status).toBe(400);
+      } finally {
+        await db.delete(clients).where(inArray(clients.clientCode, [...codes, mixed]));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
+    });
+
     test('client classifications preserve IDs, client scope and permissions across HTTP and MCP', async () => {
       const path = '/api/clients/classifications';
       const grants = [

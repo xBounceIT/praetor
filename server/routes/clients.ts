@@ -12,6 +12,7 @@ import * as clientsRepo from '../repositories/clientsRepo.ts';
 import * as userAssignmentsRepo from '../repositories/userAssignmentsRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import {
+  CLIENT_NAME_MAX_LENGTH,
   type ClientCreateValidationError,
   type ClientProfileOptionMaps,
   createClientWithAssignments,
@@ -40,6 +41,7 @@ const PROFILE_OPTION_CATEGORIES = clientProfileOptionsRepo.PROFILE_OPTION_CATEGO
 type ProfileOptionCategory = clientProfileOptionsRepo.ProfileOptionCategory;
 const PROFILE_OPTION_CATEGORY_SET = new Set<string>(PROFILE_OPTION_CATEGORIES);
 const BULK_CLIENT_CREATE_CONCURRENCY = 10;
+const CLIENT_WRITE_DESCRIPTION = `Client names allow up to ${CLIENT_NAME_MAX_LENGTH} characters after trimming. New or changed client codes must be unique ignoring case. Existing codes can be kept when updating other fields.`;
 
 const loadClientProfileOptionMaps = async (): Promise<ClientProfileOptionMaps> => {
   const maps = {
@@ -529,6 +531,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['clients'],
         summary: 'Create client',
+        description: CLIENT_WRITE_DESCRIPTION,
         body: clientCreateBodySchema,
         response: {
           201: clientSchema,
@@ -543,15 +546,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       });
       if (!validation.ok) return badRequest(reply, validation.errors[0].message);
 
-      const [fiscalCodeConflict, clientCodeConflict] = await Promise.all([
-        clientsRepo.findByFiscalCode(validation.value.fiscalCode, null),
-        clientsRepo.findByClientCode(validation.value.clientCode ?? '', null),
-      ]);
+      const fiscalCodeConflict = await clientsRepo.findByFiscalCode(
+        validation.value.fiscalCode,
+        null,
+      );
       if (fiscalCodeConflict) {
         return badRequest(reply, 'Fiscal code already exists');
-      }
-      if (clientCodeConflict) {
-        return badRequest(reply, 'Client ID already exists');
       }
 
       try {
@@ -587,6 +587,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['clients'],
         summary: 'Create multiple clients with per-row results',
+        description: CLIENT_WRITE_DESCRIPTION,
         body: {
           type: 'object',
           properties: {
@@ -781,6 +782,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       schema: {
         tags: ['clients'],
         summary: 'Update client',
+        description: CLIENT_WRITE_DESCRIPTION,
         params: idParamSchema,
         body: clientUpdateBodySchema,
         response: {
@@ -847,6 +849,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (hasName) {
         const nameResult = requireNonEmptyString(body.name, 'name');
         if (!nameResult.ok) return badRequest(reply, nameResult.message);
+        if (nameResult.value.length > CLIENT_NAME_MAX_LENGTH)
+          return badRequest(reply, `name must be at most ${CLIENT_NAME_MAX_LENGTH} characters`);
         nameValue = nameResult.value;
       }
 
@@ -906,20 +910,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!optionalFields.ok) return badRequest(reply, optionalFields.message);
       const opt = optionalFields.values;
 
-      const [fiscalCodeConflict, clientCodeConflict, current] = await Promise.all([
+      const [fiscalCodeConflict, current] = await Promise.all([
         resolvedFiscalCode
           ? clientsRepo.findByFiscalCode(resolvedFiscalCode, idResult.value)
-          : Promise.resolve(false),
-        clientCodeValue
-          ? clientsRepo.findByClientCode(clientCodeValue, idResult.value)
           : Promise.resolve(false),
         clientsRepo.findContactsForUpdate(idResult.value),
       ]);
       if (fiscalCodeConflict) {
         return badRequest(reply, 'Fiscal code already exists');
-      }
-      if (clientCodeConflict) {
-        return badRequest(reply, 'Client ID already exists');
       }
       if (!current) {
         return replyError(request, reply, {

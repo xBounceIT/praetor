@@ -341,20 +341,20 @@ describe('findByFiscalCode', () => {
 });
 
 describe('findByClientCode', () => {
-  test('matches case-sensitively and respects excludeId', async () => {
+  test('matches case-insensitively and respects excludeId', async () => {
     exec.enqueue({ rows: [] });
     await clientsRepo.findByClientCode('AC-1', 'c-1', testDb);
     const sql = exec.calls[0].sql.toLowerCase();
     expect(sql).toContain('"client_code"');
-    expect(sql).not.toContain('lower(');
+    expect(sql).toContain('lower(');
     expect(sql).toMatch(/"id"\s*<>/);
-    expect(exec.calls[0].params).toContain('AC-1');
+    expect(exec.calls[0].params).toContain('ac-1');
     expect(exec.calls[0].params).toContain('c-1');
   });
 });
 
 describe('findExistingIdentifiers', () => {
-  test('preserves client-code case and normalizes fiscal codes', async () => {
+  test('normalizes both identifiers', async () => {
     exec.enqueue({
       rows: [{ client_code: 'CLI-ONE', fiscal_code: 'It001' }],
     });
@@ -365,12 +365,11 @@ describe('findExistingIdentifiers', () => {
       testDb,
     );
 
-    expect(result.clientCodes).toEqual(new Set(['CLI-ONE']));
+    expect(result.clientCodes).toEqual(new Set(['cli-one']));
     expect(result.fiscalCodes).toEqual(new Set(['it001']));
-    expect(exec.calls[0].sql.toLowerCase()).toContain('client_code = any');
-    expect(exec.calls[0].sql.toLowerCase()).not.toContain('lower(client_code)');
+    expect(exec.calls[0].sql.toLowerCase()).toContain('lower(client_code collate "c") = any');
     expect(exec.calls[0].sql.toLowerCase()).toContain('lower(fiscal_code)');
-    expect(exec.calls[0].params).toContainEqual(['CLI-ONE', 'cli-one']);
+    expect(exec.calls[0].params).toContainEqual(['cli-one']);
     expect(exec.calls[0].params).toContainEqual(['it001']);
   });
 
@@ -385,6 +384,7 @@ describe('findExistingIdentifiers', () => {
 
 describe('create', () => {
   test('inserts client and returns the mapped row', async () => {
+    exec.enqueueEmptyN(2);
     exec.enqueue({ rows: [makeRow(POSITIONAL_CLIENT_ROW)] });
     const result = await clientsRepo.create(
       {
@@ -416,14 +416,17 @@ describe('create', () => {
       },
       testDb,
     );
-    expect(exec.calls[0].sql.toLowerCase()).toContain('insert into "clients"');
-    expect(exec.calls[0].params).toContain('c-1');
-    expect(exec.calls[0].params).toContain(false);
-    expect(exec.calls[0].params).toContain('IT12345');
-    expect(exec.calls[0].params).toContain('IT01234567890');
-    expect(exec.calls[0].params).toContain('RSSMRO80A01H501Z');
+    expect(exec.calls[0].sql).toContain('pg_advisory_xact_lock');
+    expect(exec.calls[0].params).toContain('ac-1');
+    const insert = exec.calls[exec.calls.length - 1];
+    expect(insert.sql.toLowerCase()).toContain('insert into "clients"');
+    expect(insert.params).toContain('c-1');
+    expect(insert.params).toContain(false);
+    expect(insert.params).toContain('IT12345');
+    expect(insert.params).toContain('IT01234567890');
+    expect(insert.params).toContain('RSSMRO80A01H501Z');
     // Drizzle's jsonb encoder serializes JS arrays to JSON strings before passing to pg.
-    expect(exec.calls[0].params).toContain('[{"fullName":"Alice"}]');
+    expect(insert.params).toContain('[{"fullName":"Alice"}]');
     expect(result.id).toBe('c-1');
     expect(result.vatNumber).toBe('IT01234567890');
     expect(result.taxCode).toBe('RSSMRO80A01H501Z');

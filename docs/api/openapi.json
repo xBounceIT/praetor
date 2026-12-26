@@ -6550,6 +6550,7 @@
         "tags": [
           "clients"
         ],
+        "description": "Client names allow up to 255 characters after trimming. New or changed client codes must be unique ignoring case. Existing codes can be kept when updating other fields.",
         "requestBody": {
           "required": true,
           "content": {
@@ -7017,6 +7018,7 @@
         "tags": [
           "clients"
         ],
+        "description": "Client names allow up to 255 characters after trimming. New or changed client codes must be unique ignoring case. Existing codes can be kept when updating other fields.",
         "requestBody": {
           "required": true,
           "content": {
@@ -7566,6 +7568,7 @@
         "tags": [
           "clients"
         ],
+        "description": "Client names allow up to 255 characters after trimming. New or changed client codes must be unique ignoring case. Existing codes can be kept when updating other fields.",
         "requestBody": {
           "required": true,
           "content": {
