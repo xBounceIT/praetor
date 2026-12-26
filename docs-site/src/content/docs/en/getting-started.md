@@ -17,6 +17,8 @@ The source Compose template comes with a sample administrator for local developm
 
 ## Navigation
 
+With an active session, opening the Praetor root URL (`/`) takes you to the first page available to your role.
+
 The top bar shows the current section and page, for example **Timesheets › Time Tracker**. On pages with tabs, the last item shows the active tab. For example, selecting **Tasks** in **Projects › Jobs** changes the path from **Projects › Jobs › Jobs** to **Projects › Jobs › Tasks**. The top bar also shows the date and notifications. Look for the main action at the right edge of the first row in the content area, alongside the tabs on pages with tabs.
 
 Open notifications with the bell. Press **Tab** to reach the actions, including **Delete**, or **Esc** to close the panel and return focus to the bell.
@@ -35,7 +37,7 @@ The sidebar groups the main modules. Available items depend on your role:
 
 ## Table views and sharing
 
-Most lists in Praetor (projects, tasks, customers, suppliers, accounting documents, users) use a shared table where you can show or hide columns, sort, and apply filters. You can save a combination as a **named view** to recall it later.
+Most lists in Praetor (projects, tasks, customers, suppliers, accounting documents, users) use a shared table where you can show or hide columns, sort, and apply filters. You can save a combination as a **named view** to recall it later. A view name can contain up to 255 characters.
 
 **Fit columns to content** (↔) next to **Decrease font size** is on by default each time you open a table. Visible columns fit their headers and widest values. Scroll horizontally within the table when needed. You can still change the font size while the button is active.
 
