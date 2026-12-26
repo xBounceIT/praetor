@@ -45,6 +45,7 @@ const resale: Resale = {
   activities: [
     {
       id: 'activity-1',
+      updatedAt: 1780300800000,
       resaleId: 'resale-1',
       name: 'License renewal',
       billingFrequency: 'one_time',
@@ -175,7 +176,11 @@ describe('ResalesView wiring', () => {
 
   test('requires both amounts when adding an activity to an existing resale', async () => {
     const user = userEvent.setup();
-    const create = mock(async () => resale);
+    const keys: string[] = [];
+    const create = mock(async (_id: string, _body: unknown, intent: { key: string }) => {
+      keys.push(intent.key);
+      return null;
+    });
     renderResalesView(
       [resale],
       [
@@ -202,7 +207,16 @@ describe('ResalesView wiring', () => {
     expect(create).toHaveBeenCalledWith(
       'resale-1',
       expect.objectContaining({ name: 'New license', cost: 0, revenue: 12.5 }),
+      expect.objectContaining({ key: expect.any(String) }),
     );
+    // An uncertain response leaves the form open. An unchanged retry keeps
+    // its key, while a new submission after changing the payload gets a new one.
+    await user.click(submit);
+    expect(keys[1]).toBe(keys[0]);
+    await user.type(dialog.getByLabelText(/resales.columns.activityName/), ' 2');
+    await user.click(submit);
+    expect(keys).toHaveLength(3);
+    expect(keys[2]).not.toBe(keys[0]);
   });
 
   test('keeps cleared amounts in the draft until explicit values are submitted', async () => {
@@ -248,6 +262,10 @@ describe('ResalesView wiring', () => {
       'resale-1',
       'activity-1',
       expect.objectContaining({ cost: 0, revenue: 0 }),
+      expect.objectContaining({
+        key: expect.any(String),
+        expectedUpdatedAt: resale.activities[0].updatedAt ?? 0,
+      }),
     );
   });
 

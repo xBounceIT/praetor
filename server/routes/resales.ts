@@ -1,14 +1,17 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { withDbTransaction } from '../db/drizzle.ts';
+import type { DbExecutor } from '../db/drizzle.ts';
 import { RESALE_BILLING_FREQUENCIES } from '../db/schema/resales.ts';
 import { authenticateToken, requireAnyPermission, requirePermission } from '../middleware/auth.ts';
 import * as resalesRepo from '../repositories/resalesRepo.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
+import { mutationHeaders, runMutation } from '../services/mutation.ts';
 import { getAuditChangedFields, logAudit } from '../utils/audit.ts';
-import { getUniqueViolation } from '../utils/db-errors.ts';
+import { assertAuthenticated } from '../utils/auth-assert.ts';
+import { getForeignKeyViolation, getUniqueViolation } from '../utils/db-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
+import { requestHasPermission } from '../utils/permissions.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
-import { replyError } from '../utils/replyError.ts';
+import { replyError, type ReplyErrorParams } from '../utils/replyError.ts';
 import {
   badRequest,
   optionalDateString,
@@ -26,6 +29,165 @@ const RESALE_CATEGORY_NAME_CONFLICT_MESSAGE = 'Category name must be unique';
 
 const isResaleCategoryNameConflict = (error: unknown): boolean =>
   getUniqueViolation(error)?.constraint === RESALE_CATEGORY_NAME_UNIQUE_INDEX;
+
+const versionQuery = {
+  type: 'object',
+  properties: {
+    expectedUpdatedAt: {
+      type: 'integer',
+      minimum: 0,
+      maximum: Number.MAX_SAFE_INTEGER,
+      description:
+        'Version from the edited row (updatedAt, or 0 if null). Required for keyed edits and deletes.',
+    },
+  },
+} as const;
+
+class WriteFailure extends Error {
+  constructor(readonly failure: Omit<ReplyErrorParams, 'action'>) {
+    super(failure.message);
+  }
+}
+const rejectWrite = (
+  statusCode: 400 | 403 | 404 | 409,
+  message: string,
+  details?: ReplyErrorParams['details'],
+): never => {
+  throw new WriteFailure({
+    statusCode,
+    message,
+    details,
+    skipAudit: statusCode === 400,
+  });
+};
+const duplicatePair = 'A resale already exists for this client/supplier order pair';
+const categoryInUse = 'Cannot delete a category used by resale activities';
+const checkVersion = (expected: number | undefined, actual: number | null) => {
+  if (expected !== undefined && expected !== (actual ?? 0))
+    rejectWrite(409, 'Record has changed. Refresh before saving.');
+};
+type Result = resalesRepo.Resale | resalesRepo.ResaleCategory | null;
+type Outcome = { value: Result; resourceId?: string; audit?: Audit };
+type Audit = Omit<Parameters<typeof logAudit>[0], 'request' | 'action'>;
+
+// Authorization runs on every request. IDs are generated UUIDs and never renamed.
+// Replay reads the live resource under the same route permissions, or acknowledges a delete.
+async function mutate(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  action: `${'resale' | 'resale_activity' | 'resale_category'}.${'created' | 'updated' | 'deleted'}`,
+  input: Parameters<typeof runMutation>[0]['input'],
+  execute: (
+    tx: DbExecutor,
+    expected: number | undefined,
+  ) => Promise<{ value: Result; resourceId?: string; audit: Audit }>,
+) {
+  if (!assertAuthenticated(request, reply)) return;
+  const key = request.headers['idempotency-key'];
+  if (Array.isArray(key)) return badRequest(reply, 'Invalid Idempotency-Key');
+  const { expectedUpdatedAt: expected } = request.query as { expectedUpdatedAt?: number };
+  if (key && request.method !== 'POST' && expected === undefined)
+    return badRequest(reply, 'expectedUpdatedAt is required');
+
+  try {
+    const {
+      value: { value, audit },
+      replayed,
+    } = await runMutation<Outcome>({
+      userId: request.user.id,
+      key,
+      action,
+      input: { data: input, expected: expected ?? null },
+      execute: async (tx) => {
+        const result = await execute(tx, expected);
+        return { value: result, resourceId: result.resourceId };
+      },
+      replay: async (tx, id) => {
+        if (!id) return { value: null };
+        const category = action.startsWith('resale_category.');
+        // Replaying a write must not turn its key into a permanent read capability.
+        if (
+          !requestHasPermission(request, 'projects.resales.view') &&
+          !(category && requestHasPermission(request, 'projects.resales.create'))
+        )
+          rejectWrite(403, 'Insufficient permissions');
+        const row = category
+          ? await resalesRepo.findCategory(id, tx)
+          : await resalesRepo.findById(id, tx);
+        return { value: row ?? rejectWrite(404, 'Record no longer exists') };
+      },
+    });
+    if (!replayed && audit) await logAudit({ request, action, ...audit });
+    if (value === null) return reply.code(204).send();
+    return reply.code(request.method === 'POST' ? 201 : 200).send(value);
+  } catch (error) {
+    if (error instanceof WriteFailure) {
+      const { id, activityId } = request.params as { id?: string; activityId?: string };
+      const [entityType] = action.split('.');
+      const verb =
+        request.method === 'POST' ? 'create' : request.method === 'PUT' ? 'update' : 'delete';
+      const reason =
+        error.failure.statusCode === 404
+          ? 'not_found'
+          : error.failure.statusCode === 403
+            ? 'forbidden'
+            : 'conflict';
+      return replyError(request, reply, {
+        ...error.failure,
+        entityId: activityId ?? id,
+        entityType,
+        action: `${entityType}.${verb}.${reason}`,
+      });
+    }
+    if (isResaleCategoryNameConflict(error))
+      return badRequest(reply, RESALE_CATEGORY_NAME_CONFLICT_MESSAGE);
+    if (getUniqueViolation(error)?.constraint === 'idx_resales_client_supplier_order_unique')
+      return reply.code(409).send({ error: duplicatePair });
+    const fk = getForeignKeyViolation(error)?.constraint;
+    if (fk === 'resale_activities_category_id_resale_categories_id_fk')
+      return reply.code(409).send({
+        error: action === 'resale_category.deleted' ? categoryInUse : 'Category no longer exists',
+      });
+    if (
+      fk === 'resales_client_order_id_sales_id_fk' ||
+      fk === 'resales_supplier_order_id_supplier_sales_id_fk'
+    )
+      return reply.code(409).send({ error: 'Order no longer exists' });
+    throw error;
+  }
+}
+
+// All child writers use this same parent lock. A sibling edit advances
+// the aggregate delete version without invalidating this activity's version.
+async function lockActivity(
+  tx: DbExecutor,
+  id: string,
+  activityId: string,
+  expected: number | undefined,
+) {
+  if (!(await resalesRepo.findForUpdate(id, tx))) rejectWrite(404, 'Resale not found');
+  const current =
+    (await resalesRepo.findActivityById(activityId, tx)) ??
+    rejectWrite(404, 'Resale activity not found');
+  if (current.resaleId !== id) rejectWrite(404, 'Resale activity not found');
+  checkVersion(expected, current.updatedAt);
+}
+async function reloadAfterActivityChange(tx: DbExecutor, id: string) {
+  await resalesRepo.touchResale(id, tx);
+  return (await resalesRepo.findById(id, tx)) ?? rejectWrite(404, 'Resale not found');
+}
+
+async function checkPair(
+  clientOrderId: string,
+  supplierOrderId: string,
+  id: string | null,
+  tx: DbExecutor,
+) {
+  if (!(await resalesRepo.isSupplierOrderLinkedToClientOrder(clientOrderId, supplierOrderId, tx)))
+    rejectWrite(400, 'supplierOrderId must belong to the selected clientOrderId');
+  if (await resalesRepo.existsByOrderPair(clientOrderId, supplierOrderId, id, tx))
+    rejectWrite(409, duplicatePair, { secondaryLabel: 'duplicate_order_pair' });
+}
 
 const idParamSchema = {
   type: 'object',
@@ -305,6 +467,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [requirePermission('projects.resales.create', 'projects.economics.edit')],
       schema: {
+        headers: mutationHeaders,
         tags: ['resales'],
         summary: 'Create resale category',
         body: categoryBodySchema,
@@ -318,28 +481,27 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const { name } = request.body as { name: unknown };
       const nameResult = requireNonEmptyString(name, 'name');
       if (!nameResult.ok) return badRequest(reply, nameResult.message);
-      if (await resalesRepo.existsCategoryByName(nameResult.value)) {
-        return badRequest(reply, RESALE_CATEGORY_NAME_CONFLICT_MESSAGE);
-      }
-
-      const id = generatePrefixedId('rvc');
-      let created: resalesRepo.ResaleCategory;
-      try {
-        created = await resalesRepo.createCategory(id, nameResult.value);
-      } catch (error) {
-        if (isResaleCategoryNameConflict(error)) {
-          return badRequest(reply, RESALE_CATEGORY_NAME_CONFLICT_MESSAGE);
-        }
-        throw error;
-      }
-      await logAudit({
+      return mutate(
         request,
-        action: 'resale_category.created',
-        entityType: 'resale_category',
-        entityId: id,
-        details: { targetLabel: created.name },
-      });
-      return reply.code(201).send(created);
+        reply,
+        'resale_category.created',
+        { name: nameResult.value },
+        async (tx) => {
+          if (await resalesRepo.existsCategoryByName(nameResult.value, null, tx))
+            rejectWrite(400, RESALE_CATEGORY_NAME_CONFLICT_MESSAGE);
+          const id = generatePrefixedId('rvc');
+          const value = await resalesRepo.createCategory(id, nameResult.value, tx);
+          return {
+            value,
+            resourceId: id,
+            audit: {
+              entityType: 'resale_category',
+              entityId: id,
+              details: { targetLabel: value.name },
+            },
+          };
+        },
+      );
     },
   );
 
@@ -348,6 +510,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [requirePermission('projects.resales.update', 'projects.economics.edit')],
       schema: {
+        headers: mutationHeaders,
+        querystring: versionQuery,
         tags: ['resales'],
         summary: 'Update resale category',
         params: idParamSchema,
@@ -365,36 +529,35 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!idResult.ok) return badRequest(reply, idResult.message);
       const nameResult = requireNonEmptyString(name, 'name');
       if (!nameResult.ok) return badRequest(reply, nameResult.message);
-      if (await resalesRepo.existsCategoryByName(nameResult.value, idResult.value)) {
-        return badRequest(reply, RESALE_CATEGORY_NAME_CONFLICT_MESSAGE);
-      }
-
-      let updated: resalesRepo.ResaleCategory | null;
-      try {
-        updated = await resalesRepo.updateCategory(idResult.value, nameResult.value);
-      } catch (error) {
-        if (isResaleCategoryNameConflict(error)) {
-          return badRequest(reply, RESALE_CATEGORY_NAME_CONFLICT_MESSAGE);
-        }
-        throw error;
-      }
-      if (!updated) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Category not found',
-          action: 'resale_category.update.not_found',
-          entityType: 'resale_category',
-          entityId: idResult.value,
-        });
-      }
-      await logAudit({
+      return mutate(
         request,
-        action: 'resale_category.updated',
-        entityType: 'resale_category',
-        entityId: idResult.value,
-        details: { targetLabel: updated.name },
-      });
-      return updated;
+        reply,
+        'resale_category.updated',
+        { id, name: nameResult.value },
+        async (tx, expected) => {
+          const current =
+            (await resalesRepo.findCategory(id, tx)) ?? rejectWrite(404, 'Category not found');
+          checkVersion(expected, current.updatedAt);
+          if (await resalesRepo.existsCategoryByName(nameResult.value, id, tx))
+            rejectWrite(400, RESALE_CATEGORY_NAME_CONFLICT_MESSAGE);
+          const value =
+            (await resalesRepo.updateCategory(id, nameResult.value, tx)) ??
+            rejectWrite(404, 'Category not found');
+          return {
+            value: {
+              ...value,
+              activityCount: current.activityCount,
+              hasLinkedActivities: current.hasLinkedActivities,
+            },
+            resourceId: id,
+            audit: {
+              entityType: 'resale_category',
+              entityId: id,
+              details: { targetLabel: value.name },
+            },
+          };
+        },
+      );
     },
   );
 
@@ -403,6 +566,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [requirePermission('projects.resales.delete')],
       schema: {
+        headers: mutationHeaders,
+        querystring: versionQuery,
         tags: ['resales'],
         summary: 'Delete resale category',
         params: idParamSchema,
@@ -417,37 +582,22 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const idResult = requireNonEmptyString(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
 
-      const result = await resalesRepo.deleteCategoryIfUnused(idResult.value);
-      if (result.status === 'not_found') {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Category not found',
-          action: 'resale_category.delete.not_found',
-          entityType: 'resale_category',
-          entityId: idResult.value,
-        });
-      }
-      if (result.status === 'in_use') {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'Cannot delete a category used by resale activities',
-          action: 'resale_category.delete.conflict',
-          entityType: 'resale_category',
-          entityId: idResult.value,
-          details: {
+      return mutate(request, reply, 'resale_category.deleted', { id }, async (tx, expected) => {
+        const audit = { entityType: 'resale_category', entityId: id } as const;
+        if (expected !== undefined) {
+          const current =
+            (await resalesRepo.findCategory(id, tx)) ?? rejectWrite(404, 'Category not found');
+          checkVersion(expected, current.updatedAt);
+        }
+        const result = await resalesRepo.deleteCategoryIfUnused(id, tx);
+        if (result.status === 'not_found') rejectWrite(404, 'Category not found');
+        if (result.status === 'in_use')
+          rejectWrite(409, categoryInUse, {
             secondaryLabel: 'in_use',
             counts: { activities: result.activityCount },
-          },
-        });
-      }
-
-      await logAudit({
-        request,
-        action: 'resale_category.deleted',
-        entityType: 'resale_category',
-        entityId: idResult.value,
+          });
+        return { value: null, audit };
       });
-      return reply.code(204).send();
     },
   );
 
@@ -494,6 +644,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [requirePermission('projects.resales.create', 'projects.economics.edit')],
       schema: {
+        headers: mutationHeaders,
         tags: ['resales'],
         summary: 'Create resale',
         description: DATE_ORDER_ERROR,
@@ -542,67 +693,37 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         activities.push(activityInput.value);
       }
 
-      const validOrderPair = await resalesRepo.isSupplierOrderLinkedToClientOrder(
-        clientOrderIdResult.value,
-        supplierOrderIdResult.value,
-      );
-      if (!validOrderPair) {
-        return badRequest(reply, 'supplierOrderId must belong to the selected clientOrderId');
-      }
-      if (
-        await resalesRepo.existsByOrderPair(clientOrderIdResult.value, supplierOrderIdResult.value)
-      ) {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'A resale already exists for this client/supplier order pair',
-          action: 'resale.create.conflict',
-          entityType: 'resale',
-          details: { secondaryLabel: 'duplicate_order_pair' },
-        });
-      }
-
-      const id = generatePrefixedId('rv');
-      const created = await withDbTransaction(async (tx) => {
-        await resalesRepo.create(
-          {
-            id,
-            clientOrderId: clientOrderIdResult.value,
-            supplierOrderId: supplierOrderIdResult.value,
-            startDate: startDateResult.value,
-            dueDate: dueDateResult.value,
-            notes: notesResult.value,
+      const data = {
+        clientOrderId: clientOrderIdResult.value,
+        supplierOrderId: supplierOrderIdResult.value,
+        startDate: startDateResult.value,
+        dueDate: dueDateResult.value,
+        notes: notesResult.value,
+      };
+      return mutate(request, reply, 'resale.created', { ...data, activities }, async (tx) => {
+        await checkPair(data.clientOrderId, data.supplierOrderId, null, tx);
+        const id = generatePrefixedId('rv');
+        await resalesRepo.create({ id, ...data }, tx);
+        for (const activity of activities)
+          await resalesRepo.createActivity(
+            { id: generatePrefixedId('rva'), resaleId: id, ...activity },
+            tx,
+          );
+        const value = (await resalesRepo.findById(id, tx)) ?? rejectWrite(404, 'Resale not found');
+        return {
+          value,
+          resourceId: id,
+          audit: {
+            entityType: 'resale',
+            entityId: id,
+            details: {
+              targetLabel: value.clientOrderId,
+              secondaryLabel: value.supplierOrderId,
+              counts: { activities: activities.length },
+            },
           },
-          tx,
-        );
-        await Promise.all(
-          activities.map((activity) =>
-            resalesRepo.createActivity(
-              {
-                id: generatePrefixedId('rva'),
-                resaleId: id,
-                ...activity,
-              },
-              tx,
-            ),
-          ),
-        );
-        return resalesRepo.findById(id, tx);
+        };
       });
-      if (!created) {
-        return reply.code(500).send({ error: 'Unable to load created resale' });
-      }
-      await logAudit({
-        request,
-        action: 'resale.created',
-        entityType: 'resale',
-        entityId: id,
-        details: {
-          targetLabel: created.clientOrderId,
-          secondaryLabel: created.supplierOrderId,
-          counts: { activities: activities.length },
-        },
-      });
-      return reply.code(201).send(created);
     },
   );
 
@@ -611,6 +732,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [requirePermission('projects.resales.update', 'projects.economics.edit')],
       schema: {
+        headers: mutationHeaders,
+        querystring: versionQuery,
         tags: ['resales'],
         summary: 'Update resale',
         description: 'When changing dates, dueDate must be on or after startDate if both are set.',
@@ -655,74 +778,40 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         patch.notes = result.value;
       }
 
-      const updated = await withDbTransaction(async (tx) => {
-        const current = await resalesRepo.findForUpdate(idResult.value, tx);
-        if (!current) return null;
-
-        // An unchanged legacy period must not prevent unrelated edits.
+      return mutate(request, reply, 'resale.updated', { id, patch }, async (tx, expected) => {
+        const current =
+          (await resalesRepo.findForUpdate(id, tx)) ?? rejectWrite(404, 'Resale not found');
+        checkVersion(expected, current.updatedAt);
         const { startDate = current.startDate, dueDate = current.dueDate } = patch;
         if (
           (startDate !== current.startDate || dueDate !== current.dueDate) &&
           startDate &&
           dueDate &&
           dueDate < startDate
-        ) {
-          return 'invalid_dates';
-        }
-        const clientOrderId = patch.clientOrderId ?? current.clientOrderId;
-        const supplierOrderId = patch.supplierOrderId ?? current.supplierOrderId;
-        if (
-          !(await resalesRepo.isSupplierOrderLinkedToClientOrder(
-            clientOrderId,
-            supplierOrderId,
-            tx,
-          ))
-        ) {
-          return 'invalid_pair';
-        }
-        if (
-          await resalesRepo.existsByOrderPair(clientOrderId, supplierOrderId, idResult.value, tx)
-        ) {
-          return 'duplicate_pair';
-        }
-        return resalesRepo.update(idResult.value, patch, tx);
+        )
+          rejectWrite(400, DATE_ORDER_ERROR);
+        await checkPair(
+          patch.clientOrderId ?? current.clientOrderId,
+          patch.supplierOrderId ?? current.supplierOrderId,
+          id,
+          tx,
+        );
+        const value =
+          (await resalesRepo.update(id, patch, tx)) ?? rejectWrite(404, 'Resale not found');
+        return {
+          value,
+          resourceId: id,
+          audit: {
+            entityType: 'resale',
+            entityId: id,
+            details: {
+              targetLabel: value.clientOrderId,
+              secondaryLabel: value.supplierOrderId,
+              changedFields: getAuditChangedFields(body),
+            },
+          },
+        };
       });
-      if (updated === 'invalid_dates') return badRequest(reply, DATE_ORDER_ERROR);
-      if (updated === 'invalid_pair') {
-        return badRequest(reply, 'supplierOrderId must belong to the selected clientOrderId');
-      }
-      if (updated === 'duplicate_pair') {
-        return replyError(request, reply, {
-          statusCode: 409,
-          message: 'A resale already exists for this client/supplier order pair',
-          action: 'resale.update.conflict',
-          entityType: 'resale',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'duplicate_order_pair' },
-        });
-      }
-
-      if (!updated) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Resale not found',
-          action: 'resale.update.not_found',
-          entityType: 'resale',
-          entityId: idResult.value,
-        });
-      }
-      await logAudit({
-        request,
-        action: 'resale.updated',
-        entityType: 'resale',
-        entityId: idResult.value,
-        details: {
-          targetLabel: updated.clientOrderId,
-          secondaryLabel: updated.supplierOrderId,
-          changedFields: getAuditChangedFields(body),
-        },
-      });
-      return updated;
     },
   );
 
@@ -731,6 +820,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [requirePermission('projects.resales.delete')],
       schema: {
+        headers: mutationHeaders,
+        querystring: versionQuery,
         tags: ['resales'],
         summary: 'Delete resale',
         params: idParamSchema,
@@ -744,23 +835,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const { id } = request.params as { id: string };
       const idResult = requireNonEmptyString(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
-      const deleted = await resalesRepo.deleteById(idResult.value);
-      if (!deleted) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Resale not found',
-          action: 'resale.delete.not_found',
-          entityType: 'resale',
-          entityId: idResult.value,
-        });
-      }
-      await logAudit({
-        request,
-        action: 'resale.deleted',
-        entityType: 'resale',
-        entityId: idResult.value,
+      return mutate(request, reply, 'resale.deleted', { id }, async (tx, expected) => {
+        const current =
+          (await resalesRepo.findForUpdate(id, tx)) ?? rejectWrite(404, 'Resale not found');
+        checkVersion(expected, current.updatedAt);
+        if (!(await resalesRepo.deleteById(id, tx))) rejectWrite(404, 'Resale not found');
+        return { value: null, audit: { entityType: 'resale', entityId: id } };
       });
-      return reply.code(204).send();
     },
   );
 
@@ -769,6 +850,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [requirePermission('projects.resales.create', 'projects.economics.edit')],
       schema: {
+        headers: mutationHeaders,
         tags: ['resales'],
         summary: 'Create resale activity',
         params: idParamSchema,
@@ -783,51 +865,28 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const { id } = request.params as { id: string };
       const idResult = requireNonEmptyString(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
-      if (!(await resalesRepo.existsById(idResult.value))) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Resale not found',
-          action: 'resale_activity.create.not_found',
-          entityType: 'resale',
-          entityId: idResult.value,
-        });
-      }
       const activityInput = validateActivityInput(
         request.body as Record<string, unknown>,
         reply,
         'create',
       );
       if (!activityInput.ok) return activityInput.reply;
-
-      const activityId = generatePrefixedId('rva');
-      const updatedResale = await withDbTransaction(async (tx) => {
-        await resalesRepo.createActivity(
-          {
-            id: activityId,
-            resaleId: idResult.value,
-            ...activityInput.value,
+      const patch = activityInput.value;
+      return mutate(request, reply, 'resale_activity.created', { id, patch }, async (tx) => {
+        if (!(await resalesRepo.findForUpdate(id, tx))) rejectWrite(404, 'Resale not found');
+        const activityId = generatePrefixedId('rva');
+        await resalesRepo.createActivity({ id: activityId, resaleId: id, ...patch }, tx);
+        const value = await reloadAfterActivityChange(tx, id);
+        return {
+          value,
+          resourceId: id,
+          audit: {
+            entityType: 'resale_activity',
+            entityId: activityId,
+            details: { targetLabel: patch.name, secondaryLabel: id },
           },
-          tx,
-        );
-        return resalesRepo.findById(idResult.value, tx);
+        };
       });
-      if (!updatedResale) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Resale not found',
-          action: 'resale_activity.create.not_found',
-          entityType: 'resale',
-          entityId: idResult.value,
-        });
-      }
-      await logAudit({
-        request,
-        action: 'resale_activity.created',
-        entityType: 'resale_activity',
-        entityId: activityId,
-        details: { targetLabel: activityInput.value.name, secondaryLabel: idResult.value },
-      });
-      return reply.code(201).send(updatedResale);
     },
   );
 
@@ -836,6 +895,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [requirePermission('projects.resales.update', 'projects.economics.edit')],
       schema: {
+        headers: mutationHeaders,
+        querystring: versionQuery,
         tags: ['resales'],
         summary: 'Update resale activity',
         params: activityParamSchema,
@@ -853,48 +914,37 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const activityIdResult = requireNonEmptyString(activityId, 'activityId');
       if (!activityIdResult.ok) return badRequest(reply, activityIdResult.message);
 
-      const existingResaleId = await resalesRepo.findActivityResaleId(activityIdResult.value);
-      if (existingResaleId !== idResult.value) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Resale activity not found',
-          action: 'resale_activity.update.not_found',
-          entityType: 'resale_activity',
-          entityId: activityIdResult.value,
-        });
-      }
-
       const activityInput = validateActivityInput(
         request.body as Record<string, unknown>,
         reply,
         'update',
       );
       if (!activityInput.ok) return activityInput.reply;
-
-      const updatedResale = await withDbTransaction(async (tx) => {
-        await resalesRepo.updateActivity(activityIdResult.value, activityInput.value, tx);
-        return resalesRepo.findById(idResult.value, tx);
-      });
-      if (!updatedResale) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Resale not found',
-          action: 'resale_activity.update.not_found',
-          entityType: 'resale',
-          entityId: idResult.value,
-        });
-      }
-      await logAudit({
+      const patch = activityInput.value;
+      return mutate(
         request,
-        action: 'resale_activity.updated',
-        entityType: 'resale_activity',
-        entityId: activityIdResult.value,
-        details: {
-          secondaryLabel: idResult.value,
-          changedFields: getAuditChangedFields(request.body as Record<string, unknown>),
+        reply,
+        'resale_activity.updated',
+        { id, activityId, patch },
+        async (tx, expected) => {
+          await lockActivity(tx, id, activityId, expected);
+          if (!(await resalesRepo.updateActivity(activityId, patch, tx)))
+            rejectWrite(404, 'Resale activity not found');
+          const value = await reloadAfterActivityChange(tx, id);
+          return {
+            value,
+            resourceId: id,
+            audit: {
+              entityType: 'resale_activity',
+              entityId: activityId,
+              details: {
+                changedFields: getAuditChangedFields(request.body as Record<string, unknown>),
+                secondaryLabel: id,
+              },
+            },
+          };
         },
-      });
-      return updatedResale;
+      );
     },
   );
 
@@ -903,6 +953,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     {
       onRequest: [requirePermission('projects.resales.delete')],
       schema: {
+        headers: mutationHeaders,
+        querystring: versionQuery,
         tags: ['resales'],
         summary: 'Delete resale activity',
         params: activityParamSchema,
@@ -918,38 +970,27 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!idResult.ok) return badRequest(reply, idResult.message);
       const activityIdResult = requireNonEmptyString(activityId, 'activityId');
       if (!activityIdResult.ok) return badRequest(reply, activityIdResult.message);
-      const existingResaleId = await resalesRepo.findActivityResaleId(activityIdResult.value);
-      if (existingResaleId !== idResult.value) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Resale activity not found',
-          action: 'resale_activity.delete.not_found',
-          entityType: 'resale_activity',
-          entityId: activityIdResult.value,
-        });
-      }
-
-      const updatedResale = await withDbTransaction(async (tx) => {
-        await resalesRepo.deleteActivityById(activityIdResult.value, tx);
-        return resalesRepo.findById(idResult.value, tx);
-      });
-      if (!updatedResale) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Resale not found',
-          action: 'resale_activity.delete.not_found',
-          entityType: 'resale',
-          entityId: idResult.value,
-        });
-      }
-      await logAudit({
+      return mutate(
         request,
-        action: 'resale_activity.deleted',
-        entityType: 'resale_activity',
-        entityId: activityIdResult.value,
-        details: { secondaryLabel: idResult.value },
-      });
-      return updatedResale;
+        reply,
+        'resale_activity.deleted',
+        { id, activityId },
+        async (tx, expected) => {
+          await lockActivity(tx, id, activityId, expected);
+          if (!(await resalesRepo.deleteActivityById(activityId, tx)))
+            rejectWrite(404, 'Resale activity not found');
+          const value = await reloadAfterActivityChange(tx, id);
+          return {
+            value,
+            resourceId: id,
+            audit: {
+              entityType: 'resale_activity',
+              entityId: activityId,
+              details: { secondaryLabel: id },
+            },
+          };
+        },
+      );
     },
   );
 }

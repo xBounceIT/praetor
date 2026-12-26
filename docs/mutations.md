@@ -104,20 +104,22 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | POST | `/api/projects/{projectId}/rules` | Intent |
 | DELETE | `/api/projects/{projectId}/rules/{ruleId}` | CAS |
 | PUT | `/api/projects/{projectId}/rules/{ruleId}` | CAS |
-| POST | `/api/projects/resales/categories` | Intent |
-| DELETE | `/api/projects/resales/categories/{id}` | CAS |
-| PUT | `/api/projects/resales/categories/{id}` | CAS |
-| POST | `/api/projects/resales/` | Intent |
-| DELETE | `/api/projects/resales/{id}` | CAS |
-| PUT | `/api/projects/resales/{id}` | CAS |
-| POST | `/api/projects/resales/{id}/activities` | Intent |
-| DELETE | `/api/projects/resales/{id}/activities/{activityId}` | CAS |
-| PUT | `/api/projects/resales/{id}/activities/{activityId}` | CAS |
+| POST | `/api/projects/resales/categories` | Verified · resale intents |
+| DELETE | `/api/projects/resales/categories/{id}` | Verified · resale intents |
+| PUT | `/api/projects/resales/categories/{id}` | Verified · resale intents |
+| POST | `/api/projects/resales/` | Verified · resale intents |
+| DELETE | `/api/projects/resales/{id}` | Verified · resale intents |
+| PUT | `/api/projects/resales/{id}` | Verified · resale intents |
+| POST | `/api/projects/resales/{id}/activities` | Verified · resale intents |
+| DELETE | `/api/projects/resales/{id}/activities/{activityId}` | Verified · resale intents |
+| PUT | `/api/projects/resales/{id}/activities/{activityId}` | Verified · resale intents |
 | POST | `/api/tasks/` | Intent |
 | DELETE | `/api/tasks/{id}` | CAS |
 | PUT | `/api/tasks/{id}` | CAS |
 | POST | `/api/tasks/{id}/users` | Transition |
 | PUT | `/api/tasks/{id}/users/{userId}` | Transition |
+
+**Resale intents** — `server/test/postgres/entry-flow.test.ts` covers all nine writes, two sessions, independent adds, rollback, stale writes, revoked permission and an MCP replay. `test/components/projects/ResalesView.test.ts` covers retry identity. Send one UUID v4 per intent as `Idempotency-Key` or MCP `idempotencyKey`. For keyed PUT/DELETE also send query `expectedUpdatedAt` from that row (0 for null). Each child change advances the parent delete version. Changed siblings keep their own versions. Authorized retries within 24 hours return live data, 404 for a missing resource or 204 for an acknowledged parent/category deletion. Without a key there is no replay protection. No dedicated job, import or webhook writes these records.
 
 ### Inventory
 

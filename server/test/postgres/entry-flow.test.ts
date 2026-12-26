@@ -39,6 +39,9 @@ import {
   rolePermissions,
   roles,
   sales,
+  saleItems,
+  resales,
+  resaleCategories,
   supplierQuotes,
   supplierSales,
   supplierSaleItems,
@@ -442,6 +445,173 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       if (originalEncryptionKey === undefined) delete process.env.ENCRYPTION_KEY;
       else process.env.ENCRYPTION_KEY = originalEncryptionKey;
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
+    });
+
+    test('resale intents replay across sessions and MCP, preserving intervening activity edits', async () => {
+      const grants = [
+        'projects.economics.view',
+        'projects.economics.edit',
+        'projects.resales.view',
+        'projects.resales.create',
+        'projects.resales.update',
+        'projects.resales.delete',
+      ];
+      const path = '/api/projects/resales';
+      const categories = path + '/categories';
+      const supplierId = prefix + '-resale';
+      const second = secondMemberSession;
+      type Row = { id: string; updatedAt: number };
+      type Resale = Row & { activities: (Row & { cost: number; released: boolean })[] };
+      const write = <T = Resale>(
+        url: string,
+        method: 'POST' | 'PUT' | 'DELETE',
+        payload?: object,
+        key: string = randomUUID(),
+        session = member,
+      ) => request<T>(url, { method, headers: { ...session, 'idempotency-key': key }, payload });
+      const version = (row: Row) => '?expectedUpdatedAt=' + row.updatedAt;
+      try {
+        await db
+          .insert(rolePermissions)
+          .values(grants.map((permission) => ({ roleId: memberRole, permission })));
+        await db.insert(suppliers).values({ id: supplierId, name: prefix });
+        await db.insert(supplierSales).values({ id: supplierId, supplierId, supplierName: prefix });
+        await db.insert(saleItems).values({
+          id: supplierId,
+          saleId: orderIds[0],
+          supplierSaleId: supplierId,
+          productName: prefix,
+        });
+        const key = randomUUID();
+        const category = { name: prefix };
+        const [first, retry] = await Promise.all([
+          write<Row>(categories, 'POST', category, key),
+          write<Row>(categories, 'POST', category, key, second),
+        ]);
+        expect(first.status).toBe(201);
+        expect(retry.body).toEqual(first.body);
+        const cat = categories + '/' + first.body.id;
+        const renamed = await write<Row>(cat + version(first.body), 'PUT', { name: supplierId });
+        expect(renamed.status).toBe(200);
+        expect((await write(cat + version(first.body), 'DELETE')).status).toBe(409);
+        const item = {
+          name: prefix,
+          categoryId: first.body.id,
+          cost: 10.01,
+          revenue: 20,
+          billingFrequency: 'monthly',
+        };
+        const body = {
+          clientOrderId: orderIds[0],
+          supplierOrderId: supplierId,
+          startDate: '2026-01-03',
+          dueDate: '2026-02-03',
+          activities: [item],
+        };
+        const createKey = randomUUID();
+        expect(
+          (
+            await write(
+              path,
+              'POST',
+              { ...body, activities: [item, { ...item, categoryId: prefix + '-gone' }] },
+              createKey,
+            )
+          ).status,
+        ).toBe(409);
+        const created = await write(path, 'POST', body, createKey);
+        expect(created.status).toBe(201);
+        expect((await write(path, 'POST', body)).status).toBe(409);
+        const url = path + '/' + created.body.id;
+        const edited = await write(url + version(created.body), 'PUT', { notes: 'after create' });
+        expect(edited.status).toBe(200);
+        const activities = url + '/activities';
+        const addKey = randomUUID();
+        const [added, replayed] = await Promise.all([
+          write(activities, 'POST', item, addKey),
+          write(activities, 'POST', item, addKey, second),
+        ]);
+        expect(added.body.activities).toHaveLength(2);
+        expect(replayed.body).toEqual(added.body);
+        expect((await write(activities, 'POST', { ...item, cost: 12 }, addKey)).status).toBe(409);
+        const distinct = await Promise.all([
+          write(activities, 'POST', item),
+          write(activities, 'POST', item),
+        ]);
+        expect(distinct.map((r) => r.body.activities.length).sort()).toEqual([3, 4]);
+        expect((await write(url + version(edited.body), 'DELETE')).status).toBe(409);
+        const original = created.body.activities[0];
+        const child = activities + '/' + original.id;
+        const stale = child + version(original);
+        const changes = await Promise.all([
+          write(stale, 'PUT', { released: true }),
+          write(stale, 'PUT', { cost: 22 }),
+        ]);
+        expect(changes.map((r) => r.status).sort()).toEqual([200, 409]);
+        const current = changes
+          .find((r) => r.status === 200)
+          ?.body.activities.find((row) => row.id === original.id);
+        if (!current) throw new Error('Missing updated activity');
+        expect((await write(stale, 'DELETE')).status).toBe(409);
+        const replay = await callTool<{ status: number; body: Resale }>(writer, 'praetor_mutate', {
+          path: activities,
+          method: 'POST',
+          body: item,
+          idempotencyKey: addKey,
+        });
+        expect(replay.body.result.structuredContent.body.activities).toHaveLength(4);
+        expect((await write(child, 'DELETE')).status).toBe(400);
+        expect(
+          (await write(child + version(current), 'PUT', { categoryId: prefix + '-gone' })).status,
+        ).toBe(409);
+        const removeKey = randomUUID();
+        const removed = await write(child + version(current), 'DELETE', undefined, removeKey);
+        expect(removed.body.activities).toHaveLength(3);
+        expect(
+          (await write(child + version(current), 'DELETE', undefined, removeKey)).body,
+        ).toEqual(removed.body);
+        const deletions = await db
+          .select()
+          .from(auditLogs)
+          .where(
+            and(
+              eq(auditLogs.entityId, original.id),
+              eq(auditLogs.action, 'resale_activity.deleted'),
+            ),
+          );
+        expect(deletions).toHaveLength(1);
+        const remove = url + version(removed.body);
+        const deleteKey = randomUUID();
+        expect((await write(remove, 'DELETE', undefined, deleteKey)).status).toBe(204);
+        expect((await write(remove, 'DELETE', undefined, deleteKey)).status).toBe(204);
+        expect((await write(path, 'POST', body, createKey)).status).toBe(404);
+        expect((await write(cat + version(renamed.body), 'DELETE')).status).toBe(204);
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              eq(rolePermissions.permission, 'projects.resales.create'),
+            ),
+          );
+        expect((await write(categories, 'POST', category, key)).status).toBe(403);
+      } finally {
+        await db.delete(resales).where(eq(resales.supplierOrderId, supplierId));
+        await db
+          .delete(resaleCategories)
+          .where(inArray(resaleCategories.name, [prefix, supplierId]));
+        await db.delete(saleItems).where(eq(saleItems.id, supplierId));
+        await db.delete(supplierSales).where(eq(supplierSales.id, supplierId));
+        await db.delete(suppliers).where(eq(suppliers.id, supplierId));
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(
+              eq(rolePermissions.roleId, memberRole),
+              inArray(rolePermissions.permission, grants),
+            ),
+          );
+      }
     });
 
     test('project edits serialize retries and reject stale transitions across HTTP and MCP', async () => {
