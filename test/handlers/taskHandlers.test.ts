@@ -7,6 +7,7 @@ const apiMocks = {
   tasksUpdate: mock((id: string, updates: unknown, _key?: string): Promise<unknown> =>
     Promise.resolve({ id, name: 'task', projectId: 'p1', ...(updates as object) }),
   ),
+  stopRecurring: mock((..._args: unknown[]) => Promise.resolve()),
   entriesBulkDelete: mock((..._args: unknown[]): Promise<void> => Promise.resolve()),
 };
 
@@ -17,6 +18,7 @@ mock.module('../../services/api', () => ({
       update: (...args: Parameters<typeof apiMocks.tasksUpdate>) => apiMocks.tasksUpdate(...args),
     },
     entries: {
+      stopRecurring: apiMocks.stopRecurring,
       bulkDelete: (...args: unknown[]) => apiMocks.entriesBulkDelete(...args),
     },
   },
@@ -504,12 +506,12 @@ test('stopping a schedule reconciles legacy entries with the server and preserve
     taskUpdateQueueState: createTaskUpdateQueueState(),
     reconcileLegacyEntries,
   });
-  await handlers.recurringAction('t2', 'stop');
-  expect(apiMocks.entriesBulkDelete).toHaveBeenCalledWith('p1', 'Dev', {
-    taskId: 't2',
-    placeholderOnly: true,
-  });
-  expect(entries.get().map((entry) => entry.id)).toEqual(['legacy', 'sibling']);
+  apiMocks.stopRecurring.mockRejectedValueOnce(new Error('Denied'));
+  expect(await handlers.recurringAction('t2', 'stop', 'revision', 'key')).toBe(false);
+  expect(reconcileLegacyEntries).not.toHaveBeenCalled();
+  expect(await handlers.recurringAction('t2', 'stop', 'revision', 'key')).toBe(true);
+  expect(apiMocks.stopRecurring).toHaveBeenCalledWith('t2', 'stop', 'revision', 'key');
+  expect(entries.get().map((entry) => entry.id)).toEqual(['legacy', 'sibling', 'target']);
   expect(reconcileLegacyEntries).toHaveBeenCalledTimes(1);
 });
 
@@ -544,7 +546,7 @@ test('inline queue follows its intermediate render but never rebases an unrelate
   ).toEqual(['v1', 'v2', 'v3', 'unrelated']);
 });
 
-test('stopping a schedule refreshes task revisions after clearing placeholders', async () => {
+test('a stop receipt invalidates the catalog without synthesizing the next task revision', async () => {
   const task = {
     id: 't1',
     name: 'A',
@@ -554,18 +556,18 @@ test('stopping a schedule refreshes task revisions after clearing placeholders',
     isRecurring: true,
   };
   const tasks = makeStubSetter([task]);
-  const updated = { ...task, version: 'v2', deleteVersion: 'd2', isRecurring: false };
-  apiMocks.tasksUpdate.mockImplementation(async () => updated);
-  apiMocks.tasksList.mockImplementation(async () => [{ ...updated, deleteVersion: 'd3' }]);
+  const reconcileLegacyEntries = mock(() => {});
   const handlers = makeTaskHandlers({
     projectTasks: tasks.get() as never,
+    reconcileLegacyEntries,
     setProjectTasks: tasks.setter,
     setEntries: makeStubSetter<EntryLike>([]).setter,
     generateRecurringEntries: () => {},
     taskUpdateQueueState: createTaskUpdateQueueState(),
   });
-  await handlers.recurringAction('t1', 'stop');
-  expect(tasks.get()[0]).toMatchObject({ version: 'v2', deleteVersion: 'd3', isRecurring: false });
+  await handlers.recurringAction('t1', 'stop', 'revision', 'key');
+  expect(reconcileLegacyEntries).toHaveBeenCalledTimes(1);
+  expect(tasks.get()[0]).toEqual(task);
 });
 
 test('a draft opened during a completed request advances only across locally confirmed unrelated edits', async () => {

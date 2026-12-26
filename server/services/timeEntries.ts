@@ -1,4 +1,5 @@
-import { type DbExecutor } from '../db/drizzle.ts';
+import { createHash } from 'node:crypto';
+import { type DbExecutor, withDbTransaction } from '../db/drizzle.ts';
 import * as clientsRepo from '../repositories/clientsRepo.ts';
 import type { TimeEntry } from '../repositories/entriesRepo.ts';
 import * as entriesRepo from '../repositories/entriesRepo.ts';
@@ -1086,4 +1087,86 @@ export const bulkDeleteTimeEntries = async (
     replay: async () => ({ message: 'Cleanup already applied' }),
   });
   return result.value;
+};
+
+type StopRequest = {
+  taskId: string;
+  action: 'stop' | 'delete_future' | 'delete_all';
+  revision: string;
+};
+
+const checkStopAccess = async (actor: AuthenticatedActor, taskId: string, tx: DbExecutor) => {
+  if (
+    !hasPermission(actor, 'projects.tasks_all.update') &&
+    !(await userAssignmentsRepo.isTaskAssignedToUser(actor.id, taskId, tx))
+  )
+    fail(403, 'Task unavailable');
+};
+
+const readStopSnapshot = async (actor: AuthenticatedActor, taskId: string, tx: DbExecutor) => {
+  await checkStopAccess(actor, taskId, tx);
+  const global = hasPermission(actor, 'timesheets.tracker_all.delete');
+  const snapshot = await entriesRepo.stopSnapshot(tx, taskId, actor.id, global);
+  await checkStopAccess(actor, taskId, tx);
+  if (!snapshot?.task.active) return fail(409, 'Schedule changed');
+  const today = todayLocalDateOnly();
+  const revision = createHash('sha256')
+    .update(JSON.stringify([actor.id, taskId, global, today, snapshot]))
+    .digest('hex');
+  return { ...snapshot, revision, today };
+};
+
+export const prepareRecurringStop = async (
+  actor: AuthenticatedActor,
+  taskId: string,
+  source: { entryId?: string; version?: number },
+) =>
+  retryWrite(() =>
+    withDbTransaction(async (tx) => {
+      const { revision, rows } = await readStopSnapshot(actor, taskId, tx);
+      if (
+        (source.entryId !== undefined || source.version !== undefined) &&
+        !rows.some((row) => row.id === source.entryId && row.version === source.version)
+      )
+        return fail(409, 'Selected entry changed');
+      return { revision };
+    }),
+  );
+
+export const stopRecurring = async (
+  actor: AuthenticatedActor,
+  input: StopRequest,
+  key?: string,
+) => {
+  if (!key) return badRequest('Idempotency-Key required');
+  if (input.action !== 'stop' && !hasTrackerPermission(actor, 'delete'))
+    return fail(403, 'Insufficient permissions');
+  const { taskId, action, revision } = input;
+  return retryWrite(() =>
+    runMutation<string | null>({
+      userId: actor.id,
+      action: 'entries.stop',
+      key,
+      input: { taskId, action, revision },
+      execute: async (tx) => {
+        const current = await readStopSnapshot(actor, taskId, tx);
+        if (current.revision !== revision) return fail(409, 'Schedule or entries changed');
+        const ids = current.rows
+          .filter((row) =>
+            action === 'stop'
+              ? row.disposable
+              : action === 'delete_all' || row.date >= current.today,
+          )
+          .map((row) => row.id);
+        await tasksRepo.update(taskId, { isRecurring: false }, tx);
+        if ((await entriesRepo.deleteSnapshotRows(tx, ids)) !== ids.length)
+          return fail(409, 'Entries changed');
+        return { value: current.task.name };
+      },
+      replay: async (tx) => {
+        await checkStopAccess(actor, taskId, tx);
+        return null;
+      },
+    }),
+  );
 };

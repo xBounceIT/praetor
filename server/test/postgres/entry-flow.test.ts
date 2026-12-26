@@ -4826,6 +4826,16 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           create(randomUUID()),
         ]);
         expect(generated.map((r) => r.status)).toEqual([200, 200, 200]);
+        const generatedReplay = await callTool(writer, 'praetor_mutate', {
+          method: 'POST',
+          path: path + 'generate',
+          body: range,
+          idempotencyKey: key,
+        });
+        expect(generatedReplay.body.result.structuredContent).toMatchObject({
+          status: 200,
+          body: { generated: [], replayed: true },
+        });
         const entries = generated.flatMap((r) => r.body.generated);
         expect(entries).toHaveLength(1);
         const id = entries[0].id;
@@ -4902,6 +4912,97 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           ).status,
         ).toBe(204);
         expect(await read()).toHaveLength(0);
+
+        const preview = async () => {
+          const response = await request<{ revision: string }>(path + 'stop/' + taskId, {
+            headers: member,
+          });
+          expect(response.status).toBe(200);
+          return response.body.revision;
+        };
+        const stop = (revision: string, key: string, headers = member) =>
+          request(path + 'stop', {
+            method: 'POST',
+            headers: { ...headers, 'idempotency-key': key },
+            payload: { taskId, revision, action: 'stop' },
+          });
+        const stale = await preview();
+        await create(randomUUID());
+        expect((await stop(stale, randomUUID())).status).toBe(409);
+        expect(await read()).toHaveLength(1);
+        const [selected] = await read();
+        expect(
+          (
+            await request(path + 'stop/' + taskId + '?entryId=' + selected.id + '&version=2', {
+              headers: member,
+            })
+          ).status,
+        ).toBe(409);
+        expect(
+          (
+            await request(path + 'stop/' + taskId + '?entryId=' + selected.id + '&version=1', {
+              headers: member,
+            })
+          ).status,
+        ).toBe(200);
+        const revision = await preview();
+        const stopKey = randomUUID();
+        const pair = await Promise.all([
+          stop(revision, stopKey),
+          stop(revision, stopKey, secondMemberSession),
+        ]);
+        expect(pair.map((r) => r.status)).toEqual([204, 204]);
+        expect(await read()).toHaveLength(0);
+        expect((await stop(revision, randomUUID())).status).toBe(409);
+        await db.update(tasks).set({ isRecurring: true }).where(eq(tasks.id, taskId));
+        await create(randomUUID());
+        expect((await stop(revision, stopKey)).status).toBe(204);
+
+        const [restored] = await read();
+        const remove = (revision: string, action: string) =>
+          request(path + 'stop', {
+            method: 'POST',
+            headers: { ...member, 'idempotency-key': randomUUID() },
+            payload: { taskId, action, revision },
+          });
+        expect((await remove(await preview(), 'delete_all')).status).toBe(403);
+        const permission = 'timesheets.tracker.delete';
+        await db.insert(rolePermissions).values({ roleId: memberRole, permission });
+        const futureId = randomUUID();
+        try {
+          await db
+            .update(timeEntries)
+            .set({ date: '2001-01-01', manuallyEdited: true })
+            .where(eq(timeEntries.id, restored.id));
+          await db
+            .insert(timeEntries)
+            .values({ ...restored, id: futureId, date: '2099-01-01', manuallyEdited: true });
+          const retained = () =>
+            db
+              .select({ id: timeEntries.id })
+              .from(timeEntries)
+              .where(inArray(timeEntries.id, [restored.id, futureId]));
+          expect((await remove(await preview(), 'delete_future')).status).toBe(204);
+          expect(await retained()).toEqual([{ id: restored.id }]);
+          await db.update(tasks).set({ isRecurring: true }).where(eq(tasks.id, taskId));
+          const next = await preview();
+          const outcomes = await Promise.all([
+            remove(next, 'delete_all'),
+            remove(next, 'delete_all'),
+          ]);
+          expect(outcomes.map((r) => r.status).sort()).toEqual([204, 409]);
+          expect(await retained()).toEqual([]);
+        } finally {
+          await db.delete(timeEntries).where(inArray(timeEntries.id, [restored.id, futureId]));
+          await db
+            .delete(rolePermissions)
+            .where(
+              and(
+                eq(rolePermissions.roleId, memberRole),
+                eq(rolePermissions.permission, permission),
+              ),
+            );
+        }
       } finally {
         await db
           .delete(timeEntries)

@@ -48,13 +48,7 @@ export const createTaskUpdateQueueState = (): TaskUpdateQueueState => ({
 });
 
 export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
-  const {
-    projectTasks,
-    setProjectTasks,
-    setEntries,
-    generateRecurringEntries,
-    taskUpdateQueueState,
-  } = deps;
+  const { projectTasks, setProjectTasks, generateRecurringEntries, taskUpdateQueueState } = deps;
 
   const update = async (
     id: string,
@@ -277,52 +271,20 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
   const recurringAction = async (
     taskId: string,
     action: 'stop' | 'delete_future' | 'delete_all',
+    revision: string,
+    key: string,
   ) => {
-    const task = projectTasks.find((t) => t.id === taskId);
-    if (!task) return;
-    const { generation } = taskUpdateQueueState;
     try {
-      const updated = await api.tasks.update(taskId, {
-        isRecurring: false,
-        recurrencePattern: undefined,
-        recurrenceStart: undefined,
-        recurrenceEnd: undefined,
-      });
-      if (generation !== taskUpdateQueueState.generation) return;
-      setProjectTasks((prev) =>
-        prev.map((t) =>
-          t.id === taskId && t.version === task.version
-            ? {
-                ...updated,
-                isRecurring: false,
-                recurrencePattern: undefined,
-                recurrenceStart: undefined,
-                recurrenceEnd: undefined,
-              }
-            : t,
-        ),
-      );
-
-      if (action === 'stop') {
-        await api.entries.bulkDelete(task.projectId, task.name, { taskId, placeholderOnly: true });
-        if (generation !== taskUpdateQueueState.generation) return;
-        setEntries((prev) =>
-          prev.filter((e) => !(e.isPlaceholder && (e.version ?? 1) === 1 && e.taskId === taskId)),
-        );
-      } else if (action === 'delete_future') {
-        await api.entries.bulkDelete(task.projectId, task.name, { taskId, futureOnly: true });
-        const today = getLocalDateString();
-        if (generation !== taskUpdateQueueState.generation) return;
-        setEntries((prev) => prev.filter((e) => !(e.taskId === taskId && e.date >= today)));
-      } else if (action === 'delete_all') {
-        await api.entries.bulkDelete(task.projectId, task.name, { taskId });
-        if (generation !== taskUpdateQueueState.generation) return;
-        setEntries((prev) => prev.filter((e) => !(e.taskId === taskId)));
-      }
+      const generation = taskUpdateQueueState.generation;
+      await api.entries.stopRecurring(taskId, action, revision, key);
+      if (generation !== taskUpdateQueueState.generation) return false;
+      taskUpdateQueueState.pendingRefresh.delete(taskId);
+      // A replay can follow a later reactivation. Reload the actual task and scoped entries.
       deps.reconcileLegacyEntries?.();
-      await refreshDeleteVersion(updated, generation);
+      return true;
     } catch (err) {
       console.error('Failed to handle recurring action:', err);
+      return false;
     }
   };
 

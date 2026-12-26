@@ -146,6 +146,7 @@ Verified² covers HTTP retries in `inventory retries preserve one intent` and th
 | DELETE | `/api/entries/{id}` | Verified in entry intents (entry-flow.test.ts) and WeeklyView. CAS requires version |
 | PUT | `/api/entries/{id}` | Verified in entry intents and entry MCP retries (entry-flow.test.ts) |
 | POST | `/api/entries/recurring/generate` | Recurring intents in entry-flow.test.ts and entries.test.ts |
+| POST | `/api/entries/recurring/stop` | GET stop/{id} revision plus intent key. Recurring intents in entry-flow.test.ts and desktop manager confirmation |
 | POST | `/api/entries/recurring/refresh` | Recurring intents in entry-flow.test.ts and entries.test.ts |
 | DELETE | `/api/ril-drafts/{monthKey}` | RIL intents (entry-flow.test.ts) and RilView. Keyed PUT requires version in body, DELETE in query. |
 | PUT | `/api/ril-drafts/{monthKey}` | RIL intents (entry-flow.test.ts) and RilView. Keyed PUT requires version in body, DELETE in query. |
@@ -274,7 +275,7 @@ Verified¹ for single items — see `single inbox intents` and `distinct delete 
 | `documentCodeTemplates.ts` | update |
 | `email.ts` | updateConfig, sendTestEmail, testConnection |
 | `employees.ts` | create, update, delete |
-| `entries.ts` | create, update, delete, bulkDelete, generateRecurring |
+| `entries.ts` | create, update, delete, bulkDelete, generateRecurring, stopRecurring |
 | `generalSettings.ts` | update |
 | `inventory.ts` | saveAsset, saveSubscription, saveOption, importArchive, deleteType, setFlag |
 | `invoices.ts` | create, update, delete |
