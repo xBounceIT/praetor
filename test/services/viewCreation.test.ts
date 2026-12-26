@@ -27,3 +27,23 @@ test('view save shares the pending result, retries a lost response and releases 
   expect(keys[1]).toBe(keys[0]);
   expect(keys[2]).not.toBe(keys[0]);
 });
+
+test('abandoning an uncertain save and opening an identical new dialog starts a new intent', async () => {
+  const keys: string[] = [];
+  const save = viewCreation('me', async (_, intent) => {
+    if (!intent) throw new Error('Missing intent');
+    keys.push(intent.key);
+    throw new Error('lost response');
+  });
+  const body: CreateViewBody = {
+    kind: 'dashboard',
+    scopeKey: 'demo',
+    name: 'A',
+    config: { layout: [] },
+  };
+  const dialog = {};
+  for (const session of [dialog, dialog, {}])
+    await expect(save(body, session)).rejects.toThrow('lost response');
+  expect(keys[0]).toBe(keys[1]);
+  expect(keys[1]).not.toBe(keys[2]);
+});

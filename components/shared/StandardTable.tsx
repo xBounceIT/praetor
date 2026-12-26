@@ -2791,7 +2791,10 @@ const useStandardTableController = <T extends object>({
           applySavedColumnLayout();
         }
       } else {
-        const dto = await createView({ kind: 'table', scopeKey: viewKey, name, config });
+        const dto = await createView(
+          { kind: 'table', scopeKey: viewKey, name, config },
+          modalState ?? undefined,
+        );
         const created = serverViewToCustomView(dto);
         updateCustomViews((prev) =>
           prev.some((v) => v.id === created.id) ? prev : [...prev, created],
@@ -2869,12 +2872,15 @@ const useStandardTableController = <T extends object>({
     const config = customViewToConfig(normalizeViewForCurrentColumns(view));
     setViewBusy(true);
     try {
-      const dto = await copyView({
-        kind: 'table',
-        scopeKey: viewKey,
-        name: view.name,
-        config,
-      });
+      const dto = await copyView(
+        {
+          kind: 'table',
+          scopeKey: viewKey,
+          name: view.name,
+          config,
+        },
+        view,
+      );
       const created = serverViewToCustomView(dto);
       updateCustomViews((prev) =>
         prev.some((v) => v.id === created.id) ? prev : [...prev, created],

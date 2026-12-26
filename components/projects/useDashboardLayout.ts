@@ -173,12 +173,12 @@ export interface UseDashboardLayout {
   toggleHidden: (id: string) => void;
   // Views (a server-backed library: own + shared). Mutations are async and round
   // trip through `viewsApi`; the resolve/reject conveys success to the caller.
-  saveAsView: (name: string) => Promise<boolean>;
+  saveAsView: (name: string, session?: object) => Promise<boolean>;
   applyView: (viewId: string) => void;
   deleteView: (viewId: string) => Promise<void>; // owner-only
   renameView: (viewId: string, name: string) => Promise<boolean>; // owner or write
   resaveView: (viewId: string) => Promise<boolean>; // owner or write — overwrite layout
-  duplicateView: (viewId: string, name: string) => Promise<boolean>; // any access → own copy
+  duplicateView: (viewId: string, name: string, session?: object) => Promise<boolean>; // any access → own copy
   // Tiers
   followGlobalDefault: () => void; // clear this project's override
   setAsGlobalDefault: () => void; // promote the current layout to the global default
@@ -482,18 +482,21 @@ export const useDashboardLayout = (
   // (the save modal) can stay open on failure. On success the new view is appended
   // and this project is pinned to it.
   const saveAsView = useCallback(
-    async (name: string): Promise<boolean> => {
+    async (name: string, session?: object): Promise<boolean> => {
       const trimmed = name.trim();
       if (!trimmed) return false;
       const snapshot = cloneLayout(editing ? draft : effectiveLayout);
       dispatchViewLibrary({ type: 'saving', saving: true });
       try {
-        const dto = await createView({
-          kind: 'dashboard',
-          scopeKey,
-          name: trimmed,
-          config: { layout: snapshot },
-        });
+        const dto = await createView(
+          {
+            kind: 'dashboard',
+            scopeKey,
+            name: trimmed,
+            config: { layout: snapshot },
+          },
+          session,
+        );
         const view = mapServerView(dto, widgetsRef.current);
         dispatchViewLibrary({ type: 'append', dto });
         dispatchEditSession({ type: 'close' });
@@ -612,7 +615,7 @@ export const useDashboardLayout = (
   // The escape hatch for read recipients to get an editable copy. Waits for the
   // server id (no optimistic row), then pins this project to the new copy.
   const duplicateView = useCallback(
-    async (viewId: string, name: string): Promise<boolean> => {
+    async (viewId: string, name: string, session?: object): Promise<boolean> => {
       const trimmed = name.trim();
       if (!trimmed) return false;
       const source = views.find((v) => v.id === viewId);
@@ -622,12 +625,15 @@ export const useDashboardLayout = (
       const snapshot = cloneLayout(source.rawLayout.length > 0 ? source.rawLayout : source.layout);
       dispatchViewLibrary({ type: 'saving', saving: true });
       try {
-        const dto = await copyView({
-          kind: 'dashboard',
-          scopeKey,
-          name: trimmed,
-          config: { layout: snapshot },
-        });
+        const dto = await copyView(
+          {
+            kind: 'dashboard',
+            scopeKey,
+            name: trimmed,
+            config: { layout: snapshot },
+          },
+          session,
+        );
         const view = mapServerView(dto, widgetsRef.current);
         dispatchViewLibrary({ type: 'append', dto });
         dispatchEditSession({ type: 'close' });

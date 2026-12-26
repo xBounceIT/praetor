@@ -59,7 +59,7 @@ Il numero di righe per una singola tabella, la dimensione del testo, la larghezz
 
 Le viste condivise sono gestite dagli endpoint `GET/POST/PUT/DELETE /api/views/*` documentati nella sezione **API**. Lato sviluppo, una tabella abilita la modalità con server e condivisione solo quando riceve una `viewKey` stabile (per esempio `projects.directory`): la chiave definisce lo spazio dei nomi della vista ed evita collisioni tra tabelle diverse; le tabelle senza `viewKey` continuano a salvare le viste solo nel browser.
 
-Se la connessione si interrompe durante il salvataggio di una nuova vista o di un preferito, riprova senza modificare i dati nella stessa pagina aperta. Praetor può recuperare il salvataggio per 24 ore. Dopo aver ricaricato la pagina, controlla la lista prima di salvare di nuovo. Un salvataggio confermato conclude il tentativo.
+Se la connessione si interrompe durante il salvataggio di una nuova vista o di un preferito, riprova senza modificare i dati nello stesso modulo aperto. Praetor può recuperare il salvataggio per 24 ore. Dopo aver ricaricato la pagina, controlla la lista prima di salvare di nuovo. Un salvataggio confermato conclude il tentativo.
 
 ## Impostazioni personali
 
