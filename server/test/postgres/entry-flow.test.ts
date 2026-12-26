@@ -4109,7 +4109,26 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(await read()).toHaveLength(0);
         await create(randomUUID());
         expect((await cleanup()).status).toBe(204);
-        expect(await read()).toHaveLength(1);
+        const [fresh] = await read();
+        expect(fresh.manuallyEdited).toBe(false);
+        // Same writes as the automatic effective-cost recalculation, without changing the fixture user.
+        await db
+          .update(timeEntries)
+          .set({ hourlyCost: '17.50', version: fresh.version + 1 })
+          .where(eq(timeEntries.id, fresh.id));
+        expect(
+          (
+            await request(
+              '/api/entries?projectId=' +
+                entry.projectId +
+                '&task=Dev&taskId=' +
+                taskId +
+                '&placeholderOnly=true',
+              { method: 'DELETE', headers: member },
+            )
+          ).status,
+        ).toBe(204);
+        expect(await read()).toHaveLength(0);
       } finally {
         await db
           .delete(timeEntries)

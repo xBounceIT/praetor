@@ -267,7 +267,7 @@ describe('makeTaskHandlers.makeRecurring', () => {
       't1',
       expect.objectContaining({ recurrenceEnd: null }),
     );
-    expect(generate).toHaveBeenCalledWith(undefined);
+    expect(generate).toHaveBeenCalledWith(undefined, expect.any(Number));
   });
 
   test('first-time recurring: skips placeholder cleanup, updates task, regenerates', async () => {
@@ -428,7 +428,7 @@ describe('makeTaskHandlers.makeRecurring', () => {
       't1',
       expect.objectContaining({ recurrenceEnd: null }),
     );
-    expect(generate).toHaveBeenCalledWith('t1');
+    expect(generate).toHaveBeenCalledWith('t1', expect.any(Number));
     expect(tasks.get()[0].recurrencePattern).toBe('monthly');
   });
 
@@ -504,4 +504,28 @@ test('unchanged recurring rules preserve existing manual corrections without ref
   expect(await handlers.makeRecurring('t1', 'daily', '2026-10-07', undefined, 2)).toBe(true);
   expect(apiMocks.tasksUpdate).not.toHaveBeenCalled();
   expect(generate).not.toHaveBeenCalled();
+});
+
+test('only the failed refresh of the same saved rule reuses its intent', async () => {
+  const task = { id: 't1', projectId: 'p1', name: 'Dev', isRecurring: true };
+  const state = createTaskUpdateQueueState();
+  const tasks = makeStubSetter([task]);
+  const generate = mock(async () => false);
+  apiMocks.tasksUpdate.mockImplementation((_id: string, patch: unknown) =>
+    Promise.resolve({ ...task, ...(patch as object) }),
+  );
+  const save = (duration: number) =>
+    makeTaskHandlers({
+      projectTasks: tasks.get() as never,
+      setProjectTasks: tasks.setter,
+      setEntries: makeStubSetter<EntryLike>([]).setter,
+      taskUpdateQueueState: state,
+      generateRecurringEntries: generate,
+    }).makeRecurring('t1', 'daily', '2026-10-07', undefined, duration);
+  await save(2);
+  await save(2);
+  await save(4);
+  const [first, retry, changed] = generate.mock.calls;
+  expect(retry).toEqual(first);
+  expect(changed).not.toEqual(first);
 });

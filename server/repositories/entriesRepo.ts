@@ -562,7 +562,7 @@ export const update = async (
 
   const [row] = await exec
     .update(timeEntries)
-    .set({ ...setValues, version: sql`${timeEntries.version} + 1` })
+    .set({ ...setValues, manuallyEdited: sql`true`, version: sql`${timeEntries.version} + 1` })
     .where(and(eq(timeEntries.id, id), eq(timeEntries.version, patch.version)))
     .returning();
   return row ? mapBuilderRow(row) : null;
@@ -675,7 +675,7 @@ export const bulkDelete = async (
   }
   if (filters.placeholderOnly === true) {
     // Older clients kept the flag after correcting hours or notes. Never prune edited rows.
-    conditions.push(eq(timeEntries.isPlaceholder, true), eq(timeEntries.version, 1));
+    conditions.push(eq(timeEntries.isPlaceholder, true), eq(timeEntries.manuallyEdited, false));
   }
   const keep = filters.preserve;
   if (keep?.dates.length) {

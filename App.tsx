@@ -2167,12 +2167,12 @@ const useAppContentController = () => {
 
   // Only the server sees all same-name siblings when resolving legacy snapshots.
   const reconcileLegacyEntries = useCallback(() => {
-    if (entriesRef.current.some((entry) => !entry.taskId)) invalidateModules(['timesheets']);
-  }, [entriesRef, invalidateModules]);
+    invalidateModules(['timesheets']);
+  }, [invalidateModules]);
 
   const recurringIntents = useRef(new EntryIntents());
   const generateRecurringEntries = useCallback(
-    async (taskId?: string) => {
+    async (taskId?: string, change?: number) => {
       if (!currentUser) return;
 
       const today = new Date();
@@ -2184,7 +2184,7 @@ const useAppContentController = () => {
       try {
         const input = { fromDate, toDate, taskId };
         const slot = JSON.stringify([currentUser.id, taskId]);
-        const key = recurringIntents.current.key(slot, input);
+        const key = recurringIntents.current.key(slot, { ...input, change });
         const result = await api.entries.generateRecurring(input, key);
         recurringIntents.current.acknowledge(slot, key);
         if (taskId || result.replayed) {

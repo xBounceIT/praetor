@@ -7,7 +7,10 @@ export type TaskHandlersDeps = {
   projectTasks: ProjectTask[];
   setProjectTasks: React.Dispatch<React.SetStateAction<ProjectTask[]>>;
   setEntries: React.Dispatch<React.SetStateAction<TimeEntry[]>>;
-  generateRecurringEntries: (refreshTaskId?: string) => Promise<void | boolean> | void;
+  generateRecurringEntries: (
+    refreshTaskId?: string,
+    change?: number,
+  ) => Promise<void | boolean> | void;
   taskUpdateQueueState: TaskUpdateQueueState;
   reconcileLegacyEntries?: () => void;
 };
@@ -16,7 +19,7 @@ export type TaskUpdateQueueState = {
   queuedTaskUpdates: Map<string, Promise<void>>;
   latestTaskUpdateSeqByField: Map<string, number>;
   nextTaskUpdateSeq: number;
-  pendingRefresh: Map<string, string | undefined>;
+  pendingRefresh: Map<string, { taskId?: string; change: number }>;
 };
 
 const taskUpdateFieldKey = (taskId: string, field: string): string => `${taskId}\u0000${field}`;
@@ -81,6 +84,13 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
     }
   };
 
+  const refresh = async (id: string, pending: { taskId?: string; change: number }) => {
+    if ((await generateRecurringEntries(pending.taskId, pending.change)) === false) return false;
+    if (taskUpdateQueueState.pendingRefresh.get(id) === pending)
+      taskUpdateQueueState.pendingRefresh.delete(id);
+    return true;
+  };
+
   const makeRecurring = async (
     taskId: string,
     pattern: 'daily' | 'weekly' | 'monthly' | string,
@@ -98,14 +108,8 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
         (previous.recurrenceEnd || null) === (endDate || null) &&
         (previous.recurrenceDuration ?? 0) === (duration ?? 0)
       ) {
-        if (!taskUpdateQueueState.pendingRefresh.has(taskId)) return true;
-        if (
-          (await generateRecurringEntries(taskUpdateQueueState.pendingRefresh.get(taskId))) ===
-          false
-        )
-          return false;
-        taskUpdateQueueState.pendingRefresh.delete(taskId);
-        return true;
+        const pending = taskUpdateQueueState.pendingRefresh.get(taskId);
+        return pending ? await refresh(taskId, pending) : true;
       }
       const updated = await api.tasks.update(taskId, {
         isRecurring: true,
@@ -126,10 +130,9 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
         previous.recurrenceStart === updated.recurrenceStart &&
         previous.recurrenceDuration === updated.recurrenceDuration;
       const refreshTaskId = previous?.isRecurring && !onlyRemovedEnd ? taskId : undefined;
-      taskUpdateQueueState.pendingRefresh.set(taskId, refreshTaskId);
-      if ((await generateRecurringEntries(refreshTaskId)) === false) return false;
-      taskUpdateQueueState.pendingRefresh.delete(taskId);
-      return true;
+      const pending = { taskId: refreshTaskId, change: ++taskUpdateQueueState.nextTaskUpdateSeq };
+      taskUpdateQueueState.pendingRefresh.set(taskId, pending);
+      return await refresh(taskId, pending);
     } catch (err) {
       console.error('Failed to make task recurring:', err);
       return false;
