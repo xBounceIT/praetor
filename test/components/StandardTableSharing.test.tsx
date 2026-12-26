@@ -557,7 +557,7 @@ describe('<StandardTable /> server-backed sharing', () => {
     const sortedView = await openRenamedView();
     act(() => fireEvent.click(screen.getByText('table.save')));
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
-    expect(updateMock.mock.calls.at(-1)?.slice(0, 2)).toEqual([sortedView.id, { name: 'Renamed' }]);
+    expect(updateMock).toHaveBeenCalledWith(sortedView.id, { name: 'Renamed' });
   });
 
   test('editing a view changes its saved order while keeping sort/filter', async () => {
