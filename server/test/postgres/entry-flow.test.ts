@@ -448,6 +448,98 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       if (uploadRoot) await rm(uploadRoot, { recursive: true, force: true });
     });
 
+    test('single inbox intents survive lost responses, concurrent requests and deletion', async () => {
+      const id = randomUUID();
+      const other = randomUUID();
+      const readKey = randomUUID();
+      const deleteKey = randomUUID();
+      const send = (method: 'PUT' | 'DELETE', key: string, target: string = id) =>
+        request('/api/notifications/' + target + (method === 'PUT' ? '/read' : ''), {
+          method,
+          headers: { ...member, 'idempotency-key': key },
+        });
+      try {
+        await db.insert(notifications).values(
+          [id, other].map((item) => ({
+            id: item,
+            userId: ownerId,
+            type: 'test',
+            title: 'test',
+          })),
+        );
+        const staleTab = {
+          ...member,
+          'x-praetor-inbox-owner': reviewerId,
+          'idempotency-key': readKey,
+        };
+        expect((await request('/api/notifications', { headers: staleTab })).status).toBe(409);
+        expect(
+          (await request('/api/notifications/read-all', { method: 'PUT', headers: staleTab }))
+            .status,
+        ).toBe(409);
+        expect(
+          (await request('/api/notifications/' + id, { method: 'DELETE', headers: staleTab }))
+            .status,
+        ).toBe(409);
+        expect((await send('DELETE', 'invalid')).status).toBe(400);
+        const mark = () => send('PUT', readKey);
+        expect((await Promise.all([mark(), mark()])).map((r) => r.status)).toEqual([200, 200]);
+        expect((await send('DELETE', readKey)).status).toBe(409);
+        expect((await send('PUT', readKey, other)).status).toBe(409);
+        const remove = () => send('DELETE', deleteKey);
+        expect((await Promise.all([remove(), remove()])).map((r) => r.status)).toEqual([204, 204]);
+        expect((await remove()).status).toBe(204);
+        expect((await mark()).status).toBe(200);
+        for (const [name, idempotencyKey] of [
+          ['praetor_mark_notification_read', readKey],
+          ['praetor_delete_notification', deleteKey],
+        ] as const) {
+          const args = { id, idempotencyKey };
+          expect(
+            (await callTool<{ success: boolean }>(writer, name, args)).body.result
+              .structuredContent,
+          ).toEqual({ success: true });
+          expect((await callTool(reader, name, args)).body.result.isError).toBe(true);
+        }
+        const fresh = randomUUID();
+        expect((await send('DELETE', fresh)).status).toBe(404);
+        // Failure does not consume the key. A distinct action can still remove the other row.
+        expect((await send('DELETE', fresh, other)).status).toBe(204);
+      } finally {
+        await db.delete(notifications).where(inArray(notifications.id, [id, other]));
+      }
+    });
+
+    test('distinct delete intents and the full badge reconcile beyond the first 50 rows', async () => {
+      const ids = Array.from({ length: 52 }, () => randomUUID());
+      const snapshot = async () =>
+        (
+          await request<{ notifications: { id: string }[]; unreadCount: number }>(
+            '/api/notifications',
+            { headers: member },
+          )
+        ).body;
+      const before = await snapshot();
+      try {
+        await db
+          .insert(notifications)
+          .values(ids.map((id) => ({ id, userId: ownerId, type: 'test', title: 'test' })));
+        const list = await snapshot();
+        expect(list.notifications).toHaveLength(50);
+        expect(list.unreadCount).toBe(before.unreadCount + ids.length);
+        const remove = () =>
+          request('/api/notifications/' + ids[0], {
+            method: 'DELETE',
+            headers: { ...member, 'idempotency-key': randomUUID() },
+          });
+        const responses = await Promise.all([remove(), remove()]);
+        expect(responses.map((r) => r.status).sort()).toEqual([204, 404]);
+        expect((await snapshot()).unreadCount).toBe(list.unreadCount - 1);
+      } finally {
+        await db.delete(notifications).where(inArray(notifications.id, ids));
+      }
+    });
+
     test('resale intents replay across sessions and MCP, preserving intervening activity edits', async () => {
       const grants = [
         'projects.economics.view',

@@ -60045,6 +60045,17 @@
         "tags": [
           "notifications"
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "x-praetor-inbox-owner",
+            "required": false,
+            "description": "URL-encoded expected account ID. A different active account returns 409."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Default Response",
@@ -60272,6 +60283,25 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "x-praetor-inbox-owner",
+            "required": false,
+            "description": "URL-encoded expected account ID. A different active account returns 409."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {
@@ -60429,6 +60459,15 @@
           "notifications"
         ],
         "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "x-praetor-inbox-owner",
+            "required": false,
+            "description": "URL-encoded expected account ID. A different active account returns 409."
+          },
           {
             "schema": {
               "type": "string",
@@ -60602,6 +60641,25 @@
             "in": "path",
             "name": "id",
             "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "x-praetor-inbox-owner",
+            "required": false,
+            "description": "URL-encoded expected account ID. A different active account returns 409."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "description": "Reuse one UUID v4 per intent for 24 hours. Omit for legacy execution."
           }
         ],
         "responses": {

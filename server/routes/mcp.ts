@@ -498,10 +498,11 @@ const updateNotification = async (
   ctx: ServerContext,
   id: string,
   method: 'PUT' | 'DELETE',
+  key?: string,
 ) => {
   const { rawToken, clientIp } = requireMcpAuth(ctx);
   const path = `/api/notifications/${encodePathSegment(id)}${method === 'PUT' ? '/read' : ''}`;
-  const response = await injectApi(fastify, rawToken, clientIp, method, path);
+  const response = await injectApi(fastify, rawToken, clientIp, method, path, undefined, key);
   if (response.statusCode >= 400) {
     const body = response.json<{ error?: string; message?: string }>();
     return toolError(body.error ?? body.message ?? response.statusMessage);
@@ -1523,11 +1524,7 @@ const buildServer = (fastify: FastifyInstance) => {
       const user = requireUser(ctx);
       const denied = enforce(user, 'notifications.view');
       if (denied) return denied;
-      const [notifications, unreadCount] = await Promise.all([
-        notificationsRepo.listForUser(user.id),
-        notificationsRepo.countUnreadForUser(user.id),
-      ]);
-      return jsonResult({ notifications, unreadCount });
+      return jsonResult(await notificationsRepo.inboxForUser(user.id));
     },
   );
 
@@ -1536,10 +1533,10 @@ const buildServer = (fastify: FastifyInstance) => {
     {
       title: 'Mark Notification Read',
       description: 'Mark one notification as read for the authenticated user.',
-      inputSchema: z.object({ id: z.string() }),
+      inputSchema: z.object({ id: z.string(), idempotencyKey }),
       annotations: { destructiveHint: false, idempotentHint: true },
     },
-    ({ id }, ctx) => updateNotification(fastify, ctx, id, 'PUT'),
+    ({ id, idempotencyKey }, ctx) => updateNotification(fastify, ctx, id, 'PUT', idempotencyKey),
   );
 
   server.registerTool(
@@ -1547,10 +1544,10 @@ const buildServer = (fastify: FastifyInstance) => {
     {
       title: 'Delete Notification',
       description: 'Delete one notification for the authenticated user.',
-      inputSchema: z.object({ id: z.string() }),
+      inputSchema: z.object({ id: z.string(), idempotencyKey }),
       annotations: { destructiveHint: true, idempotentHint: false },
     },
-    ({ id }, ctx) => updateNotification(fastify, ctx, id, 'DELETE'),
+    ({ id, idempotencyKey }, ctx) => updateNotification(fastify, ctx, id, 'DELETE', idempotencyKey),
   );
 
   return server;

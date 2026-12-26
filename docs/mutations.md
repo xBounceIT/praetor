@@ -231,11 +231,13 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 
 ### Inbox
 
+Verified¹ for single items — see `single inbox intents` and `distinct delete intents` in `server/test/postgres/entry-flow.test.ts`, plus `test/App.notifications.test.tsx`. A successful keyed retry acknowledges only the original action. A different delete of a missing item still returns 404 and the bell refreshes.
+
 | Method | Path | Test |
 |---|---|---|
-| PUT | `/api/notifications/{id}/read` | CAS |
+| PUT | `/api/notifications/{id}/read` | Verified¹ |
 | PUT | `/api/notifications/read-all` | Verified¹ |
-| DELETE | `/api/notifications/{id}` | CAS |
+| DELETE | `/api/notifications/{id}` | Verified¹ |
 
 ### Integrations
 
@@ -305,7 +307,7 @@ Hidden transport `POST /api/mcp` in `server/routes/mcp.ts`. GET and DELETE retur
 | Inventory | `import_asset_archive`, `save_asset`, `move_asset`, `save_subscription`, `save_inventory_option`, `delete_asset_type`, `set_user_flag` in `inventory-mcp.ts` accept a key per operation. |
 | Time | `create_time_entry`, `update_time_entry`, `delete_time_entry`, `bulk_create_time_entries`, `bulk_update_time_entries`, `bulk_delete_time_entries` call services directly. |
 | Purchases and preferences | `upload_supplier_quote_attachment`, `upload_branding_logo` use multipart injection. |
-| Inbox | `mark_notification_read`, `delete_notification`, `mark_all_notifications_read` inject REST. Only the last accepts a key here. |
+| Inbox | `mark_notification_read`, `delete_notification`, `mark_all_notifications_read` inject REST. All three accept `idempotencyKey` per intent. |
 
 ## Other writers and handoffs
 
