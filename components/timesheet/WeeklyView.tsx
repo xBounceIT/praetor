@@ -55,6 +55,7 @@ export interface WeeklyViewProps {
       ProjectTask,
       'monthlyEffort' | 'duration' | 'revenue' | 'notes' | 'billingType' | 'billingFrequency'
     >,
+    key?: string,
   ) => Promise<ProjectTask>;
   onAddBulkEntries: (
     entries: TimeEntryDraft[],

@@ -138,6 +138,7 @@ export interface DailyViewProps {
     recurringConfig?: RecurringConfig,
     description?: string,
     details?: TaskFormDetails,
+    key?: string,
   ) => Promise<ProjectTask>;
   currency: string;
 }
@@ -390,10 +391,18 @@ const DailyView: React.FC<DailyViewProps> = ({
     _recurringConfig: RecurringConfig | undefined,
     description: string,
     details: TaskFormDetails,
+    key?: string,
   ): Promise<ProjectTask> => {
     // If `onAddCustomTask` rejects, the throw propagates to TaskFormModal's submit handler,
     // which keeps the modal open and resets `isSubmitting` via its `finally`. No silent failure.
-    const created = await onAddCustomTask(taskName, taskProjectId, undefined, description, details);
+    const created = await onAddCustomTask(
+      taskName,
+      taskProjectId,
+      undefined,
+      description,
+      details,
+      key,
+    );
     // The fresh task may not be in `filteredTasks` yet (parent re-render hasn't flowed back),
     // so pass the name explicitly so the hook doesn't fall back to a stale lookup.
     selection.setTask(created.id, created.name);

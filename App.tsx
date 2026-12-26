@@ -1022,6 +1022,7 @@ const TrackerView: React.FC<{
       ProjectTask,
       'monthlyEffort' | 'duration' | 'revenue' | 'notes' | 'billingType' | 'billingFrequency'
     >,
+    key?: string,
   ) => Promise<ProjectTask>;
   currency: string;
 }> = ({
