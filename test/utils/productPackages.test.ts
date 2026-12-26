@@ -245,3 +245,40 @@ test('two monitoring components reprice independently, including package, VAT an
     expect(economics()).toEqual(original);
   }
 });
+
+test('customer rounding reconciles displayed cents without changing negotiated lines', () => {
+  const group = { instanceId: 'bundle', name: 'Bundle', collapsed: false };
+  const lines = ['a', 'b', 'c'].map((id, i) => ({
+    id,
+    quantity: 1,
+    durationMonths: 1,
+    unitPrice: 100.05,
+    discount: 10,
+    packageGroup: i < 2 ? group : null,
+  }));
+  const original = structuredClone(lines);
+  const detailed = customerRows(lines);
+  expect(detailed.rows.map((row) => row.amount)).toEqual([90.05, 90.05, 90.05]);
+  expect(detailed).toMatchObject({ rounding: -0.01, total: 270.14 });
+  const grouped = customerRows(togglePackage(lines, group.instanceId, true));
+  expect(grouped.rows.map((row) => row.amount)).toEqual([180.09, 90.05]);
+  expect(grouped).toMatchObject({ rounding: 0, total: 270.14 });
+  expect(customerRows(lines, 1, 'currency')).toMatchObject({ rounding: -0.01, total: 269.14 });
+  expect(lines).toEqual(original);
+});
+
+test('rounding includes displayed document discounts and VAT by rate', () => {
+  expect(customerRows([{ id: 'a', quantity: 1, unitPrice: 2.05 }], 10)).toMatchObject({
+    total: 1.85,
+    discountAmount: 0.21,
+    rounding: 0.01,
+  });
+  const lines = [
+    { id: 'a', quantity: 1, unitPrice: 0.04, taxRate: 10 },
+    { id: 'b', quantity: 1, unitPrice: 0.02, taxRate: 22 },
+  ];
+  expect(customerRows(lines)).toMatchObject({ taxTotal: 0.01, total: 0.07, rounding: 0.01 });
+  expect(
+    customerRows([{ id: 'custom', quantity: 6, unitPrice: 7000 / 5.4, discount: 10 }]),
+  ).toMatchObject({ total: 7000, rounding: 0 });
+});

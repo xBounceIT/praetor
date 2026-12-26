@@ -33,6 +33,8 @@ Dopo un aggiornamento di Praetor, ricarica le schede aperte prima di modificare 
 
 **Prospetto cliente** mostra soltanto le voci di vendita e i totali, senza costi, note interne, fornitori o margini. Con il permesso di esportazione puoi scaricare il CSV o scegliere **Stampa / PDF** e salvare come PDF dal browser. Per una fattura con più aliquote, il prospetto mantiene il riepilogo IVA separato per aliquota anche con **Voce unica** attiva.
 
+Se la somma degli importi visibili a due decimali, inclusi sconto documento e IVA, differisce dal totale calcolato a piena precisione, il prospetto, il CSV e la stampa mostrano la differenza come **Arrotondamento**. I prezzi e il totale restano invariati.
+
 ## Preventivi e offerte clienti
 
 Negli archivi documentali, filtrando per cliente o fornitore si restringono i codici disponibili. Quando cambi il soggetto, Praetor rimuove eventuali selezioni di codici fuori dal nuovo filtro.

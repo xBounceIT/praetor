@@ -38,12 +38,7 @@ import { productsApi } from '@/services/api/products';
 import type { Product, ProductPackage } from '@/types';
 import { downloadCsv } from '@/utils/csv';
 import { createLineItemIndexResolver } from '@/utils/lineItemIndex';
-import {
-  calculatePricingTotals,
-  formatDecimal,
-  formatNumber,
-  roundCurrency,
-} from '@/utils/numbers';
+import { formatDecimal, formatNumber, roundCurrency } from '@/utils/numbers';
 import {
   customerRows,
   expandPackage,
@@ -443,26 +438,28 @@ function CustomerPreview({
     },
     [],
   );
-  const { rows, taxes, taxTotal } = customerRows(items);
-  const totals = calculatePricingTotals(items, header.discount || 0, header.discountType);
+  const { rows, taxes, discountAmount, rounding, total } = customerRows(
+    items,
+    header.discount || 0,
+    header.discountType,
+  );
   const money = (amount: number) => formatDecimal(roundCurrency(amount)) + ' ' + currency;
   const label = (row: (typeof rows)[number]) =>
     (row.isPackage ? t('crm:packages.single') + ' · ' : '') + row.name;
-  const total = money(totals.total + taxTotal);
+
   function csv() {
     downloadCsv(
       [
         [t('common:labels.product'), t('crm:packages.quantity'), t('crm:packages.amount')],
         ...rows.map((row) => [label(row), formatNumber(row.quantity ?? 0), money(row.amount)]),
-        ...(totals.discountAmount > 0
-          ? [[t('crm:packages.discount'), '', money(-totals.discountAmount)]]
-          : []),
+        ...(discountAmount > 0 ? [[t('crm:packages.discount'), '', money(-discountAmount)]] : []),
         ...taxes.map(({ rate, base, tax }) => [
           t('crm:packages.tax') + ' ' + formatNumber(rate) + '%',
           money(base),
           money(tax),
         ]),
-        [t('crm:packages.total'), '', total],
+        ...(rounding !== 0 ? [[t('crm:packages.rounding'), '', money(rounding)]] : []),
+        [t('crm:packages.total'), '', money(total)],
       ],
       'praetor-' + (header.id || 'draft') + '.csv',
     );
@@ -517,9 +514,9 @@ function CustomerPreview({
                 ))}
               </TableBody>
             </Table>
-            {totals.discountAmount > 0 && (
+            {discountAmount > 0 && (
               <p className="text-right text-sm">
-                {t('crm:packages.discount')} −{money(totals.discountAmount)}
+                {t('crm:packages.discount')} −{money(discountAmount)}
               </p>
             )}
             {taxes.map(({ rate, base, tax }) => (
@@ -527,8 +524,13 @@ function CustomerPreview({
                 {t('crm:packages.tax')} {formatNumber(rate)}% · {money(base)} · {money(tax)}
               </p>
             ))}
+            {rounding !== 0 && (
+              <p className="text-right text-sm">
+                {t('crm:packages.rounding')} {money(rounding)}
+              </p>
+            )}
             <p className="text-right text-lg font-semibold">
-              {t('crm:packages.total')} {total}
+              {t('crm:packages.total')} {money(total)}
             </p>
           </div>
         </ModalBody>
