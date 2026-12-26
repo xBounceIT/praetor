@@ -64,7 +64,7 @@
       "backToCurrent": "Back to current",
       "restoreButton": "Restore this version",
       "restoreConfirmTitle": "Restore this version?",
-      "restoreConfirmDescription": "The current values will be saved as a new version before being replaced. This action can be undone by restoring the version that gets created now.",
+      "restoreConfirmDescription": "Unsaved edits will be lost. You can undo the restore by selecting the new version containing the last saved data.",
       "reasonUpdate": "Save",
       "reasonRestore": "Restored",
       "loadFailed": "Failed to load version history.",

@@ -1166,6 +1166,28 @@ describe('<ClientOffersView /> expired-offer handling (issue #779)', () => {
     expect(document.getElementById('client-offer-expiration-date')).toBeDisabled();
   });
 
+  test('a stale save keeps the notes and the original timestamp for a retry', async () => {
+    const onUpdateOffer = mock(async (_id: string, _updates: Partial<ClientOffer>) => {
+      throw Object.assign(new Error('Conflict'), { errorCode: 'stale_offer' });
+    });
+    render(<ClientOffersView {...baseProps} offers={[acmeDraft]} onUpdateOffer={onUpdateOffer} />);
+    fireEvent.click(await screen.findByText(acmeDraft.id));
+    const dialog = await screen.findByRole('dialog');
+    const notes = dialog.querySelector('#client-offer-notes') as HTMLTextAreaElement;
+    fireEvent.change(notes, { target: { value: 'my notes' } });
+    const save = within(dialog).getByRole('button', { name: 'common:buttons.update' });
+    for (const count of [1, 2]) {
+      fireEvent.click(save);
+      await waitFor(() => expect(onUpdateOffer).toHaveBeenCalledTimes(count));
+      expect(onUpdateOffer.mock.calls[count - 1][1]).toMatchObject({
+        updatedAt: acmeDraft.updatedAt,
+        notes: 'my notes',
+      });
+      expect(notes).toBeInTheDocument();
+      expect(notes).toHaveValue('my notes');
+    }
+  });
+
   test('shows an enabled restore-to-draft button next to the read-only badge for sent offers', async () => {
     const user = userEvent.setup();
     const onUpdateOffer = mock(() => Promise.resolve());

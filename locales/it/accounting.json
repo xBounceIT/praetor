@@ -64,7 +64,7 @@
       "backToCurrent": "Torna alla versione corrente",
       "restoreButton": "Ripristina questa versione",
       "restoreConfirmTitle": "Ripristinare questa versione?",
-      "restoreConfirmDescription": "I valori attuali verranno salvati come nuova versione prima della sostituzione. Puoi annullare l'azione ripristinando la versione che verrà creata ora.",
+      "restoreConfirmDescription": "Le modifiche non salvate andranno perse. Potrai annullare il ripristino selezionando la nuova versione con gli ultimi dati salvati.",
       "reasonUpdate": "Salvataggio",
       "reasonRestore": "Ripristino",
       "loadFailed": "Caricamento della cronologia non riuscito.",

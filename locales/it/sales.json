@@ -310,6 +310,7 @@
     "viewOffer": "Vedi offerta",
     "newOffer": "Nuova offerta",
     "addOffer": "Aggiungi offerta",
+    "staleOffer": "Offerta modificata altrove. La bozza è ancora aperta. Copia le modifiche, ricarica la pagina e riapplicale alla versione aggiornata.",
     "failedToSave": "Impossibile salvare l'offerta. Riprova.",
     "failedToDelete": "Impossibile eliminare l'offerta. Riprova.",
     "failedToLoad": "Impossibile caricare l'offerta creata. Riprova.",

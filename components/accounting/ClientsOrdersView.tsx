@@ -342,47 +342,35 @@ const useClientsOrdersController = ({
     setProductRowToDelete(null);
   }, [setIsModalOpen, setPreviewVersion, setProductRowToDelete]);
 
-  const handleVersionPreview = useCallback(
-    (version: OrderVersion) => {
-      setPreviewVersion(version);
-      setFormData({
-        description: version.snapshot.order.description ?? '',
+  // History is a read-only projection. Keep the underlying draft intact until a restore succeeds.
+  const snapshot = previewVersion?.snapshot;
+  const displayedForm = snapshot
+    ? {
+        ...snapshot.order,
         linkedQuoteId: editingOrder?.linkedQuoteId,
         linkedQuoteRevisionCode: editingOrder?.linkedQuoteRevisionCode,
         linkedOfferId: editingOrder?.linkedOfferId,
         linkedOfferRevisionCode: editingOrder?.linkedOfferRevisionCode,
-        clientId: version.snapshot.order.clientId,
-        clientName: version.snapshot.order.clientName,
-        items: version.snapshot.items,
-        paymentTerms: version.snapshot.order.paymentTerms,
-        discount: version.snapshot.order.discount,
-        discountType: version.snapshot.order.discountType || 'percentage',
-        status: version.snapshot.order.status,
-        notes: version.snapshot.order.notes ?? '',
-      });
-      setErrors({});
-    },
-    [editingOrder, setErrors, setFormData, setPreviewVersion],
-  );
+        items: snapshot.items,
+      }
+    : formData;
 
-  const handleClearPreview = useCallback(() => {
-    if (editingOrder) setFormData(orderToFormData(editingOrder));
-    setPreviewVersion(null);
-  }, [editingOrder, orderToFormData, setFormData, setPreviewVersion]);
+  const handleClearPreview = useCallback(() => setPreviewVersion(null), [setPreviewVersion]);
 
   const handleVersionRestored = useCallback(
     (updated: ClientsOrder) => {
+      setErrors({});
       setEditingOrder(updated);
       setFormData(orderToFormData(updated));
       setPreviewVersion(null);
       onOrderRestored?.(updated);
     },
-    [onOrderRestored, orderToFormData, setEditingOrder, setFormData, setPreviewVersion],
+    [onOrderRestored, orderToFormData, setErrors, setEditingOrder, setFormData, setPreviewVersion],
   );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingOrder) return;
+    if (!editingOrder || previewVersion) return;
 
     const newErrors: Record<string, string> = {};
 
@@ -977,9 +965,9 @@ const useClientsOrdersController = ({
     mayRestore,
     currency,
     editingOrder,
-    errors,
+    errors: previewVersion ? {} : errors,
     filteredOrders,
-    formData,
+    formData: displayedForm,
     handleClearPreview,
     handleClientChange,
     handleDelete,
@@ -987,7 +975,7 @@ const useClientsOrdersController = ({
     handleDurationValueChange,
     handleSubmit,
     handleUnitTypeChange,
-    handleVersionPreview,
+    handleVersionPreview: setPreviewVersion,
     handleVersionRestored,
     i18n,
     isDeleteConfirmOpen,

@@ -36,6 +36,7 @@ interface VersionHistoryPanelLabels {
 
 interface VersionHistoryPanelProps<Row extends VersionHistoryPanelRow> {
   rows: Row[];
+  separateCurrent?: boolean;
   selectedVersionId: string | null;
   isLoading: boolean;
   error: string | null;
@@ -187,6 +188,7 @@ function getHistoryListState(
 
 export function VersionHistoryPanel<Row extends VersionHistoryPanelRow>({
   rows,
+  separateCurrent = false,
   selectedVersionId,
   isLoading,
   error,
@@ -245,7 +247,7 @@ export function VersionHistoryPanel<Row extends VersionHistoryPanelRow>({
     closeSearch();
   };
 
-  const currentRowId = rows[0]?.id ?? '';
+  const currentRowId = separateCurrent ? 'live' : (rows[0]?.id ?? '');
   const radioValue = selectedVersionId ?? currentRowId;
 
   const handleRadioChange = (value: string) => {
@@ -302,6 +304,17 @@ export function VersionHistoryPanel<Row extends VersionHistoryPanelRow>({
             onValueChange={handleRadioChange}
             className={cn('gap-0', isDialog ? 'px-1.5 py-2' : 'px-1.5 py-1.5')}
           >
+            {separateCurrent && (
+              <label
+                className="flex cursor-pointer items-center justify-between rounded-md border-b border-border/50 px-2.5 py-2.5 hover:bg-muted/40"
+                style={{ minHeight: INLINE_ROW_MIN_HEIGHT }}
+              >
+                <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-emerald-700 uppercase dark:text-emerald-400">
+                  {labels.currentBadge}
+                </span>
+                <RadioGroupItem value={currentRowId} aria-label={labels.currentBadge} />
+              </label>
+            )}
             {filteredRows.map((row) => {
               const selected = row.id === selectedVersionId;
               const isCurrent = currentRowId === row.id;
@@ -382,7 +395,9 @@ export function VersionHistoryPanel<Row extends VersionHistoryPanelRow>({
                 </div>
               );
             })}
-            {!isDialog && <HistoryRowPadding visibleRows={filteredRows.length} />}
+            {!isDialog && (
+              <HistoryRowPadding visibleRows={filteredRows.length + Number(separateCurrent)} />
+            )}
           </RadioGroup>
         )}
       </div>

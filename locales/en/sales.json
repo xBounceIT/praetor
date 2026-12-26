@@ -310,6 +310,7 @@
     "viewOffer": "View offer",
     "newOffer": "New offer",
     "addOffer": "Add offer",
+    "staleOffer": "Offer changed elsewhere. Your draft is still open. Copy your changes, reload the page and reapply them to the latest version.",
     "failedToSave": "Failed to save the offer. Please retry.",
     "failedToDelete": "Failed to delete the offer. Please retry.",
     "failedToLoad": "Failed to load the created offer. Please retry.",
