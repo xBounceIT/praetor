@@ -455,10 +455,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         orderId: orderIds[2],
         startDate: '2026-01-01',
         endDate: '2026-12-31',
-        draftTasks: [{ name: 'one', duration: 1.5 }, { name: 'two' }],
+        billingType: 'time_and_materials',
+        draftTasks: [{ name: 'one', billingType: 'retainer', duration: 1.5 }, { name: 'two' }],
       };
       const create = (intent: string = key, body: object = payload) =>
-        request<{ id: string }>('/api/projects', {
+        request<{ id: string; billingType: string }>('/api/projects', {
           method: 'POST',
           headers: { ...member, 'Idempotency-Key': intent },
           payload: body,
@@ -484,6 +485,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const [a, b] = await Promise.all([create(), create()]);
         expect([a.status, b.status]).toEqual([201, 201]);
         expect(a.body.id).toBe(b.body.id);
+        expect([a.body.billingType, b.body.billingType]).toEqual(['mixed', 'mixed']);
         expect((await create()).body.id).toBe(a.body.id);
         const mcp = await callTool<{ status: number; body: { id: string } }>(
           writer,

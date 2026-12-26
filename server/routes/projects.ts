@@ -713,7 +713,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               await userAssignmentsRepo.assignTaskToTopManagers(taskId, tx);
               createdTasks.push({ id: taskId, name: task.name });
             }
-            return { value: project, resourceId: id };
+            // Draft billing can make the job mixed. Use the same projection as a replay.
+            const completed = drafts.length
+              ? await projectsRepo.findById(id, tx, scopedTaskReader(request))
+              : project;
+            if (!completed) throw new NotFoundError('Project');
+            return { value: completed, resourceId: id };
           },
           replay: async (tx, id) => {
             if (!id) throw new NotFoundError('Project');
