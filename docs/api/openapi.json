@@ -6729,7 +6729,6 @@
                           "type": "string"
                         }
                       },
-                      "required": [],
                       "additionalProperties": false
                     },
                     "minItems": 1,
@@ -53535,7 +53534,6 @@
                           "type": "string"
                         }
                       },
-                      "required": [],
                       "additionalProperties": false
                     },
                     "minItems": 1,

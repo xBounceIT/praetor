@@ -21,7 +21,7 @@ If a customer has an email address or phone number without a named contact, edit
 
 Certified email (PEC), IBAN and website are optional and independent of contacts. Enter an email address for PEC, an IBAN with or without spaces and a full HTTP or HTTPS URL without credentials. Users with access to supplier details can select these columns for display and export.
 
-Client names can contain up to 255 characters. New clients, imports and code changes require a unique client code, ignoring case. If codes such as X1 and x1 already exist, you can still edit other details without changing the code. Linked sales or accounting documents prevent client deletion.
+Client names can contain up to 255 characters. When creating or editing a client, enter up to 20 characters for the postal code, 100 for the city and province, and 30 for the street number. New clients, imports and code changes require a unique client code, ignoring case. If codes such as X1 and x1 already exist, you can still edit other details without changing the code. Linked sales or accounting documents prevent client deletion.
 
 ### Customer classification
 

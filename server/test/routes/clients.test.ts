@@ -371,6 +371,18 @@ describe('POST /api/clients', () => {
     fiscalCode: 'IT12345678901',
   };
 
+  test('rejects a postal code over 20 characters before creation', async () => {
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/clients',
+      headers: authHeader(),
+      payload: { ...validBody, addressCap: '1'.repeat(21) },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toContain('addressCap must be at most 20 characters');
+    expect(createClientMock).not.toHaveBeenCalled();
+  });
+
   test('201 happy path creates, assigns user + top managers, audits', async () => {
     findByFiscalCodeMock.mockResolvedValue(false);
     createClientMock.mockResolvedValue(SAMPLE_CLIENT);
@@ -957,6 +969,43 @@ describe('POST /api/clients/bulk', () => {
 });
 
 describe('PUT /api/clients/:id', () => {
+  test.each([
+    { addressCap: '1'.repeat(21) },
+    { addressState: 'a'.repeat(101) },
+    { website: 'a'.repeat(256) },
+    { phone: '1'.repeat(51) },
+    { taxCode: 'a'.repeat(51) },
+    { type: 'a'.repeat(21) },
+    { contacts: [{ fullName: 'Ada', phone: '1'.repeat(51) }] },
+  ])('rejects oversized client fields before updating %o', async (payload) => {
+    findContactsForUpdateMock.mockResolvedValue({ contacts: [] });
+    updateClientMock.mockResolvedValue(SAMPLE_CLIENT);
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/clients/c-1',
+      headers: authHeader(),
+      payload,
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toContain('must be at most');
+    expect(updateClientMock).not.toHaveBeenCalled();
+  });
+
+  test('accepts a trimmed 20-character postal code or null', async () => {
+    findContactsForUpdateMock.mockResolvedValue({ contacts: [] });
+    updateClientMock.mockResolvedValue(SAMPLE_CLIENT);
+    for (const addressCap of [' ' + '1'.repeat(20) + ' ', null]) {
+      const res = await testApp.inject({
+        method: 'PUT',
+        url: '/api/clients/c-1',
+        headers: authHeader(),
+        payload: { addressCap },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(updateClientMock.mock.calls.at(-1)?.[1].addressCap).toBe(addressCap?.trim() ?? null);
+    }
+  });
+
   test('rejects a name longer than 255 characters before updating', async () => {
     const res = await testApp.inject({
       method: 'PUT',

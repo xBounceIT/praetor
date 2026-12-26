@@ -21,7 +21,7 @@ Se un cliente ha un indirizzo email o un numero di telefono senza un referente, 
 
 PEC, IBAN e sito web sono facoltativi e indipendenti dai contatti. Inserisci la PEC come indirizzo email, l’IBAN anche con spazi e il sito completo di http:// o https:// senza credenziali. Chi può vedere i dettagli può selezionare le colonne da mostrare ed esportare.
 
-Il nome del cliente può contenere fino a 255 caratteri. Per le nuove schede, le importazioni e le modifiche al codice, il codice cliente deve essere univoco senza distinzione tra maiuscole e minuscole. Se esistono già codici come X1 e x1, puoi modificare gli altri dati lasciando invariato il codice. I documenti commerciali o contabili collegati impediscono di eliminare il cliente.
+Il nome del cliente può contenere fino a 255 caratteri. In creazione e modifica il CAP accetta fino a 20 caratteri, la località e la provincia fino a 100 e il numero civico fino a 30. Per le nuove schede, le importazioni e le modifiche al codice, il codice cliente deve essere univoco senza distinzione tra maiuscole e minuscole. Se esistono già codici come X1 e x1, puoi modificare gli altri dati lasciando invariato il codice. I documenti commerciali o contabili collegati impediscono di eliminare il cliente.
 
 ### Classificazione dei clienti
 
