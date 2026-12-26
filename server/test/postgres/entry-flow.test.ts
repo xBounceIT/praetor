@@ -4177,6 +4177,68 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       });
       expect(stale.status).toBe(409);
       expect(stale.body).toMatchObject({ errorCode: 'stale_assignments' });
+      const replace = (
+        path: string,
+        userIds: string[],
+        expectedUserIds: string[],
+        key: string = randomUUID(),
+      ) =>
+        request(path, {
+          method: 'POST',
+          headers: { ...editor, 'Idempotency-Key': key },
+          payload: { userIds, expectedUserIds },
+        });
+      const projectUrl = '/api/projects/' + parentProjectId + '/users';
+      const key = randomUUID();
+      expect(
+        (
+          await request(projectUrl, {
+            method: 'POST',
+            headers: { ...editor, 'Idempotency-Key': key },
+            payload: { userIds: [ownerId] },
+          })
+        ).status,
+      ).toBe(400);
+      const pair = await Promise.all([
+        replace(projectUrl, [ownerId], [], key),
+        replace(projectUrl, [ownerId], [], key),
+      ]);
+      expect(pair.map((r) => r.status)).toEqual([200, 200]);
+      expect((await replace(projectUrl, [], [])).status).toBe(409);
+      expect((await replace(projectUrl, [], [ownerId])).status).toBe(200);
+      expect((await replace(projectUrl, [ownerId], [], key)).status).toBe(200);
+      expect((await request(projectUrl, { headers: editor })).body).toEqual([]);
+      expect((await replace(usersUrl, [], [ownerId])).status).toBe(200);
+      const additions = randomUUID();
+      const addOnce = () =>
+        request(addUser(ownerId), {
+          method: 'PUT',
+          headers: { ...editor, 'Idempotency-Key': additions },
+        });
+      expect((await Promise.all([addOnce(), addOnce()])).map((r) => r.status)).toEqual([204, 204]);
+      const removeKey = randomUUID();
+      expect((await replace(usersUrl, [], [ownerId], removeKey)).status).toBe(200);
+      expect((await addOnce()).status).toBe(204);
+      expect((await request(usersUrl, { headers: editor })).body).toEqual([reviewerId]);
+      const competing = await Promise.all([
+        replace(usersUrl, [ownerId], []),
+        replace(usersUrl, [ownerId], []),
+      ]);
+      expect(competing.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect((await replace(usersUrl, [], [ownerId], removeKey)).status).toBe(200);
+      expect(
+        (await request(usersUrl + '?excludeAutomatic=true', { headers: editor })).body,
+      ).toEqual([ownerId]);
+      await db
+        .delete(rolePermissions)
+        .where(
+          and(
+            eq(rolePermissions.roleId, reviewerRole),
+            eq(rolePermissions.permission, 'projects.assignments.update'),
+          ),
+        );
+      expect((await addOnce()).status).toBe(403);
+      expect((await replace(projectUrl, [ownerId], [], key)).status).toBe(403);
     } finally {
       await db.transaction(async (tx) => {
         await tx.delete(clients).where(eq(clients.id, parentClientId));

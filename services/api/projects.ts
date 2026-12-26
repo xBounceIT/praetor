@@ -77,9 +77,15 @@ export const projectsApi = {
   getUsers: (id: string, signal?: AbortSignal): Promise<string[]> =>
     fetchApi(`/projects/${id}/users`, { signal }),
 
-  updateUsers: (id: string, userIds: string[]): Promise<void> =>
+  updateUsers: (
+    id: string,
+    userIds: string[],
+    expectedUserIds: string[],
+    key: string,
+  ): Promise<void> =>
     fetchApi(`/projects/${id}/users`, {
       method: 'POST',
-      body: JSON.stringify({ userIds }),
+      headers: { 'Idempotency-Key': key },
+      body: JSON.stringify({ userIds, expectedUserIds }),
     }),
 };

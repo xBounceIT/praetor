@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { type DbExecutor, db, executeRows, runAtomically } from '../db/drizzle.ts';
 import {
   type AssignmentSource,
@@ -127,6 +127,16 @@ export const findCostPerHour = async (userId: string, exec: DbExecutor = db): Pr
     .from(users)
     .where(eq(users.id, userId));
   return parseDbNumber(rows[0]?.costPerHour, 0);
+};
+
+export const lockAssignmentUsers = async (ids: string[], tx: DbExecutor) => {
+  if (ids.length)
+    await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(inArray(users.id, ids))
+      .orderBy(users.id)
+      .for('update');
 };
 
 export const lockById = async (userId: string, exec: DbExecutor = db): Promise<boolean> => {

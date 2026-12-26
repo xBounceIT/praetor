@@ -21,6 +21,12 @@ import {
   standardRateLimitedErrorResponses,
 } from '../schemas/common.ts';
 import { mutationHeaders, runMutation } from '../services/mutation.ts';
+import {
+  saveAssignments,
+  userIdsSchema,
+  StaleAssignments,
+  InvalidAssignee,
+} from '../services/projectAssignments.ts';
 import { canReadEconomics } from '../utils/actionCatalog.ts';
 import { deriveToggleAction, getAuditChangedFields, logAudit } from '../utils/audit.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
@@ -60,14 +66,6 @@ import {
   requireNonEmptyString,
   validateEnum,
 } from '../utils/validation.ts';
-
-const userIdsSchema = {
-  type: 'object',
-  properties: {
-    userIds: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['userIds'],
-} as const;
 
 const idParamSchema = {
   type: 'object',
@@ -1208,6 +1206,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['projects'],
         summary: 'Update project user assignments',
         params: idParamSchema,
+        headers: mutationHeaders,
         body: userIdsSchema,
         response: {
           200: messageResponseSchema,
@@ -1238,26 +1237,33 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       const userIdsResult = ensureArrayOfStrings(userIds, 'userIds');
       if (!userIdsResult.ok) return badRequest(reply, userIdsResult.message);
-      const validUserIds = userIdsResult.value;
-
-      let projectName: string;
-
       try {
-        projectName = await withDbTransaction(async (tx) => {
-          const locked = await projectsRepo.lockNameAndClientById(idResult.value, tx);
-          if (!locked) throw new NotFoundError('Project');
-
-          await projectsRepo.replaceNonTopManagerAssignments(
-            idResult.value,
-            validUserIds,
-            locked.clientId,
-            tx,
-          );
-
-          return locked.name;
-        });
+        const { value } = await saveAssignments(
+          request,
+          'project',
+          idResult.value,
+          userIdsResult.value,
+        );
+        if (value)
+          await logAudit({
+            request,
+            action: 'project.users_assigned',
+            entityType: 'project',
+            entityId: idResult.value,
+            details: { targetLabel: value.name, counts: { users: value.count } },
+          });
       } catch (err) {
-        if (err instanceof NotFoundError) {
+        if (err instanceof InvalidAssignee) return badRequest(reply, err.message);
+        if (err instanceof StaleAssignments)
+          return replyError(request, reply, {
+            statusCode: 409,
+            message: 'Assignments changed. Reload before saving.',
+            errorCode: 'stale_assignments',
+            action: 'project.assign_users.conflict',
+            entityType: 'project',
+            entityId: idResult.value,
+          });
+        if (err instanceof NotFoundError)
           return replyError(request, reply, {
             statusCode: 404,
             message: err.message,
@@ -1265,20 +1271,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             entityType: 'project',
             entityId: idResult.value,
           });
-        }
         throw err;
       }
-
-      await logAudit({
-        request,
-        action: 'project.users_assigned',
-        entityType: 'project',
-        entityId: idResult.value,
-        details: {
-          targetLabel: projectName,
-          counts: { users: validUserIds.length },
-        },
-      });
       return { message: 'Project assignments updated' };
     },
   );
