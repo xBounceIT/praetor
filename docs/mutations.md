@@ -64,7 +64,7 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | POST | `/api/views/` | Intent |
 | PUT | `/api/views/{id}/default` | CAS |
 | DELETE | `/api/views/{id}` | CAS |
-| PUT | `/api/views/{id}` | CAS |
+| PUT | `/api/views/{id}` | CAS pending. Desktop owner hides a column while a second editor renames the view. StandardTable sends only the changed name and retains the saved layout. |
 | PUT | `/api/views/{id}/shares` | CAS |
 | PUT | `/api/settings/` | CAS |
 | PUT | `/api/general-settings/` | CAS |
