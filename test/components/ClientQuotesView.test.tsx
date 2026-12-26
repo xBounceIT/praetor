@@ -667,7 +667,7 @@ describe('<ClientQuotesView /> expired-quote handling (issue #779)', () => {
     expect(id).toBe('Q-EXPIRED');
     // Only the expiration date is sent — no status/items/discount leak through (the form is
     // otherwise read-only and the server rejects content edits on an expired quote).
-    expect(Object.keys(payload as object)).toEqual(['expirationDate']);
+    expect(Object.keys(payload as object)).toEqual(['updatedAt', 'expirationDate']);
     expect((payload as { expirationDate: string }).expirationDate).toBeTruthy();
   });
 

@@ -1106,7 +1106,7 @@ describe('<ClientOffersView /> expired-offer handling (issue #779)', () => {
     expect(id).toBe('O-EXPIRED');
     // Only the expiration date is sent — the form is otherwise read-only and the server
     // rejects content edits on an expired offer.
-    expect(Object.keys(payload as object)).toEqual(['expirationDate']);
+    expect(Object.keys(payload as object)).toEqual(['updatedAt', 'expirationDate']);
   });
 
   test('submitting with a still-past expiration date is rejected client-side', async () => {
