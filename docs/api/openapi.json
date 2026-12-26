@@ -1819,7 +1819,7 @@
         "tags": [
           "users"
         ],
-        "description": "Role changes in this payload require an interactive session and both administration.user_management.update and administration.user_management.assign. Other updates follow their field-specific permissions and scope rules. Idempotency-Key applies only to HR fields and hourly rates. Supply expectedHr for changed fields and expectedHourlyCostPeriods for rate changes. Conflicts return 409. Identity and account operations are outside this contract.",
+        "description": "Send roleIds and primaryRoleId together instead of role to save the complete role set atomically with account details. Role changes in this payload require an interactive session and both administration.user_management.update and administration.user_management.assign. Other updates follow their field-specific permissions and scope rules. Idempotency-Key applies only to HR fields and hourly rates. Supply expectedHr for changed fields and expectedHourlyCostPeriods for rate changes. Conflicts return 409. Identity and account operations are outside this contract.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1827,6 +1827,15 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "roleIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "primaryRoleId": {
+                    "type": "string"
+                  },
                   "expectedHr": {
                     "type": "object",
                     "additionalProperties": {
