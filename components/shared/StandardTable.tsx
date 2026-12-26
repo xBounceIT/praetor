@@ -1459,7 +1459,7 @@ const useStandardTableController = <T extends object>({
     hasResolvedColumns,
     hasTransientFilters: initialFilterState !== undefined || suppressSavedView,
   });
-  // Automatic defaults must not copy a shared view's filters into the
+  // Defaults and shared views must not copy their filters into the
   // browser fallback that survives revocation or a change of account.
   const skipNextFilterPersistenceRef = useRef(Boolean(defaultViewId && !skipSavedView));
   const copiedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1517,7 +1517,7 @@ const useStandardTableController = <T extends object>({
   // Tracks the in-flight list request so a remount / viewKey change aborts the old one
   // and a stale response can't overwrite fresh state.
   const loadAbortRef = useRef<AbortController | null>(null);
-  // Bumped each time the user retries; re-runs the load effect.
+  // Re-run the load effect for retries and explicit selections.
   const [viewsReloadToken, reloadViews] = useReducer((token: number) => token + 1, 0);
   const viewsLoadKey = viewKey ? `${viewKey}|${viewsReloadToken}` : 'local-storage';
   const [loadedViewsKey, setLoadedViewsKey] = useState(viewsLoadKey);
@@ -1628,11 +1628,39 @@ const useStandardTableController = <T extends object>({
     [activeViewIdRef, columnsRef, storageIdentity, updateActiveViewId],
   );
 
+  const applySelectedView = useCallback(
+    (view: CustomView | null) => {
+      const currentColumns = columnsRef.current;
+      const application = view
+        ? getViewApplicationForColumns(view, currentColumns)
+        : {
+            hiddenColIds: new Set(getDefaultHiddenColumnIds(currentColumns)),
+            columnOrder: getReorderableColumnIds(currentColumns),
+            sortState: null,
+            filterState: {},
+          };
+      clearSaveColumnLayoutTip();
+      dispatchTableView({
+        type: 'apply-view',
+        application: allowColumnHiding
+          ? application
+          : { ...application, hiddenColIds: new Set<string>() },
+      });
+      updateActiveViewId(view?.id ?? null);
+      setCurrentPage(1);
+    },
+    [allowColumnHiding, clearSaveColumnLayoutTip, columnsRef, updateActiveViewId, setCurrentPage],
+  );
+
+  const tableViewStateRef = useLatestRef(tableViewState);
+  const pendingSelection = useRef<{ id: string; state: TableViewState } | null>(null);
+
   // Server-backed mode: load own + shared views on mount (and on viewKey change / retry).
   // Views are applied client-local ordering and the dangling-active-view guard re-runs once
   // the list resolves. Legacy mode is a no-op here (localStorage hydration happened in state init).
   useEffect(() => {
     void viewsReloadToken;
+    const selection = pendingSelection.current;
     if (!isServerBacked || !viewKey || !hasResolvedColumns) return;
     const controller = new AbortController();
     loadAbortRef.current?.abort();
@@ -1640,7 +1668,7 @@ const useStandardTableController = <T extends object>({
     (async () => {
       try {
         let dtos = await viewsApi.list('table', viewKey, controller.signal);
-        if (!controller.signal.aborted) {
+        if (!selection && !controller.signal.aborted) {
           // One-time migration of pre-upgrade localStorage views (claimed on the first
           // server-backed load); re-list so any uploaded rows show up.
           const migrated = await migrateLegacyViews(
@@ -1666,19 +1694,38 @@ const useStandardTableController = <T extends object>({
           setViewsLoading(false);
           const preferred = dtos.find((dto) => dto.isDefault)?.id ?? null;
           setDefaultViewId(preferred);
-          const activeId = skipSavedViewRef.current ? null : (preferred ?? activeViewIdRef.current);
-          if (activeId) {
-            const activeView = views.find((view) => view.id === activeId);
-            if (activeView) {
-              const application = getViewApplicationForColumns(activeView, columnsRef.current);
-              clearSaveColumnLayoutTip();
-              if (preferred) skipNextFilterPersistenceRef.current = true;
-              dispatchTableView({ type: 'apply-view', application, activeViewId: activeId });
-            } else {
-              updateActiveViewId(null);
-            }
-          }
+          pendingSelection.current = null;
           viewsAppliedOnceRef.current = true;
+          // Refresh the menu, but let a newer sort, filter or layout edit win.
+          if (selection && selection.state !== tableViewStateRef.current) return;
+          const activeId =
+            selection?.id ??
+            (skipSavedViewRef.current ? null : (preferred ?? activeViewIdRef.current));
+          if (!activeId) return;
+          const activeView = views.find((view) => view.id === activeId);
+          if (!activeView) {
+            if (!selection) updateActiveViewId(null);
+            else if (
+              selection.state.activeViewId &&
+              !views.some((view) => view.id === selection.state.activeViewId)
+            ) {
+              applySelectedView(null);
+            }
+            return;
+          }
+          if (
+            (!selection && preferred) ||
+            dtos.find((dto) => dto.id === activeId)?.access !== 'owner'
+          ) {
+            skipNextFilterPersistenceRef.current = true;
+          }
+          if (selection) applySelectedView(activeView);
+          else {
+            // Automatic defaults must not replace the user's last explicit selection.
+            const application = getViewApplicationForColumns(activeView, columnsRef.current);
+            clearSaveColumnLayoutTip();
+            dispatchTableView({ type: 'apply-view', application, activeViewId: activeId });
+          }
         }
       } catch (err) {
         if (!controller.signal.aborted && !(err instanceof Error && err.name === 'AbortError')) {
@@ -1691,6 +1738,8 @@ const useStandardTableController = <T extends object>({
     return () => controller.abort();
   }, [
     isServerBacked,
+    applySelectedView,
+    tableViewStateRef,
     activeViewIdRef,
     skipSavedViewRef,
     clearSaveColumnLayoutTip,
@@ -1904,26 +1953,6 @@ const useStandardTableController = <T extends object>({
     [isServerBacked, serverViewMeta],
   );
 
-  const applyViewState = useCallback(
-    (view: CustomView, nextActiveViewId?: string | null) => {
-      const result = getViewApplicationForColumns(view, columns);
-      clearSaveColumnLayoutTip();
-      dispatchTableView({
-        type: 'apply-view',
-        application: allowColumnHiding ? result : { ...result, hiddenColIds: new Set<string>() },
-        activeViewId: nextActiveViewId,
-      });
-      if (nextActiveViewId !== undefined && typeof window !== 'undefined') {
-        const key = getStorageKey(storageIdentity, STORAGE_SUFFIX.activeView);
-        try {
-          if (nextActiveViewId) localStorage.setItem(key, nextActiveViewId);
-          else localStorage.removeItem(key);
-        } catch {}
-      }
-    },
-    [allowColumnHiding, clearSaveColumnLayoutTip, columns, storageIdentity],
-  );
-
   useEffect(
     () => () => {
       if (copiedTimeoutRef.current) clearTimeout(copiedTimeoutRef.current);
@@ -2038,6 +2067,9 @@ const useStandardTableController = <T extends object>({
     [columns],
   );
 
+  // Ordinary sorting changes row order only. Rebuilding the column definitions
+  // would invalidate the visible leaves and restart off-page AutoFit measurement.
+  const legacySort = sortState?.legacyColId ? sortState : null;
   const tanStackColumns = useMemo<ColumnDef<StandardTableFeatures, T, unknown>[]>(
     () =>
       (columns ?? []).map((col) => {
@@ -2061,10 +2093,10 @@ const useStandardTableController = <T extends object>({
           enableHiding: allowColumnHiding && !col.hidden && !isRowActionColumn(col),
           sortFn: (rowA, rowB) => {
             const legacySortColumnId =
-              sortState?.colId === colId &&
-              sortState.legacyColId &&
-              col.legacySortColumnIds?.includes(sortState.legacyColId)
-                ? sortState.legacyColId
+              legacySort?.colId === colId &&
+              legacySort.legacyColId &&
+              col.legacySortColumnIds?.includes(legacySort.legacyColId)
+                ? legacySort.legacyColId
                 : null;
             const getSortValue = (row: typeof rowA) =>
               legacySortColumnId && col.legacySortAccessorFn
@@ -2104,7 +2136,7 @@ const useStandardTableController = <T extends object>({
       matchesFilter,
       isRowActionColumn,
       shouldBypassFilters,
-      sortState,
+      legacySort,
     ],
   );
 
@@ -2658,9 +2690,13 @@ const useStandardTableController = <T extends object>({
   const applyView = (view: CustomView) => {
     setViewsSubmenuOpen(false);
     setGearOpen(false);
-    if (view.id === activeViewId) return;
-    applyViewState(view, view.id);
-    setCurrentPage(1);
+    if (isServerBacked) {
+      // The menu is a snapshot. Recheck access even for the currently active view.
+      pendingSelection.current = { id: view.id, state: tableViewState };
+      reloadViews();
+    } else if (view.id !== activeViewId) {
+      applySelectedView(view);
+    }
   };
 
   const reloadServerViews = () => {
@@ -3589,10 +3625,10 @@ const StandardTableViewRow = <T extends object>({
       />
       <button
         type="button"
+        disabled={viewBusy}
         onClick={(e) => {
           e.stopPropagation();
           applyView(view);
-          setGearOpen(false);
         }}
         className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
         title={view.name}
