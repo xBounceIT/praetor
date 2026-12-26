@@ -125,7 +125,7 @@ Ogni rivendita mostra il **Ricavo Rivendita** come somma dei ricavi inseriti nel
 
 Il costo delle attività è modificabile: se la somma dei costi attività non coincide con il totale dell'ordine fornitore, la vista mostra una **varianza**. La varianza è un avviso operativo e non blocca il salvataggio, così puoi completare l'allineamento progressivamente.
 
-Il nome della categoria può contenere al massimo 100 caratteri, esclusi gli spazi iniziali e finali. Il costo di ogni attività deve essere compreso tra 0 e 9.999.999.999.999,99.
+Il nome della categoria può contenere al massimo 100 caratteri, esclusi gli spazi iniziali e finali. Per ogni attività, costo e ricavo devono essere compresi tra 0 e 9.999.999.999.999,99.
 
 Le categorie Rivendite sono un catalogo dedicato, inizializzato con **Hardware**, **Sottoscrizione** e **Licenza**. Puoi gestirle dal pulsante **Categorie Rivendite** nella vista Rivendite oppure dal controllo **Categoria** dentro il form di creazione rivendita, con lo stesso comportamento delle categorie prodotto del listino interno; una categoria usata da attività non può essere eliminata.
 

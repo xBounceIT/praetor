@@ -23,7 +23,7 @@ import {
   requireNonEmptyString,
 } from '../utils/validation.ts';
 
-const MAX_ACTIVITY_COST = 9_999_999_999_999.99;
+const MAX_ACTIVITY_AMOUNT = 9_999_999_999_999.99;
 const MAX_CATEGORY_LENGTH = 100;
 
 const validateCategoryName = (name: unknown) => {
@@ -334,17 +334,19 @@ const resaleUpdateBodySchema = {
   },
 } as const;
 
+const activityAmountSchema = {
+  description: `Non-negative activity amount up to ${MAX_ACTIVITY_AMOUNT}, including localized numbers.`,
+  anyOf: [{ type: 'number' }, { type: 'string' }],
+} as const;
+
 const activityCreateBodySchema = {
   type: 'object',
   properties: {
     name: { type: 'string' },
     billingFrequency: { type: 'string', enum: RESALE_BILLING_FREQUENCIES },
     categoryId: { type: 'string' },
-    cost: {
-      description: `Non-negative activity cost up to ${MAX_ACTIVITY_COST}, including localized numbers.`,
-      anyOf: [{ type: 'number' }, { type: 'string' }],
-    },
-    revenue: { anyOf: [{ type: 'number' }, { type: 'string' }] },
+    cost: activityAmountSchema,
+    revenue: activityAmountSchema,
     released: { type: 'boolean' },
     dueDate: { type: ['string', 'null'] },
     notes: { type: ['string', 'null'] },
@@ -422,21 +424,17 @@ const validateActivityInput = (
     value.categoryId = categoryIdResult.value;
   }
 
-  if (mode === 'create' || Object.hasOwn(body, 'cost')) {
-    const costResult = parseLocalizedNonNegativeNumber(body.cost, 'cost');
-    if (!costResult.ok) return { ok: false, reply: badRequest(reply, costResult.message) };
-    if (costResult.value > MAX_ACTIVITY_COST) {
-      return { ok: false, reply: badRequest(reply, `cost must not exceed ${MAX_ACTIVITY_COST}`) };
+  for (const field of ['cost', 'revenue'] as const) {
+    if (mode === 'update' && !Object.hasOwn(body, field)) continue;
+    const amount = parseLocalizedNonNegativeNumber(body[field], field);
+    if (!amount.ok) return { ok: false, reply: badRequest(reply, amount.message) };
+    if (amount.value > MAX_ACTIVITY_AMOUNT) {
+      return {
+        ok: false,
+        reply: badRequest(reply, `${field} must not exceed ${MAX_ACTIVITY_AMOUNT}`),
+      };
     }
-    value.cost = costResult.value;
-  }
-
-  if (mode === 'create' || Object.hasOwn(body, 'revenue')) {
-    const revenueResult = parseLocalizedNonNegativeNumber(body.revenue, 'revenue');
-    if (!revenueResult.ok) {
-      return { ok: false, reply: badRequest(reply, revenueResult.message) };
-    }
-    value.revenue = revenueResult.value;
+    value[field] = amount.value;
   }
 
   const releasedResult = parseBooleanField(body, 'released');
