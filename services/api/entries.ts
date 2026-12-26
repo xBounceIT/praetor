@@ -104,8 +104,14 @@ export const entriesApi = {
       headers: intentHeaders(key),
     }),
 
-  prepareStop: (taskId: string) =>
-    fetchApi<{ revision: string }>('/entries/recurring/stop/' + encodeURIComponent(taskId)),
+  prepareStop: (taskId: string, entry?: Pick<TimeEntry, 'id' | 'version'>) => {
+    const query = entry
+      ? '?' + new URLSearchParams({ entryId: entry.id, version: String(entry.version) })
+      : '';
+    return fetchApi<{ revision: string }>(
+      '/entries/recurring/stop/' + encodeURIComponent(taskId) + query,
+    );
+  },
   stopRecurring: (
     taskId: string,
     action: 'stop' | 'delete_future' | 'delete_all',

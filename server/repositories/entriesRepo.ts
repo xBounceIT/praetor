@@ -712,10 +712,11 @@ export async function stopSnapshot(
     revision: string;
     date: string;
     disposable: boolean;
+    version: number;
   }>(
     tx,
     sql`
-    SELECT id, xmin::text || ':' || ctid::text AS revision, date::text AS date, is_placeholder AND NOT manually_edited AS disposable
+    SELECT id, xmin::text || ':' || ctid::text AS revision, version, to_char(date,'YYYY-MM-DD') AS date, is_placeholder AND NOT manually_edited AS disposable
     FROM time_entries
     WHERE ${resolvedTaskId}=${taskId}
       AND project_id=(SELECT project_id FROM tasks WHERE id=${taskId})

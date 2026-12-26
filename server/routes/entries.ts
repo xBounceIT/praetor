@@ -543,6 +543,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['entries'],
         summary: 'Prepare a scoped recurrence stop confirmation',
         params: idParamSchema,
+        querystring: {
+          type: 'object',
+          properties: {
+            entryId: { type: 'string', minLength: 1 },
+            version: { type: 'integer', minimum: 1 },
+          },
+        },
         response: {
           200: { type: 'object', properties: { revision }, required: ['revision'] },
           ...standardRateLimitedErrorResponses,
@@ -556,6 +563,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         return await prepareRecurringStop(
           actorFromRequest(request),
           (request.params as { id: string }).id,
+          request.query as Parameters<typeof prepareRecurringStop>[2],
         );
       } catch (err) {
         return handleTimeEntryServiceError(err, reply);

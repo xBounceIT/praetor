@@ -1141,7 +1141,7 @@ const TrackerView: React.FC<{
           : t.name === entry.task && t.projectId === entry.projectId,
       );
       if (task?.isRecurring) {
-        openStop(entry, task.id);
+        openStop(entry, task.id, entry);
       } else if (entry.isPlaceholder && !task) {
         toastError(t('entry.recurrenceIncomplete'));
       } else {
@@ -2158,8 +2158,9 @@ const useAppContentController = () => {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  // Only the server sees all same-name siblings when resolving legacy snapshots.
+  const reloadAfterStop = useRef(false);
   const reconcileLegacyEntries = useCallback(() => {
+    reloadAfterStop.current = true;
     invalidateModules(['timesheets']);
   }, [invalidateModules]);
 
@@ -2469,9 +2470,11 @@ const useAppContentController = () => {
             // Reuse the already-loaded shared catalogs and refresh them only when
             // returning to self or entering the tracker from another view/module.
             const shouldReuseTrackerCatalogDatasets =
+              !reloadAfterStop.current &&
               activeView === 'timesheets/tracker' &&
               loadedTimesheetsViewRef.current === activeView &&
               viewingUserId !== currentUser.id;
+            reloadAfterStop.current = false;
             const shouldGenerateTrackerRecurrences =
               activeView === 'timesheets/tracker' && !shouldReuseTrackerCatalogDatasets;
             // Only rows that existed when this selected-user load began are part of

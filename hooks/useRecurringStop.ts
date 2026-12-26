@@ -22,10 +22,10 @@ export function useRecurringStop<T>(confirm: ConfirmStop) {
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
-  const open = useCallback((target: T, taskId: string) => {
+  const open = useCallback((target: T, taskId: string, entry?: { id: string; version: number }) => {
     if (submitting.current) return;
     const preview = api.entries
-      .prepareStop(taskId)
+      .prepareStop(taskId, entry)
       .then((result) => result.revision)
       .catch(() => null);
     setPending({ target, taskId, key: createBrowserUuid(), preview });

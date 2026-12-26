@@ -3207,7 +3207,7 @@ describe('rate-limit configuration on entries routes', () => {
     await app.register(entriesRoutePlugin, { prefix: '/api/entries' });
     await app.ready();
 
-    expect(rateLimitMock).toHaveBeenCalledTimes(5);
+    expect(rateLimitMock).toHaveBeenCalledTimes(7);
     for (const call of rateLimitMock.mock.calls) {
       expect(call[0]).toBe(STANDARD_ROUTE_RATE_LIMIT);
     }

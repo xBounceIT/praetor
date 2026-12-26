@@ -1116,10 +1116,19 @@ const readStopSnapshot = async (actor: AuthenticatedActor, taskId: string, tx: D
   return { ...snapshot, revision, today };
 };
 
-export const prepareRecurringStop = async (actor: AuthenticatedActor, taskId: string) =>
+export const prepareRecurringStop = async (
+  actor: AuthenticatedActor,
+  taskId: string,
+  source: { entryId?: string; version?: number },
+) =>
   retryWrite(() =>
     withDbTransaction(async (tx) => {
-      const { revision } = await readStopSnapshot(actor, taskId, tx);
+      const { revision, rows } = await readStopSnapshot(actor, taskId, tx);
+      if (
+        (source.entryId !== undefined || source.version !== undefined) &&
+        !rows.some((row) => row.id === source.entryId && row.version === source.version)
+      )
+        return fail(409, 'Selected entry changed');
       return { revision };
     }),
   );

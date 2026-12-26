@@ -96,6 +96,8 @@ Outside OpenAPI, GET /api/health is operational only. POST /api/mcp is the trans
 | entries | DELETE | `/api/entries/` | Bulk delete time entries | write |  |
 | entries | POST | `/api/entries/recurring/generate` | Generate time entries from recurring templates | write |  |
 | entries | POST | `/api/entries/recurring/refresh` | Refresh placeholders after editing a recurring task | excluded · destructive schedule refresh |  |
+| entries | GET | `/api/entries/recurring/stop/{id}` | Prepare a scoped recurrence stop confirmation | excluded · destructive schedule stop |  |
+| entries | POST | `/api/entries/recurring/stop` | Stop a schedule and remove the confirmed scoped entries atomically | excluded · destructive schedule stop |  |
 | entries | PUT | `/api/entries/{id}` | Update time entry | write | update_time_entry, bulk_update_time_entries |
 | entries | DELETE | `/api/entries/{id}` | Delete time entry | write | delete_time_entry, bulk_delete_time_entries |
 | general-settings | GET | `/api/general-settings/` | Get global settings | excluded · provider |  |
