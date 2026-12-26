@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { withDbTransaction } from '../db/drizzle.ts';
+import type { DbExecutor } from '../db/drizzle.ts';
 import { guardProjectFields, requireAction } from '../middleware/actionGuard.ts';
 import {
   authenticateToken,
@@ -15,15 +15,13 @@ import {
   standardErrorResponses,
   standardRateLimitedErrorResponses,
 } from '../schemas/common.ts';
-import { mutationHeaders } from '../services/mutation.ts';
+import { mutationHeaders, runMutation } from '../services/mutation.ts';
 import {
   saveAssignments,
   userIdsSchema,
   StaleAssignments,
   InvalidAssignee,
 } from '../services/projectAssignments.ts';
-import { NotFoundError } from '../utils/http-errors.ts';
-
 import { MAX_DURATION_HOURS } from '../services/timeEntries.ts';
 import { deriveToggleAction, getAuditChangedFields, logAudit } from '../utils/audit.ts';
 import { assertAuthenticated } from '../utils/auth-assert.ts';
@@ -36,7 +34,7 @@ import {
 } from '../utils/billing.ts';
 import { todayLocalDateOnly } from '../utils/date.ts';
 import { getForeignKeyViolation } from '../utils/db-errors.ts';
-import { ForeignKeyError } from '../utils/http-errors.ts';
+import { ConflictError, NotFoundError, ForeignKeyError } from '../utils/http-errors.ts';
 import { generatePrefixedId } from '../utils/order-ids.ts';
 import { requestHasPermission as hasPermission, makeAccessChecker } from '../utils/permissions.ts';
 import { projectAmounts } from '../utils/projectEconomics.ts';
@@ -60,9 +58,12 @@ const idParamSchema = {
   required: ['id'],
 } as const;
 
+const revision = { type: 'string', pattern: '^[a-f0-9]{32}$' } as const;
 const taskSchema = {
   type: 'object',
   properties: {
+    version: revision,
+    deleteVersion: revision,
     id: { type: 'string' },
     name: { type: 'string' },
     projectId: { type: 'string' },
@@ -88,6 +89,7 @@ const taskSchema = {
 
 const taskCreateBodySchema = {
   type: 'object',
+  additionalProperties: false,
   properties: {
     name: { type: 'string' },
     projectId: { type: 'string' },
@@ -108,7 +110,9 @@ const taskCreateBodySchema = {
 
 const taskUpdateBodySchema = {
   type: 'object',
+  additionalProperties: false,
   properties: {
+    version: revision,
     name: { type: 'string' },
     description: { type: 'string' },
     isRecurring: { type: 'boolean' },
@@ -129,27 +133,62 @@ const taskUpdateBodySchema = {
   },
 } as const;
 
-const updateTask = async (id: string, patch: tasksRepo.TaskUpdate) => {
-  const invalidRange = (current: tasksRepo.TaskUpdate = {}) => {
-    const { recurrenceStart = current.recurrenceStart, recurrenceEnd = current.recurrenceEnd } =
-      patch;
-    return recurrenceStart != null && recurrenceEnd != null && recurrenceStart > recurrenceEnd;
-  };
-
-  // Only a one-sided date edit depends on a stored bound. Lock it until the
-  // update commits so simultaneous edits cannot both pass against stale dates.
-  const { recurrenceStart: start, recurrenceEnd: end } = patch;
-  if ((start && end === undefined) || (end && start === undefined)) {
-    return withDbTransaction(async (tx) => {
-      const current = await tasksRepo.lockRecurrenceDates(id, tx);
-      if (!current) return null;
-      if (invalidRange(current)) return 'invalid_dates';
-      return tasksRepo.update(id, patch, tx);
-    });
-  }
-  if (invalidRange()) return 'invalid_dates';
-  return tasksRepo.update(id, patch);
+const checkTaskScope = async (
+  request: FastifyRequest,
+  userId: string,
+  id: string,
+  tx: DbExecutor,
+  action: 'update' | 'delete' | 'view',
+) => {
+  if (
+    !hasPermission(request, `projects.tasks_all.${action}`) &&
+    !(await userAssignmentsRepo.isTaskAssignedToUser(userId, id, tx, true))
+  )
+    throw Object.assign(new Error('Insufficient permissions'), { statusCode: 403 });
 };
+
+const updateTask = async (
+  request: FastifyRequest,
+  userId: string,
+  id: string,
+  patch: tasksRepo.TaskUpdate,
+) => {
+  const body = request.body as { version?: string };
+  const key = request.headers['idempotency-key'];
+  return runMutation({
+    userId,
+    key: typeof key === 'string' ? key : undefined,
+    action: 'task.update',
+    input: { id, body },
+    execute: async (tx) => {
+      const current = await tasksRepo.findById(id, tx, true);
+      if (!current) throw new NotFoundError('Task');
+      await checkTaskScope(request, userId, id, tx, 'update');
+      if (body.version !== undefined && current.version !== body.version)
+        throw new ConflictError('Task has changed. Reload before saving.');
+      // #1258: merge either omitted date with the locked bound, preserving an explicit null end.
+      const { recurrenceStart = current.recurrenceStart, recurrenceEnd = current.recurrenceEnd } =
+        patch;
+      if (
+        (patch.recurrenceStart !== undefined || patch.recurrenceEnd !== undefined) &&
+        recurrenceStart != null &&
+        recurrenceEnd != null &&
+        recurrenceStart > recurrenceEnd
+      )
+        throw new InvalidDates();
+      const updated = await tasksRepo.update(id, patch, tx);
+      if (!updated) throw new NotFoundError('Task');
+      return { value: updated, resourceId: id };
+    },
+    replay: async (tx) => {
+      await checkTaskScope(request, userId, id, tx, 'update');
+      const current = await tasksRepo.findById(id, tx);
+      if (!current) throw new NotFoundError('Task');
+      return current;
+    },
+  });
+};
+class InvalidDates extends Error {}
 
 const canAccessProject = makeAccessChecker(
   (userId, projectId) => userAssignmentsRepo.isProjectAssignedToUser(userId, projectId),
@@ -230,6 +269,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [authenticateToken, requireScopedPermission('projects.tasks', 'create')],
       schema: {
         tags: ['tasks'],
+        headers: mutationHeaders,
         summary: 'Create task',
         description:
           'Requires projects.tasks.create and assignment to the parent project, or projects.tasks_all.create for creation in any project. Project-wide view permissions do not authorize task creation. Providing revenue also requires projects.economics.view and projects.economics.edit.',
@@ -317,16 +357,6 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       );
       if (!billingFrequencyResult.ok) return badRequest(reply, billingFrequencyResult.message);
 
-      const projectBilling = billingTypeResult.value
-        ? null
-        : await projectsRepo.findBillingById(projectIdResult.value);
-      const taskBillingType =
-        billingTypeResult.value ??
-        normalizeStoredBillingType(projectBilling?.billingType ?? DEFAULT_BILLING_TYPE);
-      const taskBillingFrequency = normalizeBillingFrequency(
-        billingFrequencyResult.value ?? projectBilling?.billingFrequency,
-      );
-
       const isRecurringResult = parseBooleanField(body, 'isRecurring');
       if (!isRecurringResult.ok) return badRequest(reply, isRecurringResult.message);
       const isRecurringValue = isRecurringResult.value ?? false;
@@ -339,73 +369,94 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         start = recurrenceStartResult.value || todayLocalDateOnly();
       }
 
-      const id = generatePrefixedId('t');
-
-      // Read-only lookup against an existing project row; the FK constraint on the task
-      // insert below is the real integrity check. Hoisted out of the txn so we don't hold
-      // the txn's connection while waiting on a plain SELECT.
-      const clientId = await projectsRepo.findClientId(projectIdResult.value);
-
+      const userId = request.user.id;
+      const key = request.headers['idempotency-key'];
       try {
-        // Atomicity: task insert + auto-assignments must all succeed or all roll back.
-        // Without the transaction, an assignment failure left the task committed but
-        // unassigned (orphan) while the handler still returned 500.
-        const created = await withDbTransaction(async (tx) => {
-          const task = await tasksRepo.create(
-            {
-              id,
-              name: nameResult.value,
-              projectId: projectIdResult.value,
-              description: description || null,
-              isRecurring: isRecurringValue,
-              recurrencePattern: recurrencePattern || null,
-              recurrenceStart: start,
-              recurrenceDuration: recurrenceDurationResult.value || 0,
-              monthlyEffort: monthlyEffortResult.value ?? 0,
-              duration: taskDurationResult.value ?? 1,
-              revenue: revenueResult.value ?? 0,
-              notes: notes || null,
-              isDisabled: false,
-              billingType: taskBillingType,
-              billingFrequency: taskBillingFrequency,
-            },
-            tx,
-          );
+        const result = await runMutation({
+          userId,
+          key: typeof key === 'string' ? key : undefined,
+          action: 'task.create',
+          input: body,
+          execute: async (tx) => {
+            const id = generatePrefixedId('t');
+            const clientId = await projectsRepo.findClientId(projectIdResult.value, tx, true);
+            if (
+              !hasPermission(request, 'projects.tasks_all.create') &&
+              !(await userAssignmentsRepo.isProjectAssignedToUser(
+                userId,
+                projectIdResult.value,
+                tx,
+                true,
+              ))
+            )
+              throw Object.assign(new Error('Insufficient permissions'), { statusCode: 403 });
+            const projectBilling = billingTypeResult.value
+              ? null
+              : await projectsRepo.findBillingById(projectIdResult.value, tx);
+            const taskBillingType =
+              billingTypeResult.value ??
+              normalizeStoredBillingType(projectBilling?.billingType ?? DEFAULT_BILLING_TYPE);
+            const taskBillingFrequency = normalizeBillingFrequency(
+              billingFrequencyResult.value ?? projectBilling?.billingFrequency,
+            );
 
-          const assignmentWrites = [
-            userAssignmentsRepo.assignProjectToUser(
-              request.user.id,
+            const task = await tasksRepo.create(
+              {
+                id,
+                name: nameResult.value,
+                projectId: projectIdResult.value,
+                description: description || null,
+                isRecurring: isRecurringValue,
+                recurrencePattern: recurrencePattern || null,
+                recurrenceStart: start,
+                recurrenceDuration: recurrenceDurationResult.value || 0,
+                monthlyEffort: monthlyEffortResult.value ?? 0,
+                duration: taskDurationResult.value ?? 1,
+                revenue: revenueResult.value ?? 0,
+                notes: notes || null,
+                isDisabled: false,
+                billingType: taskBillingType,
+                billingFrequency: taskBillingFrequency,
+              },
+              tx,
+            );
+
+            await userAssignmentsRepo.assignProjectToUser(
+              userId,
               projectIdResult.value,
               undefined,
               tx,
-            ),
-            userAssignmentsRepo.assignTaskToUser(request.user.id, id, undefined, tx),
-            userAssignmentsRepo.assignProjectToTopManagers(projectIdResult.value, tx),
-            userAssignmentsRepo.assignTaskToTopManagers(id, tx),
-          ];
-          if (clientId) {
-            assignmentWrites.push(
-              userAssignmentsRepo.assignClientToUser(request.user.id, clientId, undefined, tx),
-              userAssignmentsRepo.assignClientToTopManagers(clientId, tx),
             );
-          }
-          await Promise.all(assignmentWrites);
-
-          return task;
-        });
-
-        // Audit log is best-effort and intentionally outside the transaction: a logging
-        // failure must not roll back the resource that was successfully created.
-        await logAudit({
-          request,
-          action: 'task.created',
-          entityType: 'task',
-          entityId: id,
-          details: {
-            targetLabel: nameResult.value,
-            secondaryLabel: projectIdResult.value,
+            await userAssignmentsRepo.assignTaskToUser(userId, id, undefined, tx);
+            await userAssignmentsRepo.assignProjectToTopManagers(projectIdResult.value, tx);
+            await userAssignmentsRepo.assignTaskToTopManagers(id, tx);
+            if (clientId) {
+              await userAssignmentsRepo.assignClientToUser(userId, clientId, undefined, tx);
+              await userAssignmentsRepo.assignClientToTopManagers(clientId, tx);
+            }
+            return { value: (await tasksRepo.findById(id, tx)) ?? task, resourceId: id };
+          },
+          replay: async (tx, id) => {
+            const task = id && (await tasksRepo.findById(id, tx));
+            if (!task || task.projectId !== projectIdResult.value) throw new NotFoundError('Task');
+            await checkTaskScope(request, userId, task.id, tx, 'view');
+            return task;
           },
         });
+        const created = result.value;
+        if (!result.replayed)
+          // Audit log is best-effort and intentionally outside the transaction: a logging
+          // failure must not roll back the resource that was successfully created.
+          await logAudit({
+            request,
+            action: 'task.created',
+            entityType: 'task',
+            entityId: created.id,
+            details: {
+              targetLabel: nameResult.value,
+              secondaryLabel: projectIdResult.value,
+            },
+          });
         return reply.code(201).send(projectAmounts(created, request.user?.permissions));
       } catch (err) {
         if (err instanceof ForeignKeyError) {
@@ -547,6 +598,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [authenticateToken, requireScopedPermission('projects.tasks', 'update')],
       schema: {
         tags: ['tasks'],
+        headers: mutationHeaders,
         summary: 'Update task',
         description:
           'Providing revenue requires projects.economics.view and projects.economics.edit in addition to task update and scope checks.',
@@ -560,6 +612,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id } = request.params as { id: string };
+      if (!assertAuthenticated(request, reply)) return;
+      if (request.headers['idempotency-key'] && !(request.body as { version?: string }).version)
+        return badRequest(reply, 'version is required with Idempotency-Key');
       const body = (request.body ?? {}) as {
         name?: string;
         description?: string;
@@ -641,30 +696,34 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!isRecurringResult.ok) return badRequest(reply, isRecurringResult.message);
       const isRecurringValue = isRecurringResult.value;
 
-      const updated = await updateTask(idResult.value, {
-        name: name || undefined,
-        description: description || undefined,
-        isRecurring: isRecurringValue,
-        recurrencePattern: recurrencePattern || undefined,
-        recurrenceStart: startResult.value ?? undefined,
-        recurrenceEnd: recurrenceEnd === null ? null : (endResult.value ?? undefined),
-        // optionalLocalizedNonNegativeNumber returns null when the body field is omitted; the
-        // dynamic-SET in tasksRepo.update would interpret null as "set to NULL" and clobber the
-        // existing recurrence_duration. Forward undefined instead so the column is left alone.
-        recurrenceDuration: recurrenceDurationResult.value ?? undefined,
-        isDisabled,
-        monthlyEffort: monthlyEffortResult.value ?? undefined,
-        duration: taskDurationResult.value ?? undefined,
-        revenue: revenueResult.value ?? undefined,
-        notes,
-        billingType: billingTypeResult.value ?? undefined,
-        billingFrequency: billingFrequencyResult.value ?? undefined,
-      });
+      let updated: tasksRepo.Task;
+      try {
+        const result = await updateTask(request, request.user.id, idResult.value, {
+          name: name || undefined,
+          description: description || undefined,
+          isRecurring: isRecurringValue,
+          recurrencePattern: recurrencePattern || undefined,
+          recurrenceStart: startResult.value ?? undefined,
+          recurrenceEnd: recurrenceEnd === null ? null : (endResult.value ?? undefined),
+          // optionalLocalizedNonNegativeNumber returns null when the body field is omitted; the
+          // dynamic-SET in tasksRepo.update would interpret null as "set to NULL" and clobber the
+          // existing recurrence_duration. Forward undefined instead so the column is left alone.
+          recurrenceDuration: recurrenceDurationResult.value ?? undefined,
+          isDisabled,
+          monthlyEffort: monthlyEffortResult.value ?? undefined,
+          duration: taskDurationResult.value ?? undefined,
+          revenue: revenueResult.value ?? undefined,
+          notes,
+          billingType: billingTypeResult.value ?? undefined,
+          billingFrequency: billingFrequencyResult.value ?? undefined,
+        });
 
-      if (updated === 'invalid_dates') {
-        return badRequest(reply, 'recurrenceStart must be on or before recurrenceEnd');
-      }
-      if (!updated) {
+        updated = result.value;
+        if (result.replayed) return projectAmounts(updated, request.user.permissions);
+      } catch (err) {
+        if (err instanceof InvalidDates)
+          return badRequest(reply, 'recurrenceStart must be on or before recurrenceEnd');
+        if (!(err instanceof NotFoundError)) throw err;
         return replyError(request, reply, {
           statusCode: 404,
           message: 'Task not found',
@@ -718,6 +777,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       onRequest: [authenticateToken, requireScopedPermission('projects.tasks', 'delete')],
       schema: {
         tags: ['tasks'],
+        headers: mutationHeaders,
+        querystring: { type: 'object', properties: { deleteVersion: revision } },
         summary: 'Delete task',
         params: idParamSchema,
         response: {
@@ -730,19 +791,36 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const { id } = request.params as { id: string };
       const idResult = requireNonEmptyString(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
-      if (!(await canAccessTask(request, idResult.value, 'projects.tasks_all.delete'))) {
-        return replyError(request, reply, {
-          statusCode: 403,
-          message: 'Insufficient permissions',
-          action: 'task.delete.denied',
-          entityType: 'task',
-          entityId: idResult.value,
-          details: { secondaryLabel: 'task_access_denied' },
+      if (!assertAuthenticated(request, reply)) return;
+      const userId = request.user.id;
+      const key = request.headers['idempotency-key'];
+      const { deleteVersion } = request.query as { deleteVersion?: string };
+      if (key && !deleteVersion)
+        return badRequest(reply, 'deleteVersion is required with Idempotency-Key');
+      let deleted: { name: string; projectId: string };
+      try {
+        const result = await runMutation<{ name: string; projectId: string } | null>({
+          userId,
+          key: typeof key === 'string' ? key : undefined,
+          action: 'task.delete',
+          input: { id: idResult.value, deleteVersion: deleteVersion ?? null },
+          execute: async (tx) => {
+            const current = deleteVersion
+              ? await tasksRepo.lockDeleteVersion(idResult.value, tx)
+              : undefined;
+            await checkTaskScope(request, userId, idResult.value, tx, 'delete');
+            if (deleteVersion && current !== deleteVersion)
+              throw new ConflictError('Task or related data changed. Reload before deleting.');
+            const value = await tasksRepo.deleteById(idResult.value, tx);
+            if (!value) throw new NotFoundError('Task');
+            return { value, resourceId: idResult.value };
+          },
+          replay: async () => null,
         });
-      }
-
-      const deleted = await tasksRepo.deleteById(idResult.value);
-      if (!deleted) {
+        if (!result.value) return reply.code(204).send();
+        deleted = result.value;
+      } catch (err) {
+        if (!(err instanceof NotFoundError)) throw err;
         return replyError(request, reply, {
           statusCode: 404,
           message: 'Task not found',

@@ -107,11 +107,13 @@ function AddUserDialog({
 
 export default function TaskUsersPanel({
   taskId,
+  onAssignmentsSaved,
   directory,
   assignableUsers,
   canAdd,
 }: {
   taskId: string;
+  onAssignmentsSaved?: (id: string) => Promise<void>;
   directory: User[];
   assignableUsers: User[];
   canAdd: boolean;
@@ -211,6 +213,7 @@ export default function TaskUsersPanel({
           onAdd={async (userId, key) => {
             await tasksApi.addUser(taskId, userId, key);
             setRetry((count) => count + 1);
+            await onAssignmentsSaved?.(taskId);
           }}
         />
       )}

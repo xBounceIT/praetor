@@ -539,6 +539,8 @@ export interface ProjectRuleRecipientOptions {
 }
 
 export interface ProjectTask {
+  version?: string;
+  deleteVersion?: string;
   id: string;
   name: string;
   projectId: string;
