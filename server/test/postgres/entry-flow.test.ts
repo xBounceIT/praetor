@@ -1283,6 +1283,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         'sales.client_quotes.transition',
         'sales.client_quotes.promote',
         'sales.client_quotes.history',
+        'sales.client_quotes.restore',
         'sales.client_offers.create',
         'sales.client_offers.view',
         'sales.client_offers.transition',
@@ -1696,8 +1697,48 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           clientName: client,
           candidates: [{ ...candidate, id: quote.candidates[0].id, items: withoutGroups(quote) }],
         });
+        const restoreSent = async (url: string, description: string) => {
+          const draft = await send(url, { status: 'draft' }, 'PUT');
+          const versions = async () =>
+            (await request<{ id: string }[]>(url + '/versions', { headers: member })).body;
+          const target = (await versions())[0].id;
+          await send(url, { description }, 'PUT');
+          const changed = await send(url, { status: 'sent' }, 'PUT');
+          const before = await send(url, { status: 'draft' }, 'PUT');
+          const count = (await versions()).length;
+          const key = randomUUID();
+          const restore = (version: unknown, intent: string) =>
+            request(
+              url +
+                '/versions/' +
+                target +
+                '/restore?expectedVersion=' +
+                (version as { updatedAt: number }).updatedAt,
+              {
+                method: 'POST',
+                headers: { ...member, 'Idempotency-Key': intent },
+              },
+            );
+          expect((await restore(draft.body, key)).status).toBe(409);
+          const [first, second] = await Promise.all([
+            restore(before.body, key),
+            restore(before.body, key),
+          ]);
+          expect(first.status, JSON.stringify(first.body)).toBe(200);
+          expect(second.body).toEqual(first.body);
+          expect((await restore(before.body, key)).body).toEqual(first.body);
+          expect((await restore(before.body, randomUUID())).status).toBe(409);
+          expect(await versions()).toHaveLength(count + 1);
+          expect(first.body).toMatchObject({
+            status: 'sent',
+            revisionNumber: (changed.body as { revisionNumber: number }).revisionNumber + 1,
+          });
+          return first.body;
+        };
         expect((await send(path, { status: 'sent' }, 'PUT')).status).toBe(200);
-        const promoted = await send(path + '/promote', { candidateId: quote.candidates[0].id });
+        const sentQuote = (await restoreSent(path, 'Changed quote')) as typeof quote;
+        assertLines(sentQuote, true);
+        const promoted = await send(path + '/promote', { candidateId: sentQuote.candidates[0].id });
         expect(promoted.status, JSON.stringify(promoted.body)).toBe(200);
         const offer = (promoted.body as { offer: Lines & { updatedAt: number } }).offer;
         assertLines(offer, true);
@@ -1757,6 +1798,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(resent.revisionNumber).toBe(2);
         expect((await request(firstUrl, { headers: member })).body).toEqual(first.body);
         expect((await updateOffer({ status: 'sent' })).revisionNumber).toBe(3);
+        const sentOffer = await restoreSent(offerUrl, 'Changed offer');
+        expect(sentOffer).toMatchObject({ description: 'Original', discount: 5 });
         const accepted = await send(offerUrl, { status: 'accepted' }, 'PUT');
         expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
         const orders = await request<(Lines & { linkedOfferId: string })[]>('/api/clients-orders', {

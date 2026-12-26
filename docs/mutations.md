@@ -191,14 +191,14 @@ Use `GET ?withVersion=true` and pass the selected row’s `version` as query par
 | PUT | `/api/sales/client-quotes/{id}` | CAS verified for stale family save and intervening edit (client-quotes.test.ts, desktop QA2-09). Retry pending |
 | POST | `/api/sales/client-quotes/{id}/promote` | Transition |
 | POST | `/api/sales/client-quotes/{id}/promotion/rollback` | Transition |
-| POST | `/api/sales/client-quotes/{id}/versions/{versionId}/restore` | Transition |
+| POST | `/api/sales/client-quotes/{id}/versions/{versionId}/restore` | expectedVersion (displayed updatedAt) required with key. REST + MCP replay, stale conflict and sent snapshot verified on PG18 (entry-flow, desktop). |
 | PATCH | `/api/sales/client-offers/{id}/revisions/{revisionId}` | CAS |
 | POST | `/api/sales/client-offers/{id}/revisions/{revisionId}/restore` | Transition |
 | POST | `/api/sales/client-offers/` | Intent |
 | DELETE | `/api/sales/client-offers/{id}` | CAS |
 | PUT | `/api/sales/client-offers/{id}` | CAS verified for stale acceptance (desktop QA2-10). Retry pending |
 | POST | `/api/sales/client-offers/{id}/revert-to-draft` | Transition |
-| POST | `/api/sales/client-offers/{id}/versions/{versionId}/restore` | Transition |
+| POST | `/api/sales/client-offers/{id}/versions/{versionId}/restore` | expectedVersion (displayed updatedAt) required with key. REST + MCP replay, stale conflict and sent snapshot verified on PG18 (entry-flow, desktop). |
 | POST | `/api/clients-orders/` | Intent • Verified² |
 | DELETE | `/api/clients-orders/{id}` | CAS • Verified² |
 | PUT | `/api/clients-orders/{id}` | CAS • Verified² |

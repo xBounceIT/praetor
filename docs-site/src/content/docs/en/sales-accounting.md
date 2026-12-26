@@ -200,3 +200,9 @@ If a channel save receives no response, retry in the same dialog without changin
 ## Concurrent changes to customer orders and invoices
 
 If someone edits a document or replaces it under the same code, Praetor blocks saves, transitions, restores and deletions from the older version. Copy any unsaved notes before reloading and checking the current version. If the response is lost, retry in the same open form without changing its contents. Praetor recognizes the same action for 24 hours. Opening a fresh creation form starts a separate action.
+
+## Restoring customer quotes and offers
+
+In **Open full history**, select a saved version and confirm **Restore this version**. The current document is listed separately. If the response is lost, retry from the same dialog within 24 hours. If another user changed the draft, reload and check the current values first.
+
+A linked order blocks restoration, including a draft order. To undo a promotion, use the dedicated rollback action. When restoring a sent version changes commercial content, Praetor records a new revision before promotion or acceptance. Use the normal acceptance flow to generate an order.

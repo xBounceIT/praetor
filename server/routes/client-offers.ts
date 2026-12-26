@@ -45,6 +45,11 @@ import {
   rollbackQuotePromotion,
 } from '../services/quotePromotionRollback.ts';
 import { RevisionRestoreConflict, restoreOfferRevision } from '../services/revisionRestore.ts';
+import {
+  restoreSalesVersion,
+  salesRestoreSchema,
+  type SalesRestoreWrite,
+} from '../services/salesVersionRestore.ts';
 import { logAudit } from '../utils/audit.ts';
 import {
   calculateClientLineMol,
@@ -2206,6 +2211,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         tags: ['client-offers'],
         summary: 'Restore a client offer to a prior version',
         params: versionParamSchema,
+        ...salesRestoreSchema,
         response: {
           200: clientOfferSchema,
           ...standardErrorResponses,
@@ -2219,27 +2225,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const versionIdResult = requirePathSegment(versionId, 'versionId');
       if (!versionIdResult.ok) return badRequest(reply, versionIdResult.message);
 
-      type RestoreOutcome =
-        | {
-            ok: false;
-            statusCode: 404 | 409;
-            message: string;
-            action: string;
-            secondaryLabel?: string;
-            extraBody?: Record<string, unknown>;
-          }
-        | {
-            ok: true;
-            offer: clientOffersRepo.ClientOffer;
-            items: clientOffersRepo.ClientOfferItem[];
-          };
-
       // Lock the offer row up front, then run remaining gate reads inside the tx. The lock
       // serializes against the sale-create path (which locks this row before inserting a
       // sale with linked_offer_id), closing the TOCTOU window between the linked-sale check
       // and the restore write.
-      const result: RestoreOutcome = await withDbTransaction(async (tx) => {
-        const current = await clientOffersRepo.lockExistingById(idResult.value, tx);
+      const restore: SalesRestoreWrite = async (tx, current) => {
         if (!current) {
           return {
             ok: false,
@@ -2344,12 +2334,17 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           },
         );
 
-        if (normalizeQuoteStatus(version.snapshot.offer.status) !== 'draft')
-          requireDocumentStatus(
-            request,
-            'sales.client_offers',
-            normalizeQuoteStatus(version.snapshot.offer.status),
-          );
+        const restoredStatus = normalizeQuoteStatus(version.snapshot.offer.status);
+        if (restoredStatus === 'accepted' || restoredStatus === 'offer')
+          return {
+            ok: false,
+            statusCode: 409,
+            message: 'Restore a draft or sent version before accepting the offer',
+            action: 'client_offer.restore.conflict',
+            secondaryLabel: 'acceptance_required',
+          };
+        if (restoredStatus !== 'draft')
+          requireDocumentStatus(request, 'sales.client_offers', restoredStatus);
         await snapshotPreState(idResult.value, 'restore', request, tx);
 
         const offer = await clientOffersRepo.restoreSnapshotOffer(
@@ -2365,7 +2360,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             discountType: version.snapshot.offer.discountType,
             // Fold to the canonical set like the quote routes' restores do, so a non-canonical
             // snapshot value can never hit the CHECK constraint (issue #779).
-            status: normalizeQuoteStatus(version.snapshot.offer.status),
+            status: restoredStatus,
             deliveryDate: snapshotDeliveryDate,
             expirationDate: snapshotExpirationDate,
             notes: version.snapshot.offer.notes,
@@ -2380,9 +2375,22 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
             action: 'client_offer.restore.not_found',
           };
         }
-        const items = await clientOffersRepo.replaceItems(offer.id, snapshotItems, tx);
-        return { ok: true, offer, items };
-      });
+        await clientOffersRepo.replaceItems(offer.id, snapshotItems, tx);
+        if (offer.status === 'sent')
+          await createOfferRevisionIfChanged(offer.id, request.user?.id ?? null, tx);
+        return { ok: true };
+      };
+      const result = await restoreSalesVersion(
+        request,
+        'offer',
+        idResult.value,
+        versionIdResult.value,
+        restore,
+        async (tx) => {
+          const current = await clientOffersRepo.findFullForSnapshot(idResult.value, tx);
+          return current ? { ...current.offer, items: current.items } : null;
+        },
+      );
 
       if (!result.ok) {
         return replyError(request, reply, {
@@ -2398,19 +2406,20 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
       }
 
-      await logAudit({
-        request,
-        action: 'client_offer.restored',
-        entityType: 'client_offer',
-        entityId: result.offer.id,
-        details: {
-          targetLabel: result.offer.id,
-          secondaryLabel: result.offer.clientName,
-          toValue: versionIdResult.value,
-        },
-      });
+      if (!result.replayed)
+        await logAudit({
+          request,
+          action: 'client_offer.restored',
+          entityType: 'client_offer',
+          entityId: result.document.id,
+          details: {
+            targetLabel: result.document.id,
+            secondaryLabel: result.document.clientName,
+            toValue: versionIdResult.value,
+          },
+        });
 
-      return projectOffer({ ...result.offer, items: result.items });
+      return projectOffer(result.document);
     },
   );
 }
