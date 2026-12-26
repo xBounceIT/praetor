@@ -911,6 +911,7 @@ describe('countProductsForSubcategory', () => {
 
 describe('checkProductsLinkedToTransactions', () => {
   test('returns {linked: false, count: 0} when SUM is 0', async () => {
+    exec.enqueue({ rows: [] });
     exec.enqueue({ rows: [{ total: '0' }] });
     const result = await productsRepo.checkProductsLinkedToTransactions(
       'cat-a',
@@ -919,10 +920,11 @@ describe('checkProductsLinkedToTransactions', () => {
       testDb,
     );
     expect(result).toEqual({ linked: false, count: 0 });
-    expect(exec.calls).toHaveLength(1);
+    expect(exec.calls).toHaveLength(2);
   });
 
   test('without subcategory, params include only category and type', async () => {
+    exec.enqueue({ rows: [] });
     exec.enqueue({ rows: [{ total: '0' }] });
     await productsRepo.checkProductsLinkedToTransactions('cat-a', 'good', undefined, testDb);
     expect(exec.calls[0].params).toContain('cat-a');
@@ -931,6 +933,7 @@ describe('checkProductsLinkedToTransactions', () => {
   });
 
   test('with subcategory, adds the subcategory predicate', async () => {
+    exec.enqueue({ rows: [] });
     exec.enqueue({ rows: [{ total: '0' }] });
     await productsRepo.checkProductsLinkedToTransactions('cat-a', 'good', 'sub-a', testDb);
     expect(exec.calls[0].sql.toLowerCase()).toContain('subcategory');
@@ -939,7 +942,8 @@ describe('checkProductsLinkedToTransactions', () => {
     expect(exec.calls[0].params).toContain('sub-a');
   });
 
-  test('runs a single CTE+UNION-ALL query referencing all 7 transaction tables', async () => {
+  test('locks first and uses a fresh snapshot to check all 7 transaction tables', async () => {
+    exec.enqueue({ rows: [] });
     exec.enqueue({ rows: [{ total: '5' }] });
     const result = await productsRepo.checkProductsLinkedToTransactions(
       'cat-a',
@@ -947,9 +951,9 @@ describe('checkProductsLinkedToTransactions', () => {
       undefined,
       testDb,
     );
-    expect(exec.calls).toHaveLength(1);
+    expect(exec.calls).toHaveLength(2);
     expect(result).toEqual({ linked: true, count: 5 });
-    const linkSql = exec.calls[0].sql;
+    const linkSql = exec.calls[1].sql;
     expect(linkSql).toContain('quote_items');
     expect(linkSql).toContain('customer_offer_items');
     expect(linkSql).toContain('sale_items');
@@ -960,7 +964,7 @@ describe('checkProductsLinkedToTransactions', () => {
     // Product ids never leave Postgres - the matched-ids CTE feeds all 7 subqueries directly.
     expect(linkSql).toMatch(/with\s+matched\s+as\s+materialized/i);
     // FOR UPDATE serializes concurrent document-item inserts that FK-reference matched products.
-    expect(linkSql).toMatch(/for\s+update/i);
+    expect(exec.calls[0].sql).toMatch(/for\s+update/i);
     expect(exec.calls[0].params).toEqual(['cat-a', 'good']);
   });
 });

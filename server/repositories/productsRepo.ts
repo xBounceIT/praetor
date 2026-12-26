@@ -1000,15 +1000,15 @@ export const checkProductsLinkedToTransactions = async (
     sql` UNION ALL `,
   );
 
-  // MATERIALIZED keeps the FOR UPDATE side effect (PG 12+ may otherwise inline the CTE).
+  const matched = sql`SELECT id FROM products
+    WHERE category = ${category} AND type = ${type} AND supplier_id IS NULL
+    ${subcategoryClause}`;
+  // Acquire the locks in a separate statement. At READ COMMITTED, a combined
+  // statement keeps the pre-wait snapshot and can miss the newly committed line.
+  await exec.execute(sql`SELECT count(*) FROM (${matched} ORDER BY id FOR UPDATE) locked`);
   const rows = await executeRows<{ total: string | number | null }>(
     exec,
-    sql`WITH matched AS MATERIALIZED (
-          SELECT id FROM products
-          WHERE category = ${category} AND type = ${type} AND supplier_id IS NULL
-                ${subcategoryClause}
-          FOR UPDATE
-        )
+    sql`WITH matched AS MATERIALIZED (${matched})
         SELECT COALESCE(SUM(c), 0)::bigint AS total FROM (${linkCountSubqueries}) sub`,
   );
   const totalLinks = parseDbNumber(rows[0]?.total, 0);

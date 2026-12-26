@@ -1593,6 +1593,34 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         await remove(s + '/New' + suffix, renamed);
         const fresh = await read(c + '?type=' + type, category);
         expect(fresh.version).not.toBe(cat.version);
+        // A line inserted before the gate holds KEY SHARE until commit. The
+        // classification writer must see that line after waiting for the lock.
+        const line = randomUUID();
+        const writerClient = await pool.connect();
+        const renameUrl = c + '/' + cat.id + '?expectedVersion=' + fresh.version;
+        try {
+          await writerClient.query('BEGIN');
+          await writerClient.query(
+            'INSERT INTO sale_items (id,sale_id,product_id,product_name) VALUES ($1,$2,$3,$4)',
+            [line, orderIds[0], product.id, name],
+          );
+          const rename = send('PUT', renameUrl, randomUUID(), { name: category + 'Linked' });
+          let blocked = false;
+          for (let i = 0; i < 200 && !blocked; i++) {
+            const probe = await writerClient.query(
+              'SELECT EXISTS(SELECT FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS waiting',
+            );
+            blocked = probe.rows[0].waiting;
+            if (!blocked) await Bun.sleep(20);
+          }
+          await writerClient.query('COMMIT');
+          expect((await rename).status).toBe(409);
+          expect(blocked).toBe(true);
+        } finally {
+          await writerClient.query('ROLLBACK');
+          await writerClient.query('DELETE FROM sale_items WHERE id=$1', [line]);
+          writerClient.release();
+        }
         const changes = await Promise.all(
           ['A', 'B'].map((suffix) =>
             send('PUT', c + '/' + cat.id + '?expectedVersion=' + fresh.version, randomUUID(), {
