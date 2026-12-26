@@ -19,6 +19,8 @@ In **Catalogo → Listino Interno**, fai clic destro sulla riga in **Prodotti** 
 
 Il modulo propone un nome distinto e un nuovo codice con suffisso `-COPY`. Puoi cambiarli prima di salvare. Se manca un codice valido, inseriscilo. Per un pacchetto, controlla i prodotti collegati e sostituisci o rimuovi i prodotti non disponibili. La copia usa gli stessi prodotti del listino. Il salvataggio crea una nuova voce e lascia invariato l’originale. Con **Annulla** scarti la copia.
 
+Se un altro utente modifica un prodotto, una tipologia, una categoria o una sottocategoria, il sistema blocca il salvataggio o l’eliminazione della versione precedente. Annota le modifiche e ricarica il listino. Se manca solo la conferma, riprova nella stessa finestra con gli stessi valori.
+
 ## Pacchetti del listino
 
 Se un altro utente ha modificato il pacchetto dopo che lo hai aperto, il sistema blocca il salvataggio o l’eliminazione. Annota le modifiche, ricarica il listino e controlla i collegamenti prima di riprovare. Se manca solo la conferma di salvataggio, riprova nella stessa finestra senza cambiare la bozza.

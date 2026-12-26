@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, mock } from 'bun:test';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { productEditBaseline } from '../../../components/catalog/productEditBaseline';
 import { PageHeaderOutletContext } from '../../../contexts/PageHeaderOutletContext';
 import type {
   InternalProductCategory,
@@ -444,7 +445,12 @@ describe('<InternalListingView /> managed catalog values', () => {
       expect(screen.getByText('common:validation.maxLength')).toBeVisible();
       fireEvent.change(input, { target: { value: name } });
       fireEvent.keyDown(input, { key: 'Enter' });
-      await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ name })));
+      await waitFor(() =>
+        expect(create).toHaveBeenCalledWith(
+          expect.objectContaining({ name }),
+          expect.objectContaining({ key: expect.any(String) }),
+        ),
+      );
       await waitFor(() => expect(input).toHaveValue(''));
     });
   }
@@ -456,7 +462,9 @@ describe('<InternalListingView /> managed catalog values', () => {
     fireEvent.click(manageButtons[0]);
     await openActionsFor('Consulting');
     await deleteCurrentValue(user);
-    await waitFor(() => expect(onDeleteProductType).toHaveBeenCalledWith('type-consulting'));
+    await waitFor(() =>
+      expect(onDeleteProductType).toHaveBeenCalledWith('type-consulting', expect.any(Object)),
+    );
   });
 
   test('exposes category edit/delete actions', async () => {
@@ -469,7 +477,10 @@ describe('<InternalListingView /> managed catalog values', () => {
     await openActionsFor('Operations');
     await deleteCurrentValue(user);
     await waitFor(() =>
-      expect(onDeleteInternalCategory).toHaveBeenCalledWith('category-operations'),
+      expect(onDeleteInternalCategory).toHaveBeenCalledWith(
+        'category-operations',
+        expect.any(Object),
+      ),
     );
   });
 
@@ -485,7 +496,12 @@ describe('<InternalListingView /> managed catalog values', () => {
     await openActionsFor('Security');
     await deleteCurrentValue(user);
     await waitFor(() =>
-      expect(onDeleteInternalSubcategory).toHaveBeenCalledWith('Security', 'supply', 'Governance'),
+      expect(onDeleteInternalSubcategory).toHaveBeenCalledWith(
+        'Security',
+        'supply',
+        'Governance',
+        expect.any(Object),
+      ),
     );
   });
 });
@@ -573,12 +589,18 @@ describe('catalog row cloning', () => {
     await settleCatalogLoad();
     expect(onAddProduct).toHaveBeenCalledWith(
       expect.objectContaining({ costo: 25.14, molPercentage: 99 }),
+      expect.objectContaining({ key: expect.any(String) }),
     );
   });
 
   test('description edits omit the classification that may have been renamed elsewhere', async () => {
     const onUpdateProduct = mock(noop);
-    const source = buildProduct({ category: 'Energy', subcategory: 'Solar', description: 'Old' });
+    const source = buildProduct({
+      category: 'Energy',
+      subcategory: 'Solar',
+      description: 'Old',
+      version: 'observed',
+    });
     render(
       <InternalListingView {...baseProps} products={[source]} onUpdateProduct={onUpdateProduct} />,
     );
@@ -588,7 +610,11 @@ describe('catalog row cloning', () => {
     fireEvent.change(dialog.getByDisplayValue('Old'), { target: { value: 'New' } });
     fireEvent.click(dialog.getByText('crm:internalListing.updateProduct'));
     await settleCatalogLoad();
-    expect(onUpdateProduct).toHaveBeenCalledWith(source.id, { description: 'New' });
+    expect(onUpdateProduct).toHaveBeenCalledWith(
+      source.id,
+      { description: 'New' },
+      expect.objectContaining({ expectedVersion: 'observed' }),
+    );
   });
 
   test('a creator can cancel, change and save a product copy without copying metadata or updating the source', async () => {
@@ -601,7 +627,7 @@ describe('catalog row cloning', () => {
       createdAt: 123,
       isDisabled: true,
     });
-    const onAddProduct = mock(async (_product: Partial<Product>) => {});
+    const onAddProduct = mock(async (_product: Partial<Product>, _intent?: unknown) => {});
     const onUpdateProduct = mock(async () => {});
     renderWithActions(
       view,
@@ -642,6 +668,7 @@ describe('catalog row cloning', () => {
           costo: 50,
           molPercentage: 20,
         },
+        expect.objectContaining({ key: expect.any(String) }),
       ],
     ]);
     expect(onUpdateProduct).not.toHaveBeenCalled();
@@ -962,4 +989,26 @@ describe('catalog row cloning', () => {
       fireEvent.keyDown(menu, { key: 'Escape' });
     }
   });
+});
+
+test('local classification propagation advances only an exact product baseline', () => {
+  const original = buildProduct({ version: 'before', category: 'Energy', subcategory: 'Solar' });
+  const predicted = {
+    ...original,
+    category: 'Electricity',
+    subcategory: 'PV',
+    type: 'days',
+    costUnit: 'days' as const,
+  };
+  const fresh = { ...predicted, version: 'after' };
+  expect(productEditBaseline(original, predicted, [fresh])).toBe(fresh);
+  expect(productEditBaseline(original, null, [fresh])).toBe(original);
+  for (const change of [
+    { description: 'concurrent' },
+    { costo: original.costo + 1 },
+    { subcategory: 'Other' },
+    { isDisabled: true },
+  ]) {
+    expect(productEditBaseline(original, predicted, [{ ...fresh, ...change }])).toBe(original);
+  }
 });
