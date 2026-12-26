@@ -3225,7 +3225,10 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           const overflow = { ...boundary, [field]: boundary[field] + 'x' };
           expect((await send(url, overflow, 'PUT')).status).toBe(400);
         }
-        expect((await read(reader)).body).toContainEqual({ id, ...boundary });
+        expect((await request(route, { headers: member })).body).toContainEqual({
+          id,
+          ...boundary,
+        });
         const newCode = packageCode.padEnd(50, 'X');
         const update = await callTool(writer, 'praetor_mutate', {
           method: 'PUT',
