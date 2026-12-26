@@ -145,12 +145,38 @@ export const updateFields = async (
   await exec.update(workUnits).set(set).where(eq(workUnits.id, id));
 };
 
-export const clearManagers = async (unitId: string, exec: DbExecutor = db): Promise<void> => {
-  await exec.delete(workUnitManagers).where(eq(workUnitManagers.workUnitId, unitId));
+export const clearManagers = async (
+  unitId: string,
+  exec: DbExecutor = db,
+  retain: string[] = [],
+): Promise<void> => {
+  await exec
+    .delete(workUnitManagers)
+    .where(
+      and(
+        eq(workUnitManagers.workUnitId, unitId),
+        retain.length
+          ? sql`${workUnitManagers.userId} <> ALL(${sql.param(retain)}::text[])`
+          : undefined,
+      ),
+    );
 };
 
-export const clearUsers = async (unitId: string, exec: DbExecutor = db): Promise<void> => {
-  await exec.delete(userWorkUnits).where(eq(userWorkUnits.workUnitId, unitId));
+export const clearUsers = async (
+  unitId: string,
+  exec: DbExecutor = db,
+  retain: string[] = [],
+): Promise<void> => {
+  await exec
+    .delete(userWorkUnits)
+    .where(
+      and(
+        eq(userWorkUnits.workUnitId, unitId),
+        retain.length
+          ? sql`${userWorkUnits.userId} <> ALL(${sql.param(retain)}::text[])`
+          : undefined,
+      ),
+    );
 };
 
 export const deleteById = async (

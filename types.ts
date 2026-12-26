@@ -1229,6 +1229,8 @@ export interface ReportChatTechnicalInfo {
 }
 
 export interface WorkUnit {
+  detailsVersion?: string;
+  version?: string;
   id: string;
   name: string;
   managers: { id: string; name: string }[];
@@ -1239,6 +1241,7 @@ export interface WorkUnit {
 }
 
 export interface WorkUnitMutationPayload {
+  expectedDetailsVersion?: string;
   name?: string;
   managerIds?: string[];
   expectedManagerIds?: string[];
