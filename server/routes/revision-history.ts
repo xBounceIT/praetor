@@ -7,6 +7,7 @@ import { standardErrorResponses, standardRateLimitedErrorResponses } from '../sc
 import { mutationHeaders } from '../services/mutation.ts';
 import { RevisionRestoreConflict } from '../services/revisionRestore.ts';
 import {
+  checkSupplierVersion,
   supplierMutation,
   supplierConflict,
   supplierVersionQuery,
@@ -18,6 +19,37 @@ import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
 import { replyError } from '../utils/replyError.ts';
 import { parseRevisionTitle, REVISION_TITLE_MAX_LENGTH } from '../utils/revision-titles.ts';
 import { badRequest, requireNonEmptyString } from '../utils/validation.ts';
+
+// Customer revision IDs survive a title edit, but cascade with their parent.
+// A restored draft may be replayed only while it still has the committed stamp.
+export function customerRevisionIntents<T extends { updatedAt: number }>(
+  permission: Permission,
+  lockParent: (id: string, tx: DbExecutor) => Promise<{ updatedAt: number } | null>,
+  findRevision: (id: string, rid: string, tx: DbExecutor) => Promise<unknown>,
+  read: (id: string, tx: DbExecutor) => Promise<T | null>,
+) {
+  return {
+    lock: async (tx: DbExecutor, id: string, request?: FastifyRequest) => {
+      const current = await lockParent(id, tx);
+      if (!current) supplierConflict('Document not found', 404);
+      if (request) checkSupplierVersion(request, current.updatedAt);
+    },
+    identity: (value: T) => String(value.updatedAt),
+    replay: async (request: FastifyRequest, tx: DbExecutor, token: string) => {
+      if (!requestHasPermission(request, permission))
+        supplierConflict('Insufficient permissions', 403);
+      const { id, revisionId } = request.params as { id: string; revisionId: string };
+      const current = await lockParent(id, tx);
+      if (
+        !current ||
+        String(current.updatedAt) !== token ||
+        !(await findRevision(id, revisionId, tx))
+      )
+        supplierConflict('Document changed. Reload before restoring.');
+      return (await read(id, tx)) ?? supplierConflict('Document not found', 404);
+    },
+  };
+}
 
 const revisionRowSchema = {
   type: 'object',
@@ -195,7 +227,7 @@ export const registerRevisionHistoryRoutes = <
       const { value: updated, replayed } = intents
         ? await supplierMutation(
             request,
-            'supplier_quote.retitle',
+            options.entityType + '.retitle',
             async (tx) => {
               await intents.lock(tx, id);
               const revision = await options.find(id, rid, tx);
@@ -267,7 +299,7 @@ export const registerRevisionHistoryRoutes = <
         const { value: result, replayed } = intents
           ? await supplierMutation(
               request,
-              'supplier_quote.restore_revision',
+              options.entityType + '.restore_revision',
               execute,
               (value) => (value ? intents.identity(value) : null),
               (tx, token) => intents.replay(request, tx, token),

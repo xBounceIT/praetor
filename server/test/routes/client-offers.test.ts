@@ -170,6 +170,8 @@ beforeAll(async () => {
   }));
   mock.module('../../repositories/revisionsRepo.ts', () => ({
     ...revisionsRepoSnap,
+    findOfferById: async (_id: string, rid: string) =>
+      rid === 'or-2' ? { id: rid, title: null } : null,
     updateOfferTitle: updateOfferTitleMock,
   }));
   mock.module('../../repositories/clientsOrdersRepo.ts', () => ({
@@ -743,6 +745,19 @@ describe('client-offer immutable revisions', () => {
 });
 
 describe('PATCH /api/sales/client-offers/:id/revisions/:revisionId', () => {
+  beforeEach(() => {
+    coLockExistingByIdMock.mockResolvedValue(gate({ status: 'draft' }));
+  });
+  test('rejects an obsolete revision title without changing the document', async () => {
+    const result = await testApp.inject({
+      method: 'PATCH',
+      url: '/api/sales/client-offers/off-1/revisions/or-2',
+      headers: authHeader(),
+      payload: { title: 'new', expectedTitle: 'obsolete' },
+    });
+    expect(result.statusCode).toBe(409);
+    expect(updateOfferTitleMock).not.toHaveBeenCalled();
+  });
   test('normalizes and updates the revision title independently from sending', async () => {
     updateOfferTitleMock.mockResolvedValue({ id: 'or-2', title: 'Q3 renewal' });
 
@@ -754,7 +769,12 @@ describe('PATCH /api/sales/client-offers/:id/revisions/:revisionId', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(updateOfferTitleMock).toHaveBeenCalledWith('off-1', 'or-2', 'Q3 renewal');
+    expect(updateOfferTitleMock).toHaveBeenCalledWith(
+      'off-1',
+      'or-2',
+      'Q3 renewal',
+      expect.anything(),
+    );
     expect(JSON.parse(res.body)).toEqual({ id: 'or-2', title: 'Q3 renewal' });
     expect(logAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -781,7 +801,13 @@ describe('PATCH /api/sales/client-offers/:id/revisions/:revisionId', () => {
     });
 
     expect(cleared.statusCode).toBe(200);
-    expect(updateOfferTitleMock).toHaveBeenNthCalledWith(1, 'off-1', 'or-2', null);
+    expect(updateOfferTitleMock).toHaveBeenNthCalledWith(
+      1,
+      'off-1',
+      'or-2',
+      null,
+      expect.anything(),
+    );
     expect(missing.statusCode).toBe(404);
   });
 });

@@ -1589,6 +1589,7 @@ const ClientOfferFormModal: React.FC<{ controller: ClientOffersController }> = (
                   <ClientOfferClientSection controller={controller} />
                 </div>
                 <OfferRevisionsPanel
+                  expectedUpdatedAt={editingOffer.updatedAt}
                   className="min-w-0 lg:justify-self-stretch"
                   offerId={editingOffer.id}
                   selectedRevisionId={selectedRevisionId}

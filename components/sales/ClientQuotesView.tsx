@@ -2485,6 +2485,7 @@ const ClientQuoteFormModal: React.FC<{ controller: ClientQuotesController }> = (
                   <ClientQuoteClientSection controller={controller} layout="compact" />
                 </div>
                 <QuoteRevisionsPanel
+                  expectedUpdatedAt={editingQuote.updatedAt}
                   className="min-w-0 lg:justify-self-stretch"
                   quoteId={editingQuote.id}
                   selectedRevisionId={selectedRevisionId}
