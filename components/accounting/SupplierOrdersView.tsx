@@ -39,6 +39,7 @@ import {
   parseDurationValueToMonths,
 } from '../../utils/numbers';
 import { getPaymentTermsOptions } from '../../utils/options';
+import { parsePricingFactor } from '../../utils/pricingHandlers';
 import { toastError } from '../../utils/toast';
 import CostSummaryPanel from '../shared/CostSummaryPanel';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
@@ -1166,7 +1167,7 @@ const SupplierOrderItemQuantityField: React.FC<{
         aria-label={controller.t('sales:supplierQuotes.qty', { defaultValue: 'Qty' })}
         disabled={controller.isReadOnly}
         onValueChange={(value) =>
-          controller.updateItem(index, 'quantity', value === '' ? Number.NaN : Number(value))
+          controller.updateItem(index, 'quantity', parsePricingFactor(value) ?? Number.NaN)
         }
         className={`min-w-[4rem] flex-1 ${inputClassName}`}
       />
@@ -1204,7 +1205,7 @@ const SupplierOrderItemPriceField: React.FC<{
       formatDecimals={2}
       disabled={controller.isReadOnly}
       onValueChange={(value) =>
-        controller.updateItem(index, 'unitPrice', value === '' ? Number.NaN : Number(value))
+        controller.updateItem(index, 'unitPrice', parsePricingFactor(value) ?? Number.NaN)
       }
       className={inputClassName}
     />

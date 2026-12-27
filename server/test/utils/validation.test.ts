@@ -28,6 +28,7 @@ import {
   parseDateString,
   parseLocalizedNonNegativeNumber,
   parseLocalizedNumber,
+  parseLineQuantity,
   parseLocalizedPositiveNumber,
   parseNonNegativeNumber,
   parseNumber,
@@ -438,6 +439,13 @@ describe('parsePositiveNumber', () => {
     const result = parsePositiveNumber('foo', 'qty');
     expect(result.ok).toBe(false);
   });
+});
+
+test('positive line quantity is checked after storage rounding', () => {
+  expect(parseLineQuantity('0,004', 'quantity').ok).toBe(false);
+  expect(parseLineQuantity(0.005, 'quantity')).toEqual({ ok: true, value: 0.01 });
+  expect(parseLineQuantity(1.005, 'quantity')).toEqual({ ok: true, value: 1.01 });
+  expect(parseLineQuantity(1.234, 'quantity')).toEqual({ ok: true, value: 1.23 });
 });
 
 describe('parseLocalizedPositiveNumber', () => {

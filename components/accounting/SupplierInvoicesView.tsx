@@ -36,6 +36,7 @@ import {
   parseDurationValueToMonths,
   roundCurrency,
 } from '../../utils/numbers';
+import { parsePricingFactor } from '../../utils/pricingHandlers';
 import CostSummaryPanel from '../shared/CostSummaryPanel';
 import DateField from '../shared/DateField';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
@@ -935,7 +936,7 @@ const SupplierInvoiceItemQuantityField: React.FC<{
         value={item.quantity}
         placeholder="0,00"
         onValueChange={(value) =>
-          controller.updateItem(index, 'quantity', value === '' ? undefined : Number(value))
+          controller.updateItem(index, 'quantity', parsePricingFactor(value))
         }
         className={inputClassName}
       />
@@ -971,7 +972,7 @@ const SupplierInvoiceItemPriceField: React.FC<{
         placeholder="0,00"
         formatDecimals={2}
         onValueChange={(value) =>
-          controller.updateItem(index, 'unitPrice', value === '' ? undefined : Number(value))
+          controller.updateItem(index, 'unitPrice', parsePricingFactor(value))
         }
         className={inputClassName}
       />

@@ -5,6 +5,7 @@
 
 import type { FastifyReply } from 'fastify';
 import { DURATION_UNITS, type DurationUnit } from './duration-unit.ts';
+import { roundToDecimalPlaces } from './invoice-math.ts';
 
 /**
  * Check if value is a non-empty string after trimming
@@ -289,6 +290,13 @@ export function parseLocalizedPositiveNumber(
     return { ok: false, message: `${fieldName} must be greater than zero` };
   }
   return result;
+}
+
+// Commercial line quantities are NUMERIC(_, 2). Validate the value PostgreSQL will store.
+export function parseLineQuantity(value: unknown, fieldName: string) {
+  const result = parseLocalizedNumber(value, fieldName);
+  if (!result.ok) return result;
+  return parsePositiveNumber(roundToDecimalPlaces(result.value, 2), fieldName);
 }
 
 /**

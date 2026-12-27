@@ -388,6 +388,22 @@ test('supplier invoice locks active inputs while waiting and keeps the failed dr
   expect(screen.getByRole('alert')).toHaveTextContent('Document has changed');
 });
 
+test('uses the stored unit price for the preview and submitted invoice total', async () => {
+  const onUpdateInvoice = mock((_id: string, _updates: Partial<SupplierInvoice>) => {});
+  const invoice = buildInvoice({ id: 'SINV-STORED-PRICE' });
+  invoice.items[0].durationMonths = 1;
+  render(
+    <SupplierInvoicesView {...baseProps} invoices={[invoice]} onUpdateInvoice={onUpdateInvoice} />,
+  );
+  fireEvent.click(screen.getByText(invoice.id));
+  fireEvent.change(screen.getAllByDisplayValue('100,00')[0], { target: { value: '1,234' } });
+  await act(async () => fireEvent.click(screen.getByText('common:buttons.update')));
+  expect(onUpdateInvoice.mock.calls[0]?.[1]).toMatchObject({
+    items: [{ unitPrice: 1.23, quantity: 2 }],
+    total: 2.46,
+  });
+});
+
 test('retains a historical half-cent total when saving unchanged pricing', async () => {
   const onUpdateInvoice = mock((_id: string, _updates: Partial<SupplierInvoice>) => {});
   const invoice = buildInvoice({ id: 'SINV-OLD-TIE', total: 3.1, subtotal: 3.1 });

@@ -1126,3 +1126,16 @@ test('the only supplier quote snapshot is distinct from the unsaved current draf
     list.mockResolvedValue([]);
   }
 });
+
+test('uses the stored quantity before validating and submitting a supplier quote', async () => {
+  const onUpdateQuote = mock((_id: string, _updates: Partial<SupplierQuote>) => {});
+  render(<SupplierQuotesView {...baseProps} onUpdateQuote={onUpdateQuote} />);
+  await act(async () => fireEvent.click(screen.getByText('SQ-DRAFT')));
+  const quantity = screen.getAllByRole('textbox', { name: 'sales:supplierQuotes.qty' })[0];
+  fireEvent.change(quantity, { target: { value: '0,004' } });
+  await act(async () => fireEvent.click(screen.getByText('common:buttons.update')));
+  expect(onUpdateQuote).not.toHaveBeenCalled();
+  fireEvent.change(quantity, { target: { value: '1,234' } });
+  await act(async () => fireEvent.click(screen.getByText('common:buttons.update')));
+  expect(onUpdateQuote.mock.calls[0]?.[1].items?.[0]?.quantity).toBe(1.23);
+});

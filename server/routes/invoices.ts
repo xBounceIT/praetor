@@ -53,7 +53,7 @@ import {
   optionalNonEmptyString,
   parseDateString,
   parseLocalizedNonNegativeNumber,
-  parseLocalizedPositiveNumber,
+  parseLineQuantity,
   requireNonEmptyString,
   validateEnum,
 } from '../utils/validation.ts';
@@ -281,7 +281,7 @@ const validateAndNormalizeItems = (
       return null;
     }
 
-    const quantityResult = parseLocalizedPositiveNumber(item.quantity, `items[${i}].quantity`);
+    const quantityResult = parseLineQuantity(item.quantity, `items[${i}].quantity`);
     if (!quantityResult.ok) {
       badRequest(reply, quantityResult.message);
       return null;
@@ -349,7 +349,7 @@ const validateAndNormalizeItems = (
       packageGroup: item.packageGroup as PackageGroup | undefined | null,
       description: descriptionResult.value,
       unitOfMeasure,
-      quantity: roundCurrency(quantityResult.value),
+      quantity: quantityResult.value,
       unitPrice: unitPriceResult.value,
       discount: roundCurrency(discountResult.value || 0),
       taxRate: roundCurrency(taxRateResult.value || 0),

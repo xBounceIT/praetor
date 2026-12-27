@@ -777,6 +777,22 @@ describe('<ClientsOrdersView /> draft-from-offer editability', () => {
     );
   });
 
+  test('uses the stored quantity for order revenue and validation', async () => {
+    const { dialog, onUpdate } = await openModal(draftLinkedOrder);
+    const quantity = within(dialog).getByRole('textbox', { name: 'sales:clientQuotes.qty' });
+    const save = within(dialog).getByRole('button', {
+      name: 'accounting:clientsOrders.updateOrder',
+    });
+    fireEvent.change(quantity, { target: { value: '0,004' } });
+    await act(async () => fireEvent.click(save));
+    expect(onUpdate).not.toHaveBeenCalled();
+    fireEvent.change(quantity, { target: { value: '1,005' } });
+    expect(within(dialog).getAllByText('2.020,00 EUR').length).toBeGreaterThan(0);
+    await act(async () => fireEvent.click(save));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    expect(onUpdate.mock.calls[0][1].items?.[0]?.quantity).toBe(1.01);
+  });
+
   test('submitting an edited draft-from-offer order calls onUpdateClientsOrder', async () => {
     const { dialog, onUpdate } = await openModal(draftLinkedOrder);
 
@@ -1218,6 +1234,13 @@ describe('<ClientsOrdersView /> paginated item validation', () => {
     );
     fireEvent.click(screen.getByText(orderId));
 
+    // Happy DOM validates the disabled AutoFit sample too. Wait until the off-page
+    // quantity has actually unmounted before exercising the form's own validation.
+    await waitFor(() =>
+      expect(document.querySelectorAll('input[aria-label="sales:clientQuotes.qty"]')).toHaveLength(
+        5,
+      ),
+    );
     await waitFor(() => expect(screen.getByText('1 / 2')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'accounting:clientsOrders.updateOrder' }));
 

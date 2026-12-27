@@ -60,6 +60,7 @@ import {
   roundToDecimalPlaces,
 } from '../../utils/numbers';
 import { getPaymentTermsOptions, includeSelectedOption } from '../../utils/options';
+import { parsePricingFactor } from '../../utils/pricingHandlers';
 import { isTerminalQuoteStatus } from '../../utils/quoteStatus';
 import { getDocumentPricingSemanticsVersion } from '../../utils/supplierLineSync';
 import { uploadStagedAttachments } from '../../utils/supplierQuoteAttachments';
@@ -2027,7 +2028,7 @@ const SupplierQuoteQuantityInput: React.FC<{
           context.controller.updateItem(
             context.index,
             'quantity',
-            parseNumberInputValue(value, Number.NaN),
+            parsePricingFactor(value) ?? Number.NaN,
           )
         }
         disabled={context.controller.isReadOnly}

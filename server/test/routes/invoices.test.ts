@@ -760,20 +760,23 @@ describe('POST /api/invoices', () => {
     expect(JSON.parse(res.body)).toEqual({ error: 'Items must be a non-empty array' });
   });
 
-  test('400 invalid item field (negative quantity)', async () => {
-    const res = await testApp.inject({
-      method: 'POST',
-      url: '/api/invoices',
-      headers: authHeader(),
-      payload: {
-        ...validBody,
-        items: [{ description: 'X', unitOfMeasure: 'unit', quantity: -5, unitPrice: 100 }],
-      },
-    });
+  test.each([-5, 0.004])(
+    '400 quantity %s is not positive at storage precision',
+    async (quantity) => {
+      const res = await testApp.inject({
+        method: 'POST',
+        url: '/api/invoices',
+        headers: authHeader(),
+        payload: {
+          ...validBody,
+          items: [{ description: 'X', unitOfMeasure: 'unit', quantity, unitPrice: 100 }],
+        },
+      });
 
-    expect(res.statusCode).toBe(400);
-    expect(JSON.parse(res.body).error).toMatch(/quantity must be greater than zero/);
-  });
+      expect(res.statusCode).toBe(400);
+      expect(JSON.parse(res.body).error).toMatch(/quantity must be greater than zero/);
+    },
+  );
 
   test('400 discount > 100 rejected (would otherwise produce a negative line total)', async () => {
     const res = await testApp.inject({

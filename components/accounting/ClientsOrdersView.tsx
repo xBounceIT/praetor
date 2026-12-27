@@ -62,6 +62,7 @@ import {
   makeCostUpdater,
   makeMolUpdater,
   makeUnitPriceUpdater,
+  parsePricingFactor,
 } from '../../utils/pricingHandlers';
 import {
   buildProductQuickViewHref,
@@ -1676,14 +1677,9 @@ const OrderItemQuantityField: React.FC<{
         placeholder="0,00"
         aria-label={controller.t('sales:clientQuotes.qty')}
         value={item.quantity}
-        onValueChange={(value) => {
-          const parsed = parseFloat(value);
-          controller.updateProductRow(
-            index,
-            'quantity',
-            value === '' || Number.isNaN(parsed) ? Number.NaN : parsed,
-          );
-        }}
+        onValueChange={(value) =>
+          controller.updateProductRow(index, 'quantity', parsePricingFactor(value) ?? Number.NaN)
+        }
         disabled={controller.isReadOnly || Boolean(item.supplierQuoteItemId)}
         className="field-sizing-content w-auto min-w-[5ch] flex-none text-right"
       />
