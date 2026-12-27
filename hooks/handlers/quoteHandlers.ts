@@ -406,8 +406,9 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
     intent?: CustomerIntent,
   ) => {
     try {
-      await api.clientsOrders.update(id, updates, intent);
+      const updated = await api.clientsOrders.update(id, updates, intent);
       await refreshClientOrderFlow();
+      return updated;
     } catch (err) {
       console.error('Failed to update order:', err);
       throw err;

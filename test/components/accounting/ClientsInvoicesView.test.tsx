@@ -74,7 +74,10 @@ const buildInvoice = (id: string, durationUnit: 'months' | 'years'): Invoice => 
   updatedAt: Date.UTC(2026, 0, 1),
 });
 
-const openEditModal = async (invoice: Invoice, onUpdateInvoice = () => Promise.resolve()) => {
+const openEditModal = async (
+  invoice: Invoice,
+  onUpdateInvoice: () => Promise<Invoice | void> = () => Promise.resolve(),
+) => {
   render(
     <ClientsInvoicesView
       invoices={[invoice]}
@@ -178,13 +181,109 @@ describe('<ClientsInvoicesView /> duration unit (issue #757)', () => {
     expect(within(dialog).getAllByText('0,32 EUR')).toHaveLength(2);
   });
 
+  test('keeps editing the created invoice when the draft changes during creation', async () => {
+    let finish!: (saved: Invoice) => void;
+    const pending = new Promise<Invoice>((resolve) => {
+      finish = resolve;
+    });
+    const add = mock(() => pending);
+    const update = mock(async () => {});
+    render(
+      <ClientsInvoicesView
+        invoices={[]}
+        clients={clients}
+        products={[]}
+        onAddInvoice={add}
+        onUpdateInvoice={update}
+        onDeleteInvoice={mock(() => {})}
+        currency="EUR"
+      />,
+    );
+    fireEvent.click(screen.getByText('accounting:clientsInvoices.addInvoice'));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(dialog.querySelector('#client-invoice-client') as HTMLElement);
+    fireEvent.click(await screen.findByText(clients[0].name));
+    fireEvent.click(within(dialog).getByText('accounting:clientsInvoices.addItem'));
+    const description = within(dialog).getByPlaceholderText(
+      'accounting:clientsInvoices.descriptionPlaceholder',
+    );
+    fireEvent.change(description, { target: { value: 'First' } });
+    const [qty, price] = within(dialog).getAllByPlaceholderText('0,00');
+    fireEvent.change(qty, { target: { value: '1' } });
+    fireEvent.change(price, { target: { value: '10' } });
+    const vat = within(dialog).getByPlaceholderText('22,00');
+    fireEvent.change(vat, { target: { value: '10' } });
+    const form = dialog.querySelector('form') as HTMLFormElement;
+    fireEvent.submit(form);
+    expect(add).toHaveBeenCalledTimes(1);
+    fireEvent.change(description, { target: { value: 'Second' } });
+    fireEvent.change(vat, { target: { value: '' } });
+    expect(within(dialog).getAllByText('12,20 EUR').length).toBeGreaterThan(0);
+    fireEvent.submit(form);
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+    const saved = buildInvoice('INV-NEW', 'months');
+    Object.assign(saved.items[0], {
+      description: 'First',
+      quantity: 1,
+      unitPrice: 10,
+      taxRate: 10,
+      durationMonths: 1,
+      unitOfMeasure: 'unit',
+    });
+    await act(async () => {
+      finish({ ...saved, version: 'created', subtotal: 10, taxTotal: 1, total: 11 });
+      await pending;
+    });
+    fireEvent.submit(form);
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(
+      'INV-NEW',
+      expect.objectContaining({
+        id: 'INV-NEW',
+        total: 12.2,
+        items: [expect.objectContaining({ id: 'item-1', description: 'Second', taxRate: 22 })],
+      }),
+      expect.objectContaining({ version: 'created' }),
+    );
+  });
+
+  test('an edit during invoice save uses the returned version and keeps the newer notes', async () => {
+    const invoice = { ...buildInvoice('INV-SLOW', 'months'), version: 'first' };
+    let finish!: (saved: Invoice) => void;
+    const pending = new Promise<Invoice>((resolve) => {
+      finish = resolve;
+    });
+    const update = mock(() => pending);
+    const dialog = await openEditModal(invoice, update);
+    const form = dialog.querySelector('form') as HTMLFormElement;
+    fireEvent.submit(form);
+    fireEvent.change(dialog.querySelector('#client-invoice-notes') as HTMLElement, {
+      target: { value: 'new notes' },
+    });
+    await act(async () => {
+      finish({ ...invoice, version: 'second' });
+      await pending;
+    });
+    fireEvent.submit(form);
+    expect(update).toHaveBeenLastCalledWith(
+      invoice.id,
+      expect.objectContaining({ notes: 'new notes' }),
+      expect.objectContaining({ version: 'second' }),
+    );
+  });
+
   test('a delayed save leaves a reopened invoice draft intact', async () => {
     let finish!: () => void;
     const pending = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    const save = mock(() => pending);
-    const dialog = await openEditModal(buildInvoice('INV-SLOW', 'months'), save);
+    const invoice = { ...buildInvoice('INV-SLOW', 'months'), version: 'original' };
+    const save = mock(async () => {
+      await pending;
+      return { ...invoice, version: 'unrelated' };
+    });
+    const dialog = await openEditModal(invoice, save);
     fireEvent.submit(
       within(dialog).getByText('common:buttons.save').closest('form') as HTMLFormElement,
     );
@@ -200,6 +299,12 @@ describe('<ClientsInvoicesView /> duration unit (issue #757)', () => {
       await pending;
     });
     expect(within(screen.getByRole('dialog')).getByDisplayValue('new draft')).toBeInTheDocument();
+    fireEvent.submit(reopened.querySelector('form') as HTMLFormElement);
+    expect(save).toHaveBeenLastCalledWith(
+      invoice.id,
+      expect.objectContaining({ notes: 'new draft' }),
+      expect.objectContaining({ version: 'original' }),
+    );
   });
 
   test('normalizes a blank years duration to the canonical month unit before saving', async () => {
