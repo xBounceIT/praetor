@@ -194,6 +194,23 @@ export const findFullForSnapshot = async (
   return { order: mapOrder(orderRows[0]), items };
 };
 
+export const findFullByIds = async (ids: string[], exec: DbExecutor = db) => {
+  const orders = await exec
+    .select()
+    .from(supplierSales)
+    .where(sql`${supplierSales.id} = ANY(${sql.param(ids)}::text[])`);
+  const items = await exec
+    .select()
+    .from(supplierSaleItems)
+    .where(sql`${supplierSaleItems.saleId} = ANY(${sql.param(ids)}::text[])`)
+    .orderBy(asc(supplierSaleItems.createdAt), asc(supplierSaleItems.id));
+
+  const byId = new Map<string, { order: SupplierOrder; items: SupplierOrderItem[] }>();
+  for (const row of orders) byId.set(row.id, { order: mapOrder(row), items: [] });
+  for (const row of items) byId.get(row.saleId)?.items.push(mapItem(row));
+  return byId;
+};
+
 export const findItemsForOrder = async (
   orderId: string,
   exec: DbExecutor = db,

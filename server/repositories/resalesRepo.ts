@@ -150,6 +150,20 @@ export const computeSupplierOrderCost = async (
   return computeSupplierOrderTotal(full.order, full.items);
 };
 
+const supplierOrderCosts = async (rows: { supplierOrderId: string }[], exec: DbExecutor) => {
+  const ids = [...new Set(rows.map((row) => row.supplierOrderId))];
+  const costs = new Map<string, number>();
+  if (ids.length === 1) {
+    costs.set(ids[0], await computeSupplierOrderCost(ids[0], exec));
+  } else if (ids.length > 1) {
+    const orders = await supplierOrdersRepo.findFullByIds(ids, exec);
+    for (const [id, { order, items }] of orders) {
+      costs.set(id, computeSupplierOrderTotal(order, items));
+    }
+  }
+  return costs;
+};
+
 const hydrateResales = async (rows: ResaleBaseRow[], exec: DbExecutor = db): Promise<Resale[]> => {
   if (rows.length === 0) return [];
 
@@ -162,13 +176,7 @@ const hydrateResales = async (rows: ResaleBaseRow[], exec: DbExecutor = db): Pro
     activitiesByResale.set(activity.resaleId, bucket);
   }
 
-  const supplierOrderIds = Array.from(new Set(rows.map((row) => row.supplierOrderId)));
-  const supplierCosts = new Map<string, number>();
-  await Promise.all(
-    supplierOrderIds.map(async (id) => {
-      supplierCosts.set(id, await computeSupplierOrderCost(id, exec));
-    }),
-  );
+  const supplierCosts = await supplierOrderCosts(rows, exec);
 
   return rows.map((row) => {
     const rowActivities = activitiesByResale.get(row.id) ?? [];
@@ -585,13 +593,7 @@ export const listOrderOptions = async (exec: DbExecutor = db): Promise<ResaleOrd
         ORDER BY s.created_at DESC, ss.created_at DESC`,
   );
 
-  const supplierOrderIds = Array.from(new Set(rows.map((row) => row.supplierOrderId)));
-  const supplierTotals = new Map<string, number>();
-  await Promise.all(
-    supplierOrderIds.map(async (id) => {
-      supplierTotals.set(id, await computeSupplierOrderCost(id, exec));
-    }),
-  );
+  const supplierTotals = await supplierOrderCosts(rows, exec);
 
   const options = new Map<string, ResaleOrderOption>();
   for (const row of rows) {
