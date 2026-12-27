@@ -1069,3 +1069,46 @@ describe('<SupplierQuotesView /> paginated item validation', () => {
     expect(onUpdateQuote).not.toHaveBeenCalled();
   });
 });
+
+test('pending supplier quote save disables draft changes until response', async () => {
+  const pending = Promise.withResolvers<void>();
+  render(<SupplierQuotesView {...baseProps} onUpdateQuote={() => pending.promise} />);
+  await openQuote(draft.id);
+  fireEvent.click(screen.getByText('common:buttons.update'));
+  expect(screen.getByDisplayValue('Managed hardware procurement')).toBeDisabled();
+  await act(async () => pending.resolve());
+});
+
+test('the only supplier quote snapshot is distinct from the unsaved current draft', async () => {
+  const row = {
+    quoteId: draft.id,
+    id: 'snapshot-1',
+    createdAt: 1700000000000,
+    reason: 'update' as const,
+    createdByUserId: null,
+  };
+  const list = spyOn(supplierQuotesApi, 'listVersions').mockResolvedValue([row]);
+  const get = spyOn(supplierQuotesApi, 'getVersion').mockResolvedValue({
+    ...row,
+    snapshot: {
+      schemaVersion: 1,
+      quote: { ...draft, description: 'previous' },
+      items: draft.items,
+    },
+  });
+  try {
+    render(<SupplierQuotesView {...baseProps} />);
+    await openQuote(draft.id);
+    fireEvent.change(screen.getByDisplayValue('Managed hardware procurement'), {
+      target: { value: 'local draft' },
+    });
+    fireEvent.click(screen.getByText('sales:supplierQuotes.revisionHistory.openVersionHistory'));
+    fireEvent.click(await screen.findByText('supplierQuotes.versionHistory.reasonUpdate'));
+    expect(await screen.findByDisplayValue('previous')).toBeDisabled();
+    fireEvent.click(screen.getByText('supplierQuotes.versionHistory.backToCurrent'));
+    expect(screen.getByDisplayValue('local draft')).toBeEnabled();
+  } finally {
+    get.mockRestore();
+    list.mockResolvedValue([]);
+  }
+});

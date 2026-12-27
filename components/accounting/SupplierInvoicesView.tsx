@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useCallback, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -27,6 +27,7 @@ import {
   durationValueToMonths,
   formatDecimal,
   getDiscountedLineTotal,
+  getDiscountedDocumentTotal,
   getDurationInputValue,
   getEffectiveDurationMultiplier,
   isPositiveFiniteNumber,
@@ -76,8 +77,14 @@ const getStatusLabel = (status: SupplierInvoice['status'], t: (key: string) => s
 const getBalanceDue = ({ status, amountPaid }: Partial<SupplierInvoice>, total: number) =>
   status === 'cancelled' ? 0 : Number(total) - Number(amountPaid || 0);
 
-const calculateTotals = (items: SupplierInvoiceItem[]) => {
-  const { grossSubtotal, subtotal } = calculatePricingTotals(items, 0);
+const calculateTotals = (invoice: Partial<SupplierInvoice>) => {
+  const items = invoice.items ?? [];
+  const { grossSubtotal } = calculatePricingTotals(items, 0);
+  const subtotal = getDiscountedDocumentTotal(
+    items,
+    invoice.orderDiscount,
+    invoice.orderDiscountType,
+  );
 
   return {
     grossSubtotal,
@@ -179,7 +186,7 @@ const supplierInvoicesReducer = (
       }
 
       items[action.index] = nextItem;
-      const totals = calculateTotals(items);
+      const totals = calculateTotals({ ...state.formData, items });
       return { ...state, formData: { ...state.formData, items, ...totals } };
     }
     case 'removeItem': {
@@ -240,6 +247,8 @@ const useSupplierInvoicesController = ({
   );
   const { editingInvoice, invoiceToDelete, isModalOpen, isDeleteConfirmOpen, formData } = state;
 
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const isDraft = editingInvoice?.status === 'draft';
   const closeModal = useCallback(() => {
     dispatch({ type: 'closeModal' });
   }, []);
@@ -252,10 +261,12 @@ const useSupplierInvoicesController = ({
     dispatch({ type: 'patchForm', patch });
   }, []);
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const editIntent = useRef<{ payload: string; key: string } | null>(null);
   const deleteIntent = useRef('');
   const openEditModal = useCallback((invoice: SupplierInvoice) => {
     editIntent.current = null;
+    setSaveError(null);
     dispatch({ type: 'openEdit', invoice });
   }, []);
 
@@ -313,43 +324,60 @@ const useSupplierInvoicesController = ({
       const nextItems = items.map((current, i) =>
         i === index ? { ...current, durationUnit: newUnit, durationMonths } : current,
       );
-      dispatch({ type: 'patchForm', patch: { items: nextItems, ...calculateTotals(nextItems) } });
+      dispatch({
+        type: 'patchForm',
+        patch: { items: nextItems, ...calculateTotals({ ...formData, items: nextItems }) },
+      });
     },
-    [formData.items],
+    [formData],
   );
 
+  const submitDisabled =
+    isSubmitting || (!isDraft && (!canTransition || formData.status === editingInvoice?.status));
   const handleSubmit = useCallback(
     async (event: React.FormEvent) => {
       event.preventDefault();
-      if (!editingInvoice) return;
+      if (!editingInvoice || submitDisabled) return;
 
-      const totals = calculateTotals(formData.items || []);
-      const body: Partial<SupplierInvoice> = {
-        ...formData,
-        updatedAt: editingInvoice.updatedAt,
-        ...(!canTransition || (!canPay && formData.status === 'paid') ? { status: undefined } : {}),
-        ...totals,
-        amountPaid: canPay ? Number(formData.amountPaid ?? 0) : undefined,
-        items: (formData.items || []).map((item) => ({
-          ...item,
-          quantity: Number(item.quantity ?? 0),
-          unitPrice: Number(item.unitPrice ?? 0),
-          discount: Number(item.discount ?? 0),
-          legacyDiscountRounding: item.legacyDiscountRounding === true,
-          ...normalizeDurationForSubmit(item),
-        })),
-      };
+      setSaveError(null);
+      const body: Partial<SupplierInvoice> = isDraft
+        ? {
+            ...formData,
+            updatedAt: editingInvoice.updatedAt,
+            ...(!canTransition || (!canPay && formData.status === 'paid')
+              ? { status: undefined }
+              : {}),
+            ...calculateTotals(formData),
+            amountPaid: canPay ? Number(formData.amountPaid ?? 0) : undefined,
+            items: (formData.items || []).map((item) => ({
+              ...item,
+              quantity: Number(item.quantity ?? 0),
+              unitPrice: Number(item.unitPrice ?? 0),
+              discount: Number(item.discount ?? 0),
+              legacyDiscountRounding: item.legacyDiscountRounding === true,
+              ...normalizeDurationForSubmit(item),
+            })),
+          }
+        : { status: formData.status, updatedAt: editingInvoice.updatedAt };
       const payload = JSON.stringify(body);
       if (editIntent.current?.payload !== payload)
         editIntent.current = { payload, key: createBrowserUuid() };
       const key = editIntent.current.key;
-      await onUpdateInvoice(editingInvoice.id, body, key);
-      if (key === editIntent.current?.key) dispatch({ type: 'submitSuccess' });
+      setIsSubmitting(true);
+      try {
+        await onUpdateInvoice(editingInvoice.id, body, key);
+        if (key === editIntent.current?.key) dispatch({ type: 'submitSuccess' });
+      } catch (error) {
+        if (key === editIntent.current?.key)
+          setSaveError(error instanceof Error ? error.message : t('common:messages.errorOccurred'));
+      } finally {
+        setIsSubmitting(false);
+      }
     },
-    [canPay, canTransition, editingInvoice, formData, onUpdateInvoice],
+    [canPay, canTransition, editingInvoice, formData, onUpdateInvoice, isDraft, submitDisabled, t],
   );
 
-  const totals = useMemo(() => calculateTotals(formData.items || []), [formData.items]);
+  const totals = useMemo(() => calculateTotals(formData), [formData]);
   const balanceDue = getBalanceDue(formData, totals.total);
 
   const columns = useMemo(
@@ -458,7 +486,7 @@ const useSupplierInvoicesController = ({
           renderInvoiceActions(
             t,
             () => openEditModal(row),
-            () => confirmDelete(row),
+            row.status === 'draft' ? () => confirmDelete(row) : undefined,
           ),
       },
     ],
@@ -478,6 +506,10 @@ const useSupplierInvoicesController = ({
     handleDurationUnitChange,
     handleDurationValueChange,
     handleSubmit,
+    isSubmitting,
+    submitDisabled,
+    isDraft,
+    saveError,
     invoices,
     invoiceToDelete,
     isDeleteConfirmOpen,
@@ -552,16 +584,25 @@ const SupplierInvoiceModal: React.FC<{ controller: SupplierInvoicesController }>
           </ModalTitle>
           <ModalCloseButton onClick={controller.closeModal} />
         </ModalHeader>
-        <ModalBody className="flex-1 space-y-5">
-          <SupplierInvoiceDetailsSection controller={controller} />
-          <SupplierInvoiceItemsSection controller={controller} />
-          <SupplierInvoiceNotesSummarySection controller={controller} />
-        </ModalBody>
+        <fieldset disabled={controller.isSubmitting} className="contents">
+          <ModalBody className="flex-1 space-y-5">
+            <SupplierInvoiceDetailsSection controller={controller} />
+            <SupplierInvoiceItemsSection controller={controller} />
+            <fieldset className="contents" disabled={!controller.isDraft}>
+              <SupplierInvoiceNotesSummarySection controller={controller} />
+            </fieldset>
+          </ModalBody>
+        </fieldset>
         <ModalFooter>
+          {controller.saveError && (
+            <p role="alert" className="mr-auto text-sm text-destructive">
+              {controller.saveError}
+            </p>
+          )}
           <Button type="button" variant="outline" onClick={controller.closeModal}>
             {controller.t('common:buttons.cancel')}
           </Button>
-          <Button type="submit">
+          <Button type="submit" disabled={controller.submitDisabled}>
             {controller.editingInvoice
               ? controller.t('common:buttons.update')
               : controller.t('common:buttons.save')}
@@ -586,7 +627,7 @@ const SupplierInvoiceDetailsSection: React.FC<{ controller: SupplierInvoicesCont
     <SupplierInvoiceSectionTitle>
       {controller.t('accounting:supplierInvoices.invoiceDetails')}
     </SupplierInvoiceSectionTitle>
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <fieldset disabled={!controller.isDraft} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Field>
         <SelectControl
           id="supplier-invoice-supplier"
@@ -621,14 +662,19 @@ const SupplierInvoiceDetailsSection: React.FC<{ controller: SupplierInvoicesCont
       </Field>
       <SupplierInvoiceDateField controller={controller} field="issueDate" />
       <SupplierInvoiceDateField controller={controller} field="dueDate" />
-    </div>
+    </fieldset>
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Field>
         <SelectControl
           id="supplier-invoice-status"
           options={controller.statusOptions.filter(
             (option) =>
-              option.id !== 'paid' || controller.canPay || controller.formData.status === 'paid',
+              (controller.isDraft || option.id !== 'draft') &&
+              (option.id !== 'paid' ||
+                controller.editingInvoice?.status === 'paid' ||
+                (controller.canPay &&
+                  (controller.isDraft ||
+                    controller.editingInvoice?.amountPaid === controller.editingInvoice?.total))),
           )}
           disabled={
             !controller.canTransition ||
@@ -791,6 +837,7 @@ const SupplierInvoiceItemsSection: React.FC<{ controller: SupplierInvoicesContro
           type="button"
           variant="ghost"
           size="icon-sm"
+          disabled={!controller.isDraft}
           onClick={() => controller.removeItem(getIndex(row))}
           className="shrink-0 text-muted-foreground hover:text-destructive"
         >
@@ -834,6 +881,7 @@ const SupplierInvoiceItemProductField: React.FC<{
 }> = ({ controller, item, index, className }) => (
   <div className={className}>
     <SelectControl
+      disabled={!controller.isDraft}
       options={controller.productOptions}
       value={item.productId || ''}
       onChange={(value) => controller.updateItem(index, 'productId', value as string)}
@@ -852,6 +900,7 @@ const SupplierInvoiceItemDescriptionField: React.FC<{
   <div className={className}>
     <Input
       type="text"
+      disabled={!controller.isDraft}
       value={item.description}
       placeholder={controller.t('accounting:supplierInvoices.descriptionPlaceholder')}
       onChange={(event) => controller.updateItem(index, 'description', event.target.value)}
@@ -878,6 +927,7 @@ const SupplierInvoiceItemQuantityField: React.FC<{
     </FieldLabel>
     <div className="flex h-9 items-center justify-end gap-1">
       <ValidatedNumberInput
+        disabled={!controller.isDraft}
         value={item.quantity}
         placeholder="0,00"
         onValueChange={(value) =>
@@ -912,6 +962,7 @@ const SupplierInvoiceItemPriceField: React.FC<{
     </FieldLabel>
     <div className="flex h-9 items-center justify-end gap-1">
       <ValidatedNumberInput
+        disabled={!controller.isDraft}
         value={item.unitPrice}
         placeholder="0,00"
         formatDecimals={2}
@@ -946,6 +997,7 @@ const SupplierInvoiceItemDiscountField: React.FC<{
     </FieldLabel>
     <div className="flex h-9 items-center justify-end gap-1">
       <ValidatedNumberInput
+        disabled={!controller.isDraft}
         value={item.discount}
         placeholder="0,00"
         aria-label={controller.t('sales:supplierQuotes.discountToUs', {
@@ -991,12 +1043,13 @@ const SupplierInvoiceItemDurationField: React.FC<{
         min="1"
         placeholder="0"
         value={durationValue}
-        disabled={durationUnit === 'na'}
+        disabled={!controller.isDraft || durationUnit === 'na'}
         onValueChange={(value) => controller.handleDurationValueChange(index, value)}
         className={inputClassName}
       />
       <span className="shrink-0 text-xs font-medium text-muted-foreground">/</span>
       <DurationUnitSelector
+        disabled={!controller.isDraft}
         value={durationUnit}
         onChange={(value) => controller.handleDurationUnitChange(index, value)}
         count={durationValue ?? 0}

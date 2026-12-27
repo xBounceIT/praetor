@@ -197,13 +197,17 @@ Le fatture clienti e fornitori devono riflettere ordini e consegne effettive. Co
 
 Quando assegni o modifichi manualmente il codice di una fattura fornitore, usa solo lettere, numeri, trattini e trattini bassi, per un massimo di 100 caratteri. Le fatture storiche con codici diversi restano consultabili e modificabili senza rinominarle.
 
-Quando una fattura esce dallo stato bozza diventa in sola lettura: non può essere riportata in bozza o eliminata. Elimina solo le bozze create per errore, prima dell'emissione.
+Dopo l’emissione non puoi modificare i dati della fattura, riportarla in bozza o eliminarla. Per le fatture fornitore puoi ancora cambiare lo stato, ad esempio per annullare la fattura. Elimina solo le bozze create per errore, prima dell'emissione.
 
 L'importo pagato non può superare il totale della fattura. Quando una fattura viene impostata su **pagata**, l'importo pagato deve coprire almeno l'intero totale; in caso contrario Praetor respinge il salvataggio per mantenere coerenti scadenziari, saldi e report.
 
 Sia le **fatture clienti sia quelle fornitori** riportano la colonna **Durata** sulle righe, con lo stesso selettore **Mesi** / **Anni** / **N/D**, e moltiplicano il totale per il numero visualizzato senza conversioni dell'unità. Quando crei una **fattura fornitore** da un ordine fornitore la durata viene riportata così il totale della fattura coincide con quello dell'ordine; altrimenti è modificabile riga per riga finché la fattura è in bozza. Selezionando **N/D** il moltiplicatore resta 1.
 
-Il server calcola il totale della fattura fornitore dalle righe e rifiuta importi incoerenti. Per segnare la fattura come pagata, il pagato cumulativo deve coincidere con il totale. Se la fattura è cambiata durante la modifica, ricaricala prima di riprovare.
+Nei preventivi e negli ordini fornitore puoi consultare anche l’ultima versione salvata in cronologia. Tornando alla versione corrente ritrovi le modifiche in corso. Durante il salvataggio i campi di preventivi, ordini e fatture fornitore sono temporaneamente bloccati.
+
+Le nuove fatture create da un ordine fornitore mantengono la sequenza delle righe e lo sconto complessivo dell’ordine. Se il pagamento è immediato, la scadenza coincide con la data di emissione.
+
+Il server calcola il totale della fattura fornitore dalle righe e dallo sconto riportato e rifiuta importi incoerenti. Per segnare la fattura come pagata, il pagato cumulativo deve coincidere con il totale. Se la fattura è cambiata durante la modifica, ricaricala prima di riprovare.
 
 Per una fattura fornitore annullata, il saldo da pagare è zero sia in elenco sia nel dettaglio. Il totale e gli importi già pagati restano visibili.
 

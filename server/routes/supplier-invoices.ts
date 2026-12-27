@@ -26,7 +26,7 @@ import {
   validateOptionalDocumentCode,
 } from '../utils/document-codes.ts';
 import { defaultDurationMonthsForUnit } from '../utils/duration-unit.ts';
-import { roundCurrency, getDiscountedLineTotal } from '../utils/invoice-math.ts';
+import { roundCurrency, getSupplierInvoiceTotal } from '../utils/invoice-math.ts';
 import { generatePrefixedId, ITEM_ID_PREFIXES } from '../utils/order-ids.ts';
 import { requirePathSegment } from '../utils/path-segments.ts';
 import { requestHasPermission } from '../utils/permissions.ts';
@@ -130,6 +130,15 @@ const invoiceSchema = {
   properties: {
     id: { type: 'string' },
     linkedSaleId: { type: ['string', 'null'] },
+    orderDiscount: {
+      type: 'number',
+      description: 'Read-only document discount copied at supplier order conversion.',
+    },
+    orderDiscountType: {
+      type: 'string',
+      enum: ['percentage', 'currency'],
+      description: 'Unit of the source order discount.',
+    },
     supplierId: { type: 'string' },
     supplierName: { type: 'string' },
     issueDate: { type: 'string', format: 'date' },
@@ -233,8 +242,6 @@ type SupplierInvoiceItemInput = {
   durationUnit?: string;
 };
 
-const invoiceTotal = (rows: supplierInvoicesRepo.NewSupplierInvoiceItem[]) =>
-  roundCurrency(rows.reduce((sum, item) => sum + getDiscountedLineTotal(item), 0));
 const identity = (invoice: supplierInvoicesRepo.SupplierInvoice) =>
   invoice.createdAt + ':' + invoice.id;
 async function replayInvoice(request: FastifyRequest, tx: DbExecutor, token: string) {
@@ -483,7 +490,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           request,
           'supplier_invoice.create',
           async (tx): Promise<CreateOutcome> => {
-            let lockedSourceOrder: { id: string; linkedQuoteId: string | null } | null = null;
+            let lockedSourceOrder: Awaited<ReturnType<typeof supplierOrdersRepo.lockExistingById>> =
+              null;
             let invoiceSupplierId = supplierIdResult.value;
             let invoiceSupplierName = supplierNameResult.value;
             let versionedItems = normalizedItems;
@@ -541,7 +549,13 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               }));
             }
 
-            const totalValue = invoiceTotal(versionedItems);
+            const orderDiscount = lockedSourceOrder?.discount ?? 0;
+            const orderDiscountType = lockedSourceOrder?.discountType ?? 'percentage';
+            const totalValue = getSupplierInvoiceTotal(
+              versionedItems,
+              orderDiscount,
+              orderDiscountType,
+            );
             const reject = (error: string): CreateOutcome => ({
               ok: false,
               status: 400,
@@ -582,6 +596,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
                 issueDate: issueDateResult.value,
                 dueDate: dueDateResult.value,
                 status: statusValue,
+                orderDiscount,
+                orderDiscountType,
                 subtotal: totalValue,
                 total: totalValue,
                 amountPaid: amountPaidValue,
@@ -895,7 +911,11 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               patch.amountPaid !== undefined ||
               patch.status === 'paid';
             const computed = financial
-              ? invoiceTotal(replacementItems ?? existingItems)
+              ? getSupplierInvoiceTotal(
+                  replacementItems ?? existingItems,
+                  lockedInvoice.orderDiscount,
+                  lockedInvoice.orderDiscountType,
+                )
               : lockedInvoice.total;
             const effectiveTotal =
               patch.total ?? (replacementItems ? computed : lockedInvoice.total);

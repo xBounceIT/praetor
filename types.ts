@@ -1572,6 +1572,8 @@ export interface SupplierInvoiceItem {
 }
 
 export interface SupplierInvoice {
+  orderDiscount?: number;
+  orderDiscountType?: DiscountType;
   id: string;
   linkedOrderId?: string;
   linkedSaleId?: string;

@@ -197,13 +197,17 @@ Customer and supplier invoices should match actual orders and deliveries. Check 
 
 When assigning or changing a supplier-invoice code manually, use only letters, numbers, hyphens, and underscores, up to 100 characters. Historical invoices with other codes remain accessible and can be edited without renaming them.
 
-After an invoice leaves draft status it becomes read-only: it cannot be moved back to draft or deleted. Delete only draft invoices that were created by mistake, before issuing them.
+Once an invoice leaves draft status, you cannot edit its details, move it back to draft or delete it. You can still change the status of a supplier invoice, for example to cancel it. Delete only draft invoices that were created by mistake, before issuing them.
 
 The amount paid cannot exceed the invoice total. When an invoice is set to **paid**, the amount paid must cover at least the full total; otherwise Praetor rejects the save so aging, balances, and reports stay consistent.
 
 Both **customer and supplier invoices** carry the **Duration** column on their lines, with the same **Months** / **Years** / **N/A** selector, and multiply the line total by the displayed number without converting the unit. When you create a **supplier invoice** from a supplier order the duration is carried over so the invoice total matches the order; otherwise it can be edited per line while the invoice is a draft. Selecting **N/A** keeps the multiplier at 1.
 
-The server calculates the supplier invoice total from its lines and rejects conflicting amounts. To mark an invoice as paid, the cumulative amount paid must equal the total. If someone changes the invoice while you edit it, reload it before retrying.
+Supplier quote and order history includes the most recent snapshot. Returning to the current version preserves your unsaved edits. Supplier quote, order and invoice fields are temporarily locked while saving.
+
+New invoices created from a supplier order retain the line sequence and the order’s overall discount. For immediate payment, the due date equals the issue date.
+
+The server calculates the supplier invoice total from its lines and the copied discount and rejects conflicting amounts. To mark an invoice as paid, the cumulative amount paid must equal the total. If someone changes the invoice while you edit it, reload it before retrying.
 
 A cancelled supplier invoice shows a zero balance due in both the list and the details. The invoice total and any amounts already paid remain visible.
 

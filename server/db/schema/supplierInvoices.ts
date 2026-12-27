@@ -40,6 +40,12 @@ export const supplierInvoices = pgTable(
     notes: text('notes'),
     createdAt: timestamp('created_at').default(sql`CURRENT_TIMESTAMP`),
     updatedAt: timestamp('updated_at').default(sql`CURRENT_TIMESTAMP`),
+    // Snapshot only at conversion. Existing invoices keep their original line-only pricing.
+    orderDiscount: numeric('order_discount', { precision: 15, scale: 2 }).notNull().default('0'),
+    orderDiscountType: varchar('order_discount_type', { length: 10 })
+      .$type<'percentage' | 'currency'>()
+      .notNull()
+      .default('percentage'),
   },
   (table) => [
     index('idx_supplier_invoices_supplier_id').on(table.supplierId),
@@ -83,6 +89,7 @@ export const supplierInvoiceItems = pgTable(
       .$type<PricingSemanticsVersion>()
       .notNull()
       .default(1),
+    position: integer('position').notNull().default(0),
   },
   (table) => [
     index('idx_supplier_invoice_items_invoice_id').on(table.invoiceId),

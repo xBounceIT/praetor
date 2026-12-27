@@ -429,6 +429,50 @@ describe('POST /api/supplier-invoices', () => {
     );
   });
 
+  test('linked conversion applies the locked order discount after line discounts', async () => {
+    const source = {
+      id: 'SO-discount',
+      linkedQuoteId: null,
+      supplierId: 's1',
+      supplierName: 'Supplier',
+      status: 'sent',
+      discount: 10,
+      discountType: 'percentage',
+    };
+    findOrderByIdMock.mockResolvedValue(source);
+    lockOrderExistingByIdMock.mockResolvedValue(source);
+    findInvoiceForLinkedSaleMock.mockResolvedValue(null);
+    createMock.mockResolvedValue({
+      ...SAMPLE_INVOICE,
+      linkedSaleId: source.id,
+      total: 81,
+      subtotal: 81,
+    });
+    insertItemsMock.mockResolvedValue([SAMPLE_ITEM]);
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/supplier-invoices',
+      headers: authHeader(),
+      payload: {
+        ...validBody,
+        linkedSaleId: source.id,
+        items: [{ ...validBody.items[0], discount: 10 }],
+        total: 81,
+        subtotal: 81,
+      },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(createMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderDiscount: 10,
+        orderDiscountType: 'percentage',
+        total: 81,
+        subtotal: 81,
+      }),
+      expect.anything(),
+    );
+  });
+
   test('201 derives supplier identity from the locked source order', async () => {
     const sourceOrder = {
       id: 'SORD_26_0045_supplier',
@@ -914,6 +958,35 @@ describe('PUT /api/supplier-invoices/:id', () => {
 
     expect(res.statusCode).toBe(200);
     expect(replaceItemsMock).toHaveBeenCalled();
+  });
+
+  test('draft replacement uses the stored order discount in currency', async () => {
+    const existing = {
+      ...existingInvoiceForUpdate(),
+      orderDiscount: 15,
+      orderDiscountType: 'currency',
+      linkedSaleId: 'SO-original',
+    };
+    findExistingMock.mockResolvedValue(existing);
+    lockExistingByIdMock.mockResolvedValue(existing);
+    updateMock.mockResolvedValue({ ...SAMPLE_INVOICE, total: 185, subtotal: 185 });
+    replaceItemsMock.mockResolvedValue([SAMPLE_ITEM]);
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/supplier-invoices/SINV-2025-0001',
+      headers: authHeader(),
+      payload: {
+        items: [{ description: 'Widget', quantity: 2, unitPrice: 100 }],
+        total: 185,
+        subtotal: 185,
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(updateMock).toHaveBeenCalledWith(
+      existing.id,
+      expect.objectContaining({ total: 185, subtotal: 185 }),
+      expect.anything(),
+    );
   });
 
   test('400 rejects a replacement line discount above 100 percent', async () => {

@@ -345,3 +345,19 @@ describe('<SupplierOrderVersionsPanel />', () => {
     );
   });
 });
+
+test('Current cancels the very first pending order preview', async () => {
+  listVersionsMock.mockResolvedValue([VERSION_ROW_UPDATE]);
+  const pending = Promise.withResolvers<SupplierOrderVersion>();
+  getVersionMock.mockReturnValue(pending.promise);
+  const onPreview = mock(() => {});
+  render(<SupplierOrderVersionsPanel {...baseProps} onPreview={onPreview} />);
+  fireEvent.click(await screen.findByText('formatted-1700000000000'));
+  expect(getVersionMock).toHaveBeenCalled();
+  fireEvent.click(
+    screen.getByRole('radio', { name: 'supplierOrders.versionHistory.currentBadge' }),
+  );
+  pending.resolve(FULL_VERSION);
+  await pending.promise;
+  expect(onPreview).not.toHaveBeenCalled();
+});

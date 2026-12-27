@@ -11,7 +11,12 @@ import {
   preservePricingSemanticsVersions,
 } from '../utils/pricing-semantics.ts';
 
-export type SupplierInvoice = {
+type OrderDiscount = {
+  orderDiscount: number;
+  orderDiscountType: 'percentage' | 'currency';
+};
+
+export type SupplierInvoice = OrderDiscount & {
   id: string;
   linkedSaleId: string | null;
   supplierId: string;
@@ -46,6 +51,8 @@ export type SupplierInvoiceWithItems = SupplierInvoice & { items: SupplierInvoic
 const mapInvoice = (row: typeof supplierInvoices.$inferSelect): SupplierInvoice => ({
   id: row.id,
   linkedSaleId: row.linkedSaleId,
+  orderDiscount: parseDbNumber(row.orderDiscount, 0),
+  orderDiscountType: row.orderDiscountType,
   supplierId: row.supplierId,
   supplierName: row.supplierName,
   issueDate: requireDateOnly(row.issueDate, 'supplierInvoice.issueDate'),
@@ -86,11 +93,18 @@ export const listAll = async (exec: DbExecutor = db): Promise<SupplierInvoice[]>
   return rows.map(mapInvoice);
 };
 
+// Existing rows have position zero, retaining their former creation/id order.
+const itemOrder = [
+  asc(supplierInvoiceItems.position),
+  asc(supplierInvoiceItems.createdAt),
+  asc(supplierInvoiceItems.id),
+];
+
 export const listAllItems = async (exec: DbExecutor = db): Promise<SupplierInvoiceItem[]> => {
   const rows = await exec
     .select()
     .from(supplierInvoiceItems)
-    .orderBy(asc(supplierInvoiceItems.createdAt), asc(supplierInvoiceItems.id));
+    .orderBy(...itemOrder);
   return rows.map(mapItem);
 };
 
@@ -102,7 +116,7 @@ const listItemsForInvoices = async (
     .select()
     .from(supplierInvoiceItems)
     .where(inArray(supplierInvoiceItems.invoiceId, invoiceIds))
-    .orderBy(asc(supplierInvoiceItems.createdAt), asc(supplierInvoiceItems.id));
+    .orderBy(...itemOrder);
   return rows.map(mapItem);
 };
 
@@ -146,7 +160,7 @@ export const findItemsForInvoice = async (
     .select()
     .from(supplierInvoiceItems)
     .where(eq(supplierInvoiceItems.invoiceId, invoiceId))
-    .orderBy(asc(supplierInvoiceItems.createdAt), asc(supplierInvoiceItems.id));
+    .orderBy(...itemOrder);
   return rows.map(mapItem);
 };
 
@@ -213,13 +227,14 @@ export const lockExistingById = async (
   id: string,
   exec: DbExecutor = db,
 ): Promise<
-  | (ExistingSupplierInvoice & {
-      supplierName: string;
-      supplierId: string;
-      linkedSaleId: string | null;
-      updatedAt: number;
-      subtotal: number;
-    })
+  | (ExistingSupplierInvoice &
+      OrderDiscount & {
+        supplierName: string;
+        supplierId: string;
+        linkedSaleId: string | null;
+        updatedAt: number;
+        subtotal: number;
+      })
   | null
 > => {
   const rows = await exec
@@ -235,6 +250,8 @@ export const lockExistingById = async (
       linkedSaleId: supplierInvoices.linkedSaleId,
       updatedAt: supplierInvoices.updatedAt,
       subtotal: supplierInvoices.subtotal,
+      orderDiscount: supplierInvoices.orderDiscount,
+      orderDiscountType: supplierInvoices.orderDiscountType,
     })
     .from(supplierInvoices)
     .where(eq(supplierInvoices.id, id))
@@ -247,6 +264,8 @@ export const lockExistingById = async (
         linkedSaleId: rows[0].linkedSaleId,
         updatedAt: rows[0].updatedAt?.getTime() ?? 0,
         subtotal: parseDbNumber(rows[0].subtotal, 0),
+        orderDiscount: parseDbNumber(rows[0].orderDiscount, 0),
+        orderDiscountType: rows[0].orderDiscountType,
       }
     : null;
 };
@@ -291,7 +310,7 @@ export const maxSequenceForYear = async (year: string, exec: DbExecutor = db): P
   return BigInt(rows[0]?.maxSequence ?? 0);
 };
 
-export type NewSupplierInvoice = {
+export type NewSupplierInvoice = Partial<OrderDiscount> & {
   id: string;
   linkedSaleId: string | null;
   supplierId: string;
@@ -314,6 +333,8 @@ export const create = async (
     .values({
       id: input.id,
       linkedSaleId: input.linkedSaleId,
+      orderDiscount: numericForDb(input.orderDiscount ?? 0),
+      orderDiscountType: input.orderDiscountType,
       supplierId: input.supplierId,
       supplierName: input.supplierName,
       issueDate: input.issueDate,
@@ -439,7 +460,8 @@ export const insertItems = async (
   const rows = await exec
     .insert(supplierInvoiceItems)
     .values(
-      items.map((item) => ({
+      items.map((item, position) => ({
+        position,
         id: item.id,
         invoiceId,
         productId: item.productId,

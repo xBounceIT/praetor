@@ -350,3 +350,40 @@ describe('<SupplierInvoicesView /> line-item table', () => {
     expect(screen.queryByDisplayValue('Managed service')).not.toBeInTheDocument();
   });
 });
+
+test('sent invoices submit only status with the original version and keep payment locked', async () => {
+  const invoice = buildInvoice({ status: 'sent', total: 600, subtotal: 600, amountPaid: 125 });
+  const update = mock(() => {});
+  render(<SupplierInvoicesView {...baseProps} invoices={[invoice]} onUpdateInvoice={update} />);
+  fireEvent.click(screen.getByText(invoice.id));
+  expect(screen.getByDisplayValue('125,00')).toBeDisabled();
+  expect(screen.getByPlaceholderText('INV-XXXX')).toBeDisabled();
+  fireEvent.click(screen.getByRole('combobox', { name: 'accounting:supplierInvoices.status' }));
+  fireEvent.click(
+    await screen.findByRole('option', { name: 'accounting:supplierInvoices.statusCancelled' }),
+  );
+  await act(async () => fireEvent.click(screen.getByText('common:buttons.update')));
+  expect(update).toHaveBeenCalledWith(
+    invoice.id,
+    { status: 'cancelled', updatedAt: invoice.updatedAt },
+    expect.any(String),
+  );
+});
+
+test('supplier invoice locks active inputs while waiting and keeps the failed draft', async () => {
+  const invoice = buildInvoice({ notes: 'unsaved' });
+  const pending = Promise.withResolvers<void>();
+  render(
+    <SupplierInvoicesView
+      {...baseProps}
+      invoices={[invoice]}
+      onUpdateInvoice={() => pending.promise}
+    />,
+  );
+  fireEvent.click(screen.getByText(invoice.id));
+  fireEvent.click(screen.getByText('common:buttons.update'));
+  expect(screen.getByDisplayValue('unsaved')).toBeDisabled();
+  await act(async () => pending.reject(new Error('Document has changed')));
+  expect(screen.getByDisplayValue('unsaved')).toBeEnabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('Document has changed');
+});

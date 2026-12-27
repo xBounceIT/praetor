@@ -141,6 +141,21 @@ for (const [version, previous, encoding] of releaseServers) {
               { id: 'z', position: 0, price: 40 },
             ]);
             expect(await documents()).toEqual(originalDocuments);
+            expect(
+              await rows(`SELECT i.linked_sale_id,i.total::int,i.amount_paid::int,i.order_discount::int,
+              i.order_discount_type, array_agg(l.id ORDER BY l.position,l.created_at,l.id) AS lines
+              FROM supplier_invoices i JOIN supplier_invoice_items l ON i.id=l.invoice_id
+              WHERE i.id='legacy-inv' GROUP BY i.id`),
+            ).toEqual([
+              {
+                linked_sale_id: 'legacy-order',
+                total: 100,
+                amount_paid: 30,
+                order_discount: 0,
+                order_discount_type: 'percentage',
+                lines: ['a', 'z'],
+              },
+            ]);
             const update = () =>
               rows(
                 "UPDATE sales SET notes='test' WHERE id='doc-order' RETURNING instance_id, write_version",
@@ -154,6 +169,14 @@ for (const [version, previous, encoding] of releaseServers) {
           await client.query(`
             INSERT INTO suppliers(id,name,supplier_code,contacts,notes)
             VALUES ('legacy-s','Original','LEG','[{"fullName":"Jane"}]','keep')
+          `);
+          await client.query(`
+            INSERT INTO supplier_sales(id,supplier_id,supplier_name,status,discount)
+            VALUES ('legacy-order','legacy-s','Original','sent',10);
+            INSERT INTO supplier_invoices(id,linked_sale_id,supplier_id,supplier_name,issue_date,due_date,status,total,subtotal,amount_paid)
+            VALUES ('legacy-inv','legacy-order','legacy-s','Original',CURRENT_DATE,CURRENT_DATE,'sent',100,100,30);
+            INSERT INTO supplier_invoice_items(id,invoice_id,description,unit_price)
+            VALUES ('z','legacy-inv','Last',40),('a','legacy-inv','First',60);
           `);
           const supplier = () => rows("SELECT * FROM suppliers WHERE id='legacy-s'");
           const [original] = await supplier();
@@ -171,6 +194,7 @@ for (const [version, previous, encoding] of releaseServers) {
               [20, 'sales'],
               [21, 'time_entries'],
               [22, 'invoice_items'],
+              [23, 'supplier_invoice_items'],
             ]).get(baseline.length);
             if (table) {
               await client.query(`BEGIN; LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);

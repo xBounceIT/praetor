@@ -284,7 +284,6 @@ type SupplierQuotesViewAction =
   | { type: 'setIsDeleteConfirmOpen'; value: boolean }
   | { type: 'setErrors'; value: Record<string, string> }
   | { type: 'clearError'; key: string }
-  | { type: 'setFormData'; value: Partial<SupplierQuote> }
   | { type: 'patchFormData'; value: Partial<SupplierQuote> }
   | { type: 'setPreviewVersion'; value: SupplierQuoteVersion | null }
   | { type: 'setIsSubmitting'; value: boolean }
@@ -292,7 +291,6 @@ type SupplierQuotesViewAction =
   | { type: 'closeModal' }
   | { type: 'openAddModal'; formData?: Partial<SupplierQuote> }
   | { type: 'openEditModal'; quote: SupplierQuote; formData: Partial<SupplierQuote> }
-  | { type: 'previewVersion'; version: SupplierQuoteVersion; formData: Partial<SupplierQuote> }
   | { type: 'restoreVersion'; quote: SupplierQuote; formData: Partial<SupplierQuote> }
   | {
       type: 'updateItem';
@@ -330,8 +328,6 @@ const supplierQuotesViewReducer = (
       return { ...state, errors: action.value };
     case 'clearError':
       return { ...state, errors: omitError(state.errors, action.key) };
-    case 'setFormData':
-      return { ...state, formData: action.value, blankListPriceItemIds: new Set<string>() };
     case 'patchFormData':
       return { ...state, formData: { ...state.formData, ...action.value } };
     case 'setPreviewVersion':
@@ -370,14 +366,6 @@ const supplierQuotesViewReducer = (
         blankListPriceItemIds: new Set<string>(),
         // A persisted quote uses the live attachments section, not staging; drop any stale queue.
         stagedAttachments: [],
-      };
-    case 'previewVersion':
-      return {
-        ...state,
-        previewVersion: action.version,
-        formData: action.formData,
-        errors: {},
-        blankListPriceItemIds: new Set<string>(),
       };
     case 'restoreVersion':
       return {
@@ -534,14 +522,29 @@ const useSupplierQuotesController = ({
     quoteToDelete,
     isModalOpen,
     isDeleteConfirmOpen,
-    errors,
-    formData,
+    errors: draftErrors,
+    formData: draft,
     previewVersion,
     isSubmitting,
     isDeleting,
-    blankListPriceItemIds,
+    blankListPriceItemIds: draftBlankPrices,
     stagedAttachments,
   } = state;
+  const blankListPriceItemIds = previewVersion ? new Set<string>() : draftBlankPrices;
+  const errors = previewVersion ? {} : draftErrors;
+  const formData = useMemo<Partial<SupplierQuote>>(() => {
+    if (!previewVersion) return draft;
+    const { quote, items } = previewVersion.snapshot;
+    return {
+      ...quote,
+      items,
+      id: editingQuote?.id ?? quote.id,
+      expirationDate: quote.expirationDate ? normalizeDateOnlyString(quote.expirationDate) : '',
+      communicationChannelId: quote.communicationChannelId ?? communicationChannels[0]?.id ?? '',
+      communicationChannelName:
+        quote.communicationChannelName ?? communicationChannels[0]?.name ?? '',
+    };
+  }, [draft, previewVersion, editingQuote?.id, communicationChannels]);
   const supplierOptions = useMemo(
     () =>
       includeSelectedOption(
@@ -645,35 +648,13 @@ const useSupplierQuotesController = ({
     });
   }, []);
 
-  const handleVersionPreview = useCallback(
-    (version: SupplierQuoteVersion) => {
-      dispatch({
-        type: 'previewVersion',
-        version,
-        formData: {
-          ...version.snapshot.quote,
-          id: editingQuote?.id ?? version.snapshot.quote.id,
-          items: version.snapshot.items,
-          expirationDate: version.snapshot.quote.expirationDate
-            ? normalizeDateOnlyString(version.snapshot.quote.expirationDate)
-            : '',
-          status: version.snapshot.quote.status as SupplierQuote['status'],
-          communicationChannelId:
-            version.snapshot.quote.communicationChannelId ?? communicationChannels[0]?.id ?? '',
-          communicationChannelName:
-            version.snapshot.quote.communicationChannelName ?? communicationChannels[0]?.name ?? '',
-        },
-      });
-    },
-    [communicationChannels, editingQuote],
-  );
+  const handleVersionPreview = useCallback((version: SupplierQuoteVersion) => {
+    dispatch({ type: 'setPreviewVersion', value: version });
+  }, []);
 
   const handleClearPreview = useCallback(() => {
-    if (editingQuote) {
-      dispatch({ type: 'setFormData', value: quoteToFormData(editingQuote) });
-    }
     dispatch({ type: 'setPreviewVersion', value: null });
-  }, [editingQuote, quoteToFormData]);
+  }, []);
 
   const handleVersionRestored = useCallback(
     (updated: SupplierQuote) => {
@@ -1180,7 +1161,7 @@ const useSupplierQuotesController = ({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmitting || isReadOnly) return;
 
     const nextErrors: Record<string, string> = {};
     if (!formData.supplierId) {
@@ -1396,43 +1377,48 @@ const SupplierQuoteModal: React.FC<{ controller: SupplierQuotesController }> = (
       <ModalContent size="full" className="max-h-[90vh]">
         <form onSubmit={controller.handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <SupplierQuoteModalHeader controller={{ ...controller, closeModal: dismissModal }} />
-          <ModalBody className="flex-1 space-y-5">
-            {controller.mayHistory && editingQuoteId ? (
-              <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(28rem,40rem)]">
-                <div className="min-w-0 space-y-5">
-                  <SupplierQuoteDetailsSection controller={controller} />
+          <fieldset disabled={controller.isSubmitting} className="contents">
+            <ModalBody className="flex-1 space-y-5">
+              {controller.mayHistory && editingQuoteId ? (
+                <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(28rem,40rem)]">
+                  <div className="min-w-0 space-y-5">
+                    <SupplierQuoteDetailsSection controller={controller} />
+                  </div>
+                  <SupplierQuoteRevisionsPanel
+                    className="min-w-0 lg:justify-self-stretch"
+                    quoteId={editingQuoteId}
+                    expectedUpdatedAt={controller.editingQuote?.updatedAt}
+                    selectedRevisionId={selectedRevisionId}
+                    onPreview={(revision) =>
+                      controller.handleVersionPreview({
+                        ...revision,
+                        quoteId: editingQuoteId,
+                        reason: 'update',
+                      })
+                    }
+                    onClearPreview={controller.handleClearPreview}
+                    onRestored={controller.handleVersionRestored}
+                    canEditTitle={controller.canEditRevisionTitles}
+                    disabled={!controller.mayRestore || revisionRestoreDisabled}
+                    secondaryAction={{
+                      label: controller.t(
+                        'sales:supplierQuotes.revisionHistory.openVersionHistory',
+                        {
+                          defaultValue: 'Open full history',
+                        },
+                      ),
+                      onClick: () => setVersionsDialogOpen(true),
+                    }}
+                  />
                 </div>
-                <SupplierQuoteRevisionsPanel
-                  className="min-w-0 lg:justify-self-stretch"
-                  quoteId={editingQuoteId}
-                  expectedUpdatedAt={controller.editingQuote?.updatedAt}
-                  selectedRevisionId={selectedRevisionId}
-                  onPreview={(revision) =>
-                    controller.handleVersionPreview({
-                      ...revision,
-                      quoteId: editingQuoteId,
-                      reason: 'update',
-                    })
-                  }
-                  onClearPreview={controller.handleClearPreview}
-                  onRestored={controller.handleVersionRestored}
-                  canEditTitle={controller.canEditRevisionTitles}
-                  disabled={!controller.mayRestore || revisionRestoreDisabled}
-                  secondaryAction={{
-                    label: controller.t('sales:supplierQuotes.revisionHistory.openVersionHistory', {
-                      defaultValue: 'Open full history',
-                    }),
-                    onClick: () => setVersionsDialogOpen(true),
-                  }}
-                />
-              </div>
-            ) : (
-              <SupplierQuoteDetailsSection controller={controller} />
-            )}
-            <SupplierQuoteItemsSection controller={controller} />
-            <SupplierQuoteAttachmentsArea controller={controller} />
-            <SupplierQuoteNotesSummarySection controller={controller} />
-          </ModalBody>
+              ) : (
+                <SupplierQuoteDetailsSection controller={controller} />
+              )}
+              <SupplierQuoteItemsSection controller={controller} />
+              <SupplierQuoteAttachmentsArea controller={controller} />
+              <SupplierQuoteNotesSummarySection controller={controller} />
+            </ModalBody>
+          </fieldset>
           <SupplierQuoteModalFooter controller={controller} />
         </form>
       </ModalContent>
