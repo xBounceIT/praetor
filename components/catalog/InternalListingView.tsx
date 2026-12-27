@@ -312,6 +312,20 @@ const useInternalListingController = ({
     formData,
   } = state;
 
+  // Going inert blurs the control that submitted the draft, including on Enter.
+  const saveFocus = useRef<Element | null>(null);
+  const saving = savingProduct || isSavingType || isSavingCategory || isSavingSubcategory;
+  useEffect(() => {
+    if (saving) return;
+    const target = saveFocus.current;
+    saveFocus.current = null;
+    if (!(target instanceof HTMLElement) || !target.isConnected) return;
+    const active = document.activeElement;
+    if (active === document.body || active === target.closest('[role="dialog"]')) {
+      target.focus();
+    }
+  }, [saving]);
+
   const nameTooLong = exceedsCatalogLimit(formData.name, PRODUCT_NAME_MAX_LENGTH);
   const canSaveProduct = !nameTooLong && !savingProduct && (editingProduct ? canEdit : canCreate);
 
@@ -579,6 +593,7 @@ const useInternalListingController = ({
       return;
     }
 
+    saveFocus.current = document.activeElement;
     setSavingProduct(true);
     try {
       const productPayload = { ...formData, costo, molPercentage };
@@ -697,6 +712,7 @@ const useInternalListingController = ({
       return;
     }
 
+    saveFocus.current = document.activeElement;
     dispatch({ type: 'merge', patch: { isSavingCategory: true, categoryError: null } });
 
     try {
@@ -826,6 +842,7 @@ const useInternalListingController = ({
       return;
     }
 
+    saveFocus.current = document.activeElement;
     dispatch({ type: 'merge', patch: { isSavingType: true, typeError: null } });
 
     try {
@@ -974,6 +991,7 @@ const useInternalListingController = ({
       return;
     }
 
+    saveFocus.current = document.activeElement;
     dispatch({ type: 'merge', patch: { isSavingSubcategory: true, subcategoryError: null } });
 
     try {

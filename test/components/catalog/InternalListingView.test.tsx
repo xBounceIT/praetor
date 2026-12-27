@@ -453,11 +453,15 @@ describe('<InternalListingView /> managed catalog values', () => {
       const input = await screen.findByPlaceholderText(
         `crm:internalListing.${field}NamePlaceholder`,
       );
+      input.focus();
       fireEvent.change(input, { target: { value: 'New entry' } });
       fireEvent.keyDown(input, { key: 'Enter' });
       expect(input.closest('[inert]')).not.toBeNull();
       expect(input).toHaveValue('New entry');
+      // Simulate the browser blurring a field when its dialog becomes inert.
+      input.blur();
       await act(async () => finish());
+      expect(input).toHaveFocus();
       expect(input.closest('[inert]')).toBeNull();
       expect(input).toHaveValue('');
       expect(create).toHaveBeenCalledTimes(1);
@@ -1146,15 +1150,18 @@ describe('catalog row cloning', () => {
     await settleCatalogLoad();
     const dialog = await openClone('Solar Panel');
     const save = dialog.getByText('crm:internalListing.saveProduct');
+    const code = dialog.getByDisplayValue('SP-100-COPY');
+    code.focus();
     fireEvent.click(save);
-    const cost = dialog.getByDisplayValue('50,00');
-    expect(cost.closest('[inert]')).not.toBeNull();
+    expect(code.closest('[inert]')).not.toBeNull();
+    code.blur();
     expect(save).toBeDisabled();
     fireEvent.click(save);
     expect(onAddProduct).toHaveBeenCalledTimes(1);
     await act(async () => reject(new Error('Product code must be unique')));
     expect(dialog.getByText('common:validation.productCodeUnique')).toBeVisible();
-    expect(cost.closest('[inert]')).toBeNull();
+    expect(code.closest('[inert]')).toBeNull();
+    expect(code).toHaveFocus();
     expect(save).toBeEnabled();
     expect(dialog.getByDisplayValue('SP-100-COPY')).toBeVisible();
   });
