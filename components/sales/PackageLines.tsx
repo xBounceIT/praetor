@@ -324,6 +324,7 @@ type SummaryProps<T extends PackageLine> = {
     clientName?: string;
     discount?: number;
     discountType?: 'percentage' | 'currency';
+    invoiceTotals?: { taxTotal: number; total: number };
   };
   invoiceTaxRate?: (item: T) => number;
 };
@@ -451,6 +452,7 @@ function CustomerPreview({
     items,
     header.discount || 0,
     header.discountType,
+    header.invoiceTotals,
   );
   const money = (amount: number) => formatDecimal(roundCurrency(amount)) + ' ' + currency;
   const label = (row: (typeof rows)[number]) =>

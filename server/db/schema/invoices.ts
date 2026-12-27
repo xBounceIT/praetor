@@ -85,6 +85,7 @@ export const invoiceItems = pgTable(
       .$type<PricingSemanticsVersion>()
       .notNull()
       .default(1),
+    position: integer('position').notNull().default(0),
     packageGroup: jsonb('package_group').$type<PackageGroup>(),
   },
   (table) => [

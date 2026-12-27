@@ -565,6 +565,9 @@ describe('demoSeedManifest assignment coverage', () => {
     expect(parseInsertValuesBlocks(SEED_SQL, 'invoices').map((row) => row.id)).toEqual(
       DEMO_INVOICES.map((row) => row.id),
     );
+    expect(
+      parseInsertValuesBlocks(SEED_SQL, 'invoice_items').map((row) => Number(row.position)),
+    ).toEqual([0, 0, 0, 1, 0, 0]);
     expect(parseInsertValuesBlocks(SEED_SQL, 'invoice_items').map((row) => row.invoice_id)).toEqual(
       [
         DEMO_INVOICES[0]?.id,

@@ -112,7 +112,13 @@ for (const [version, previous, encoding] of releaseServers) {
             INSERT INTO sales(id,client_id,client_name,discount) VALUES ('doc-order','doc-client','Customer',18);
             INSERT INTO invoices(id,linked_sale_id,client_id,client_name,issue_date,due_date,total,amount_paid)
             VALUES ('doc-inv','doc-order','doc-client','Customer',CURRENT_DATE,CURRENT_DATE,100,70);
+            INSERT INTO invoice_items(id,invoice_id,description,unit_price)
+            VALUES ('z','doc-inv','Last',40),('a','doc-inv','First',60);
           `);
+          // Starting with 0021 the old writer already records manual edits.
+          if (baseline.length >= 22) {
+            await client.query("UPDATE time_entries SET manually_edited=true WHERE id='manual'");
+          }
           const documents = () =>
             rows(`SELECT s.discount,i.linked_sale_id,i.total,i.amount_paid FROM sales s
             JOIN invoices i ON i.linked_sale_id=s.id WHERE i.id='doc-inv'`);
@@ -125,6 +131,14 @@ for (const [version, previous, encoding] of releaseServers) {
             ).toEqual([
               { id: 'generated', notes: 'template', manually_edited: false },
               { id: 'manual', notes: 'keep', manually_edited: true },
+            ]);
+            expect(
+              await rows(
+                "SELECT id,position,unit_price::int AS price FROM invoice_items WHERE invoice_id='doc-inv' ORDER BY position,created_at,id",
+              ),
+            ).toEqual([
+              { id: 'a', position: 0, price: 60 },
+              { id: 'z', position: 0, price: 40 },
             ]);
             expect(await documents()).toEqual(originalDocuments);
             const update = () =>
@@ -151,8 +165,14 @@ for (const [version, previous, encoding] of releaseServers) {
             const permissions = () =>
               rows("SELECT * FROM role_permissions WHERE role_id='custom' ORDER BY permission");
             const before = await permissions();
-            if ([18, 19, 20].includes(baseline.length)) {
-              const table = baseline.length === 20 ? 'sales' : 'users';
+            const table = new Map([
+              [18, 'users'],
+              [19, 'users'],
+              [20, 'sales'],
+              [21, 'time_entries'],
+              [22, 'invoice_items'],
+            ]).get(baseline.length);
+            if (table) {
               await client.query(`BEGIN; LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
               try {
                 start(candidate, true);

@@ -155,6 +155,13 @@
       "when": 1798291154306,
       "tag": "0021_manual_recurring_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798335695125,
+      "tag": "0022_invoice_line_positions",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { computeInvoiceTotals } from '@/server/utils/invoice-math';
 import type { PackageGroup } from '@/server/utils/packageGroup';
 import type { DiscountType, Product, ProductPackage } from '@/types';
 import { createBrowserUuid } from './browserUuid';
@@ -66,6 +67,7 @@ export function togglePackage<T extends PackageLine>(items: T[], id: string, col
 
 export function packageSummary(items: PackageLine[]) {
   const groups = new Map<string, PackageGroup & { index: number; amount: number; count: number }>();
+  const invoiceGroups = new Map<string, PackageLine[]>();
   for (const item of items) {
     const group = item.packageGroup;
     if (!group) continue;
@@ -75,31 +77,39 @@ export function packageSummary(items: PackageLine[]) {
       amount: 0,
       count: 0,
     };
-    row.amount += getDiscountedLineTotal(item);
+    if (item.taxRate != null) {
+      const lines = invoiceGroups.get(group.instanceId) ?? [];
+      lines.push(item);
+      invoiceGroups.set(group.instanceId, lines);
+    } else row.amount += getDiscountedLineTotal(item);
     row.count++;
     groups.set(group.instanceId, row);
+  }
+  for (const [id, lines] of invoiceGroups) {
+    const group = groups.get(id);
+    if (group) group.amount += computeInvoiceTotals(lines).subtotal;
   }
   return groups;
 }
 
 // Explicit customer-facing allowlist. Never spread a commercial line into printable output.
 // Keep VAT bases by rate, even when the customer sees a single package row.
-export function customerRows(items: PackageLine[], discount = 0, discountType?: DiscountType) {
+export function customerRows(
+  items: PackageLine[],
+  discount = 0,
+  discountType?: DiscountType,
+  invoiceTotals?: { taxTotal: number; total: number },
+) {
   const groups = packageSummary(items);
   const seen = new Set<string>();
-  let rawTaxTotal = 0;
-  const taxes = new Map<number, { rate: number; base: number; tax: number }>();
+  const taxes = new Map<number, PackageLine[]>();
   const rows = [];
   for (const item of items) {
-    const amount = getDiscountedLineTotal(item);
     if (item.taxRate != null) {
-      const rate = item.taxRate;
-      const tax = taxes.get(rate) ?? { rate, base: 0, tax: 0 };
-      tax.base += amount;
-      const lineTax = (amount * rate) / 100;
-      tax.tax += lineTax;
-      rawTaxTotal += lineTax;
-      taxes.set(rate, tax);
+      const rate = roundCurrency(item.taxRate);
+      const lines = taxes.get(rate) ?? [];
+      lines.push(item);
+      taxes.set(rate, lines);
     }
     const group = item.packageGroup && groups.get(item.packageGroup.instanceId);
     if (group?.collapsed) {
@@ -117,16 +127,24 @@ export function customerRows(items: PackageLine[], discount = 0, discountType?: 
         id: item.id,
         name: item.productName ?? item.description ?? '',
         quantity: item.quantity,
-        amount: roundCurrency(amount),
+        amount:
+          item.taxRate == null
+            ? roundCurrency(getDiscountedLineTotal(item))
+            : computeInvoiceTotals([item]).subtotal,
         isPackage: false,
       });
     }
   }
-  const { total: net, discountAmount } = calculatePricingTotals(items, discount, discountType);
-  const taxTotal = roundCurrency(rawTaxTotal);
-  const total = roundCurrency(net + taxTotal);
+  const invoice = invoiceTotals ?? (taxes.size ? computeInvoiceTotals(items) : undefined);
+  const { total, discountAmount } = invoice
+    ? { total: invoice.total, discountAmount: 0 }
+    : calculatePricingTotals(items, discount, discountType);
+  const taxTotal = invoice?.taxTotal ?? 0;
   // Reconcile exactly what the customer sees, in cents. Keep negotiated prices and VAT bases intact.
-  const taxRows = [...taxes.values()];
+  const taxRows = [...taxes].map(([rate, lines]) => {
+    const amounts = computeInvoiceTotals(lines);
+    return { rate, base: amounts.subtotal, tax: taxes.size === 1 ? taxTotal : amounts.taxTotal };
+  });
   const displayedCents =
     rows.reduce((sum, row) => sum + Math.round(row.amount * 100), 0) -
     Math.round(discountAmount * 100) +

@@ -1008,6 +1008,7 @@ ON CONFLICT (id) DO UPDATE SET
 
 INSERT INTO invoice_items (
     id,
+    position,
     invoice_id,
     product_id,
     description,
@@ -1016,13 +1017,14 @@ INSERT INTO invoice_items (
     discount,
     pricing_semantics_version
 ) VALUES
-    ('dm_inv_item_01', pg_temp.demo_document_code('client_invoice', 1), 'dm_prd_04', 'Workshop Training Day', 1.00, 1090.00, 0.00, 2),
-    ('dm_inv_item_02', pg_temp.demo_document_code('client_invoice', 2), 'dm_prd_07', 'Managed Firewall Appliance', 1.00, 1795.00, 0.00, 2),
-    ('dm_inv_item_03', pg_temp.demo_document_code('client_invoice', 3), 'dm_prd_01', 'Strategy Assessment', 4.00, 1230.00, 5.00, 2),
-    ('dm_inv_item_04', pg_temp.demo_document_code('client_invoice', 3), 'dm_prd_02', 'Deployment Sprint', 1.00, 1715.00, 5.00, 2),
-    ('dm_inv_item_05', pg_temp.demo_document_code('client_invoice', 4), 'dm_prd_03', 'Managed Support Retainer', 12.00, 835.00, 0.00, 2),
-    ('dm_inv_item_06', pg_temp.demo_document_code('client_invoice', 5), 'dm_prd_08', 'Branded Print Kit', 10.00, 160.00, 0.00, 2)
+    ('dm_inv_item_01', 0, pg_temp.demo_document_code('client_invoice', 1), 'dm_prd_04', 'Workshop Training Day', 1.00, 1090.00, 0.00, 2),
+    ('dm_inv_item_02', 0, pg_temp.demo_document_code('client_invoice', 2), 'dm_prd_07', 'Managed Firewall Appliance', 1.00, 1795.00, 0.00, 2),
+    ('dm_inv_item_03', 0, pg_temp.demo_document_code('client_invoice', 3), 'dm_prd_01', 'Strategy Assessment', 4.00, 1230.00, 5.00, 2),
+    ('dm_inv_item_04', 1, pg_temp.demo_document_code('client_invoice', 3), 'dm_prd_02', 'Deployment Sprint', 1.00, 1715.00, 5.00, 2),
+    ('dm_inv_item_05', 0, pg_temp.demo_document_code('client_invoice', 4), 'dm_prd_03', 'Managed Support Retainer', 12.00, 835.00, 0.00, 2),
+    ('dm_inv_item_06', 0, pg_temp.demo_document_code('client_invoice', 5), 'dm_prd_08', 'Branded Print Kit', 10.00, 160.00, 0.00, 2)
 ON CONFLICT (id) DO UPDATE SET
+    position = EXCLUDED.position,
     invoice_id = EXCLUDED.invoice_id,
     product_id = EXCLUDED.product_id,
     description = EXCLUDED.description,

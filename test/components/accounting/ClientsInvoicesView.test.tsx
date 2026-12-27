@@ -127,10 +127,44 @@ describe('<ClientsInvoicesView /> duration unit (issue #757)', () => {
   test('the invoice summary adds separately rounded taxable and VAT amounts', async () => {
     const invoice = buildInvoice('INV-FRACTIONAL', 'years');
     invoice.items[0] = { ...invoice.items[0], unitPrice: 0.025 / 6, taxRate: 22 };
+    Object.assign(invoice, { subtotal: 0.03, taxTotal: 0.01, total: 0.04 });
     const dialog = await openEditModal(invoice);
     expect(within(dialog).getAllByText('0,03 EUR').length).toBeGreaterThan(0);
     expect(within(dialog).getByText('0,01 EUR')).toBeInTheDocument();
-    expect(within(dialog).getByText('0,04 EUR')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('0,04 EUR')).toHaveLength(2);
+  });
+
+  test('does not reprice a legacy VAT tie on open or save', async () => {
+    const invoice = buildInvoice('INV-TIE', 'months');
+    Object.assign(invoice, { subtotal: 0.35, taxTotal: 0.31, total: 0.66 });
+    Object.assign(invoice.items[0], {
+      quantity: 1,
+      unitPrice: 0.35,
+      taxRate: 90,
+      durationMonths: 1,
+    });
+    const save = mock(async () => {});
+    const dialog = await openEditModal(invoice, save);
+    expect(within(dialog).getAllByText('0,66 EUR')).toHaveLength(2);
+    fireEvent.submit(
+      within(dialog).getByText('common:buttons.save').closest('form') as HTMLFormElement,
+    );
+    expect(save).toHaveBeenCalledWith(
+      invoice.id,
+      expect.objectContaining({ subtotal: 0.35, taxTotal: 0.31, total: 0.66 }),
+      expect.anything(),
+    );
+  });
+
+  test('discount balances the displayed gross and taxable totals after editing', async () => {
+    const invoice = buildInvoice('INV-DISCOUNT', 'months');
+    Object.assign(invoice, { subtotal: 0.7, taxTotal: 0, total: 0.7 });
+    Object.assign(invoice.items[0], { quantity: 1, unitPrice: 0.7, taxRate: 0, durationMonths: 1 });
+    const dialog = await openEditModal(invoice);
+    const fields = within(dialog).getAllByPlaceholderText('0,00');
+    fireEvent.change(fields[2], { target: { value: '55' } });
+    expect(within(dialog).getByText(/0,38 EUR/)).toBeInTheDocument();
+    expect(within(dialog).getAllByText('0,32 EUR')).toHaveLength(2);
   });
 
   test('a delayed save leaves a reopened invoice draft intact', async () => {
