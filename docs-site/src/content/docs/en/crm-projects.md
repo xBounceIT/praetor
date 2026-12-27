@@ -125,7 +125,7 @@ Each resale shows **Resale revenue** as the sum of the revenues entered on its a
 
 Activity costs remain editable: when the sum of activity costs does not match the supplier order total, the view shows a **variance**. The variance is an operational warning and does not block saving, so you can reconcile the activity costs progressively.
 
-Category names can contain up to 100 characters, excluding leading and trailing spaces. Each activity cost must be between 0 and 9,999,999,999,999.99.
+Category names can contain up to 100 characters, excluding leading and trailing spaces. Cost and revenue for each activity must each be between 0 and 9,999,999,999,999.99.
 
 Resale categories are a dedicated catalog seeded with **Hardware**, **Sottoscrizione**, and **Licenza**. You manage them from the **Resale Categories** button in the Resales view or from the **Category** control inside the create-resale form, matching the internal-listing product category flow; a category used by activities cannot be deleted.
 

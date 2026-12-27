@@ -261,6 +261,11 @@ describe('ResalesView wiring', () => {
     expect(update).not.toHaveBeenCalled();
     expect(revenue).toHaveAccessibleDescription('resales.validation.nonNegative');
     await user.clear(revenue);
+    await user.type(revenue, '10000000000000');
+    await user.click(save);
+    expect(update).not.toHaveBeenCalled();
+    expect(revenue).toHaveAccessibleDescription('resales.validation.revenueLimit');
+    await user.clear(revenue);
     await user.type(revenue, '0,00');
     await user.click(save);
     expect(update).toHaveBeenCalledTimes(1);

@@ -1062,7 +1062,9 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const maxName = prefix.padEnd(99, 'a') + '📦';
       const second = secondMemberSession;
       type Row = { id: string; updatedAt: number };
-      type Resale = Row & { activities: (Row & { cost: number; released: boolean })[] };
+      type Resale = Row & {
+        activities: (Row & { cost: number; revenue: number; released: boolean })[];
+      };
       const write = <T = Resale>(
         url: string,
         method: 'POST' | 'PUT' | 'DELETE',
@@ -1111,7 +1113,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           supplierOrderId: supplierId,
           startDate: '2026-01-03',
           dueDate: '2026-02-03',
-          activities: [{ ...item, cost: '9999999999999,99' }],
+          activities: [{ ...item, cost: '9999999999999,99', revenue: '9999999999999,99' }],
         };
         const longName = { name: 'a'.repeat(101) };
         const overflow = { ...item, cost: 10_000_000_000_000 };
@@ -1131,8 +1133,18 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             )
           ).status,
         ).toBe(409);
+        const excessRevenue = { ...item, revenue: 10_000_000_000_000 };
+        const invalid = await write(
+          path,
+          'POST',
+          { ...body, activities: [item, excessRevenue] },
+          createKey,
+        );
+        expect(invalid.status).toBe(400);
+        expect(invalid.body).toMatchObject({ error: 'revenue must not exceed 9999999999999.99' });
         const created = await write(path, 'POST', body, createKey);
         expect(created.status).toBe(201);
+        expect(created.body.activities[0].revenue).toBe(9_999_999_999_999.99);
         expect(created.body.activities[0].cost).toBe(9_999_999_999_999.99);
         expect((await write(path, 'POST', body)).status).toBe(409);
         const url = path + '/' + created.body.id;
@@ -1140,6 +1152,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(edited.status).toBe(200);
         const activities = url + '/activities';
         const addKey = randomUUID();
+        expect((await write(activities, 'POST', excessRevenue, addKey)).status).toBe(400);
         const [added, replayed] = await Promise.all([
           write(activities, 'POST', item, addKey),
           write(activities, 'POST', item, addKey, second),
@@ -1156,6 +1169,16 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const original = created.body.activities[0];
         const child = activities + '/' + original.id;
         const stale = child + version(original);
+        const readResale = async () =>
+          (await request<Resale[]>(path, { headers: member })).body.find(
+            (row) => row.id === created.body.id,
+          );
+        const before = await readResale();
+        expect(before?.activities).toHaveLength(4);
+        expect(
+          (await write(stale, 'PUT', { released: true, revenue: '10000000000000,00' })).status,
+        ).toBe(400);
+        expect(await readResale()).toEqual(before);
         expect((await write(stale, 'PUT', { cost: '10000000000000,00' })).status).toBe(400);
         expect((await write(activities, 'POST', overflow)).status).toBe(400);
         const changes = await Promise.all([

@@ -279,7 +279,7 @@ export interface ResalesViewProps {
   onDeleteCategory: (id: string, intent: ResaleIntent) => void | Promise<void>;
 }
 
-const MAX_ACTIVITY_COST = 9_999_999_999_999.99;
+const MAX_ACTIVITY_AMOUNT = 9_999_999_999_999.99;
 
 const parseMoney = (value: string) => {
   if (!value.trim()) return null;
@@ -578,8 +578,12 @@ const useResalesController = ({
         errors.activities = t('resales.validation.activityRows');
         break;
       }
-      if (cost > MAX_ACTIVITY_COST) {
+      if (cost > MAX_ACTIVITY_AMOUNT) {
         errors.activities = t('resales.validation.costLimit');
+        break;
+      }
+      if (revenue > MAX_ACTIVITY_AMOUNT) {
+        errors.activities = t('resales.validation.revenueLimit');
         break;
       }
       activityInputs.push({
@@ -670,12 +674,15 @@ const useResalesController = ({
       errors.cost = activityForm.cost.trim()
         ? t('resales.validation.nonNegative')
         : t('common:validation.required');
+    } else if (cost > MAX_ACTIVITY_AMOUNT) {
+      errors.cost = t('resales.validation.costLimit');
     }
-    if (cost !== null && cost > MAX_ACTIVITY_COST) errors.cost = t('resales.validation.costLimit');
     if (revenue === null) {
       errors.revenue = activityForm.revenue.trim()
         ? t('resales.validation.nonNegative')
         : t('common:validation.required');
+    } else if (revenue > MAX_ACTIVITY_AMOUNT) {
+      errors.revenue = t('resales.validation.revenueLimit');
     }
     if (cost === null || revenue === null || Object.keys(errors).length > 0) {
       setActivityForm((prev) => ({ ...prev, errors }));

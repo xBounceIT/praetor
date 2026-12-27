@@ -18569,7 +18569,7 @@
                           "type": "string"
                         },
                         "cost": {
-                          "description": "Non-negative activity cost up to 9999999999999.99, including localized numbers.",
+                          "description": "Non-negative activity amount up to 9999999999999.99, including localized numbers.",
                           "anyOf": [
                             {
                               "type": "number"
@@ -18580,6 +18580,7 @@
                           ]
                         },
                         "revenue": {
+                          "description": "Non-negative activity amount up to 9999999999999.99, including localized numbers.",
                           "anyOf": [
                             {
                               "type": "number"
@@ -19439,7 +19440,7 @@
                     "type": "string"
                   },
                   "cost": {
-                    "description": "Non-negative activity cost up to 9999999999999.99, including localized numbers.",
+                    "description": "Non-negative activity amount up to 9999999999999.99, including localized numbers.",
                     "anyOf": [
                       {
                         "type": "number"
@@ -19450,6 +19451,7 @@
                     ]
                   },
                   "revenue": {
+                    "description": "Non-negative activity amount up to 9999999999999.99, including localized numbers.",
                     "anyOf": [
                       {
                         "type": "number"
@@ -19801,7 +19803,7 @@
                     "type": "string"
                   },
                   "cost": {
-                    "description": "Non-negative activity cost up to 9999999999999.99, including localized numbers.",
+                    "description": "Non-negative activity amount up to 9999999999999.99, including localized numbers.",
                     "anyOf": [
                       {
                         "type": "number"
@@ -19812,6 +19814,7 @@
                     ]
                   },
                   "revenue": {
+                    "description": "Non-negative activity amount up to 9999999999999.99, including localized numbers.",
                     "anyOf": [
                       {
                         "type": "number"

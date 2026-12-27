@@ -550,6 +550,7 @@
       "activitiesRequired": "Aggiungi almeno un'attività alla rivendita",
       "categoryLimit": "Usa al massimo 100 caratteri per il nome della categoria",
       "costLimit": "Il costo di ogni attività non può superare 9.999.999.999.999,99",
+      "revenueLimit": "Il ricavo di ogni attività non può superare 9.999.999.999.999,99",
       "activityRows": "Completa nome, categoria, costo e ricavo di ogni attività",
       "category": "La categoria è obbligatoria",
       "nonNegative": "Inserisci un valore maggiore o uguale a zero",
