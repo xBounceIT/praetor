@@ -486,6 +486,45 @@ describe('<SuppliersView /> multiple contacts', () => {
     );
   }, 15_000);
 
+  test('rejects legacy code formats when creating a supplier', async () => {
+    const props = renderSuppliersView({
+      suppliers: [],
+      permissions: ['crm.suppliers.create'],
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'crm:suppliers.addSupplier' }));
+    fireEvent.change(screen.getByPlaceholderText('crm:suppliers.codePlaceholder'), {
+      target: { value: 'OLD/04' },
+    });
+    await user.click(screen.getByRole('button', { name: 'common:buttons.save' }));
+    expect(await screen.findByText('crm:suppliers.codeInvalid')).toBeInTheDocument();
+    expect(props.onAddSupplier).not.toHaveBeenCalled();
+  });
+
+  test('saves notes with a legacy supplier code but validates explicit replacements', async () => {
+    const props = renderSuppliersView({
+      suppliers: [{ ...supplier, supplierCode: 'OLD/04', notes: 'old' }],
+      permissions: ['crm.suppliers_all.view', 'crm.suppliers_all.update'],
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByText(supplier.name));
+    const code = await screen.findByDisplayValue('OLD/04');
+    const update = screen.getByRole('button', { name: 'common:buttons.update' });
+    fireEvent.change(screen.getByDisplayValue('old'), { target: { value: 'new' } });
+    fireEvent.change(code, { target: { value: 'NEW/04' } });
+    await user.click(update);
+    expect(await screen.findByText('crm:suppliers.codeInvalid')).toBeInTheDocument();
+    expect(props.onUpdateSupplier).not.toHaveBeenCalled();
+
+    fireEvent.change(code, { target: { value: 'OLD/04' } });
+    await user.click(update);
+    expect(props.onUpdateSupplier).toHaveBeenCalledTimes(1);
+    expect(props.onUpdateSupplier).toHaveBeenCalledWith(supplier.id, {
+      notes: 'new',
+      expected: { notes: 'old' },
+    });
+  });
+
   test('closing an unchanged edit sends no stale values', async () => {
     const props = renderSuppliersView({
       permissions: ['crm.suppliers_all.view', 'crm.suppliers_all.update'],
