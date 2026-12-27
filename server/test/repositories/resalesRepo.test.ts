@@ -3,6 +3,7 @@ import type { DbExecutor } from '../../db/drizzle.ts';
 import {
   computeSupplierOrderTotal,
   deleteCategoryIfUnused,
+  findById,
   listOrderOptions,
 } from '../../repositories/resalesRepo.ts';
 import type { SupplierOrder, SupplierOrderItem } from '../../repositories/supplierOrdersRepo.ts';
@@ -128,6 +129,38 @@ describe('computeSupplierOrderTotal', () => {
       expect.objectContaining({ unitPrice: 37.75, discount: 15, legacyDiscountRounding: true }),
     );
     expect(computeSupplierOrderTotal(makeOrder({}), [item])).toBe(4813.5);
+  });
+});
+
+test('sums stored activity cents exactly before computing resale variance', async () => {
+  exec.enqueue({
+    rows: [['r1', 'co-1', 'so-1', 'Client', 'Supplier', null, null, null, null, null]],
+  });
+  const price = '9999999999999.02';
+  exec.enqueue({
+    rows: Array.from({ length: 5 }, (_, i) => [
+      'a' + i,
+      'r1',
+      'Item',
+      'annual',
+      'cat',
+      price,
+      price,
+      false,
+      null,
+      null,
+      null,
+      null,
+      'Hardware',
+    ]),
+  });
+  exec.enqueue({ rows: [makeRow(SUPPLIER_ORDER_BASE)] });
+  exec.enqueue({ rows: [makeRow(SUPPLIER_ORDER_ITEM_BASE)] });
+  expect(await findById('r1', testDb)).toMatchObject({
+    resaleRevenue: 49_999_999_999_995.10,
+    activityCostTotal: 49_999_999_999_995.10,
+    supplierOrderCost: 9,
+    costVariance: 49_999_999_999_986.10,
   });
 });
 
