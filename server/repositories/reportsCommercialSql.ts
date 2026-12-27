@@ -36,15 +36,18 @@ const lineNetValueSql = (
     * ${effectiveDurationSql(durationUnit, durationMonths, pricingSemanticsVersion)}`;
 };
 
-const documentNetValueSql = (lineNetValue: SQL, discountType: SQL, discount: SQL) => sql`
-  ROUND(GREATEST(
+const unroundedDocumentNetSql = (lineNetValue: SQL, discountType: SQL, discount: SQL) => sql`
+  GREATEST(
     COALESCE(SUM(${lineNetValue}), 0)
     - CASE
         WHEN ${discountType} = 'currency' THEN COALESCE(${discount}, 0)
         ELSE COALESCE(SUM(${lineNetValue}), 0) * COALESCE(${discount}, 0) / 100.0
       END,
     0
-  ), 2)`;
+  )`;
+
+const documentNetValueSql = (lineNetValue: SQL, discountType: SQL, discount: SQL) =>
+  sql`ROUND(${unroundedDocumentNetSql(lineNetValue, discountType, discount)}, 2)`;
 
 const quoteLineNetValueSql = lineNetValueSql(
   sql`qi.quantity`,
@@ -110,6 +113,19 @@ export const quoteNetValueSql = documentNetValueSql(
   quoteLineNetValueSql,
   sql`COALESCE(MAX(reporting_candidate.discount_type), q.discount_type)`,
   sql`COALESCE(MAX(reporting_candidate.discount), q.discount, 0)`,
+);
+
+// The CRM directory keeps full precision across documents and uses the header discounts.
+export const directoryQuoteNetValueSql = unroundedDocumentNetSql(
+  quoteLineNetValueSql,
+  sql`q.discount_type`,
+  sql`q.discount`,
+);
+
+export const directoryOrderNetValueSql = unroundedDocumentNetSql(
+  orderLineNetValueSql,
+  sql`s.discount_type`,
+  sql`s.discount`,
 );
 
 export const orderNetValueSql = documentNetValueSql(

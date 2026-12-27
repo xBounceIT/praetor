@@ -5,6 +5,8 @@ import { clients } from '../db/schema/clients.ts';
 import { buildAddress, editAddressFields, formatClientAddress } from '../utils/client-address.ts';
 import { getUniqueViolation } from '../utils/db-errors.ts';
 import { parseDbNumber } from '../utils/parse.ts';
+import { directoryOrderNetValueSql, directoryQuoteNetValueSql } from './reportsCommercialSql.ts';
+
 export const OWN_COMPANY_CLIENT_ID = 'praetor-own-company';
 
 export type ClientContact = {
@@ -191,9 +193,7 @@ export type ListOptions = { classificationId?: string } & (
 
 export const list = async (options: ListOptions, exec: DbExecutor = db): Promise<Client[]> => {
   if (options.canViewAllClients) {
-    // Admin path: LEFT JOIN nested aggregates for total_sent_quotes / total_accepted_orders.
-    // Lifted near-verbatim from the legacy SQL - the nested SUM/COALESCE shape is awkward in
-    // the query builder and the existing query is well-tested.
+    // Apply the global discount once per document before summing each client's totals.
     const rows = await executeRows<Record<string, unknown>>(
       exec,
       sql`SELECT c.*, cl.name AS classification,
@@ -202,26 +202,26 @@ export const list = async (options: ListOptions, exec: DbExecutor = db): Promise
         FROM clients c
       JOIN client_classifications cl ON cl.id = c.classification_id
         LEFT JOIN (
-          SELECT q.client_id,
-            SUM(
-              (SELECT COALESCE(SUM(qi.quantity * qi.unit_price * (1 - COALESCE(qi.discount, 0) / 100.0)), 0)
-               FROM quote_items qi WHERE qi.quote_id = q.id)
-              * (1 - COALESCE(q.discount, 0) / 100.0)
-            ) as total_sent_quotes
-          FROM quotes q
-          WHERE q.status = 'sent'
-          GROUP BY q.client_id
+          SELECT client_id, SUM(net_value) AS total_sent_quotes
+          FROM (
+            SELECT q.client_id, ${directoryQuoteNetValueSql} AS net_value
+            FROM quotes q
+            JOIN quote_items qi ON qi.quote_id = q.id
+            WHERE q.status = 'sent'
+            GROUP BY q.id
+          ) per_quote
+          GROUP BY client_id
         ) sq ON sq.client_id = c.id
         LEFT JOIN (
-          SELECT s.client_id,
-            SUM(
-              (SELECT COALESCE(SUM(si.quantity * si.unit_price * (1 - COALESCE(si.discount, 0) / 100.0)), 0)
-               FROM sale_items si WHERE si.sale_id = s.id)
-              * (1 - COALESCE(s.discount, 0) / 100.0)
-            ) as total_accepted_orders
-          FROM sales s
-          WHERE s.status = 'confirmed'
-          GROUP BY s.client_id
+          SELECT client_id, SUM(net_value) AS total_accepted_orders
+          FROM (
+            SELECT s.client_id, ${directoryOrderNetValueSql} AS net_value
+            FROM sales s
+            JOIN sale_items si ON si.sale_id = s.id
+            WHERE s.status = 'confirmed'
+            GROUP BY s.id
+          ) per_order
+          GROUP BY client_id
         ) so ON so.client_id = c.id
         ${options.classificationId ? sql`WHERE c.classification_id = ${options.classificationId}` : sql.empty()}
         ORDER BY c.name`,
