@@ -436,6 +436,33 @@ describe('<InternalListingView /> managed catalog values', () => {
     [1, 'category', 100],
     [2, 'subcategory', 100],
   ] as const) {
+    test(`locks the ${field} editor until its save settles`, async () => {
+      let finish!: () => void;
+      const create = mock(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const { manageButtons } = await setupManagedCatalogValues({
+        onCreateProductType: create,
+        onCreateInternalCategory: create,
+        onCreateInternalSubcategory: create,
+      });
+      fireEvent.click(manageButtons[index]);
+      const input = await screen.findByPlaceholderText(
+        `crm:internalListing.${field}NamePlaceholder`,
+      );
+      fireEvent.change(input, { target: { value: 'New entry' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(input.closest('[inert]')).not.toBeNull();
+      expect(input).toHaveValue('New entry');
+      await act(async () => finish());
+      expect(input.closest('[inert]')).toBeNull();
+      expect(input).toHaveValue('');
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+
     test(`validates ${field} names in Unicode characters before submission`, async () => {
       const create = mock(noop);
       const { manageButtons } = await setupManagedCatalogValues({
@@ -571,6 +598,31 @@ describe('catalog row cloning', () => {
     await userEvent.setup().click(screen.getByRole('tab', { name: 'crm:packages.title' }));
     await screen.findByText('Solar kit');
   };
+
+  test('clearing a product cost requires a value but explicit zero is valid', async () => {
+    const onAddProduct = mock(noop);
+    render(<InternalListingView {...baseProps} products={products} onAddProduct={onAddProduct} />);
+    await settleCatalogLoad();
+    const dialog = await openClone('Solar Panel');
+    const cost = dialog.getByDisplayValue('50,00');
+    const save = dialog.getByText('crm:internalListing.saveProduct');
+    fireEvent.focus(cost);
+    fireEvent.change(cost, { target: { value: '' } });
+    fireEvent.blur(cost);
+    fireEvent.click(save);
+    expect(onAddProduct).not.toHaveBeenCalled();
+    expect(dialog.getByText('common:validation.costRequired')).toBeVisible();
+    expect(cost).toHaveValue('');
+    fireEvent.focus(cost);
+    fireEvent.change(cost, { target: { value: '0' } });
+    fireEvent.blur(cost);
+    fireEvent.click(save);
+    await settleCatalogLoad();
+    expect(onAddProduct).toHaveBeenCalledWith(
+      expect.objectContaining({ costo: 0 }),
+      expect.any(Object),
+    );
+  });
 
   test('uses stored cents for the preview and rejects MOL rounding to either endpoint', async () => {
     const onAddProduct = mock(noop);
@@ -1095,11 +1147,14 @@ describe('catalog row cloning', () => {
     const dialog = await openClone('Solar Panel');
     const save = dialog.getByText('crm:internalListing.saveProduct');
     fireEvent.click(save);
+    const cost = dialog.getByDisplayValue('50,00');
+    expect(cost.closest('[inert]')).not.toBeNull();
     expect(save).toBeDisabled();
     fireEvent.click(save);
     expect(onAddProduct).toHaveBeenCalledTimes(1);
     await act(async () => reject(new Error('Product code must be unique')));
     expect(dialog.getByText('common:validation.productCodeUnique')).toBeVisible();
+    expect(cost.closest('[inert]')).toBeNull();
     expect(save).toBeEnabled();
     expect(dialog.getByDisplayValue('SP-100-COPY')).toBeVisible();
   });
