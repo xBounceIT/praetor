@@ -3219,6 +3219,16 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           expect(result.body).toEqual(expected);
           expect((await read(reader)).body).toContainEqual(expected);
         }
+        const boundary = { ...data, name: 'è'.repeat(149) + '🧰', notes: 'x'.repeat(1999) + '🧰' };
+        expect((await send(url, boundary, 'PUT')).body).toEqual({ id, ...boundary });
+        for (const field of ['name', 'notes'] as const) {
+          const overflow = { ...boundary, [field]: boundary[field] + 'x' };
+          expect((await send(url, overflow, 'PUT')).status).toBe(400);
+        }
+        expect((await request(route, { headers: member })).body).toContainEqual({
+          id,
+          ...boundary,
+        });
         const newCode = packageCode.padEnd(50, 'X');
         const update = await callTool(writer, 'praetor_mutate', {
           method: 'PUT',

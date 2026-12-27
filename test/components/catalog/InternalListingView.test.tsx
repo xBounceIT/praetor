@@ -930,6 +930,40 @@ describe('catalog row cloning', () => {
     expect(onAddProduct).not.toHaveBeenCalled();
   });
 
+  test('package fields preserve Unicode at the API limits and block overflow without clipping', async () => {
+    const source = { id: 'kit', name: 'Solar kit', items: [{ productId: 'prod-1' }] };
+    packages = [source];
+    renderWithActions(
+      view,
+      viewPackages,
+      'catalog.internal_listing.edit_package',
+    )(<InternalListingView {...baseProps} products={products} />);
+    await settleCatalogLoad();
+    await showPackages();
+    fireEvent.click(screen.getByText(source.name));
+    const dialog = within(await screen.findByRole('dialog'));
+    const save = dialog.getByText('common:buttons.save');
+    const name = 'è'.repeat(149) + '🧰';
+    const notes = '🧰'.repeat(2000);
+    for (const [field, value] of [
+      [dialog.getByLabelText(/crm:packages.name/), name],
+      [dialog.getByLabelText('common:labels.notes'), notes],
+    ] as const) {
+      expect(field).not.toHaveAttribute('maxlength');
+      fireEvent.change(field, { target: { value: value + 'x' } });
+      expect(field).toHaveValue(value + 'x');
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(dialog.getByText('common:validation.maxLength')).toBeVisible();
+      expect(save).toBeDisabled();
+      fireEvent.click(save);
+      expect(savePackage).not.toHaveBeenCalled();
+      fireEvent.change(field, { target: { value } });
+      expect(save).toBeEnabled();
+    }
+    await userEvent.setup().click(save);
+    expect(savePackage).toHaveBeenCalledWith({ ...source, name, notes }, expect.any(String));
+  });
+
   test('editing a legacy package keeps the note on failure and locks it while saving', async () => {
     const source = {
       id: 'legacy',
