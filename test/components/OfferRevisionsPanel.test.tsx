@@ -293,7 +293,8 @@ describe('<OfferRevisionsPanel />', () => {
     const view = render(
       <OfferRevisionsPanel {...props} selectedRevisionId="or-2" expectedUpdatedAt={2} />,
     );
-    fireEvent.click(await screen.findByText('clientOffers.revisionHistory.restoreButton'));
+    await screen.findByRole('radio', { name: 'REV2' });
+    fireEvent.click(screen.getByText('clientOffers.revisionHistory.restoreButton'));
     view.rerender(
       <OfferRevisionsPanel {...props} selectedRevisionId="or-1" expectedUpdatedAt={3} />,
     );
