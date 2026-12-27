@@ -235,7 +235,8 @@ const classifyEdit = (base: DayCell | undefined, edit: DayCell): EditClassificat
   const baseDuration = base ? parseDuration(base.duration) : 0;
   const noteChanged = (edit.note ?? '') !== (base?.note ?? '');
   if (base?.entryId) {
-    if (newDuration === 0) return 'delete';
+    // A note-only edit keeps the placeholder's existing zero. Clearing the field still deletes.
+    if (newDuration === 0 && (baseDuration !== 0 || edit.duration === '')) return 'delete';
     if (newDuration !== baseDuration || noteChanged) return 'update';
     return 'noop';
   }
@@ -735,12 +736,12 @@ const useWeeklyController = ({
 
   const weekTotal = useMemo(() => Object.values(dayTotals).reduce((a, b) => a + b, 0), [dayTotals]);
 
+  const selectedMonth = selectedDate.slice(0, 7);
   const monthTotal = useMemo(() => {
-    const monthYear = `${currentWeekStart.getFullYear()}-${String(currentWeekStart.getMonth() + 1).padStart(2, '0')}`;
     return userEntries
-      .filter((e) => e.date.startsWith(monthYear))
+      .filter((e) => e.date.startsWith(selectedMonth))
       .reduce((sum, e) => sum + e.duration, 0);
-  }, [userEntries, currentWeekStart]);
+  }, [userEntries, selectedMonth]);
 
   const formSelectionLabels = useMemo(() => {
     const client = clients.find((c) => c.id === selection.clientId);
@@ -808,10 +809,11 @@ const useWeeklyController = ({
       ]);
     }
 
+    const exportedTotals = visibleWeekDays.map((day) => dayTotals[day.dateStr] ?? 0);
     rows.push([
       t('weekly.total'),
-      ...visibleWeekDays.map((day) => formatHours(dayTotals[day.dateStr] ?? 0)),
-      formatHours(weekTotal),
+      ...exportedTotals.map(formatHours),
+      formatHours(sumDayValues(exportedTotals)),
     ]);
 
     downloadCsv(rows, `weekly_timesheet_${getLocalDateString(currentWeekStart)}.csv`);

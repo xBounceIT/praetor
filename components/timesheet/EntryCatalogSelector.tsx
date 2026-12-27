@@ -25,6 +25,7 @@ export interface EntryCatalogSelectorProps {
   onTaskChange: (taskId: string) => void;
   onLocationChange: (location: TimeEntryLocation) => void;
   errors?: EntryCatalogSelectorErrors;
+  disabled?: boolean;
   // Show the "+ Custom Task..." option in the task dropdown. The parent
   // intercepts `onTaskChange(CUSTOM_TASK_SENTINEL)` to open a modal — the
   // selector itself never renders an inline custom-task input.
@@ -47,6 +48,7 @@ const EntryCatalogSelector: React.FC<EntryCatalogSelectorProps> = ({
   onTaskChange,
   onLocationChange,
   errors,
+  disabled,
   allowCustomTask = false,
   showLocation = true,
   className,
@@ -87,6 +89,7 @@ const EntryCatalogSelector: React.FC<EntryCatalogSelectorProps> = ({
         <SelectControl
           label={t('entry.client')}
           required
+          disabled={disabled}
           options={clientOptions}
           value={selectedClientId}
           onChange={(val) => onClientChange(val as string)}
@@ -102,6 +105,7 @@ const EntryCatalogSelector: React.FC<EntryCatalogSelectorProps> = ({
         <SelectControl
           label={t('entry.project')}
           required
+          disabled={disabled}
           options={projectOptions}
           value={selectedProjectId}
           onChange={(val) => onProjectChange(val as string)}
@@ -120,6 +124,7 @@ const EntryCatalogSelector: React.FC<EntryCatalogSelectorProps> = ({
         <SelectControl
           label={t('entry.task')}
           required
+          disabled={disabled}
           options={taskOptions}
           value={selectedTaskId}
           onChange={(val) => onTaskChange(val as string)}
@@ -140,6 +145,7 @@ const EntryCatalogSelector: React.FC<EntryCatalogSelectorProps> = ({
         <div className="min-w-0">
           <SelectControl
             id={locationId}
+            disabled={disabled}
             label={t('entry.location')}
             options={[
               { id: 'office', name: t('entry.locationTypes.office') },

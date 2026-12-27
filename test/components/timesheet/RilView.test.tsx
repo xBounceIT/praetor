@@ -872,7 +872,7 @@ describe('<RilView />', () => {
       });
     });
 
-    test('keeps tracker minutes in the summary and Excel after a TR-only save and reload', async () => {
+    const mockTrackerMinutes = () => {
       api.entries.listPage.mockResolvedValue({
         // Ten shifts with 2.4 extra minutes each. The displayed exits only show 2 minutes.
         entries: entriesForAllMay2026ValidWeekdays().map((item, index) => ({
@@ -881,6 +881,43 @@ describe('<RilView />', () => {
         })),
         nextCursor: null,
       });
+    };
+
+    test('restoring generated exits preserves Excel totals across draft reloads', async () => {
+      mockTrackerMinutes();
+      const exportTotals = async () => {
+        downloadRilWorkbookMock.mockClear();
+        fireEvent.click(screen.getByRole('button', { name: /ril.exportExcel/ }));
+        await waitFor(() => expect(downloadRilWorkbookMock).toHaveBeenCalled());
+        const sheet = rilExport.buildRilWorkbook(
+          downloadRilWorkbookMock.mock.calls[0][0],
+          new Workbook(),
+        ).worksheets[0];
+        return [sheet.getCell('H40').value, sheet.getCell('H41').value];
+      };
+
+      const view = renderRilView();
+      for (const day of [4, 5]) {
+        const exit = await screen.findByLabelText('ril.columns.exit ' + day);
+        expect(exit).toHaveValue('18:02');
+        fireEvent.change(exit, { target: { value: '18:30' } });
+        expect(screen.getByLabelText('ril.columns.hours ' + day)).toHaveTextContent('8:30');
+        fireEvent.change(exit, { target: { value: '18:02' } });
+      }
+      await screen.findByText('ril.draft.saved', {}, { timeout: 3000 });
+      const before = await exportTotals();
+      const [, rows] = api.rilDrafts.save.mock.calls[0];
+      view.unmount();
+      api.rilDrafts.get.mockResolvedValue({ monthKey: '2026-05', rows, updatedAt: null });
+      renderRilView();
+      expect(await screen.findByLabelText('ril.columns.exit 4')).toHaveValue('18:02');
+      const after = await exportTotals();
+      expect(after).toEqual(['0:24', '160:24']);
+      expect(before).toEqual(after);
+    });
+
+    test('keeps tracker minutes in the summary and Excel after a TR-only save and reload', async () => {
+      mockTrackerMinutes();
 
       const view = renderRilView();
       fireEvent.click(await screen.findByLabelText('ril.columns.code 4'));

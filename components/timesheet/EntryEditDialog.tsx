@@ -206,6 +206,7 @@ const EntryEditDialogContent: React.FC<ContentProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     const newErrors: EntryEditErrors = {};
     if (!selection.clientId) newErrors.clientId = t('entry.clientRequired');
     if (!selection.projectId) newErrors.projectId = t('entry.projectRequired');
@@ -247,7 +248,13 @@ const EntryEditDialogContent: React.FC<ContentProps> = ({
   };
 
   return (
-    <Modal isOpen={true} onClose={onClose} ariaLabel={t('entry.editEntry')}>
+    <Modal
+      isOpen={true}
+      onClose={() => {
+        if (!isSubmitting) onClose();
+      }}
+      ariaLabel={t('entry.editEntry')}
+    >
       <ModalContent size="xl">
         <ModalHeader>
           <ModalTitle>{t('entry.editEntry')}</ModalTitle>
@@ -256,6 +263,7 @@ const EntryEditDialogContent: React.FC<ContentProps> = ({
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
           <ModalBody className="space-y-4">
             <EntryCatalogSelector
+              disabled={isSubmitting}
               clients={selectableCatalogs.clients}
               filteredProjects={selection.filteredProjects}
               filteredTasks={selection.filteredTasks}
@@ -294,6 +302,7 @@ const EntryEditDialogContent: React.FC<ContentProps> = ({
                 </FieldLabel>
                 <Input
                   id="entry-edit-notes"
+                  disabled={isSubmitting}
                   type="text"
                   value={notes}
                   onChange={(e) => {
@@ -315,6 +324,7 @@ const EntryEditDialogContent: React.FC<ContentProps> = ({
                 </FieldLabel>
                 <ValidatedNumberInput
                   id="entry-edit-hours"
+                  disabled={isSubmitting}
                   value={duration}
                   onValueChange={(value) => dispatch({ type: 'setDuration', duration: value })}
                   placeholder="0,0"
