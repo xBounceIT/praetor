@@ -66,9 +66,11 @@ import { findSsoUser } from '../../repositories/authRepo.ts';
 import * as clientOrders from '../../repositories/clientsOrdersRepo.ts';
 import { findAssets } from '../../repositories/inventoryRepo.ts';
 import * as invoicesRepo from '../../repositories/invoicesRepo.ts';
+import * as projectMetrics from '../../repositories/projectMetricsRepo.ts';
 import * as taskWrites from '../../repositories/tasksRepo.ts';
 import { lockById, lockAssignmentUsers } from '../../repositories/usersRepo.ts';
 import { runMutation } from '../../services/mutation.ts';
+import { generateTimeReport, generateCompleteTimeReport } from '../../services/timeReports.ts';
 import { getUserVisibilityScope } from '../../services/userVisibility.ts';
 import { formatLocalDateOnly } from '../../utils/date.ts';
 import { SupplierOrderReferenceConflict } from '../../utils/db-errors.ts';
@@ -345,6 +347,58 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
     expect(response.cookies.some((header) => header.includes('HttpOnly'))).toBe(true);
     return cookie(response.cookies);
   }
+
+  test('rounds each task before summing project revenue after reload', async () => {
+    const ids = [randomUUID(), randomUUID()];
+    try {
+      await db
+        .insert(tasks)
+        .values(ids.map((id) => ({ id, projectId, name: id, revenue: '10.17', duration: '1.50' })));
+      const metrics = await projectMetrics.listForProjects([projectId], new Date());
+      expect(metrics.get(projectId)?.revenue).toBe(195.5 + 30.52);
+    } finally {
+      await db.delete(tasks).where(inArray(tasks.id, ids));
+    }
+  });
+
+  test('rounds each time report row before grouping for the table and CSV', async () => {
+    const dates = ['2026-03-01', '2026-03-02'];
+    const ids = dates.map(() => randomUUID());
+    try {
+      await db.insert(timeEntries).values(
+        dates.map((date, index) => ({
+          ...entry,
+          date,
+          id: ids[index],
+          userId: ownerId,
+          taskId,
+          duration: '0.75',
+          hourlyCost: '20.06',
+        })),
+      );
+      for (const report of [generateTimeReport, generateCompleteTimeReport]) {
+        const result = await report(
+          {
+            fromDate: dates[0],
+            toDate: dates[1],
+            clientId,
+            projectIds: [projectId],
+            task: null,
+            noteContains: '',
+            fields: ['duration', 'cost'],
+            groupBy: ['project'],
+            totalsOnly: false,
+          },
+          [ownerId],
+          true,
+        );
+        expect(result.rows.map((row) => row.cost)).toEqual([15.05, 15.05, 30.1]);
+        expect(result.totals.cost).toBe(30.1);
+      }
+    } finally {
+      await db.delete(timeEntries).where(inArray(timeEntries.id, ids));
+    }
+  });
 
   test('receipts serialize one intent, isolate users and roll back failed work', async () => {
     const key = randomUUID();

@@ -14,6 +14,7 @@ import {
   DEFAULT_BILLING_TYPE,
   toStoredBillingType,
 } from '@/utils/billing';
+import { computeDurationAmount } from '../../server/utils/billing';
 import type {
   BillingFrequency,
   Client,
@@ -337,7 +338,10 @@ const TaskBillingFields: React.FC<{
   const translatedBillingFrequencyOptions = useBillingFrequencyOptions();
   const { billingType, billingFrequency, monthlyEffort, duration, revenue } = formState;
   const totalEffort = parseFormNumber(monthlyEffort) * parseFormNumber(duration, 1);
-  const totalRevenue = parseFormNumber(revenue) * parseFormNumber(duration, 1);
+  const totalRevenue = computeDurationAmount(
+    parseFormNumber(duration, 1),
+    parseFormNumber(revenue),
+  );
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       <SelectControl

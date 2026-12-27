@@ -1,6 +1,8 @@
 import { type SQL, sql } from 'drizzle-orm';
 import { type DbExecutor, db, executeRows } from '../db/drizzle.ts';
+import { computeEntryCost } from '../utils/billing.ts';
 import { normalizeNullableDateOnly } from '../utils/date.ts';
+import { roundCurrency } from '../utils/invoice-math.ts';
 import { parseDbNumber } from '../utils/parse.ts';
 
 export type TimeReportField = 'user' | 'client' | 'project' | 'task' | 'duration' | 'note' | 'cost';
@@ -85,6 +87,8 @@ type RawEntry = {
   version: string | number | null;
 };
 
+const totalCost = sql`COALESCE(SUM(ROUND(te.duration * COALESCE(te.hourly_cost, 0), 2)), 0)`;
+
 const mapEntry = (row: RawEntry): TimeReportEntry => {
   const date = normalizeNullableDateOnly(row.date, 'timeReport.date');
   if (!date) throw new TypeError('Invalid date value for timeReport.date');
@@ -104,7 +108,7 @@ const mapEntry = (row: RawEntry): TimeReportEntry => {
     notes: row.notes,
     duration,
     hourlyCost,
-    cost: Math.round(duration * hourlyCost * 100) / 100,
+    cost: computeEntryCost(duration, hourlyCost),
     isPlaceholder: !!row.is_placeholder,
     location: row.location || 'remote',
     createdAt: row.created_at ? new Date(row.created_at).getTime() : 0,
@@ -441,7 +445,7 @@ export const listSubtotals = async (
     exec,
     sql`SELECT ${sql.join([...keyColumns, ...labelColumns, ...groupingColumns], sql`, `)},
                COALESCE(SUM(te.duration), 0) AS duration,
-               COALESCE(SUM(te.duration * COALESCE(te.hourly_cost, 0)), 0) AS cost
+               ${totalCost} AS cost
           FROM time_entries te
           JOIN users u ON u.id = te.user_id
          WHERE ${where}
@@ -462,7 +466,7 @@ export const listSubtotals = async (
       groupKeys,
       label: String(row[`group_label_${groupLevel}`] ?? ''),
       duration: parseDbNumber(row.duration, 0),
-      cost: Math.round(parseDbNumber(row.cost, 0) * 100) / 100,
+      cost: roundCurrency(parseDbNumber(row.cost, 0)),
     };
   });
 };
@@ -481,7 +485,7 @@ export const getTotals = async (
     exec,
     sql`SELECT COUNT(*)::int AS count,
                COALESCE(SUM(te.duration), 0) AS duration,
-               COALESCE(SUM(te.duration * COALESCE(te.hourly_cost, 0)), 0) AS cost
+               ${totalCost} AS cost
           FROM time_entries te
          WHERE ${where}`,
   );
@@ -489,6 +493,6 @@ export const getTotals = async (
   return {
     count: Number(row?.count ?? 0),
     duration: parseDbNumber(row?.duration, 0),
-    cost: Math.round(parseDbNumber(row?.cost, 0) * 100) / 100,
+    cost: roundCurrency(parseDbNumber(row?.cost, 0)),
   };
 };

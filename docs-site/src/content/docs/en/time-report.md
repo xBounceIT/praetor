@@ -15,7 +15,7 @@ Choose a relative period (today, yesterday, current/previous week, month, or yea
 
 Client, project, and task filters include both items assigned to users in the visible report scope and values found in their historical entries. You can therefore select an assigned item before its first time entry while retaining access to data for items that are no longer assigned. If a project is moved to another client, its historical client-project pair remains available under the original client.
 
-Date is always shown. You can add or remove user, client, project, task, duration, note, and cost. Cost is available only with `reports.cost.view` and uses the employee calendar rate resolved for each entry date.
+Date is always shown. You can add or remove user, client, project, task, duration, note, and cost. Cost is available only with `reports.cost.view` and uses the employee calendar rate resolved for each entry date. Each entry’s cost is rounded to the nearest cent before calculating subtotals and the grand total, including in the CSV.
 
 ## Users and visibility
 

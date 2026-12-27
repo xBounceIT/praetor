@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useBillingFrequencyOptions, useBillingTypeOptions } from '@/hooks/useBillingOptions';
 import { DEFAULT_BILLING_FREQUENCY, DEFAULT_BILLING_TYPE } from '@/utils/billing';
+import { computeDurationAmount } from '../../server/utils/billing';
 import { tasksApi } from '../../services/api';
 import type { BillingFrequency, ProjectTask, StoredBillingType } from '../../types';
 import { formatNumber } from '../../utils/numbers';
@@ -14,6 +15,7 @@ import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import { TABLE_CONTROL_BUTTON_CLASSNAME } from '../shared/tableControlStyles';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
+import { taskRevenue } from './projectRevenue';
 
 export interface ProjectTasksTableProps {
   projectId: string;
@@ -245,11 +247,13 @@ const useProjectTaskColumns = ({
       {
         header: `${t('projects:projects.taskTotalRevenue')} (${currency})`,
         id: 'totalRevenue',
-        accessorFn: (row) => row.totalRevenue ?? (row.revenue ?? 0) * (row.duration ?? 1),
+        accessorFn: taskRevenue,
         disableFiltering: true,
         cell: ({ row }) => {
-          const totalRevenue =
-            parseTaskNumber(row, 'revenue', 0) * parseTaskNumber(row, 'duration', 1);
+          const totalRevenue = computeDurationAmount(
+            parseTaskNumber(row, 'duration', 1),
+            parseTaskNumber(row, 'revenue', 0),
+          );
           return (
             <output className="flex h-8 min-w-[110px] items-center rounded-md border border-input bg-muted/40 px-3 text-xs text-muted-foreground tabular-nums">
               {currency}

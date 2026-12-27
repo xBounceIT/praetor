@@ -1,3 +1,4 @@
+import { computeDurationAmount } from '../../server/utils/billing';
 import type {
   BillingFrequency,
   Client,
@@ -519,7 +520,9 @@ export const normalizeTask = (t: ProjectTask): ProjectTask => {
     duration,
     revenue,
     totalRevenue:
-      t.totalRevenue !== undefined ? Number(t.totalRevenue) : Number(revenue ?? 0) * duration,
+      t.totalRevenue !== undefined
+        ? Number(t.totalRevenue)
+        : computeDurationAmount(duration, revenue ?? 0),
     ...normalizeTaskBilling(t.billingType, t.billingFrequency),
   };
 };
