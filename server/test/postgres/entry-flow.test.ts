@@ -65,6 +65,7 @@ import {
 import { findSsoUser } from '../../repositories/authRepo.ts';
 import * as clientOrders from '../../repositories/clientsOrdersRepo.ts';
 import { findAssets } from '../../repositories/inventoryRepo.ts';
+import * as invoicesRepo from '../../repositories/invoicesRepo.ts';
 import * as taskWrites from '../../repositories/tasksRepo.ts';
 import { lockById, lockAssignmentUsers } from '../../repositories/usersRepo.ts';
 import { runMutation } from '../../services/mutation.ts';
@@ -1755,6 +1756,48 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       }
     });
 
+    test('invoice lines retain caller order across reads and replacements', async () => {
+      const id = prefix + '-lines';
+      const lines = ['z', 'a', 'm'].map((name) => ({
+        id: id + name,
+        productId: null,
+        description: name,
+        unitOfMeasure: 'unit' as const,
+        quantity: 1,
+        unitPrice: 0.35,
+        discount: 0,
+        taxRate: 90,
+        durationMonths: 1,
+        durationUnit: 'months' as const,
+      }));
+      try {
+        await db.insert(clients).values({ id, name: id });
+        await db.insert(invoices).values({
+          id,
+          clientId: id,
+          clientName: id,
+          issueDate: '2026-01-01',
+          dueDate: '2026-01-05',
+        });
+        for (const items of [lines, [...lines].reverse()]) {
+          if (items === lines) await invoicesRepo.insertItems(id, items);
+          else await invoicesRepo.replaceItems(id, items);
+          const expected = items.map((item) => item.id);
+          expect((await invoicesRepo.findItemsForInvoice(id)).map((item) => item.id)).toEqual(
+            expected,
+          );
+          expect(
+            (await invoicesRepo.listAllWithItems())
+              .find((row) => row.id === id)
+              ?.items.map((item) => item.id),
+          ).toEqual(expected);
+        }
+      } finally {
+        await db.delete(invoices).where(eq(invoices.id, id));
+        await db.delete(clients).where(eq(clients.id, id));
+      }
+    });
+
     test('customer documents serialize intents, reject stale editors and preserve replacements', async () => {
       const grants = [
         'accounting.clients_orders.create',
@@ -1808,6 +1851,53 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           const independent = await send(session, randomUUID());
           expect(independent.status).toBe(201);
           expect(independent.body.id).not.toBe(first.body.id);
+          if (!order) {
+            type Draft = Doc & { items: invoicesRepo.InvoiceItem[] };
+            const listDraft = async () => {
+              const draft = (await request<Draft[]>(path, { headers: member })).body.find(
+                (row) => row.id === independent.body.id,
+              );
+              if (!draft) throw new Error('Missing invoice after save');
+              return draft;
+            };
+            const saveLines = (version: string, items: object[]) =>
+              request<Draft>(path + '/' + independent.body.id + '?expectedVersion=' + version, {
+                method: 'PUT',
+                headers: { ...session, 'idempotency-key': randomUUID() },
+                payload: { items },
+              });
+            const items = ['Z', 'A', 'M'].map((description, index) => ({
+              description,
+              unitOfMeasure: 'unit',
+              quantity: 1,
+              unitPrice: index ? 1 : 0.35,
+              taxRate: index ? 0 : 90,
+            }));
+            const saved = await saveLines(independent.body.version, items);
+            expect(saved.status).toBe(200);
+            expect(saved.body).toMatchObject({ subtotal: 2.35, taxTotal: 0.32, total: 2.67 });
+            // Simulate an existing draft calculated before the half-cent correction.
+            await db
+              .update(invoices)
+              .set({ taxTotal: '0.31', total: '2.66' })
+              .where(eq(invoices.id, independent.body.id));
+            for (let attempt = 0; attempt < 2; attempt++) {
+              const draft = await listDraft();
+              expect(draft.items.map((item) => item.description)).toEqual(['Z', 'A', 'M']);
+              const result = await saveLines(draft.version, draft.items);
+              expect(result.status).toBe(200);
+              expect(result.body).toMatchObject({ subtotal: 2.35, taxTotal: 0.31, total: 2.66 });
+            }
+            const draft = await listDraft();
+            const concurrent = await Promise.all([
+              saveLines(draft.version, draft.items),
+              saveLines(draft.version, [...draft.items].reverse()),
+            ]);
+            expect(concurrent.map((result) => result.status).sort()).toEqual([200, 409]);
+            const finalDraft = await listDraft();
+            expect(finalDraft).toMatchObject({ taxTotal: 0.31, total: 2.66 });
+            expect(finalDraft).toEqual(concurrent.find((result) => result.status === 200)?.body);
+          }
           const url = path + '/' + first.body.id;
           const versioned = url + '?expectedVersion=' + first.body.version;
           // A rejected write must release its connection before auditing (also with PG_POOL_MAX=1).

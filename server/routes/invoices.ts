@@ -25,7 +25,7 @@ import {
   validateOptionalDocumentCode,
 } from '../utils/document-codes.ts';
 import { type DurationUnit, defaultDurationMonthsForUnit } from '../utils/duration-unit.ts';
-import { computeInvoiceTotals, roundCurrency } from '../utils/invoice-math.ts';
+import { computeInvoiceTotals, roundCurrency, sameInvoicePricing } from '../utils/invoice-math.ts';
 import { generatePrefixedId, ITEM_ID_PREFIXES } from '../utils/order-ids.ts';
 import {
   type PackageGroup,
@@ -772,11 +772,14 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           normalizedItemsForUpdate,
           existingItems,
         );
-        const computed = computeInvoiceTotals(normalizedItemsForUpdate);
-        if (computed.total > MAX_INVOICE_TOTAL) return badRequest(reply, INVOICE_TOTAL_LIMIT_ERROR);
-        patch.subtotal = computed.subtotal;
-        patch.taxTotal = computed.taxTotal;
-        patch.total = computed.total;
+        // Historical invoices may have been rounded differently. Keep the header
+        // intact when only notes, descriptions or other non-price fields change.
+        if (!sameInvoicePricing(normalizedItemsForUpdate, existingItems)) {
+          const computed = computeInvoiceTotals(normalizedItemsForUpdate);
+          if (computed.total > MAX_INVOICE_TOTAL)
+            return badRequest(reply, INVOICE_TOTAL_LIMIT_ERROR);
+          Object.assign(patch, computed);
+        }
       }
 
       let persistedTotal: number | null | undefined;

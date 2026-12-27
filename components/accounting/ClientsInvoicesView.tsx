@@ -10,7 +10,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { useAction } from '@/contexts/actionContext';
 import { packageRemovalPatch } from '@/utils/productPackages';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
-import { computeInvoiceTotals } from '../../server/utils/invoice-math';
+import {
+  computeInvoiceTotals,
+  invoiceSummary,
+  roundCurrency,
+  sameInvoicePricing,
+} from '../../server/utils/invoice-math';
 import { customerActions, type CustomerIntent } from '../../services/api/customerIntent';
 import type { Client, DurationUnit, Invoice, InvoiceItem, Product } from '../../types';
 import { addDaysToDateOnly, formatDateOnlyForLocale, getLocalDateString } from '../../utils/date';
@@ -24,7 +29,6 @@ import {
   durationValueToMonths,
   formatDecimal,
   getDurationInputValue,
-  getDiscountedLineTotal,
   getEffectiveDurationMultiplier,
   isFiniteNumber,
   isPositiveFiniteNumber,
@@ -79,20 +83,18 @@ const EMPTY_INVOICE_ITEMS: InvoiceItem[] = [];
 const CLIENT_INVOICE_ITEM_NUMBER_INPUT_CLASSNAME =
   'h-9 max-w-[5rem] flex-none text-right font-medium';
 
-// The numeric duration value shown in the selected unit multiplies the taxable amount. The shared
-// helper clamps absent/invalid values to 1, so pre-duration invoices keep their totals — matching
-// the backend `computeInvoiceTotals`.
-const getLineGross = (item: InvoiceItem) =>
-  Number(item.quantity || 0) * Number(item.unitPrice || 0) * getEffectiveDurationMultiplier(item);
-
 const getInvoiceItemTaxRate = (item: InvoiceItem) =>
   item.taxRate ?? (isTemporaryLineItem(item) ? DEFAULT_TAX_RATE : 0);
 
-const getLineTotal = (item: InvoiceItem) =>
-  getDiscountedLineTotal(item) * (1 + getInvoiceItemTaxRate(item) / 100);
-
-const calculateTotals = (items: InvoiceItem[]) =>
-  computeInvoiceTotals(items.map((item) => ({ ...item, taxRate: getInvoiceItemTaxRate(item) })));
+const prepareItem = (item: InvoiceItem) => ({
+  ...item,
+  unitOfMeasure: normalizeUnitOfMeasure(item.unitOfMeasure),
+  quantity: roundCurrency(Number(item.quantity ?? 0)),
+  unitPrice: Number(item.unitPrice ?? 0),
+  discount: roundCurrency(Number(item.discount || 0)),
+  taxRate: roundCurrency(getInvoiceItemTaxRate(item)),
+  ...normalizeDurationForSubmit(item),
+});
 
 const normalizeUnitOfMeasure = (
   unitOfMeasure?: Product['costUnit'],
@@ -473,20 +475,6 @@ const useClientsInvoicesController = ({
       return;
     }
 
-    const roundedItems = items.map((item) => {
-      const unitOfMeasure = normalizeUnitOfMeasure(item.unitOfMeasure);
-      return {
-        ...item,
-        unitOfMeasure,
-        quantity: Number(item.quantity ?? 0),
-        unitPrice: Number(item.unitPrice ?? 0),
-        discount: Number(item.discount || 0),
-        taxRate: getInvoiceItemTaxRate(item),
-        ...normalizeDurationForSubmit(item),
-      };
-    });
-
-    const { subtotal, taxTotal, total } = computeInvoiceTotals(roundedItems);
     const payload = {
       ...formData,
       ...(!canTransition || (!canPay && formData.status === 'paid') ? { status: undefined } : {}),
@@ -536,12 +524,18 @@ const useClientsInvoicesController = ({
     }
   };
 
-  const { taxTotal, total } = calculateTotals(formData.items || []);
-  const totalDiscount = (formData.items || []).reduce(
-    (sum, item) => sum + getLineGross(item) * (Number(item.discount || 0) / 100),
-    0,
-  );
-  const grossSubtotal = (formData.items || []).reduce((sum, item) => sum + getLineGross(item), 0);
+  const roundedItems = useMemo(() => (formData.items ?? []).map(prepareItem), [formData.items]);
+  const { grossSubtotal, subtotal, taxTotal, total } = useMemo(() => {
+    const summary = invoiceSummary(roundedItems);
+    if (!editingInvoice || !sameInvoicePricing(roundedItems, editingInvoice.items)) return summary;
+    const { subtotal, taxTotal, total } = editingInvoice;
+    return { grossSubtotal: summary.grossSubtotal, subtotal, taxTotal, total };
+  }, [roundedItems, editingInvoice]);
+  const getLineTotal = (item: InvoiceItem) =>
+    roundedItems.length === 1
+      ? total
+      : computeInvoiceTotals([{ ...item, taxRate: getInvoiceItemTaxRate(item) }]).total;
+  const totalDiscount = roundCurrency(grossSubtotal - subtotal);
 
   const columns = useMemo(
     () => [
@@ -675,6 +669,7 @@ const useClientsInvoicesController = ({
     errors,
     formData,
     grossSubtotal,
+    getLineTotal,
     handleClientChange,
     handleDelete,
     handleDurationUnitChange,
@@ -998,7 +993,7 @@ const InvoiceItemsSection: React.FC<{ controller: ClientsInvoicesController }> =
     {
       id: 'total',
       header: controller.t('common:labels.total'),
-      accessorFn: getLineTotal,
+      accessorFn: controller.getLineTotal,
       align: 'right',
       cell: ({ row }) => <InvoiceItemTotalField controller={controller} item={row} />,
     },
@@ -1035,6 +1030,7 @@ const InvoiceItemsSection: React.FC<{ controller: ClientsInvoicesController }> =
         items={items ?? []}
         document={{
           ...controller.formData,
+          invoiceTotals: { taxTotal: controller.taxTotal, total: controller.total },
           id: controller.editingInvoice?.id || controller.formData.id,
         }}
         currency={controller.currency}
@@ -1281,7 +1277,7 @@ const InvoiceItemTotalField: React.FC<{
       {controller.t('common:labels.total')}
     </FieldLabel>
     <div className="flex min-h-[42px] items-center justify-end whitespace-nowrap px-3 py-2 text-sm font-semibold text-foreground">
-      {formatDecimal(getLineTotal(item))} {controller.currency}
+      {formatDecimal(controller.getLineTotal(item))} {controller.currency}
     </div>
   </div>
 );

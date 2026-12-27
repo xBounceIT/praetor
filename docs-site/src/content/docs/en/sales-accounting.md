@@ -209,6 +209,8 @@ Praetor rounds taxable amounts, VAT, costs, and totals to two currency decimals 
 
 ### Per-line VAT (IVA)
 
+Lines keep their saved order. Praetor rounds the taxable amount and VAT separately to cents after adding the lines. The displayed discount is the difference between rounded gross and taxable amounts. Saving without changing pricing inputs preserves historical amounts.
+
 Each customer-invoice line carries its own VAT rate (percent). New lines default to 22% (the standard Italian rate), but you can edit it to reflect reduced rates (10%, 5%, 4%) or exempt lines (0%). The summary panel shows the taxable subtotal, the total VAT, and the grand total (taxable + VAT). Invoices created before this feature was added load with 0% VAT, so their grand total remains unchanged.
 
 If a document comes from an order or offer, use the automatic link to preserve traceability.

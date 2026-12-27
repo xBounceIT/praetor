@@ -267,3 +267,13 @@ describe('roundCurrency', () => {
     expect(roundCurrency(-0.001)).toBe(0);
   });
 });
+
+test('VAT and discount ties round once at document level, independently of order', () => {
+  const taxed = { quantity: 1, unitPrice: 0.35, taxRate: 90 };
+  expect(computeInvoiceTotals([taxed])).toEqual({ subtotal: 0.35, taxTotal: 0.32, total: 0.67 });
+  const lines = [0.1, 0.7, 0.005].map((unitPrice) => ({ quantity: 1, unitPrice }));
+  for (const items of [lines, [...lines].reverse()]) {
+    expect(computeInvoiceTotals(items).subtotal).toBe(0.81);
+  }
+  expect(computeInvoiceTotals([{ quantity: 1, unitPrice: 0.7, discount: 55 }]).subtotal).toBe(0.32);
+});

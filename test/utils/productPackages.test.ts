@@ -282,3 +282,17 @@ test('rounding includes displayed document discounts and VAT by rate', () => {
     customerRows([{ id: 'custom', quantity: 6, unitPrice: 7000 / 5.4, discount: 10 }]),
   ).toMatchObject({ total: 7000, rounding: 0 });
 });
+
+test('customer print and CSV rows use the invoice VAT tie and any saved legacy total', () => {
+  const items = [{ id: 'tie', quantity: 1, unitPrice: 0.35, taxRate: 90 }];
+  expect(customerRows(items)).toMatchObject({
+    taxes: [{ rate: 90, base: 0.35, tax: 0.32 }],
+    total: 0.67,
+    rounding: 0,
+  });
+  expect(customerRows(items, 0, undefined, { taxTotal: 0.31, total: 0.66 })).toMatchObject({
+    taxes: [{ rate: 90, base: 0.35, tax: 0.31 }],
+    total: 0.66,
+    rounding: 0,
+  });
+});

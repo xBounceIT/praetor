@@ -119,8 +119,14 @@ export const listAll = async (exec: DbExecutor = db): Promise<Invoice[]> => {
   return rows.map(mapInvoice);
 };
 
+// Legacy rows share position zero. Retain the previous deterministic order for ties.
+const itemOrder = [asc(invoiceItems.position), asc(invoiceItems.createdAt), asc(invoiceItems.id)];
+
 export const listAllItems = async (exec: DbExecutor = db): Promise<InvoiceItem[]> => {
-  const rows = await exec.select().from(invoiceItems).orderBy(invoiceItems.createdAt);
+  const rows = await exec
+    .select()
+    .from(invoiceItems)
+    .orderBy(...itemOrder);
   return rows.map(mapItem);
 };
 
@@ -132,7 +138,7 @@ const listItemsForInvoices = async (
     .select()
     .from(invoiceItems)
     .where(inArray(invoiceItems.invoiceId, invoiceIds))
-    .orderBy(asc(invoiceItems.createdAt), asc(invoiceItems.id));
+    .orderBy(...itemOrder);
   return rows.map(mapItem);
 };
 
@@ -237,7 +243,7 @@ export const findItemsForInvoice = async (
     .select()
     .from(invoiceItems)
     .where(eq(invoiceItems.invoiceId, invoiceId))
-    .orderBy(asc(invoiceItems.createdAt), asc(invoiceItems.id));
+    .orderBy(...itemOrder);
   return rows.map(mapItem);
 };
 
@@ -384,7 +390,8 @@ export const insertItems = async (
   const rows = await exec
     .insert(invoiceItems)
     .values(
-      items.map((item) => ({
+      items.map((item, position) => ({
+        position,
         id: item.id,
         invoiceId,
         productId: item.productId,
@@ -401,7 +408,7 @@ export const insertItems = async (
       })),
     )
     .returning();
-  return rows.map(mapItem);
+  return rows.sort((a, b) => a.position - b.position).map(mapItem);
 };
 
 export const replaceItems = async (

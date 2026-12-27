@@ -1,3 +1,4 @@
+import { Decimal } from 'decimal.js-light';
 import { effectiveDurationMultiplier } from './duration-unit.ts';
 import { numericForDb } from './parse.ts';
 import type { PricingSemanticsVersion } from './pricing-semantics.ts';
@@ -117,20 +118,63 @@ export const getCustomerDocumentAmounts = (
   return { discountAmount, total: subtotal - discountAmount };
 };
 
-export const computeInvoiceTotals = (
-  items: ItemMath[],
-): { subtotal: number; taxTotal: number; total: number } => {
-  let subtotalRaw = 0;
-  let taxTotalRaw = 0;
-  for (const item of items) {
-    const taxableAmount = getDiscountedLineTotal(item);
-    const taxRate = item.taxRate ?? 0;
-    subtotalRaw += taxableAmount;
-    taxTotalRaw += (taxableAmount * taxRate) / 100;
+// Keep fractional cents until the document boundary. The extra precision covers
+// stored prices (20 decimal places), both rates, quantity and duration.
+const Money = Decimal.clone({ precision: 60, rounding: Decimal.ROUND_HALF_UP });
+const currency = (amount: Decimal) => amount.toDecimalPlaces(2).toNumber();
+const durationOf = (item: ItemMath) =>
+  effectiveDurationMultiplier(item.durationUnit, item.durationMonths, item.pricingSemanticsVersion);
+
+// Row IDs are regenerated on replacement. Compare the multiset of economic
+// inputs so reordering or renaming even duplicate lines never reprices a draft.
+const pricingKey = (item: ItemMath) =>
+  [item.quantity, item.unitPrice, item.discount ?? 0, item.taxRate ?? 0, durationOf(item)].join(
+    ':',
+  );
+
+export const sameInvoicePricing = (items: ItemMath[], stored: ItemMath[]) => {
+  if (items.length !== stored.length) return false;
+  const counts = new Map<string, number>();
+  for (const item of stored) {
+    const key = pricingKey(item);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  const subtotal = roundCurrency(subtotalRaw);
-  const taxTotal = roundCurrency(taxTotalRaw);
-  // Compute total from the rounded components so the displayed parts always sum to the total.
+  return items.every((item) => {
+    const key = pricingKey(item);
+    const count = counts.get(key);
+    if (!count) return false;
+    counts.set(key, count - 1);
+    return true;
+  });
+};
+
+export const invoiceSummary = (items: ItemMath[]) => {
+  let gross = new Money(0);
+  let net = new Money(0);
+  let tax = new Money(0);
+  for (const item of items) {
+    const quantity = roundCurrency(Number(item.quantity) || 0);
+    const discount = roundCurrency(Math.min(100, Math.max(0, Number(item.discount) || 0)));
+    const unitPrice = Number(numericForDb(Number(item.unitPrice) || 0));
+    const grossLine = new Money(unitPrice).times(quantity).times(durationOf(item));
+    // Keep cent-exact prices recovered from a derived order price and the
+    // supplier compatibility rules. Otherwise multiply in decimal throughout.
+    const recovered = getDiscountedLineTotal({ ...item, quantity, unitPrice, discount });
+    const taxable =
+      item.legacyDiscountRounding !== undefined || recovered === roundCurrency(recovered)
+        ? new Money(recovered)
+        : grossLine.times(10000 - Math.round(discount * 100)).div(10000);
+    gross = gross.plus(grossLine);
+    net = net.plus(taxable);
+    tax = tax.plus(taxable.times(roundCurrency(item.taxRate ?? 0)).div(100));
+  }
+  const subtotal = currency(net);
+  const taxTotal = currency(tax);
   const total = roundCurrency(subtotal + taxTotal);
+  return { grossSubtotal: currency(gross), subtotal, taxTotal, total };
+};
+
+export const computeInvoiceTotals = (items: ItemMath[]) => {
+  const { subtotal, taxTotal, total } = invoiceSummary(items);
   return { subtotal, taxTotal, total };
 };

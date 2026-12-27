@@ -106,10 +106,10 @@ describe('listAll', () => {
 });
 
 describe('listAllItems', () => {
-  test('orders by created_at and coerces unitOfMeasure', async () => {
+  test('orders by position and coerces unitOfMeasure', async () => {
     exec.enqueue({ rows: [itemRow(), itemRow({ 0: 'inv-item-2', 4: 'hours' })] });
     const result = await invoicesRepo.listAllItems(testDb);
-    expect(exec.calls[0].sql.toLowerCase()).toContain('order by "invoice_items"."created_at"');
+    expect(exec.calls[0].sql.toLowerCase()).toContain('order by "invoice_items"."position"');
     expect(result[0].unitOfMeasure).toBe('unit');
     expect(result[1].unitOfMeasure).toBe('hours');
     expect(result[0].quantity).toBe(2);
@@ -399,7 +399,7 @@ describe('replaceItems', () => {
   test('issues DELETE then a single multi-row INSERT and preserves order', async () => {
     exec.enqueue({ rows: [] });
     exec.enqueue({
-      rows: [itemRow({ 0: 'a' }), itemRow({ 0: 'b' })],
+      rows: [itemRow({ 0: 'b', 13: 1 }), itemRow({ 0: 'a', 13: 0 })],
     });
     const items = [
       {
@@ -488,11 +488,11 @@ describe('findItemsForInvoice', () => {
     expect(result[0].id).toBe('inv-item-1');
   });
 
-  test('orders rows deterministically by created_at then id', async () => {
+  test('orders rows by position then legacy created_at and id', async () => {
     exec.enqueue({ rows: [] });
     await invoicesRepo.findItemsForInvoice('INV-1', testDb);
     const sql = exec.calls[0].sql.toLowerCase();
     expect(sql).toContain('order by');
-    expect(sql).toMatch(/"created_at".*,.*"id"/);
+    expect(sql).toMatch(/"position".*,.*"created_at".*,.*"id"/);
   });
 });
