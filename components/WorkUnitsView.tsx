@@ -63,6 +63,7 @@ export interface WorkUnitsViewProps {
 type WorkUnitsState = {
   selectedId?: string;
   snapshot?: WorkUnit;
+  memberFallbacks?: WorkUnit['members'];
   dialog: 'create' | 'edit' | 'managers' | 'members' | 'delete' | null;
   name: string;
   selectedManagerIds: string[];
@@ -74,6 +75,7 @@ type WorkUnitsState = {
 
 type WorkUnitsAction =
   | { type: 'select'; id?: string }
+  | { type: 'loadMembers'; id: string; members: WorkUnit['members'] }
   | {
       type: 'openCreate' | 'openAssignments' | 'close';
     }
@@ -272,7 +274,11 @@ const workUnitsReducer = (state: WorkUnitsState, action: WorkUnitsAction): WorkU
         ? { ...state, snapshot: action.unit }
         : state;
     case 'openAssignments':
-      return { ...state, dialog: 'members' };
+      return { ...state, dialog: 'members', memberFallbacks: undefined };
+    case 'loadMembers':
+      return state.dialog === 'members' && state.selectedId === action.id
+        ? { ...state, memberFallbacks: action.members }
+        : state;
     case 'confirmDelete':
       return { ...state, dialog: 'delete', snapshot: action.unit };
     case 'close':
@@ -491,9 +497,24 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
     }
   };
 
-  const loadAssignedUnitUserIds = (signal?: AbortSignal) => {
-    if (!unit) return Promise.resolve([]);
-    return workUnitsApi.getUsers(unit.id, signal);
+  const loadAssignedUnitUserIds = async (signal?: AbortSignal) => {
+    if (!unit) return [];
+    const ids = await workUnitsApi.getUsers(unit.id, signal);
+    if (signal?.aborted) return [];
+
+    // The directory and the roster load independently. Only supplement current assignments.
+    const missing = new Set(ids);
+    for (const user of users) missing.delete(user.id);
+    let members = unit.members?.filter((member) => missing.has(member.id)) ?? [];
+    if (members.length !== missing.size) {
+      // A concurrent edit may have introduced members absent from both local lists.
+      const current = (await refreshWorkUnits())?.find((item) => item.id === unit.id);
+      if (signal?.aborted) return [];
+      members = current?.members?.filter((member) => missing.has(member.id)) ?? [];
+      if (members.length !== missing.size) throw new Error('Work unit members unavailable');
+    }
+    dispatch({ type: 'loadMembers', id: unit.id, members });
+    return ids;
   };
 
   const saveAssignedUnitUserIds = async (userIds: string[], expectedUserIds: string[]) => {
@@ -507,13 +528,14 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
     await refreshWorkUnits();
   };
 
-  const managerOptions = useMemo(() => {
+  const assignmentOptions = useMemo(() => {
     if (dialog === 'create') return users.map(({ id, name }) => ({ id, name }));
-    if (dialog !== 'managers' || !unit) return EMPTY_MANAGER_OPTIONS;
-    // Keep assigned managers visible even outside the current user directory.
+    const assigned = dialog === 'members' ? state.memberFallbacks : unit?.managers;
+    if (dialog !== 'members' && dialog !== 'managers') return EMPTY_MANAGER_OPTIONS;
+    if (!assigned?.length) return users;
     const knownIds = new Set(users.map((user) => user.id));
-    return [...users, ...unit.managers.filter((manager) => !knownIds.has(manager.id))];
-  }, [dialog, unit, users]);
+    return [...users, ...assigned.filter((person) => !knownIds.has(person.id))];
+  }, [dialog, state.memberFallbacks, unit, users]);
 
   return (
     <div className="min-w-0 space-y-4">
@@ -621,7 +643,7 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
         description={description}
         errors={errors}
         isSubmitting={isSubmitting}
-        managerOptions={managerOptions}
+        managerOptions={assignmentOptions}
         t={t}
         onNameChange={(nextName) => dispatch({ type: 'setName', name: nextName })}
         onSelectedManagerIdsChange={(managerIds) =>
@@ -659,7 +681,7 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
         key={`managers-${unit?.id}`}
         isOpen={dialog === 'managers' && !!unit && canUpdate}
         onClose={closeDialog}
-        users={managerOptions}
+        users={assignmentOptions}
         loadAssignedUserIds={async () =>
           state.snapshot?.managers.map((manager) => manager.id) ?? []
         }
@@ -694,7 +716,7 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
         key={`members-${unit?.id}`}
         isOpen={dialog === 'members' && !!unit && canAssign}
         onClose={closeDialog}
-        users={users}
+        users={assignmentOptions}
         loadAssignedUserIds={loadAssignedUnitUserIds}
         saveAssignedUserIds={saveAssignedUnitUserIds}
         conflictReload={{
