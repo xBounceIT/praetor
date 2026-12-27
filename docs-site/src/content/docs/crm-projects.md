@@ -127,6 +127,8 @@ Se il salvataggio non riceve risposta, riprova nello stesso modulo senza cambiar
 
 Ogni rivendita mostra il **Ricavo Rivendita** come somma dei ricavi inseriti nelle sue attività. Il **Costo Rivendita** ufficiale è invece importato dal totale dell'ordine fornitore e non viene modificato manualmente. Nel form di creazione entrambi i valori sono mostrati in sola lettura mentre compili le attività. Le attività rivendita restano compilate a mano e includono nome attività, fatturazione (mensile, trimestrale, annuale o una tantum), categoria, costo, ricavo, stato rilasciato, scadenza indipendente e note.
 
+Il ricavo in anteprima somma gli importi arrotondati ai centesimi per singola attività. Durante la creazione di una rivendita o il salvataggio di una categoria, i campi del modulo restano bloccati fino alla risposta. Se il salvataggio fallisce, puoi modificare e riprovare.
+
 Se modifichi un’attività durante il salvataggio, la finestra conserva le modifiche successive. Salva di nuovo per applicarle. Il costo e il ricavo vengono arrotondati ai centesimi al salvataggio. Ad esempio, se salvi 1,235 e nel frattempo digiti 2,25, il primo salvataggio registra 1,24 e la bozza conserva 2,25. In caso di conflitto, copia la bozza e riapri l’attività per verificare i valori salvati. Se ripeti una creazione dopo aver perso la risposta, copia le eventuali modifiche successive e riapri l’attività salvata per applicarle.
 
 **Costo** e **Ricavo** sono obbligatori per ogni attività. Inserisci **0** se l’importo è zero. Se lasci un campo vuoto, puoi correggerlo senza perdere le altre modifiche nella finestra.

@@ -1,3 +1,4 @@
+import { Decimal } from 'decimal.js-light';
 import { and, asc, count, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { type DbExecutor, db, executeRows } from '../db/drizzle.ts';
 import {
@@ -172,11 +173,13 @@ const hydrateResales = async (rows: ResaleBaseRow[], exec: DbExecutor = db): Pro
 
   return rows.map((row) => {
     const rowActivities = activitiesByResale.get(row.id) ?? [];
-    const resaleRevenue = roundCurrency(
-      rowActivities.reduce((sum, activity) => sum + activity.revenue, 0),
+    const resaleRevenue = rowActivities.reduce(
+      (sum, activity) => sum.plus(activity.revenue),
+      new Decimal(0),
     );
-    const activityCostTotal = roundCurrency(
-      rowActivities.reduce((sum, activity) => sum + activity.cost, 0),
+    const activityCostTotal = rowActivities.reduce(
+      (sum, activity) => sum.plus(activity.cost),
+      new Decimal(0),
     );
     const supplierOrderCost = supplierCosts.get(row.supplierOrderId) ?? 0;
     return {
@@ -186,9 +189,9 @@ const hydrateResales = async (rows: ResaleBaseRow[], exec: DbExecutor = db): Pro
       clientName: row.clientName,
       supplierName: row.supplierName,
       supplierOrderCost,
-      activityCostTotal,
-      resaleRevenue,
-      costVariance: roundCurrency(activityCostTotal - supplierOrderCost),
+      activityCostTotal: activityCostTotal.toNumber(),
+      resaleRevenue: resaleRevenue.toNumber(),
+      costVariance: activityCostTotal.minus(supplierOrderCost).toNumber(),
       startDate: row.startDate,
       dueDate: row.dueDate,
       notes: row.notes,

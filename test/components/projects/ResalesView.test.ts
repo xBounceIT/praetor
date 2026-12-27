@@ -64,7 +64,15 @@ const renderResalesView = (
   resales: Resale[] = [],
   permissions = ['projects.resales.view', 'projects.economics.view'],
   callbacks: Partial<
-    Pick<React.ComponentProps<typeof ResalesView>, 'onUpdateActivity' | 'onAddActivity'>
+    Pick<
+      React.ComponentProps<typeof ResalesView>,
+      | 'onUpdateActivity'
+      | 'onAddActivity'
+      | 'onAddResale'
+      | 'onCreateCategory'
+      | 'onUpdateCategory'
+      | 'orderOptions'
+    >
   > = {},
 ) => {
   const view = (resales: Resale[]) =>
@@ -288,6 +296,121 @@ describe('ResalesView wiring', () => {
     await user.click(screen.getByRole('menuitem', { name: 'common:buttons.edit' }));
     return within(await screen.findByRole('dialog'));
   };
+
+  test('previews the sum of individually stored revenues', async () => {
+    const user = userEvent.setup();
+    renderResalesView([], activityPermissions);
+    await user.click(screen.getByRole('button', { name: 'resales.addResale' }));
+    await user.click(screen.getByRole('button', { name: 'resales.addActivity' }));
+    const revenue = screen.getByLabelText('resales.fields.resaleRevenue');
+    const amounts = screen.getAllByPlaceholderText('0,00');
+    for (const [value, expected] of [
+      ['1,005', '2,02 EUR'],
+      ['0,004', '0,00 EUR'],
+    ]) {
+      for (const index of [1, 3]) fireEvent.change(amounts[index], { target: { value } });
+      expect(revenue).toHaveValue(expected);
+    }
+  });
+
+  test('locks initial rows during creation and keeps the draft and retry key on failure', async () => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers<Resale | null>();
+    const create = mock<React.ComponentProps<typeof ResalesView>['onAddResale']>()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue(null);
+    renderResalesView([], activityPermissions, {
+      onAddResale: create,
+      orderOptions: [
+        {
+          clientId: 'c1',
+          clientName: resale.clientName,
+          clientOrderId: resale.clientOrderId,
+          supplierOrders: [
+            { id: resale.supplierOrderId, supplierName: resale.supplierName, total: 1200 },
+          ],
+        },
+      ],
+    });
+    await user.click(screen.getByRole('button', { name: 'resales.addResale' }));
+    const dialog = within(screen.getByRole('dialog'));
+    for (const label of [
+      /common:labels.client/,
+      /resales.fields.clientOrder/,
+      /resales.fields.supplierOrder/,
+    ]) {
+      await user.click(dialog.getByLabelText(label));
+      await user.click(await screen.findByRole('option'));
+    }
+    for (const label of [/resales.fields.startDate/, /resales.fields.dueDate/]) {
+      await user.click(dialog.getByLabelText(label));
+      await user.click(await screen.findByText('10', { selector: 'span' }));
+    }
+    const name = screen.getByPlaceholderText('resales.columns.activityName');
+    await user.type(name, 'First');
+    for (const amount of screen.getAllByPlaceholderText('0,00')) await user.type(amount, '1,005');
+    const submit = screen.getByRole('button', { name: 'common:buttons.create' });
+    await user.click(submit);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(name).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'resales.addActivity' })).toBeDisabled();
+    expect(submit).toBeDisabled();
+    await act(async () => pending.resolve(null));
+    expect(name).toBeEnabled();
+    expect(name).toHaveValue('First');
+    await user.click(submit);
+    expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+    expect(create.mock.calls[1][0].activities[0].revenue).toBe(1.005);
+  });
+
+  test.each(['create', 'edit'])(
+    'locks category input during %s and restores it on failure',
+    async (mode) => {
+      const user = userEvent.setup();
+      const pending = Promise.withResolvers<null>();
+      const save = mock(() => pending.promise);
+      renderResalesView([], activityPermissions, {
+        onCreateCategory: save,
+        onUpdateCategory: save,
+      });
+      await user.click(screen.getByRole('button', { name: 'resales.manageCategories' }));
+      if (mode === 'edit') {
+        const row = within(screen.getByRole('row', { name: /Hardware/ }));
+        await user.click(row.getByLabelText('table.rowActions'));
+        await user.click(await screen.findByRole('menuitem', { name: 'common:buttons.edit' }));
+      }
+      const input = screen.getByLabelText('resales.fields.categoryName');
+      await user.clear(input);
+      await user.type(input, 'New');
+      const submit = screen.getByRole('button', {
+        name: mode === 'edit' ? 'common:buttons.save' : 'common:buttons.create',
+      });
+      await user.click(submit);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(input).toBeDisabled();
+      expect(submit).toBeDisabled();
+      await act(async () => pending.resolve(null));
+      expect(input).toBeEnabled();
+      expect(input).toHaveValue('New');
+    },
+  );
+
+  test('a late rename cannot clear a new category draft after cancellation', async () => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers<{ id: string; name: string }>();
+    renderResalesView([], activityPermissions, { onUpdateCategory: () => pending.promise });
+    await user.click(screen.getByRole('button', { name: 'resales.manageCategories' }));
+    const row = within(screen.getByRole('row', { name: /Hardware/ }));
+    await user.click(row.getByLabelText('table.rowActions'));
+    await user.click(await screen.findByRole('menuitem', { name: 'common:buttons.edit' }));
+    const input = screen.getByLabelText('resales.fields.categoryName');
+    await user.type(input, ' 2');
+    await user.click(screen.getByRole('button', { name: 'common:buttons.save' }));
+    await user.click(screen.getByRole('button', { name: 'common:buttons.cancel' }));
+    await user.type(input, 'Draft');
+    await act(async () => pending.resolve({ id: 'cat-2', name: 'Hardware 2' }));
+    expect(input).toHaveValue('Draft');
+  });
 
   test('keeps edits made during a save and submits them against the returned activity version', async () => {
     const user = userEvent.setup();

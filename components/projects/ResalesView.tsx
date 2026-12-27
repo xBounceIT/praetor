@@ -1,6 +1,7 @@
+import { Decimal } from 'decimal.js-light';
 import { ArrowLeft, ListChecks, Pencil, Plus, Settings2, ShoppingCart, Trash2 } from 'lucide-react';
 import type React from 'react';
-import { useCallback, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTabsBar } from '@/components/shared/PageTabsBar';
@@ -276,10 +277,22 @@ const resalesUiReducer = (state: ResalesUiState, action: ResalesUiAction): Resal
 // form is a new intent, even when a previous form had identical values.
 function useResaleIntent() {
   const current = useRef<{ payload: string; key: string } | null>(null);
+  const [saving, setSaving] = useState(false);
   return useMemo(
     () => ({
+      saving,
       reset() {
         current.current = null;
+        setSaving(false);
+      },
+      async save<T>(intent: ResaleIntent, write: () => Promise<T>) {
+        setSaving(true);
+        try {
+          const result = await write();
+          return current.current?.key === intent.key ? result : null;
+        } finally {
+          if (current.current?.key === intent.key) setSaving(false);
+        }
       },
       isCurrent(intent: ResaleIntent) {
         return current.current?.key === intent.key;
@@ -291,7 +304,7 @@ function useResaleIntent() {
         return { key: current.current.key, expectedUpdatedAt };
       },
     }),
-    [],
+    [saving],
   );
 }
 
@@ -521,10 +534,12 @@ const useResalesController = ({
   const selectedSupplierOrder = selectedOrderOption?.supplierOrders.find(
     (order) => order.id === resaleForm.supplierOrderId,
   );
-  const draftResaleRevenue = resaleForm.activities.reduce(
-    (sum, activity) => sum + (parseMoney(activity.revenue) ?? 0),
-    0,
-  );
+  const draftResaleRevenue = resaleForm.activities
+    .reduce(
+      (sum, activity) => sum.plus(storedCurrencyAmount(parseMoney(activity.revenue) ?? 0)),
+      new Decimal(0),
+    )
+    .toNumber();
   const draftResaleCost = selectedSupplierOrder?.total ?? 0;
   const releasedOptions = [
     { id: 'true', name: t('resales.boolean.yes') },
@@ -611,7 +626,7 @@ const useResalesController = ({
 
   const submitResale = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!canCreate) return;
+    if (!canCreate || resaleIntent.saving) return;
     const errors: Record<string, string> = {};
     if (!resaleForm.clientOrderId) errors.clientOrderId = t('resales.validation.clientOrder');
     if (!resaleForm.supplierOrderId) {
@@ -669,8 +684,7 @@ const useResalesController = ({
       activities: activityInputs,
     };
     const intent = resaleIntent.forInput(input);
-    const created = await onAddResale(input, intent);
-    if (!resaleIntent.isCurrent(intent)) return;
+    const created = await resaleIntent.save(intent, () => onAddResale(input, intent));
     if (created) {
       setSelectedResaleId(created.id);
       setActiveTab('activities');
@@ -779,6 +793,7 @@ const useResalesController = ({
 
   const submitCategory = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (categoryIntent.saving) return;
     const trimmedName = categoryName.trim();
     if (!trimmedName) {
       setCategoryError(t('resales.validation.categoryName'));
@@ -792,10 +807,12 @@ const useResalesController = ({
     const intent = editingCategoryId
       ? categoryIntent.forInput([editingCategoryId, trimmedName], categoryVersion.current)
       : categoryIntent.forInput(trimmedName);
-    const saved = editingCategoryId
-      ? await onUpdateCategory(editingCategoryId, trimmedName, intent)
-      : await onCreateCategory(trimmedName, intent);
-    if (saved && categoryIntent.isCurrent(intent)) {
+    const saved = await categoryIntent.save(intent, () =>
+      editingCategoryId
+        ? onUpdateCategory(editingCategoryId, trimmedName, intent)
+        : onCreateCategory(trimmedName, intent),
+    );
+    if (saved) {
       categoryIntent.reset();
       if (!wasEditing) {
         setResaleForm((prev) => ({
@@ -1279,6 +1296,9 @@ const useResalesController = ({
     activityColumns,
     categoryColumns,
     draftActivityColumns,
+    savingResale: resaleIntent.saving,
+    savingCategory: categoryIntent.saving,
+    resetCategoryIntent: categoryIntent.reset,
     resaleForm,
     activityForm,
     isResaleModalOpen,
@@ -1519,7 +1539,7 @@ const ResaleCreateModal: React.FC<{ controller: ResalesController }> = ({ contro
             <ModalCloseButton onClick={controller.closeResaleModal} />
           </ModalHeader>
           <ModalBody className="space-y-6">
-            <div className="space-y-4">
+            <fieldset disabled={controller.savingResale} className="min-w-0 space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <SelectControl
                   id="resale-client"
@@ -1684,13 +1704,15 @@ const ResaleCreateModal: React.FC<{ controller: ResalesController }> = ({ contro
                   {controller.resaleForm.errors.activities}
                 </FieldError>
               </div>
-            </div>
+            </fieldset>
           </ModalBody>
           <ModalFooter className="sm:justify-between">
             <Button type="button" variant="outline" onClick={controller.closeResaleModal}>
               {controller.t('common:buttons.cancel')}
             </Button>
-            <Button type="submit">{controller.t('common:buttons.create')}</Button>
+            <Button type="submit" disabled={controller.savingResale}>
+              {controller.t('common:buttons.create')}
+            </Button>
           </ModalFooter>
         </form>
       </ModalContent>
@@ -1909,6 +1931,7 @@ const ResaleCategoryModal: React.FC<{ controller: ResalesController }> = ({ cont
                 </FieldLabel>
                 <Input
                   id="resale-category-name"
+                  disabled={controller.savingCategory}
                   value={controller.categoryName}
                   onChange={(event) => {
                     controller.setCategoryName(event.target.value);
@@ -1922,6 +1945,7 @@ const ResaleCategoryModal: React.FC<{ controller: ResalesController }> = ({ cont
                   type="button"
                   variant="outline"
                   onClick={() => {
+                    controller.resetCategoryIntent();
                     controller.setEditingCategoryId(null);
                     controller.setCategoryName('');
                     controller.setCategoryError('');
@@ -1933,7 +1957,9 @@ const ResaleCategoryModal: React.FC<{ controller: ResalesController }> = ({ cont
               )}
               <Button
                 type="submit"
-                disabled={!controller.canCreate && !controller.canUpdate}
+                disabled={
+                  controller.savingCategory || (!controller.canCreate && !controller.canUpdate)
+                }
                 className="mt-7"
               >
                 {controller.editingCategoryId
