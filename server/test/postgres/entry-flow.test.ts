@@ -67,6 +67,7 @@ import * as clientOrders from '../../repositories/clientsOrdersRepo.ts';
 import { findAssets } from '../../repositories/inventoryRepo.ts';
 import * as invoicesRepo from '../../repositories/invoicesRepo.ts';
 import * as projectMetrics from '../../repositories/projectMetricsRepo.ts';
+import * as resalesRepo from '../../repositories/resalesRepo.ts';
 import * as taskWrites from '../../repositories/tasksRepo.ts';
 import { lockById, lockAssignmentUsers } from '../../repositories/usersRepo.ts';
 import { runMutation } from '../../services/mutation.ts';
@@ -1228,8 +1229,25 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const newActivity = added.body.activities.find(
           (row) => row.id !== created.body.activities[0].id,
         );
-        expect(newActivity).toBeDefined();
-        expect(added.body.createdActivityId).toBe(newActivity?.id);
+        if (!newActivity) throw new Error('Missing created activity');
+        expect(added.body.createdActivityId).toBe(newActivity.id);
+        const receipt = async () =>
+          db
+            .select({
+              resourceId: mutationReceipts.resourceId,
+              expiresAt: mutationReceipts.expiresAt,
+            })
+            .from(mutationReceipts)
+            .where(eq(mutationReceipts.key, addKey));
+        const recorded = await receipt();
+        expect(recorded).toEqual([{ resourceId: newActivity.id, expiresAt: expect.any(Date) }]);
+        expect(recorded[0].expiresAt.getTime() - Date.now()).toBeGreaterThan(23 * 60 * 60 * 1000);
+        // Older readers interpreted every receipt as a parent. New readers still
+        // accept that format without guessing which of several children was added.
+        expect(await resalesRepo.findById(newActivity.id)).toBeNull();
+        expect(
+          await resalesRepo.findActivityCreation(created.body.id, created.body.id, db),
+        ).toEqual(await resalesRepo.findById(created.body.id));
         expect(await categoryCount()).toBe(2);
         expect(replayed.body).toEqual(added.body);
         expect((await write(activities, 'POST', { ...item, cost: 12 }, addKey)).status).toBe(409);
@@ -1279,6 +1297,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(replay.body.result.structuredContent.body.createdActivityId).toBe(
           added.body.createdActivityId,
         );
+        expect(await receipt()).toEqual(recorded);
         expect((await write(child, 'DELETE')).status).toBe(400);
         expect(
           (await write(child + version(current), 'PUT', { categoryId: prefix + '-gone' })).status,
@@ -1286,6 +1305,9 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const removeKey = randomUUID();
         const removed = await write(child + version(current), 'DELETE', undefined, removeKey);
         expect(removed.body.activities).toHaveLength(3);
+        expect(await resalesRepo.findActivityCreation(created.body.id, original.id, db)).toEqual(
+          await resalesRepo.findById(created.body.id),
+        );
         expect(await categoryCount()).toBe(3);
         expect(
           (await write(child + version(current), 'DELETE', undefined, removeKey)).body,
