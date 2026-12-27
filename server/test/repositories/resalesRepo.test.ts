@@ -4,6 +4,7 @@ import {
   computeSupplierOrderTotal,
   deleteCategoryIfUnused,
   findById,
+  listAll,
   listOrderOptions,
 } from '../../repositories/resalesRepo.ts';
 import type { SupplierOrder, SupplierOrderItem } from '../../repositories/supplierOrdersRepo.ts';
@@ -39,6 +40,8 @@ const makeItem = (overrides: Partial<SupplierOrderItem>) =>
     durationUnit: 'months',
     ...overrides,
   }) as SupplierOrderItem;
+
+const RESALE_BASE = ['r1', 'co-1', 'so-1', 'Client', 'Supplier', null, null, null, null, null];
 
 const SUPPLIER_ORDER_BASE: readonly unknown[] = [
   'so-1',
@@ -133,9 +136,7 @@ describe('computeSupplierOrderTotal', () => {
 });
 
 test('sums stored activity cents exactly before computing resale variance', async () => {
-  exec.enqueue({
-    rows: [['r1', 'co-1', 'so-1', 'Client', 'Supplier', null, null, null, null, null]],
-  });
+  exec.enqueue({ rows: [makeRow(RESALE_BASE)] });
   const price = '9999999999999.02';
   exec.enqueue({
     rows: Array.from({ length: 5 }, (_, i) => [
@@ -162,6 +163,60 @@ test('sums stored activity cents exactly before computing resale variance', asyn
     supplierOrderCost: 9,
     costVariance: 49_999_999_999_986.10,
   });
+});
+
+test('batches resale orders without mixing shared, historical or empty orders', async () => {
+  const ids = ['so-2', 'so-1', 'so-2', 'so-3'];
+  exec.enqueue({
+    rows: ids.map((id, i) => makeRow(RESALE_BASE, { 0: `r${i}`, 1: `co-${i}`, 2: id })),
+  });
+  exec.enqueue({ rows: [] });
+  exec.enqueue({
+    rows: [
+      makeRow(SUPPLIER_ORDER_BASE),
+      makeRow(SUPPLIER_ORDER_BASE, { 0: 'so-2', 5: '1', 6: 'currency' }),
+      makeRow(SUPPLIER_ORDER_BASE, { 0: 'so-3' }),
+    ],
+  });
+  exec.enqueue({
+    rows: [
+      makeRow(SUPPLIER_ORDER_ITEM_BASE, { 1: 'so-2', 11: 24, 12: 'years', 13: 2 }),
+      makeRow(SUPPLIER_ORDER_ITEM_BASE, { 0: 'old', 11: 24, 12: 'years', 13: 1 }),
+      makeRow(SUPPLIER_ORDER_ITEM_BASE, { 0: 'extra', 1: 'so-2' }),
+    ],
+  });
+
+  const rows = await listAll(testDb);
+
+  expect(exec.calls).toHaveLength(4);
+  expect(rows.map((row) => row.supplierOrderCost)).toEqual([26, 216, 26, 0]);
+});
+
+test('batches resale options and preserves each supplier order within its client order', async () => {
+  const client = { clientOrderId: 'co-1', clientId: 'c1', clientName: 'Cliente' };
+  exec.enqueue({
+    rows: [
+      { ...client, supplierOrderId: 'so-2', supplierName: 'B' },
+      { ...client, supplierOrderId: 'so-1', supplierName: 'A' },
+    ],
+  });
+  exec.enqueue({
+    rows: [makeRow(SUPPLIER_ORDER_BASE), makeRow(SUPPLIER_ORDER_BASE, { 0: 'so-2' })],
+  });
+  exec.enqueue({ rows: [makeRow(SUPPLIER_ORDER_ITEM_BASE)] });
+
+  const options = await listOrderOptions(testDb);
+
+  expect(exec.calls).toHaveLength(3);
+  expect(options).toEqual([
+    {
+      ...client,
+      supplierOrders: [
+        { id: 'so-2', supplierName: 'B', total: 0 },
+        { id: 'so-1', supplierName: 'A', total: 9 },
+      ],
+    },
+  ]);
 });
 
 describe('listOrderOptions', () => {
