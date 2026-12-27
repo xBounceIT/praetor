@@ -39,6 +39,7 @@ import {
   formatMolPercentage,
   MOL_PERCENTAGE_DECIMALS,
   parseNumberInputValue,
+  parseOptionalNumberInputValue,
   isFiniteNumber,
   roundCurrency,
 } from '../../utils/numbers';
@@ -311,6 +312,20 @@ const useInternalListingController = ({
     formData,
   } = state;
 
+  // Going inert blurs the control that submitted the draft, including on Enter.
+  const saveFocus = useRef<Element | null>(null);
+  const saving = savingProduct || isSavingType || isSavingCategory || isSavingSubcategory;
+  useEffect(() => {
+    if (saving) return;
+    const target = saveFocus.current;
+    saveFocus.current = null;
+    if (!(target instanceof HTMLElement) || !target.isConnected) return;
+    const active = document.activeElement;
+    if (active === document.body || active === target.closest('[role="dialog"]')) {
+      target.focus();
+    }
+  }, [saving]);
+
   const nameTooLong = exceedsCatalogLimit(formData.name, PRODUCT_NAME_MAX_LENGTH);
   const canSaveProduct = !nameTooLong && !savingProduct && (editingProduct ? canEdit : canCreate);
 
@@ -528,7 +543,8 @@ const useInternalListingController = ({
   };
 
   const handleNumericValueChange = (field: 'costo' | 'molPercentage') => (value: string) => {
-    const parsed = parseNumberInputValue(value, undefined);
+    const parsed =
+      field === 'costo' ? parseOptionalNumberInputValue(value) : parseNumberInputValue(value);
     dispatch({ type: 'patchForm', patch: { [field]: parsed } });
     if (errors[field]) {
       dispatch({ type: 'patchErrors', patch: { [field]: '' } });
@@ -577,6 +593,7 @@ const useInternalListingController = ({
       return;
     }
 
+    saveFocus.current = document.activeElement;
     setSavingProduct(true);
     try {
       const productPayload = { ...formData, costo, molPercentage };
@@ -695,6 +712,7 @@ const useInternalListingController = ({
       return;
     }
 
+    saveFocus.current = document.activeElement;
     dispatch({ type: 'merge', patch: { isSavingCategory: true, categoryError: null } });
 
     try {
@@ -824,6 +842,7 @@ const useInternalListingController = ({
       return;
     }
 
+    saveFocus.current = document.activeElement;
     dispatch({ type: 'merge', patch: { isSavingType: true, typeError: null } });
 
     try {
@@ -972,6 +991,7 @@ const useInternalListingController = ({
       return;
     }
 
+    saveFocus.current = document.activeElement;
     dispatch({ type: 'merge', patch: { isSavingSubcategory: true, subcategoryError: null } });
 
     try {
@@ -1322,9 +1342,11 @@ const InternalListingTypesModal: React.FC<{ controller: InternalListingControlle
   <Modal
     isOpen={controller.isManageTypesModalOpen}
     onClose={() => controller.dispatch({ type: 'merge', patch: { isManageTypesModalOpen: false } })}
+    closeOnEsc={!controller.isSavingType}
+    closeOnBackdrop={!controller.isSavingType}
     zIndex={70}
   >
-    <ModalContent size="2xl">
+    <ModalContent size="2xl" inert={controller.isSavingType}>
       <ModalHeader>
         <InternalListingModalTitle icon="fa-tags">
           {controller.t('crm:internalListing.manageTypes')}
@@ -1566,9 +1588,11 @@ const InternalListingCategoriesModal: React.FC<{ controller: InternalListingCont
     onClose={() =>
       controller.dispatch({ type: 'merge', patch: { isManageCategoriesModalOpen: false } })
     }
+    closeOnEsc={!controller.isSavingCategory}
+    closeOnBackdrop={!controller.isSavingCategory}
     zIndex={70}
   >
-    <ModalContent size="2xl">
+    <ModalContent size="2xl" inert={controller.isSavingCategory}>
       <ModalHeader>
         <InternalListingModalTitle icon="fa-folder-tree">
           {controller.t('crm:internalListing.manageCategories')}
@@ -1699,9 +1723,11 @@ const InternalListingSubcategoriesModal: React.FC<{ controller: InternalListingC
     onClose={() =>
       controller.dispatch({ type: 'merge', patch: { isManageSubcategoriesModalOpen: false } })
     }
+    closeOnEsc={!controller.isSavingSubcategory}
+    closeOnBackdrop={!controller.isSavingSubcategory}
     zIndex={70}
   >
-    <ModalContent size="2xl">
+    <ModalContent size="2xl" inert={controller.isSavingSubcategory}>
       <ModalHeader>
         <InternalListingModalTitle icon="fa-folder-open">
           {controller.t('crm:internalListing.manageSubcategories')}
@@ -1836,7 +1862,11 @@ const InternalListingProductModal: React.FC<{ controller: InternalListingControl
 }) => (
   <Modal isOpen={controller.isModalOpen} onClose={controller.closeProductModal}>
     <ModalContent size="2xl" className="max-h-[90vh]">
-      <form onSubmit={controller.handleSubmit} className="flex min-h-0 flex-1 flex-col">
+      <form
+        onSubmit={controller.handleSubmit}
+        inert={controller.savingProduct}
+        className="flex min-h-0 flex-1 flex-col"
+      >
         <ModalHeader>
           <ModalTitle className="gap-3">
             <span className="flex size-10 items-center justify-center rounded-md bg-muted text-primary">
