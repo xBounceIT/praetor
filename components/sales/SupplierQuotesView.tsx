@@ -48,7 +48,9 @@ import {
   durationValueToMonths,
   formatDecimal,
   getDurationInputValue,
+  getDiscountedLineTotal,
   getEffectiveDurationMultiplier,
+  sumAmounts,
   isPositiveFiniteNumber,
   normalizeDurationForSubmit,
   normalizeDurationUnit,
@@ -153,25 +155,16 @@ const getUnroundedNetUnitCost = (item: SupplierQuoteItem): number => {
 };
 
 const calculateLineTotal = (item: SupplierQuoteItem): number =>
-  (Number(item.quantity) || 0) *
-  getUnroundedNetUnitCost(item) *
-  getEffectiveDurationMultiplier(item);
+  getDiscountedLineTotal({ ...item, unitPrice: getUnroundedNetUnitCost(item) });
 
 const calculateTotals = (items: SupplierQuoteItem[]): TotalsBreakdown => {
-  let grossListTotal = 0;
-  let netTotal = 0;
-  items.forEach((item) => {
-    // Legacy fallback: rows/snapshots that predate list price use the net unit price as the
-    // list price (no discount), so gross == net and no discount surfaces for them.
-    const listPrice = item.listPrice ?? item.unitPrice ?? 0;
-    // Duration multiplies by the numeric value shown in the selected unit.
-    const durationMultiplier = getEffectiveDurationMultiplier(item);
-    const quantity = Number(item.quantity) || 0;
-    grossListTotal += quantity * (Number(listPrice) || 0) * durationMultiplier;
-    netTotal += calculateLineTotal(item);
-  });
-  const subtotal = roundCurrency(grossListTotal);
-  const total = roundCurrency(netTotal);
+  // Old snapshots without a list price use the net unit price for both amounts.
+  const subtotal = roundCurrency(
+    sumAmounts(items, (item) =>
+      getDiscountedLineTotal({ ...item, unitPrice: item.listPrice ?? item.unitPrice ?? 0 }),
+    ),
+  );
+  const total = roundCurrency(sumAmounts(items, calculateLineTotal));
   return { subtotal, total, discountAmount: roundCurrency(subtotal - total) };
 };
 

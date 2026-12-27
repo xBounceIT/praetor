@@ -393,6 +393,20 @@ describe('<SupplierQuotesView /> supplier pricing chain', () => {
     expect(item?.unitPrice).toBe(9.009);
   });
 
+  test('rounds a supplier quote half-cent after applying quantity to the stored cost', async () => {
+    const quote = buildQuote({ id: 'SQ-HALF-CENT' });
+    Object.assign(quote.items[0], {
+      quantity: 3,
+      listPrice: 1.15,
+      discountPercent: 10,
+      unitPrice: 1.035,
+    });
+    render(<SupplierQuotesView {...baseProps} quotes={[quote]} />);
+    expect(screen.getByText('3,11 EUR')).toBeInTheDocument();
+    await openQuote(quote.id);
+    expect(screen.getAllByText('3,11 EUR').length).toBeGreaterThanOrEqual(2);
+  });
+
   test('rounds the discounted line total only after multiplying by quantity', async () => {
     const fractionalUnitCostQuote = buildQuote({
       id: 'SQ-FRACTIONAL-UNIT-COST',

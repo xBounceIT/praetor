@@ -29,7 +29,7 @@ import {
   formatDiscountValue,
   getDiscountedLineTotal,
   getDiscountedUnitPrice,
-  getDocumentDiscountAmount,
+  calculatePricingTotals,
   getDurationInputValue,
   getEffectiveDurationMultiplier,
   isFiniteNumber,
@@ -37,7 +37,6 @@ import {
   normalizeDurationForSubmit,
   normalizeDurationUnit,
   parseDurationValueToMonths,
-  roundCurrency,
 } from '../../utils/numbers';
 import { getPaymentTermsOptions } from '../../utils/options';
 import { toastError } from '../../utils/toast';
@@ -80,38 +79,6 @@ const getPaymentTermsLabel = (
 ) => {
   if (paymentTerms === 'immediate') return t('crm:paymentTerms.immediate');
   return paymentTerms;
-};
-
-const calculateTotals = (
-  items: SupplierSaleOrderItem[],
-  globalDiscount: number,
-  discountType: 'percentage' | 'currency' = 'percentage',
-) => {
-  let grossSubtotal = 0;
-  let subtotal = 0;
-
-  items.forEach((item) => {
-    // Duration multiplies by the numeric value shown in its selected unit, matching the supplier
-    // quote the order was created from.
-    const durationMultiplier = getEffectiveDurationMultiplier(item);
-    grossSubtotal +=
-      (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0) * durationMultiplier;
-    subtotal += getDiscountedLineTotal(item);
-  });
-
-  const discountAmount = getDocumentDiscountAmount(subtotal, globalDiscount, discountType);
-  const total = subtotal - discountAmount;
-  const totalDiscountPercentage =
-    grossSubtotal > 0 ? ((grossSubtotal - total) / grossSubtotal) * 100 : 0;
-  const roundedGrossSubtotal = roundCurrency(grossSubtotal);
-  const roundedTotal = roundCurrency(total);
-
-  return {
-    grossSubtotal: roundedGrossSubtotal,
-    totalDiscountAmount: roundCurrency(grossSubtotal - total),
-    totalDiscountPercentage: roundCurrency(totalDiscountPercentage),
-    total: roundedTotal,
-  };
 };
 
 const createDefaultSupplierOrderForm = (): Partial<SupplierSaleOrder> => ({
@@ -482,7 +449,7 @@ const useSupplierOrdersController = ({
 
   const totals = useMemo(
     () =>
-      calculateTotals(
+      calculatePricingTotals(
         formData.items || [],
         Number(formData.discount || 0),
         formData.discountType || 'percentage',
@@ -580,11 +547,11 @@ const useSupplierOrdersController = ({
         header: t('accounting:supplierOrders.total'),
         id: 'orderTotal',
         accessorFn: (row: SupplierSaleOrder) =>
-          calculateTotals(row.items, row.discount, row.discountType).total,
+          calculatePricingTotals(row.items, row.discount, row.discountType).total,
         className: 'whitespace-nowrap',
         headerClassName: 'min-w-[8rem]',
         cell: ({ row }: { row: SupplierSaleOrder }) => {
-          const { total } = calculateTotals(row.items, row.discount, row.discountType);
+          const { total } = calculatePricingTotals(row.items, row.discount, row.discountType);
           const isMuted = row.status === 'sent';
 
           return (
@@ -1048,7 +1015,8 @@ const SupplierOrderItemsSection: React.FC<{ controller: SupplierOrdersController
     {
       id: 'unitCost',
       header: controller.t('sales:supplierQuotes.unitCost', { defaultValue: 'Unit Cost' }),
-      accessorFn: (item) => getDiscountedUnitPrice(item.unitPrice, item.discount),
+      accessorFn: (item) =>
+        getDiscountedUnitPrice(item.unitPrice, item.discount, item.legacyDiscountRounding),
       align: 'right',
       cell: ({ row }) => (
         <div className="min-w-[110px]">
@@ -1282,7 +1250,11 @@ const SupplierOrderItemUnitCostField: React.FC<{
   item: SupplierSaleOrderItem;
 }> = ({ controller, item }) => (
   <div className="flex items-center justify-end gap-1.5 text-sm font-semibold text-foreground">
-    <span>{formatDecimal(getDiscountedUnitPrice(item.unitPrice, item.discount))}</span>
+    <span>
+      {formatDecimal(
+        getDiscountedUnitPrice(item.unitPrice, item.discount, item.legacyDiscountRounding),
+      )}
+    </span>
     <span className="text-xs font-semibold text-muted-foreground">{controller.currency}</span>
   </div>
 );

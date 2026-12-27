@@ -77,13 +77,14 @@ const getStatusLabel = (status: SupplierInvoice['status'], t: (key: string) => s
 const getBalanceDue = ({ status, amountPaid }: Partial<SupplierInvoice>, total: number) =>
   status === 'cancelled' ? 0 : Number(total) - Number(amountPaid || 0);
 
-const calculateTotals = (invoice: Partial<SupplierInvoice>) => {
+const calculateTotals = (invoice: Partial<SupplierInvoice>, stored?: SupplierInvoice | null) => {
   const items = invoice.items ?? [];
   const { grossSubtotal } = calculatePricingTotals(items, 0);
   const subtotal = getDiscountedDocumentTotal(
     items,
     invoice.orderDiscount,
     invoice.orderDiscountType,
+    stored ?? undefined,
   );
 
   return {
@@ -347,7 +348,7 @@ const useSupplierInvoicesController = ({
             ...(!canTransition || (!canPay && formData.status === 'paid')
               ? { status: undefined }
               : {}),
-            ...calculateTotals(formData),
+            ...calculateTotals(formData, editingInvoice),
             amountPaid: canPay ? Number(formData.amountPaid ?? 0) : undefined,
             items: (formData.items || []).map((item) => ({
               ...item,
@@ -377,7 +378,10 @@ const useSupplierInvoicesController = ({
     [canPay, canTransition, editingInvoice, formData, onUpdateInvoice, isDraft, submitDisabled, t],
   );
 
-  const totals = useMemo(() => calculateTotals(formData), [formData]);
+  const totals = useMemo(
+    () => calculateTotals(formData, editingInvoice),
+    [formData, editingInvoice],
+  );
   const balanceDue = getBalanceDue(formData, totals.total);
 
   const columns = useMemo(

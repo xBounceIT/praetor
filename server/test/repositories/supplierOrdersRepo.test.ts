@@ -434,3 +434,18 @@ describe('restoreSnapshotOrder', () => {
     expect(result).toBeNull();
   });
 });
+
+test('sent totals round half cents after line and global discounts and retain legacy units', async () => {
+  exec.enqueue({
+    rows: [
+      ['a', 'line', '0', 'percentage', '3', '1.15', '10', false, 1, 'months', 2],
+      ['b', 'global', '10', 'percentage', '1', '2.05', '0', false, 1, 'months', 2],
+      ['c', 'legacy', '0', 'percentage', '150', '37.75', '15', true, 1, 'months', 1],
+    ],
+  });
+  expect(await supplierOrdersRepo.listSentTotals(testDb)).toEqual([
+    { supplierId: 'line', total: 3.11 },
+    { supplierId: 'global', total: 1.85 },
+    { supplierId: 'legacy', total: 4813.5 },
+  ]);
+});

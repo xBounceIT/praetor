@@ -16,6 +16,7 @@ import {
 import {
   getSupplierInvoiceTotal,
   customerDiscountFactor,
+  sumAmounts,
   getCustomerDocumentAmounts,
   getDiscountedLineTotal,
   roundCurrency,
@@ -31,6 +32,7 @@ import type {
 
 export {
   normalizeDurationUnit,
+  sumAmounts,
   getDiscountedLineTotal,
   roundCurrency,
   roundToDecimalPlaces,
@@ -184,10 +186,14 @@ export const getEffectiveDurationMultiplier = (item: PricingItem): number =>
 // aggregate returned by getDiscountedDocumentTotal is rounded to currency precision.
 const clampPercentage = (percentage: number): number => Math.min(100, Math.max(0, percentage));
 
-export const getDiscountedUnitPrice = (unitPrice?: number, discount?: number): number => {
-  const percentage = clampPercentage(Number(discount) || 0);
-  return roundCurrency((Number(unitPrice) || 0) * (1 - percentage / 100));
-};
+export const getDiscountedUnitPrice = (
+  unitPrice?: number,
+  discount?: number,
+  legacyDiscountRounding = false,
+): number =>
+  roundCurrency(
+    getDiscountedLineTotal({ quantity: 1, unitPrice, discount, legacyDiscountRounding }),
+  );
 
 export const getDiscountedDocumentTotal = getSupplierInvoiceTotal;
 
@@ -327,16 +333,10 @@ export const calculatePricingTotals = (
   globalDiscount: number,
   discountType: DiscountType = 'percentage',
 ): PricingTotals => {
-  let grossSubtotal = 0;
-  let subtotal = 0;
-  let totalCost = 0;
-
-  items.forEach((item) => {
-    const line = getItemPricingContext(item);
-    grossSubtotal += line.grossRevenue;
-    subtotal += line.netRevenue;
-    totalCost += line.lineCost;
-  });
+  const lines = items.map(getItemPricingContext);
+  const grossSubtotal = sumAmounts(lines, (line) => line.grossRevenue);
+  const subtotal = sumAmounts(lines, (line) => line.netRevenue);
+  const totalCost = lines.reduce((sum, line) => sum + line.lineCost, 0);
 
   const { discountAmount, total } = getCustomerDocumentAmounts(
     subtotal,
