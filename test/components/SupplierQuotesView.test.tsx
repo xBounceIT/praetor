@@ -1093,6 +1093,45 @@ test('pending supplier quote save disables draft changes until response', async 
   await act(async () => pending.resolve());
 });
 
+test('previews the latest sent supplier revision and returns to the unsaved draft', async () => {
+  const user = userEvent.setup();
+  const row = {
+    id: 'revision-1',
+    revisionNumber: 1,
+    revisionCode: 'REV1',
+    title: null,
+    createdAt: draft.updatedAt,
+    createdByUserId: null,
+    createdByUserName: null,
+  };
+  const list = spyOn(supplierQuotesApi, 'listRevisions').mockResolvedValue([row]);
+  const get = spyOn(supplierQuotesApi, 'getRevision').mockResolvedValue({
+    ...row,
+    snapshot: {
+      schemaVersion: 1,
+      quote: { ...sent, id: draft.id, description: 'sent description' },
+      items: draft.items,
+    },
+  });
+  try {
+    render(<SupplierQuotesView {...baseProps} />);
+    await openQuote(draft.id);
+    fireEvent.change(screen.getByDisplayValue('Managed hardware procurement'), {
+      target: { value: 'local draft' },
+    });
+    await user.click(await screen.findByRole('radio', { name: 'REV1' }));
+    expect(get).toHaveBeenCalledWith(draft.id, row.id);
+    expect(await screen.findByDisplayValue('sent description')).toBeDisabled();
+    await user.click(
+      screen.getByRole('radio', { name: 'supplierQuotes.revisionHistory.currentBadge' }),
+    );
+    expect(screen.getByDisplayValue('local draft')).toBeEnabled();
+  } finally {
+    get.mockRestore();
+    list.mockRestore();
+  }
+});
+
 test('the only supplier quote snapshot is distinct from the unsaved current draft', async () => {
   const row = {
     quoteId: draft.id,

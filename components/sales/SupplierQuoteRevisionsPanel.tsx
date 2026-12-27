@@ -24,6 +24,7 @@ export const SupplierQuoteRevisionsPanel = (props: {
     <RevisionHistoryPanel
       objectId={props.quoteId}
       translationPrefix="supplierQuotes"
+      separateCurrent
       compareTitle
       selectedRevisionId={props.selectedRevisionId}
       list={supplierQuotesApi.listRevisions}

@@ -253,6 +253,7 @@ export function VersionHistoryPanel<Row extends VersionHistoryPanelRow>({
   const radioValue = selectedVersionId ?? currentRowId;
 
   const handleRadioChange = (value: string) => {
+    if (searchOpen) closeSearch();
     if (currentRowId && value === currentRowId) {
       if (selectedVersionId) onClearPreview();
       return;
@@ -304,6 +305,10 @@ export function VersionHistoryPanel<Row extends VersionHistoryPanelRow>({
           <RadioGroup
             value={radioValue}
             onValueChange={handleRadioChange}
+            onMouseDown={(event) => {
+              // Blurring search before mouseup would move the filtered row out from under the pointer.
+              if (searchQuery && event.button === 0) event.preventDefault();
+            }}
             className={cn('gap-0', isDialog ? 'px-1.5 py-2' : 'px-1.5 py-1.5')}
           >
             {separateCurrent && (
