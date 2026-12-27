@@ -1,7 +1,8 @@
 import { describe, expect, mock, test } from 'bun:test';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CurrentUserIdProvider } from '../../../contexts/CurrentUserContext';
+import { listRequest, useModuleLoader } from '../../../hooks/useModuleLoader';
 import { ApiError } from '../../../services/api/client';
 import type { User, WorkUnit } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
@@ -65,12 +66,17 @@ const PERMISSIONS = [
   'hr.work_units.view',
 ];
 
-function renderUnit(onUpdate = async () => {}, refresh = async () => {}) {
+function renderUnit(
+  onUpdate = async () => {},
+  refresh: () => Promise<WorkUnit[] | void> = async () => {},
+  unit = UNIT,
+  users = USERS,
+) {
   render(
     <CurrentUserIdProvider userId={USERS[0].id}>
       <WorkUnitsView
-        workUnits={[UNIT]}
-        users={USERS}
+        workUnits={[unit]}
+        users={users}
         permissions={PERMISSIONS}
         onAddWorkUnit={async () => {}}
         onUpdateWorkUnit={onUpdate}
@@ -178,6 +184,84 @@ describe('<WorkUnitsView /> member assignments', () => {
     await waitFor(() =>
       expect(updateUsersMock).toHaveBeenLastCalledWith('wu-1', ['u2'], [], expect.any(String)),
     );
+  });
+
+  test('keeps existing members removable when the HR directory did not load', async () => {
+    updateUsersMock.mockClear();
+    const unit = { ...UNIT, members: [{ id: 'u1', name: 'Alice' }] };
+    const { result } = renderHook(useModuleLoader);
+    const directory: User[] = [];
+    const centers: WorkUnit[] = [];
+    await act(async () => {
+      const failures = await result.current.loadDatasets('hr', [
+        listRequest(
+          'users',
+          true,
+          async (): Promise<User[]> => {
+            throw new Error('offline');
+          },
+          (rows) => directory.push(...rows),
+        ),
+        listRequest(
+          'competence centers',
+          true,
+          async () => [unit],
+          (rows) => centers.push(...rows),
+        ),
+      ]);
+      expect(failures).toEqual(['users']);
+    });
+    expect(centers).toEqual([unit]);
+    renderUnit(undefined, undefined, centers[0], directory);
+    fireEvent.click(screen.getByText('hr:competenceCenters.manageMembers'));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(await dialog.findByText('assignment.assignedUsers')).toHaveTextContent('(1)');
+    fireEvent.doubleClick(dialog.getByText('Alice'));
+    expect(dialog.getByText('assignment.assignedUsers')).toHaveTextContent('(0)');
+    fireEvent.click(dialog.getByRole('button', { name: /saveAssignments/ }));
+    await waitFor(() =>
+      expect(updateUsersMock).toHaveBeenCalledWith('wu-1', [], ['u1'], expect.any(String)),
+    );
+  });
+
+  test('resolves a concurrent addition after conflict without offering stale roster rows', async () => {
+    updateUsersMock.mockClear();
+    getUsersMock.mockResolvedValueOnce(['u1']).mockResolvedValueOnce(['u1', 'u3']);
+    updateUsersMock.mockRejectedValueOnce(
+      new ApiError('conflict', 409, false, 'stale_assignments'),
+    );
+    const refresh = async () => [{ ...UNIT, members: [USERS[0], { id: 'u3', name: 'Carol' }] }];
+    renderUnit(undefined, refresh, { ...UNIT, members: [USERS[0], { id: 'u4', name: 'Dan' }] });
+    fireEvent.click(screen.getByText('hr:competenceCenters.manageMembers'));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.doubleClick(await dialog.findByText('Bob'));
+    expect(dialog.queryByText('Dan')).toBeNull();
+    const save = dialog.getByRole('button', { name: /saveAssignments/ });
+    fireEvent.click(save);
+    fireEvent.doubleClick(await dialog.findByText('Carol'));
+    expect(dialog.getByText('assignment.assignedUsers')).toHaveTextContent('(2)');
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(updateUsersMock).toHaveBeenLastCalledWith(
+        'wu-1',
+        ['u1', 'u2'],
+        ['u1', 'u3'],
+        expect.any(String),
+      ),
+    );
+  });
+
+  test('blocks saving when the refreshed roster cannot resolve an assigned ID', async () => {
+    updateUsersMock.mockClear();
+    toastErrorMock.mockClear();
+    getUsersMock.mockResolvedValueOnce(['u3']);
+    renderUnit(undefined, async () => [UNIT]);
+    fireEvent.click(screen.getByText('hr:competenceCenters.manageMembers'));
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith('hr:competenceCenters.failedToLoadUnitUsers'),
+    );
+    expect(screen.getByRole('button', { name: /saveAssignments/ })).toBeDisabled();
+    expect(updateUsersMock).not.toHaveBeenCalled();
   });
 
   test('renders the manage-members action as a native shadcn outline button', () => {
