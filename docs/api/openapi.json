@@ -60992,6 +60992,18 @@
                         "type": "string",
                         "nullable": true
                       },
+                      "orderDiscount": {
+                        "type": "number",
+                        "description": "Read-only document discount copied at supplier order conversion."
+                      },
+                      "orderDiscountType": {
+                        "type": "string",
+                        "enum": [
+                          "percentage",
+                          "currency"
+                        ],
+                        "description": "Unit of the source order discount."
+                      },
                       "supplierId": {
                         "type": "string"
                       },
@@ -61417,6 +61429,18 @@
                       "type": "string",
                       "nullable": true
                     },
+                    "orderDiscount": {
+                      "type": "number",
+                      "description": "Read-only document discount copied at supplier order conversion."
+                    },
+                    "orderDiscountType": {
+                      "type": "string",
+                      "enum": [
+                        "percentage",
+                        "currency"
+                      ],
+                      "description": "Unit of the source order discount."
+                    },
                     "supplierId": {
                       "type": "string"
                     },
@@ -61822,6 +61846,18 @@
                     "linkedSaleId": {
                       "type": "string",
                       "nullable": true
+                    },
+                    "orderDiscount": {
+                      "type": "number",
+                      "description": "Read-only document discount copied at supplier order conversion."
+                    },
+                    "orderDiscountType": {
+                      "type": "string",
+                      "enum": [
+                        "percentage",
+                        "currency"
+                      ],
+                      "description": "Unit of the source order discount."
                     },
                     "supplierId": {
                       "type": "string"
