@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { Workbook } from 'exceljs';
 import type { GeneralSettings, Project, TimeEntry, User } from '../../../types';
 import * as rilExport from '../../../utils/rilExport';
 import { installApiMock } from '../../helpers/api';
@@ -869,6 +870,43 @@ describe('<RilView />', () => {
       expect(api.rilDrafts.save.mock.calls.at(-1)?.[1]['1']).toMatchObject({
         entrance: '09:00',
       });
+    });
+
+    test('keeps tracker minutes in the summary and Excel after a TR-only save and reload', async () => {
+      api.entries.listPage.mockResolvedValue({
+        // Ten shifts with 2.4 extra minutes each. The displayed exits only show 2 minutes.
+        entries: entriesForAllMay2026ValidWeekdays().map((item, index) => ({
+          ...item,
+          duration: index < 10 ? 8.04 : 8,
+        })),
+        nextCursor: null,
+      });
+
+      const view = renderRilView();
+      fireEvent.click(await screen.findByLabelText('ril.columns.code 4'));
+      fireEvent.click(screen.getByRole('option', { name: 'TR - Trasferta' }));
+      await screen.findByText('ril.draft.saved', {}, { timeout: 3000 });
+      const [, rows, , changedDays] = api.rilDrafts.save.mock.calls[0];
+      expect(changedDays).toEqual([]);
+      expect(screen.getByLabelText('ril.summary.extraHours')).toHaveTextContent('0,4');
+      view.unmount();
+
+      api.rilDrafts.get.mockResolvedValue({ monthKey: '2026-05', rows, updatedAt: null });
+      renderRilView();
+      expect(await screen.findByLabelText('ril.columns.code 4')).toHaveTextContent(
+        'TR - Trasferta',
+      );
+      fireEvent.click(screen.getByRole('button', { name: /ril.exportExcel/ }));
+      await waitFor(() => expect(downloadRilWorkbookMock).toHaveBeenCalled());
+      const workbook = rilExport.buildRilWorkbook(
+        downloadRilWorkbookMock.mock.calls[0][0],
+        new Workbook(),
+      );
+      const sheet = workbook.worksheets[0];
+      expect(sheet.getCell('H40').value).toBe('0:24');
+      expect(sheet.getCell('H41').value).toBe('160:24');
+      expect(screen.getByLabelText('ril.summary.extraHours')).toHaveTextContent('0,4');
+      expect(screen.getByLabelText('ril.summary.totalHours')).toHaveTextContent('160,4');
     });
 
     test('autosaves generated tracker overtime metadata without changedDays', async () => {
