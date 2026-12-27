@@ -85,6 +85,8 @@ type DraftResaleActivity = {
 };
 
 type ActivityFormState = {
+  saving?: boolean;
+  saveConflict?: boolean;
   updatedAt?: number;
   resaleId?: string;
   id: string | null;
@@ -98,6 +100,21 @@ type ActivityFormState = {
   notes: string;
   errors: Record<string, string>;
 };
+
+const activityFormFromRow = (activity: ResaleActivity): ActivityFormState => ({
+  id: activity.id,
+  resaleId: activity.resaleId,
+  updatedAt: activity.updatedAt ?? 0,
+  name: activity.name,
+  billingFrequency: activity.billingFrequency,
+  categoryId: activity.categoryId,
+  cost: String(activity.cost),
+  revenue: String(activity.revenue),
+  released: activity.released,
+  dueDate: activity.dueDate ?? '',
+  notes: activity.notes ?? '',
+  errors: {},
+});
 
 const initialResaleForm: ResaleFormState = {
   clientId: '',
@@ -149,6 +166,12 @@ type ResalesUiAction =
   | { type: 'setSelectedResaleId'; update: StateUpdate<string | null> }
   | { type: 'setResaleForm'; update: StateUpdate<ResaleFormState> }
   | { type: 'setIsResaleModalOpen'; update: StateUpdate<boolean> }
+  | {
+      type: 'activitySaved';
+      submitted: ActivityFormState;
+      payload: UpsertResaleActivityBody;
+      saved?: ResaleActivity;
+    }
   | { type: 'setActivityForm'; update: StateUpdate<ActivityFormState> }
   | { type: 'setIsActivityModalOpen'; update: StateUpdate<boolean> }
   | { type: 'setIsCategoryModalOpen'; update: StateUpdate<boolean> }
@@ -192,6 +215,28 @@ const resalesUiReducer = (state: ResalesUiState, action: ResalesUiAction): Resal
         ...state,
         isResaleModalOpen: resolveStateUpdate(state.isResaleModalOpen, action.update),
       };
+    case 'activitySaved': {
+      const { submitted, payload, saved } = action;
+      const draft = state.activityForm;
+      const fields = Object.keys(payload) as (keyof UpsertResaleActivityBody)[];
+      const edits = fields.filter((key) => draft[key] !== submitted[key]);
+      if (!edits.length)
+        return { ...state, isActivityModalOpen: false, activityForm: initialActivityForm };
+
+      // A retry can return a row changed by another writer. Never send stale untouched
+      // fields back with its newer version or silently resolve an overlapping edit.
+      if (saved) {
+        const next = activityFormFromRow(saved);
+        const overlaps = edits.some(
+          (key) => saved[key] !== payload[key] && next[key] !== draft[key],
+        );
+        if (!overlaps) {
+          const changes = Object.fromEntries(edits.map((key) => [key, draft[key]]));
+          return { ...state, activityForm: { ...next, ...changes } };
+        }
+      }
+      return { ...state, activityForm: { ...draft, saving: false, saveConflict: true } };
+    }
     case 'setActivityForm':
       return { ...state, activityForm: resolveStateUpdate(state.activityForm, action.update) };
     case 'setIsActivityModalOpen':
@@ -356,6 +401,7 @@ const useResalesController = ({
   );
   const resaleIntent = useResaleIntent();
   const activityIntent = useResaleIntent();
+  const savingActivity = useRef(false);
   const categoryIntent = useResaleIntent();
   const categoryVersion = useRef(0);
   const deleteKeys = useRef(new WeakMap<object, string>());
@@ -643,26 +689,14 @@ const useResalesController = ({
     (activity: ResaleActivity) => {
       if (!canUpdate) return;
       activityIntent.reset();
-      setActivityForm({
-        id: activity.id,
-        resaleId: activity.resaleId,
-        updatedAt: activity.updatedAt ?? 0,
-        name: activity.name,
-        billingFrequency: activity.billingFrequency,
-        categoryId: activity.categoryId,
-        cost: String(activity.cost),
-        revenue: String(activity.revenue),
-        released: activity.released,
-        dueDate: activity.dueDate ?? '',
-        notes: activity.notes ?? '',
-        errors: {},
-      });
+      setActivityForm(activityFormFromRow(activity));
       setIsActivityModalOpen(true);
     },
     [activityIntent, canUpdate, setActivityForm, setIsActivityModalOpen],
   );
 
   const closeActivityModal = () => {
+    savingActivity.current = false;
     activityIntent.reset();
     setIsActivityModalOpen(false);
     setActivityForm(initialActivityForm);
@@ -670,7 +704,14 @@ const useResalesController = ({
 
   const submitActivity = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!selectedResale || selectedResale.id !== activityForm.resaleId) return;
+    if (
+      (activityForm.id ? !canUpdate : !canCreate) ||
+      savingActivity.current ||
+      activityForm.saveConflict ||
+      !selectedResale ||
+      selectedResale.id !== activityForm.resaleId
+    )
+      return;
     const errors: Record<string, string> = {};
     if (!activityForm.name.trim()) errors.name = t('resales.validation.activityName');
     else if (activityNameTooLong(activityForm.name))
@@ -709,10 +750,27 @@ const useResalesController = ({
     };
 
     const intent = activityIntent.forInput(payload, activityForm.updatedAt);
-    const result = activityForm.id
-      ? await onUpdateActivity(selectedResale.id, activityForm.id, payload, intent)
-      : await onAddActivity(selectedResale.id, payload, intent);
-    if (result && activityIntent.isCurrent(intent)) closeActivityModal();
+    savingActivity.current = true;
+    setActivityForm((prev) => ({ ...prev, saving: true }));
+    try {
+      const result = activityForm.id
+        ? await onUpdateActivity(selectedResale.id, activityForm.id, payload, intent)
+        : await onAddActivity(selectedResale.id, payload, intent);
+      if (!result || !activityIntent.isCurrent(intent)) return;
+      const id = activityForm.id ?? result.createdActivityId;
+      const saved =
+        canUpdate && result.id === selectedResale.id
+          ? result.activities.find((row) => row.id === id && row.resaleId === selectedResale.id)
+          : undefined;
+      activityIntent.reset();
+      savingActivity.current = false;
+      dispatchUiState({ type: 'activitySaved', submitted: activityForm, payload, saved });
+    } finally {
+      if (activityIntent.isCurrent(intent)) {
+        savingActivity.current = false;
+        setActivityForm((prev) => ({ ...prev, saving: false }));
+      }
+    }
   };
 
   const submitCategory = async (event: React.FormEvent) => {
@@ -1763,7 +1821,15 @@ const ResaleActivityModal: React.FC<{ controller: ResalesController }> = ({ cont
             <Button type="button" variant="outline" onClick={controller.closeActivityModal}>
               {controller.t('common:buttons.cancel')}
             </Button>
-            <Button type="submit">
+            {controller.activityForm.saveConflict && (
+              <FieldError role="alert">
+                {controller.t('resales.validation.activitySaveConflict')}
+              </FieldError>
+            )}
+            <Button
+              type="submit"
+              disabled={controller.activityForm.saving || controller.activityForm.saveConflict}
+            >
               {controller.activityForm.id
                 ? controller.t('common:buttons.save')
                 : controller.t('common:buttons.create')}

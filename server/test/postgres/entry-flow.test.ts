@@ -1118,6 +1118,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const second = secondMemberSession;
       type Row = { id: string; updatedAt: number };
       type Resale = Row & {
+        createdActivityId?: string;
         activities: (Row & { cost: number; revenue: number; released: boolean })[];
       };
       const write = <T = Resale>(
@@ -1224,6 +1225,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           write(activities, 'POST', item, addKey, second),
         ]);
         expect(added.body.activities).toHaveLength(2);
+        const newActivity = added.body.activities.find(
+          (row) => row.id !== created.body.activities[0].id,
+        );
+        expect(newActivity).toBeDefined();
+        expect(added.body.createdActivityId).toBe(newActivity?.id);
         expect(await categoryCount()).toBe(2);
         expect(replayed.body).toEqual(added.body);
         expect((await write(activities, 'POST', { ...item, cost: 12 }, addKey)).status).toBe(409);
@@ -1270,6 +1276,9 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           idempotencyKey: addKey,
         });
         expect(replay.body.result.structuredContent.body.activities).toHaveLength(4);
+        expect(replay.body.result.structuredContent.body.createdActivityId).toBe(
+          added.body.createdActivityId,
+        );
         expect((await write(child, 'DELETE')).status).toBe(400);
         expect(
           (await write(child + version(current), 'PUT', { categoryId: prefix + '-gone' })).status,

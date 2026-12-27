@@ -19777,6 +19777,10 @@
                           "updatedAt"
                         ]
                       }
+                    },
+                    "createdActivityId": {
+                      "type": "string",
+                      "description": "Created activity, when still available and identified by the receipt."
                     }
                   },
                   "required": [

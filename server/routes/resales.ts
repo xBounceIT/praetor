@@ -128,7 +128,9 @@ async function mutate(
           rejectWrite(403, 'Insufficient permissions');
         const row = category
           ? await resalesRepo.findCategory(id, tx)
-          : await resalesRepo.findById(id, tx);
+          : action === 'resale_activity.created'
+            ? await resalesRepo.findActivityCreation((request.params as { id: string }).id, id, tx)
+            : await resalesRepo.findById(id, tx);
         return { value: row ?? rejectWrite(404, 'Record no longer exists') };
       },
     });
@@ -881,7 +883,17 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         params: idParamSchema,
         body: activityCreateBodySchema,
         response: {
-          201: resaleSchema,
+          201: {
+            ...resaleSchema,
+            properties: {
+              ...resaleSchema.properties,
+              createdActivityId: {
+                type: 'string',
+                description:
+                  'Created activity, when still available and identified by the receipt.',
+              },
+            },
+          },
           ...standardErrorResponses,
         },
       },
@@ -903,8 +915,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         await resalesRepo.createActivity({ id: activityId, resaleId: id, ...patch }, tx);
         const value = await reloadAfterActivityChange(tx, id);
         return {
-          value,
-          resourceId: id,
+          value: { ...value, createdActivityId: activityId },
+          resourceId: activityId,
           audit: {
             entityType: 'resale_activity',
             entityId: activityId,

@@ -548,6 +548,7 @@
       "dateOrder": "La scadenza non può precedere la data di inizio.",
       "activityName": "Il nome attività è obbligatorio",
       "activitiesRequired": "Aggiungi almeno un'attività alla rivendita",
+      "activitySaveConflict": "Copia le modifiche non salvate e riapri l’attività per verificare i valori salvati prima di continuare.",
       "activityNameLimit": "Usa al massimo 255 caratteri per il nome dell’attività",
       "categoryLimit": "Usa al massimo 100 caratteri per il nome della categoria",
       "costLimit": "Il costo di ogni attività non può superare 9.999.999.999.999,99",

@@ -407,6 +407,7 @@ export interface ResaleActivity {
 }
 
 export interface Resale {
+  createdActivityId?: string;
   id: string;
   clientOrderId: string;
   supplierOrderId: string;
