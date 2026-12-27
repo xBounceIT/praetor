@@ -62,6 +62,31 @@ describe('time report grouping', () => {
     ]);
   });
 
+  test('emits each exact task subtotal once when the collator ignores accents', () => {
+    const rows = buildTimeReportRows(
+      [
+        entry('e1', { task: 'Caffè' }),
+        entry('e2', { task: 'Caffe' }),
+        entry('e3', { task: 'Caffè' }),
+      ],
+      definition({ groupBy: ['task'] }),
+      true,
+      [
+        { groupLevel: 0, groupKeys: ['p1:legacy:caffè'], label: 'Caffè', duration: 4, cost: 200 },
+        { groupLevel: 0, groupKeys: ['p1:legacy:caffe'], label: 'Caffe', duration: 2, cost: 100 },
+      ],
+    );
+
+    const subtotals = rows.filter((row) => row.kind === 'subtotal');
+    expect(subtotals).toHaveLength(2);
+    expect(subtotals).toContainEqual(
+      expect.objectContaining({ label: 'Caffè', duration: 4, cost: 200 }),
+    );
+    expect(subtotals).toContainEqual(
+      expect.objectContaining({ label: 'Caffe', duration: 2, cost: 100 }),
+    );
+  });
+
   test('emits hierarchical subtotals for three ordered levels', () => {
     const rows = buildTimeReportRows(
       [

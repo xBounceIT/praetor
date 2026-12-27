@@ -98,8 +98,11 @@ const groupLabel = (entry: TimeReportEntry, group: TimeReportGroup): string => {
 const sortedEntries = (entries: TimeReportEntry[], groupBy: TimeReportGroup[]): TimeReportEntry[] =>
   [...entries].sort((left, right) => {
     for (const group of groupBy) {
-      const comparison = compareText(groupKey(left, group), groupKey(right, group));
-      if (comparison !== 0) return comparison;
+      const a = groupKey(left, group);
+      const b = groupKey(right, group);
+      if (a === b) continue;
+      // Keep exact groups contiguous even when the collator equates distinct keys.
+      return compareText(a, b) || (a < b ? -1 : 1);
     }
     return (
       left.date.localeCompare(right.date) ||

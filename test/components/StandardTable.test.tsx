@@ -1420,6 +1420,37 @@ describe('<StandardTable />', () => {
     expect(bodyRows.some((row) => row.textContent?.includes('Bob'))).toBe(false);
   });
 
+  test('case variants checked in the filter match the displayed and exported rows', async () => {
+    const data = [...sampleRows, { id: '4', name: 'ALICE', age: 40 }];
+    render(<StandardTable<Row> title="People" data={data} columns={sampleColumns} />);
+    const user = await selectFilterValue('Name', 'Alice');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'ALICE' })).toBeChecked();
+    await user.keyboard('{Escape}');
+    fireEvent.click(screen.getByText('table.export'));
+    const csv = downloadCsvSpy.mock.calls[0][0] as string[][];
+    expect(csv.slice(1).map((row) => row[0])).toEqual(['Alice', 'ALICE']);
+    await selectFilterValue('Name', 'ALICE');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Alice' })).not.toBeChecked();
+    expect(screen.queryByText('table.clearFilters')).toBeNull();
+  });
+
+  test('explicit filter keys differing only in case remain independent', async () => {
+    const filterKeys = new Map([
+      ['Alice', 'a'],
+      ['Bob', 'A'],
+    ]);
+    render(
+      <StandardTable<Row>
+        title="People"
+        data={sampleRows}
+        columns={[{ ...sampleColumns[0], filterKeys }]}
+      />,
+    );
+    await selectFilterValue('Name', 'Alice');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Bob' })).not.toBeChecked();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Alice' })).toBeChecked();
+  });
+
   test('selected filter values match exact options instead of substrings', () => {
     type PaymentRow = { id: string; status: string };
     const rows: PaymentRow[] = [
