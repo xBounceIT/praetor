@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { computeInvoiceTotals, roundCurrency } from '../../utils/invoice-math.ts';
+import {
+  computeInvoiceTotals,
+  getSupplierInvoiceTotal,
+  roundCurrency,
+} from '../../utils/invoice-math.ts';
 
 describe('computeInvoiceTotals', () => {
   test('empty items → zero subtotal, taxTotal, and total', () => {
@@ -276,4 +280,14 @@ test('VAT and discount ties round once at document level, independently of order
     expect(computeInvoiceTotals(items).subtotal).toBe(0.81);
   }
   expect(computeInvoiceTotals([{ quantity: 1, unitPrice: 0.7, discount: 55 }]).subtotal).toBe(0.32);
+});
+
+test('supplier invoice keeps the order discount and preserves an unchanged historical half-cent', () => {
+  const line = { quantity: 1, unitPrice: 2.05, legacyDiscountRounding: false };
+  const stored = { items: [line], total: 1.84 };
+  expect(getSupplierInvoiceTotal([line], 10, 'percentage')).toBe(1.85);
+  expect(getSupplierInvoiceTotal([line], 10, 'percentage', stored)).toBe(1.84);
+  expect(getSupplierInvoiceTotal([{ ...line, quantity: 2 }], 10, 'percentage', stored)).toBe(3.69);
+  expect(getSupplierInvoiceTotal([line], 2.05, 'currency')).toBe(0);
+  expect(getSupplierInvoiceTotal([line], 10, 'percentage', { items: [line], total: 0 })).toBe(1.85);
 });

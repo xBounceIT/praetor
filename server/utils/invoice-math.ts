@@ -64,27 +64,43 @@ export const getDiscountedLineTotal = (item: ItemMath): number => {
     item.durationMonths,
     item.pricingSemanticsVersion,
   );
-  const factor =
-    item.legacyDiscountRounding === undefined
-      ? customerDiscountFactor(discount)
-      : 1 - discount / 100;
-  const discountedUnitPrice = unitPrice * factor;
-  // Supplier lines explicitly select one of the two historical discount rules.
-  if (item.legacyDiscountRounding) return quantity * roundCurrency(discountedUnitPrice) * duration;
-  const net = quantity * discountedUnitPrice * duration;
-  if (item.legacyDiscountRounding === false || !Number.isFinite(net)) return net;
-
-  // Recover a whole-cent input only when dividing it back gives this very same
-  // unit price. E.g. 41.15 * 3 is 123.44999999999999, which flips a half-cent
-  // VAT or discount tie. Never round a genuinely fractional line before summing.
-  const amount = Math.round(net * 100) / 100;
-  if (net === amount || amount === 0) return net;
-  const implied = amount / (quantity * duration * factor);
-  if (implied === unitPrice) return amount;
-  // Only tiny unit prices can exceed the database writer's 20 decimal places.
-  if (implied > 0 && implied < 0.001 && Number(numericForDb(implied)) === unitPrice) return amount;
-  return net;
+  // Keep the historical supplier rule, including how it rounded the net unit.
+  if (item.legacyDiscountRounding)
+    return quantity * roundCurrency(unitPrice * (1 - discount / 100)) * duration;
+  const factor = customerDiscountFactor(discount);
+  const net = quantity * (unitPrice * factor) * duration;
+  if (!Number.isFinite(net)) return net;
+  if (item.legacyDiscountRounding === undefined) {
+    // Preserve the exact inverse of a manually entered customer revenue.
+    const amount = Math.round(net * 100) / 100;
+    if (net === amount) return net;
+    if (amount !== 0) {
+      const implied = amount / (quantity * duration * factor);
+      if (implied === unitPrice) return amount;
+      // Only tiny unit prices can exceed the database writer's 20 decimal places.
+      if (implied > 0 && implied < 0.001 && Number(numericForDb(implied)) === unitPrice)
+        return amount;
+    }
+  }
+  // Decimal multiplication keeps ties such as 101.85 × 90% at exactly 91.665.
+  return new Money(unitPrice)
+    .times(quantity)
+    .times(duration)
+    .times(new Money(100).minus(discount))
+    .div(100)
+    .toNumber();
 };
+
+// Sum before currency rounding. Binary addition can move a half-cent tie when rows move.
+export function sumAmounts<T>(items: readonly T[], amount: (item: T) => number) {
+  let sum = new Money(0);
+  for (const item of items) {
+    const value = amount(item);
+    if (!Number.isFinite(value)) return value;
+    sum = sum.plus(value);
+  }
+  return sum.toNumber();
+}
 
 export const getDocumentDiscountAmount = (
   subtotal: number,
@@ -95,18 +111,6 @@ export const getDocumentDiscountAmount = (
   return discountType === 'currency'
     ? Math.min(nonNegativeDiscount, subtotal)
     : subtotal * (Math.min(nonNegativeDiscount, 100) / 100);
-};
-
-// Use the same unrounded line subtotal and document discount as the supplier order.
-export const getSupplierInvoiceTotal = (
-  items: ItemMath[],
-  orderDiscount = 0,
-  orderDiscountType: 'percentage' | 'currency' = 'percentage',
-) => {
-  const subtotal = items.reduce((sum, item) => sum + getDiscountedLineTotal(item), 0);
-  return roundCurrency(
-    subtotal - getDocumentDiscountAmount(subtotal, orderDiscount, orderDiscountType),
-  );
 };
 
 export const getCustomerDocumentAmounts = (
@@ -144,9 +148,14 @@ const durationOf = (item: ItemMath) =>
 // Row IDs are regenerated on replacement. Compare the multiset of economic
 // inputs so reordering or renaming even duplicate lines never reprices a draft.
 const pricingKey = (item: ItemMath) =>
-  [item.quantity, item.unitPrice, item.discount ?? 0, item.taxRate ?? 0, durationOf(item)].join(
-    ':',
-  );
+  [
+    item.quantity,
+    item.unitPrice,
+    item.discount ?? 0,
+    item.taxRate ?? 0,
+    durationOf(item),
+    item.legacyDiscountRounding,
+  ].join(':');
 
 export const sameInvoicePricing = (items: ItemMath[], stored: ItemMath[]) => {
   if (items.length !== stored.length) return false;
@@ -162,6 +171,29 @@ export const sameInvoicePricing = (items: ItemMath[], stored: ItemMath[]) => {
     counts.set(key, count - 1);
     return true;
   });
+};
+
+// Use the same unrounded line subtotal and document discount as the supplier order.
+export const getSupplierInvoiceTotal = (
+  items: ItemMath[],
+  orderDiscount = 0,
+  orderDiscountType: 'percentage' | 'currency' = 'percentage',
+  stored?: { items: ItemMath[]; total: number },
+) => {
+  const subtotal = sumAmounts(items, getDiscountedLineTotal);
+  const total = roundCurrency(
+    getCustomerDocumentAmounts(subtotal, orderDiscount, orderDiscountType).total,
+  );
+  // Keep a previous half-cent result only for unchanged pricing on a stored invoice.
+  if (!stored || stored.total === total || !sameInvoicePricing(items, stored.items)) return total;
+  const previous = stored.items.reduce((sum, item) => {
+    const unit = (item.unitPrice ?? 0) * (1 - (item.discount ?? 0) / 100);
+    const price = item.legacyDiscountRounding ? roundCurrency(unit) : unit;
+    return sum + (item.quantity ?? 0) * price * durationOf(item);
+  }, 0);
+  const previousTotal =
+    previous - getDocumentDiscountAmount(previous, orderDiscount, orderDiscountType);
+  return roundCurrency(previousTotal) === stored.total ? stored.total : total;
 };
 
 export const invoiceSummary = (items: ItemMath[]) => {

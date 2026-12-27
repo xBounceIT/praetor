@@ -8,7 +8,8 @@ import { type DurationUnit, normalizeDurationUnit } from '../utils/duration-unit
 import {
   roundCurrency,
   getDiscountedLineTotal,
-  getDocumentDiscountAmount,
+  getCustomerDocumentAmounts,
+  sumAmounts,
 } from '../utils/invoice-math.ts';
 import { numericForDb, parseDbNumber } from '../utils/parse.ts';
 import {
@@ -122,19 +123,19 @@ export const listSentTotals = async (exec: DbExecutor = db) => {
 
   // Keep fractional cents through both discounts, just as in the directory.
   const totals = new Map<string, number>();
-  let subtotal = 0;
+  let start = 0;
   for (const [index, order] of rows.entries()) {
-    subtotal += getDiscountedLineTotal(mapPricing(order));
     if (rows[index + 1]?.orderId === order.orderId) continue;
-    const net =
-      subtotal -
-      getDocumentDiscountAmount(
-        subtotal,
-        parseDbNumber(order.orderDiscount, 0),
-        order.discountType,
-      );
-    totals.set(order.supplierId, (totals.get(order.supplierId) ?? 0) + net);
-    subtotal = 0;
+    const subtotal = sumAmounts(rows.slice(start, index + 1), (row) =>
+      getDiscountedLineTotal(mapPricing(row)),
+    );
+    const { total } = getCustomerDocumentAmounts(
+      subtotal,
+      parseDbNumber(order.orderDiscount, 0),
+      order.discountType,
+    );
+    totals.set(order.supplierId, (totals.get(order.supplierId) ?? 0) + total);
+    start = index + 1;
   }
   return Array.from(totals, ([supplierId, total]) => ({ supplierId, total: roundCurrency(total) }));
 };

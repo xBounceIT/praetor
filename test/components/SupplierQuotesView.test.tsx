@@ -393,6 +393,20 @@ describe('<SupplierQuotesView /> supplier pricing chain', () => {
     expect(item?.unitPrice).toBe(9.009);
   });
 
+  test('rounds a supplier quote half-cent after applying quantity to the stored cost', async () => {
+    const quote = buildQuote({ id: 'SQ-HALF-CENT' });
+    Object.assign(quote.items[0], {
+      quantity: 3,
+      listPrice: 1.15,
+      discountPercent: 10,
+      unitPrice: 1.035,
+    });
+    render(<SupplierQuotesView {...baseProps} quotes={[quote]} />);
+    expect(screen.getByText('3,11 EUR')).toBeInTheDocument();
+    await openQuote(quote.id);
+    expect(screen.getAllByText('3,11 EUR').length).toBeGreaterThanOrEqual(2);
+  });
+
   test('rounds the discounted line total only after multiplying by quantity', async () => {
     const fractionalUnitCostQuote = buildQuote({
       id: 'SQ-FRACTIONAL-UNIT-COST',
@@ -1111,4 +1125,17 @@ test('the only supplier quote snapshot is distinct from the unsaved current draf
     get.mockRestore();
     list.mockResolvedValue([]);
   }
+});
+
+test('uses the stored quantity before validating and submitting a supplier quote', async () => {
+  const onUpdateQuote = mock((_id: string, _updates: Partial<SupplierQuote>) => {});
+  render(<SupplierQuotesView {...baseProps} onUpdateQuote={onUpdateQuote} />);
+  await act(async () => fireEvent.click(screen.getByText('SQ-DRAFT')));
+  const quantity = screen.getAllByRole('textbox', { name: 'sales:supplierQuotes.qty' })[0];
+  fireEvent.change(quantity, { target: { value: '0,004' } });
+  await act(async () => fireEvent.click(screen.getByText('common:buttons.update')));
+  expect(onUpdateQuote).not.toHaveBeenCalled();
+  fireEvent.change(quantity, { target: { value: '1,234' } });
+  await act(async () => fireEvent.click(screen.getByText('common:buttons.update')));
+  expect(onUpdateQuote.mock.calls[0]?.[1].items?.[0]?.quantity).toBe(1.23);
 });

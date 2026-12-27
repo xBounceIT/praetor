@@ -915,6 +915,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
                   replacementItems ?? existingItems,
                   lockedInvoice.orderDiscount,
                   lockedInvoice.orderDiscountType,
+                  { items: existingItems, total: lockedInvoice.total },
                 )
               : lockedInvoice.total;
             const effectiveTotal =

@@ -74,7 +74,7 @@ import {
   optionalLocalizedPercentage,
   optionalNonEmptyString,
   parseLocalizedNonNegativeNumber,
-  parseLocalizedPositiveNumber,
+  parseLineQuantity,
   requireNonEmptyString,
 } from '../utils/validation.ts';
 
@@ -392,7 +392,7 @@ const normalizeIncomingItems = (
       badRequest(reply, productNameResult.message);
       return null;
     }
-    const quantityResult = parseLocalizedPositiveNumber(item.quantity, `items[${i}].quantity`);
+    const quantityResult = parseLineQuantity(item.quantity, `items[${i}].quantity`);
     if (!quantityResult.ok) {
       badRequest(reply, quantityResult.message);
       return null;

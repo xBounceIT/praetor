@@ -64,7 +64,11 @@ import {
 } from '../utils/document-codes.ts';
 import { type DurationUnit, defaultDurationMonthsForUnit } from '../utils/duration-unit.ts';
 import { ConflictError } from '../utils/http-errors.ts';
-import { getCustomerDocumentAmounts, getDiscountedLineTotal } from '../utils/invoice-math.ts';
+import {
+  getCustomerDocumentAmounts,
+  getDiscountedLineTotal,
+  sumAmounts,
+} from '../utils/invoice-math.ts';
 import { normalizeNullableString } from '../utils/normalize.ts';
 import { generatePrefixedId, ITEM_ID_PREFIXES } from '../utils/order-ids.ts';
 import {
@@ -400,8 +404,6 @@ const calculateQuoteTotals = (
   discountType: 'percentage' | 'currency' = 'percentage',
 ) => {
   const normalizedGlobalDiscount = Number.isFinite(globalDiscount) ? globalDiscount : 0;
-  let subtotal = 0;
-
   for (const item of items) {
     const quantity = Number(item.quantity);
     const unitPrice = Number(item.unitPrice);
@@ -418,8 +420,8 @@ const calculateQuoteTotals = (
         subtotal: Number.NaN,
       };
     }
-    subtotal += getDiscountedLineTotal(item);
   }
+  const subtotal = sumAmounts(items, getDiscountedLineTotal);
 
   const { total } = getCustomerDocumentAmounts(subtotal, normalizedGlobalDiscount, discountType);
   return { total, subtotal };

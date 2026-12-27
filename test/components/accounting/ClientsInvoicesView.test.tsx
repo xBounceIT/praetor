@@ -434,6 +434,11 @@ describe('<ClientsInvoicesView /> paginated item validation', () => {
   test.each([
     ['description', { description: '' }, 'common:validation.required'],
     ['quantity', { quantity: undefined }, 'common:validation.positiveQuantityRequired'],
+    [
+      'quantity below storage precision',
+      { quantity: 0.004 },
+      'common:validation.positiveQuantityRequired',
+    ],
     ['unit price', { unitPrice: undefined }, 'common:validation.unitPriceRequired'],
   ])('rejects an invalid %s on an unmounted page', async (_field, invalidValues, errorKey) => {
     const onUpdateInvoice = mock(() => {});

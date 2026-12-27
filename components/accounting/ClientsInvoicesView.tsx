@@ -36,6 +36,7 @@ import {
   normalizeDurationUnit,
   parseDurationValueToMonths,
 } from '../../utils/numbers';
+import { parsePricingFactor } from '../../utils/pricingHandlers';
 import { buildProductQuickViewHref } from '../../utils/quickViewLinks';
 import { getDocumentPricingSemanticsVersion } from '../../utils/supplierLineSync';
 import { toastError } from '../../utils/toast';
@@ -507,7 +508,7 @@ const useClientsInvoicesController = ({
       nextErrors.items = t('accounting:clientsInvoices.itemsRequired');
     } else if (items.some((item) => !item.description.trim())) {
       nextErrors.items = t('common:validation.required');
-    } else if (items.some((item) => !isPositiveFiniteNumber(item.quantity))) {
+    } else if (items.some((item) => !isPositiveFiniteNumber(roundCurrency(item.quantity)))) {
       nextErrors.items = t('common:validation.positiveQuantityRequired');
     } else if (items.some((item) => !isFiniteNumber(item.unitPrice) || item.unitPrice < 0)) {
       nextErrors.items = t('common:validation.unitPriceRequired');
@@ -1208,14 +1209,9 @@ const InvoiceItemQuantityField: React.FC<{
         required
         placeholder="0,00"
         value={item.quantity}
-        onValueChange={(value) => {
-          const parsed = parseFloat(value);
-          controller.updateItemRow(
-            index,
-            'quantity',
-            value === '' || Number.isNaN(parsed) ? undefined : parsed,
-          );
-        }}
+        onValueChange={(value) =>
+          controller.updateItemRow(index, 'quantity', parsePricingFactor(value))
+        }
         className={CLIENT_INVOICE_ITEM_NUMBER_INPUT_CLASSNAME}
       />
       <span className="shrink-0 text-xs font-medium text-muted-foreground">/</span>

@@ -33,6 +33,8 @@ import {
 describe('getDiscountedUnitPrice', () => {
   test('rounds the discounted unit price for currency-scale display', () => {
     expect(getDiscountedUnitPrice(10.01, 10)).toBe(9.01);
+    expect(getDiscountedUnitPrice(101.85, 10)).toBe(91.67);
+    expect(getDiscountedUnitPrice(101.85, 10, true)).toBe(91.66);
   });
 
   test('handles the inclusive percentage boundaries', () => {
@@ -801,4 +803,33 @@ describe('formatMolPercentage', () => {
     expect(formatMolPercentage(undefined as unknown as number)).toBe('0,00%');
     expect(formatMolPercentage(Number.NaN)).toBe('0,00%');
   });
+});
+
+test('moving a line across a half-cent document discount leaves both amounts unchanged', () => {
+  const items = [100.02, 100.03, 100].map((unitPrice) => ({ quantity: 1, unitPrice }));
+  for (const order of [items, [items[0], items[2], items[1]]]) {
+    expect(calculatePricingTotals(order, 10)).toMatchObject({
+      subtotal: 300.05,
+      discountAmount: 30.01,
+      total: 270.05,
+    });
+  }
+  expect(
+    calculatePricingTotals(
+      [
+        { quantity: 1, unitPrice: 100.02 },
+        { quantity: 1, unitPrice: 100.63 },
+      ],
+      10,
+    ).total,
+  ).toBe(180.59);
+});
+
+test('commercial line discounts round half cents only at the document boundary', () => {
+  const line = { quantity: 1, unitPrice: 101.85, discount: 10 };
+  expect(calculatePricingTotals([line], 0).total).toBe(91.67);
+  expect(calculatePricingTotals([line, line], 0).total).toBe(183.33);
+  expect(calculatePricingTotals([{ quantity: 3, unitPrice: 102.5, discount: 99 }], 0).total).toBe(
+    3.08,
+  );
 });

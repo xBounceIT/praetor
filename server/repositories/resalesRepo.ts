@@ -13,7 +13,8 @@ import type { SupplierOrder, SupplierOrderItem } from '../repositories/supplierO
 import * as supplierOrdersRepo from '../repositories/supplierOrdersRepo.ts';
 import {
   getDiscountedLineTotal,
-  getDocumentDiscountAmount,
+  getCustomerDocumentAmounts,
+  sumAmounts,
   roundCurrency,
 } from '../utils/invoice-math.ts';
 import { numericForDb, parseDbNumber } from '../utils/parse.ts';
@@ -134,12 +135,10 @@ export const computeSupplierOrderTotal = (
   order: Pick<SupplierOrder, 'discount' | 'discountType'>,
   items: SupplierOrderItem[],
 ): number => {
-  const subtotal = items.reduce((sum, item) => sum + getDiscountedLineTotal(item), 0);
-
-  const discount = Number(order.discount || 0);
-  const discountAmount = getDocumentDiscountAmount(subtotal, discount, order.discountType);
-
-  return roundCurrency(subtotal - discountAmount);
+  const subtotal = sumAmounts(items, getDiscountedLineTotal);
+  return roundCurrency(
+    getCustomerDocumentAmounts(subtotal, order.discount, order.discountType).total,
+  );
 };
 
 export const computeSupplierOrderCost = async (

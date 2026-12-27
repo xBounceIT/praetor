@@ -181,3 +181,18 @@ test('a supplier order preview keeps local changes when returning to current', a
     list.mockRestore();
   }
 });
+
+test('validates the stored quantity and uses it for supplier order totals', async () => {
+  const onUpdateOrder = mock((_id: string, _updates: Partial<SupplierSaleOrder>) => {});
+  const order = buildOrder({ id: 'SO-STORED-QUANTITY' });
+  render(<SupplierOrdersView {...baseProps} orders={[order]} onUpdateOrder={onUpdateOrder} />);
+  fireEvent.click(screen.getByText(order.id));
+  const quantity = screen.getAllByDisplayValue('2')[0];
+  fireEvent.change(quantity, { target: { value: '0,004' } });
+  await act(async () => fireEvent.click(screen.getByText('common:buttons.update')));
+  expect(onUpdateOrder).not.toHaveBeenCalled();
+  fireEvent.change(quantity, { target: { value: '1,005' } });
+  expect(screen.getAllByText('303,00 EUR').length).toBeGreaterThan(0);
+  await act(async () => fireEvent.click(screen.getByText('common:buttons.update')));
+  expect(onUpdateOrder.mock.calls[0]?.[1].items?.[0]?.quantity).toBe(1.01);
+});
