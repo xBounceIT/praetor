@@ -22,6 +22,7 @@ const findAuthUserByIdMock = mock();
 const userHasRoleMock = mock();
 const getRolePermissionsMock = mock();
 const getTemplateMock = mock();
+const guardedSaveMock = mock();
 const upsertTemplateMock = mock();
 const logAuditMock = mock(async () => undefined);
 
@@ -45,6 +46,7 @@ beforeAll(async () => {
   mock.module('../../repositories/revisionCodeTemplateRepo.ts', () => ({
     ...templateRepoSnap,
     get: getTemplateMock,
+    updateExpected: guardedSaveMock,
     upsert: upsertTemplateMock,
   }));
   mock.module('../../utils/audit.ts', () => ({ ...auditSnap, logAudit: logAuditMock }));
@@ -120,6 +122,24 @@ describe('/api/revision-code-template', () => {
       sequencePadding: 1,
       preview: 'REV1',
     });
+  });
+
+  test('409 preserves concurrent settings when the original field is stale', async () => {
+    guardedSaveMock.mockResolvedValueOnce(undefined);
+    const response = await testApp.inject({
+      method: 'PUT',
+      url: '/api/revision-code-template',
+      headers: authHeader(),
+      payload: {
+        prefix: 'NEW',
+        template: '{PREFIX}{SEQ}',
+        sequencePadding: 1,
+        expected: { prefix: 'OLD', template: '{PREFIX}{SEQ}', sequencePadding: 1 },
+      },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(guardedSaveMock).toHaveBeenCalledTimes(1);
+    expect(upsertTemplateMock).not.toHaveBeenCalled();
   });
 
   test('PUT requires {SEQ}, saves valid future settings and audits the change', async () => {

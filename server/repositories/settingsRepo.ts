@@ -5,6 +5,7 @@ import {
   settings,
   type TablePageSize,
 } from '../db/schema/settings.ts';
+import { mergeSettings } from '../utils/mergeSettings.ts';
 
 export const LANGUAGES = ['en', 'it', 'auto'] as const;
 export type Language = (typeof LANGUAGES)[number];
@@ -153,3 +154,26 @@ export const updateProfileForUser = async (
     .returning(SETTINGS_PROJECTION);
   return row ? mapRow(row) : undefined;
 };
+
+export const updateRilDefaults = async (
+  userId: string,
+  submitted: RilWeekdayTransferDefaults,
+  expected: RilWeekdayTransferDefaults,
+  exec: DbExecutor = db,
+) =>
+  runAtomically(exec, async (tx) => {
+    const [row] = await tx
+      .select(SETTINGS_PROJECTION)
+      .from(settings)
+      .where(eq(settings.userId, userId))
+      .for('update');
+    if (!row) return undefined;
+    const merged = mergeSettings(row.rilWeekdayTransferDefaults, expected, submitted, RIL_WEEKDAYS);
+    if (!merged) return undefined;
+    const [updated] = await tx
+      .update(settings)
+      .set({ rilWeekdayTransferDefaults: merged, updatedAt: sql`CURRENT_TIMESTAMP` })
+      .where(eq(settings.userId, userId))
+      .returning(SETTINGS_PROJECTION);
+    return mapRow(updated);
+  });

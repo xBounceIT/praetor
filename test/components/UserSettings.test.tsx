@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, mock } from 'bun:test';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { UserSettingsProps } from '../../components/UserSettings';
-import type { PersonalAccessToken, Settings } from '../../services/api';
+import type { PersonalAccessToken, Settings, SettingsUpdate } from '../../services/api';
 import { ApiError } from '../../services/api/client';
 import type { UserAuthMethod } from '../../types';
 import { installI18nMock } from '../helpers/i18n';
@@ -652,6 +652,145 @@ describe('<UserSettings /> MCP tokens', () => {
   });
 });
 
+describe('reopened preferences', () => {
+  const start = (selectedTab: 'language' | 'ril') => {
+    let saved = settings;
+    const pending: Array<ReturnType<typeof Promise.withResolvers<void>>> = [];
+    const update = mock(async (fields: SettingsUpdate) => {
+      const request = Promise.withResolvers<void>();
+      pending.push(request);
+      await request.promise;
+      saved = {
+        ...saved,
+        ...(fields.language
+          ? { language: fields.language }
+          : { rilWeekdayTransferDefaults: fields.rilWeekdayTransferDefaults }),
+      };
+    });
+    const dialog = (open: boolean) => (
+      <UserSettingsDialog
+        open={open}
+        onOpenChange={() => {}}
+        selectedTab={selectedTab}
+        settings={saved}
+        rilTransferOptions={['In office', 'Remote working']}
+        onUpdate={update}
+        onUpdatePassword={onUpdatePassword}
+        onListMcpTokens={onListMcpTokens}
+        onCreateMcpToken={onCreateMcpToken}
+        onRevokeMcpToken={onRevokeMcpToken}
+        onGetPersonalAccessToken={onGetPersonalAccessToken}
+        onRenewPersonalAccessToken={onRenewPersonalAccessToken}
+      />
+    );
+    const { rerender } = render(dialog(true));
+    return {
+      update,
+      reopen(tab = selectedTab) {
+        selectedTab = tab;
+        rerender(dialog(false));
+        expect(screen.queryByRole('dialog')).toBeNull();
+        rerender(dialog(true));
+      },
+      async settle(success = true, index = 0) {
+        const [request] = pending.splice(index, 1);
+        if (!request) throw new Error('No pending save');
+        await act(async () => {
+          if (success) request.resolve();
+          else request.reject(new Error('save failed'));
+        });
+        rerender(dialog(true));
+        return saved;
+      },
+    };
+  };
+
+  const selectDay = (day: string, value: string) => {
+    fireEvent.click(document.getElementById('ril-transfer-' + day) as HTMLButtonElement);
+    fireEvent.click(screen.getByRole('option', { name: value }));
+  };
+
+  test('keeps the previous weekday in the next save after reopening', async () => {
+    const { update, reopen, settle } = start('ril');
+    selectDay('monday', 'Remote working');
+    reopen();
+    selectDay('tuesday', 'In office');
+    expect(update).toHaveBeenCalledTimes(1);
+    await settle();
+    const expected = { monday: 'Remote working', tuesday: 'In office' };
+    expect(update.mock.calls[1][0]).toEqual({
+      rilWeekdayTransferDefaults: expected,
+      expectedRilWeekdayTransferDefaults: { monday: 'Remote working' },
+    });
+    expect((await settle()).rilWeekdayTransferDefaults).toEqual(expected);
+    reopen();
+    expect(document.getElementById('ril-transfer-monday')).toHaveTextContent('Remote working');
+  });
+
+  test('keeps independent saves when language finishes before an earlier RIL edit', async () => {
+    const { reopen, settle } = start('ril');
+    selectDay('monday', 'In office');
+    reopen('language');
+    fireEvent.click(screen.getByText('language.italian'));
+    await settle(true, 1);
+    reopen('ril');
+    expect(document.getElementById('ril-transfer-monday')).toHaveTextContent('In office');
+    expect(await settle()).toEqual({
+      ...settings,
+      language: 'it',
+      rilWeekdayTransferDefaults: { monday: 'In office' },
+    });
+  });
+
+  test('rebases repeated edits to the same weekday after failure', async () => {
+    const { update, reopen, settle } = start('ril');
+    selectDay('monday', 'Remote working');
+    reopen();
+    selectDay('monday', 'In office');
+    selectDay('tuesday', 'Remote working');
+    expect(update).toHaveBeenCalledTimes(1);
+    await settle(false);
+    expect(update.mock.calls[1][0]).toEqual({
+      expectedRilWeekdayTransferDefaults: {},
+      rilWeekdayTransferDefaults: { monday: 'In office' },
+    });
+    expect(document.getElementById('ril-transfer-monday')).toHaveTextContent('In office');
+    await settle(false);
+    expect(update.mock.calls[2][0]).toEqual({
+      expectedRilWeekdayTransferDefaults: {},
+      rilWeekdayTransferDefaults: { tuesday: 'Remote working' },
+    });
+    expect((await settle()).rilWeekdayTransferDefaults).toEqual({ tuesday: 'Remote working' });
+  });
+
+  test('restores the confirmed language after a rejected second choice and allows retry', async () => {
+    const { update, reopen, settle } = start('language');
+    fireEvent.click(screen.getByText('language.italian'));
+    reopen();
+    fireEvent.click(screen.getByText('language.english'));
+    await settle();
+    await settle(false);
+    expect(screen.getByRole('button', { name: /language.italian/, pressed: true })).toBeVisible();
+    expect(localStorage.getItem('i18nextLng')).toBe('it');
+    fireEvent.click(screen.getByText('language.english'));
+    expect(update).toHaveBeenCalledTimes(3);
+    expect((await settle()).language).toBe('en');
+  });
+
+  test('accepts a return to English while Italian is saving', async () => {
+    const { update, reopen, settle } = start('language');
+    fireEvent.click(screen.getByText('language.italian'));
+    reopen();
+    expect(screen.getByRole('button', { name: /language.italian/, pressed: true })).toBeVisible();
+    fireEvent.click(screen.getByText('language.english'));
+    expect(update).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(update.mock.calls[1][0]).toEqual({ language: 'en' });
+    expect((await settle()).language).toBe('en');
+    expect(screen.getByRole('button', { name: /language.english/, pressed: true })).toBeVisible();
+  });
+});
+
 describe('<UserSettings /> RIL preferences tab', () => {
   const rilTransferOptions = ['In office', 'Remote working'];
 
@@ -761,6 +900,7 @@ describe('<UserSettings /> RIL preferences tab', () => {
 
     await waitFor(() =>
       expect(onUpdate).toHaveBeenCalledWith({
+        expectedRilWeekdayTransferDefaults: { monday: 'In office' },
         rilWeekdayTransferDefaults: { monday: 'Remote working' },
       }),
     );
@@ -775,7 +915,12 @@ describe('<UserSettings /> RIL preferences tab', () => {
     fireEvent.click(screen.getByRole('option', { name: 'ril.noDefault' }));
 
     // The sentinel maps to "remove the key", so the resulting object has no monday entry.
-    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ rilWeekdayTransferDefaults: {} }));
+    await waitFor(() =>
+      expect(onUpdate).toHaveBeenCalledWith({
+        rilWeekdayTransferDefaults: {},
+        expectedRilWeekdayTransferDefaults: { monday: 'In office' },
+      }),
+    );
   });
 
   test('serializes weekday saves and rolls back only the failed day', async () => {

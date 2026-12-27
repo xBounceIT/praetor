@@ -265,10 +265,8 @@ type StateUpdate<T> = T | ((prev: T) => T);
 type UserSettingsState = {
   fullName: string;
   email: string;
-  language: LanguagePreference;
   currentTheme: Theme;
   activeTab: UserSettingsTab;
-  rilWeekdayTransferDefaults: RilWeekdayTransferDefaults;
   isSaving: boolean;
   isSaved: boolean;
   currentPassword: string;
@@ -308,10 +306,8 @@ const resolveStateUpdate = <T,>(current: T, update: StateUpdate<T>): T =>
 const createUserSettingsInitialState = (settings: Settings): UserSettingsState => ({
   fullName: settings.fullName,
   email: settings.email,
-  language: settings.language || 'auto',
   currentTheme: getTheme(),
   activeTab: 'profile',
-  rilWeekdayTransferDefaults: settings.rilWeekdayTransferDefaults ?? {},
   isSaving: false,
   isSaved: false,
   currentPassword: '',
@@ -352,7 +348,89 @@ const userSettingsReducer = (
   }
 };
 
+// The dialog stays mounted when its panels close. Keep only pending preferences here,
+// so reopening still resets profile drafts and other transient form state.
+function useQueuedPreference<T>(
+  saved: T,
+  save: (value: T, previous: T) => void | Promise<void>,
+  onRollback?: (value: T) => void,
+) {
+  type Edit = (previous: T) => T;
+  const queue = useRef<Edit[]>([]);
+  const [draft, setDraft] = useState<T>();
+  useEffect(
+    () => () => {
+      queue.current = [];
+    },
+    [],
+  );
+
+  const enqueue = async (edit: Edit) => {
+    const edits = queue.current;
+    edits.push(edit);
+    setDraft((current) => edit(current ?? saved));
+    if (edits.length > 1) return;
+
+    // Apply each edit to the last successful write. A rejection must neither
+    // erase a later edit to the same day nor leak into another day's payload.
+    let confirmed = saved;
+    while (edits.length) {
+      const next = edits[0](confirmed);
+      try {
+        await save(next, confirmed);
+        confirmed = next;
+      } catch {
+        // App reports the failure. Rebase only the remaining edits on the saved value.
+        if (queue.current !== edits) return;
+        if (edits.length === 1) onRollback?.(confirmed);
+        else setDraft(edits.slice(1).reduce((value, change) => change(value), confirmed));
+      }
+      if (queue.current !== edits) return;
+      edits.shift();
+    }
+    setDraft(undefined);
+  };
+  return [draft ?? saved, enqueue] as const;
+}
+
+function useDialogPreferences({ settings, onUpdate }: UserSettingsProps) {
+  const [language, saveLanguage] = useQueuedPreference<LanguagePreference>(
+    settings.language || 'auto',
+    (language) => onUpdate({ language }),
+    applyLanguagePreference,
+  );
+  const [rilWeekdayTransferDefaults, saveWeekday] = useQueuedPreference<RilWeekdayTransferDefaults>(
+    settings.rilWeekdayTransferDefaults ?? {},
+    (rilWeekdayTransferDefaults, expectedRilWeekdayTransferDefaults) =>
+      onUpdate({ rilWeekdayTransferDefaults, expectedRilWeekdayTransferDefaults }),
+  );
+  const handleLanguageChange = (lang: LanguagePreference) => {
+    if (lang === language) return;
+    void applyLanguagePreference(lang);
+    void saveLanguage(() => lang);
+  };
+  const handleWeekdayTransferChange = (day: RilWeekday, value: string) => {
+    void saveWeekday((previous) => {
+      const next = { ...previous };
+      if (value === RIL_NONE_TRANSFER_VALUE) delete next[day];
+      else next[day] = value;
+      return next;
+    });
+  };
+  return {
+    language,
+    handleLanguageChange,
+    rilWeekdayTransferDefaults,
+    handleWeekdayTransferChange,
+  };
+}
+
+type LoadedUserSettingsProps = UserSettingsProps & {
+  preferences: ReturnType<typeof useDialogPreferences>;
+};
+
 const useUserSettingsController = ({
+  preferences,
   settings,
   loginEmail,
   authMethod = 'local',
@@ -367,7 +445,7 @@ const useUserSettingsController = ({
   onRevokeMcpToken,
   onGetPersonalAccessToken,
   onRenewPersonalAccessToken,
-}: UserSettingsProps) => {
+}: LoadedUserSettingsProps) => {
   const { t, i18n } = useTranslation(['settings', 'common']);
   const [isSavingRowsPerPage, setIsSavingRowsPerPage] = useState(false);
   const translateRef = useRef(t);
@@ -395,10 +473,8 @@ const useUserSettingsController = ({
   const {
     fullName,
     email,
-    language,
     currentTheme,
     activeTab: internalActiveTab,
-    rilWeekdayTransferDefaults,
     isSaving,
     isSaved,
     currentPassword,
@@ -430,21 +506,12 @@ const useUserSettingsController = ({
     (update: StateUpdate<string>) => setUserSettingsField('email', update),
     [setUserSettingsField],
   );
-  const setLanguage = useCallback(
-    (update: StateUpdate<LanguagePreference>) => setUserSettingsField('language', update),
-    [setUserSettingsField],
-  );
   const setCurrentTheme = useCallback(
     (update: StateUpdate<Theme>) => setUserSettingsField('currentTheme', update),
     [setUserSettingsField],
   );
   const setActiveTab = useCallback(
     (update: StateUpdate<UserSettingsTab>) => setUserSettingsField('activeTab', update),
-    [setUserSettingsField],
-  );
-  const setRilWeekdayTransferDefaults = useCallback(
-    (update: StateUpdate<RilWeekdayTransferDefaults>) =>
-      setUserSettingsField('rilWeekdayTransferDefaults', update),
     [setUserSettingsField],
   );
   const setIsSaving = useCallback(
@@ -529,13 +596,6 @@ const useUserSettingsController = ({
     [setUserSettingsField],
   );
   const showRilPreferences = rilTransferOptions.length > 0;
-  // Tail of the weekday-default save chain: each update waits for the previous one so two quick
-  // edits can't land out of order and overwrite the server with a stale map.
-  const rilWeekdaySaveRef = useRef<Promise<unknown> | null>(null);
-  // Synchronous mirror of the weekday defaults. A queued save reads this at send time (not a map
-  // captured before the prior save settled), so a write chained behind a failed save won't re-send
-  // a value the UI already rolled back.
-  const rilWeekdayMapRef = useRef<RilWeekdayTransferDefaults>(rilWeekdayTransferDefaults);
   const rilWeekdayDefs = useMemo(() => {
     const formatter = new Intl.DateTimeFormat(i18n.language?.startsWith('it') ? 'it-IT' : 'en-US', {
       weekday: 'long',
@@ -649,23 +709,6 @@ const useUserSettingsController = ({
     }
   };
 
-  const handleLanguageChange = async (lang: LanguagePreference) => {
-    if (lang === language) return;
-    const previousLang = language;
-    applyLanguagePreference(lang);
-    setLanguage(lang);
-    try {
-      // Send only the language so this still works for non-local users
-      // (the backend rejects fullName/email updates for them).
-      await onUpdate({ language: lang });
-    } catch (err) {
-      console.error('Failed to update language:', err);
-      // Roll the optimistic update back so the user can retry the same option.
-      applyLanguagePreference(previousLang);
-      setLanguage(previousLang);
-    }
-  };
-
   const handleRowsPerPageChange = async (value: string) => {
     const size = value === USE_TABLE_DEFAULT ? null : Number(value);
     if (isSavingRowsPerPage || (size !== null && !isTablePageSize(size))) return;
@@ -749,47 +792,6 @@ const useUserSettingsController = ({
     [loadMcpTokens, onSelectedTabChange, selectedTab, setActiveTab],
   );
 
-  // Persist the per-weekday default optimistically (same UX as the language picker): apply
-  // locally, push to the backend, and roll back on failure.
-  const handleWeekdayTransferChange = (day: RilWeekday, value: string) => {
-    const previousValue = rilWeekdayMapRef.current[day];
-    const next = { ...rilWeekdayMapRef.current };
-    if (value === RIL_NONE_TRANSFER_VALUE) delete next[day];
-    else next[day] = value;
-    rilWeekdayMapRef.current = next;
-    setRilWeekdayTransferDefaults(next);
-    // Serialize the save behind any in-flight one so two quick edits can't complete out of order
-    // and overwrite the server with a stale map. The PUT reads the live map at send time, so the
-    // last edit wins and a write queued behind a failed save drops the rolled-back day.
-    const prior = rilWeekdaySaveRef.current;
-    const run = (async () => {
-      if (prior) {
-        try {
-          await prior;
-        } catch {
-          // A failed prior save shouldn't block this one.
-        }
-      }
-      try {
-        await onUpdate({ rilWeekdayTransferDefaults: rilWeekdayMapRef.current });
-      } catch (err) {
-        console.error('Failed to update RIL transfer defaults:', err);
-        // Roll back only this day (in the live map and rendered state) before this run settles, so
-        // the next queued save reads the reverted map and won't re-send the failed value. Other
-        // weekday edits are preserved.
-        const reverted = { ...rilWeekdayMapRef.current };
-        if (previousValue === undefined) delete reverted[day];
-        else reverted[day] = previousValue;
-        rilWeekdayMapRef.current = reverted;
-        setRilWeekdayTransferDefaults(reverted);
-      }
-    })();
-    rilWeekdaySaveRef.current = run;
-    void run.finally(() => {
-      if (rilWeekdaySaveRef.current === run) rilWeekdaySaveRef.current = null;
-    });
-  };
-
   const handleCreateMcpToken = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canCreateMcpToken) return;
@@ -848,6 +850,7 @@ const useUserSettingsController = ({
     : '';
 
   return {
+    ...preferences,
     activeTab,
     authMethod,
     loginEmail,
@@ -863,7 +866,6 @@ const useUserSettingsController = ({
     canWriteMcp,
     canRenew,
     handleCreateMcpToken,
-    handleLanguageChange,
     handlePasswordUpdate,
     handleRenewPersonalAccessToken,
     handleRevokeMcpToken,
@@ -871,7 +873,6 @@ const useUserSettingsController = ({
     handleSave,
     handleTabChange,
     handleThemeChange,
-    handleWeekdayTransferChange,
     hasChanges,
     identityProviderLabel,
     isCreatingMcpToken,
@@ -883,7 +884,6 @@ const useUserSettingsController = ({
     isSaving,
     isSavingPassword,
     isSavingRowsPerPage,
-    language,
     mcpEndpointUrl,
     mcpError,
     mcpSetupPrompt,
@@ -899,7 +899,6 @@ const useUserSettingsController = ({
     revokingMcpTokenId,
     rilTransferOptions,
     rilWeekdayDefs,
-    rilWeekdayTransferDefaults,
     setConfirmPassword,
     setCurrentPassword,
     setEmail,
@@ -917,7 +916,7 @@ const useUserSettingsController = ({
 
 type UserSettingsController = ReturnType<typeof useUserSettingsController>;
 
-const LoadedUserSettings: React.FC<UserSettingsProps> = (props) => {
+const LoadedUserSettings: React.FC<LoadedUserSettingsProps> = (props) => {
   const controller = useUserSettingsController(props);
   return (
     <div className="grid min-h-0 content-start overflow-y-auto md:grid-cols-[14rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
@@ -954,6 +953,7 @@ const UserSettingsDialog: React.FC<UserSettingsDialogProps> = ({
   ...props
 }) => {
   const { t } = useTranslation('settings');
+  const preferences = useDialogPreferences(props);
   const titleRef = useRef<HTMLHeadingElement>(null);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -983,7 +983,11 @@ const UserSettingsDialog: React.FC<UserSettingsDialogProps> = ({
             </Button>
           </DialogClose>
         </DialogHeader>
-        {props.isLoading ? <UserSettingsLoading /> : <LoadedUserSettings {...props} />}
+        {props.isLoading ? (
+          <UserSettingsLoading />
+        ) : (
+          <LoadedUserSettings {...props} preferences={preferences} />
+        )}
       </DialogContent>
     </Dialog>
   );

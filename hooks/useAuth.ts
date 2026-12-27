@@ -74,7 +74,9 @@ export function useAuth(opts: UseAuthOptions = {}) {
       // cannot restore stale values from each other's response snapshots.
       const savedFields = Object.fromEntries(
         Object.keys(updates)
-          .filter((key) => key !== 'expectedProfile')
+          .filter(
+            (key) => key !== 'expectedProfile' && key !== 'expectedRilWeekdayTransferDefaults',
+          )
           .map((key) => [key, updated[key as keyof Settings]]),
       );
       setUserSettings((prev) => ({ ...prev, ...savedFields }));

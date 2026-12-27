@@ -75,6 +75,56 @@ describe('DocumentCodeSettings', () => {
     );
   });
 
+  for (const [label, original, index] of [
+    ['document', 'PREV', 0],
+    ['revision', 'REV', 1],
+  ] as const) {
+    test(`keeps a newer ${label} draft and a concurrent padding change`, async () => {
+      const request = Promise.withResolvers<unknown>();
+      const save = index === 0 ? updateMock : revisionUpdateMock;
+      save.mockReturnValueOnce(request.promise);
+      render(<DocumentCodeSettings />);
+      const input = await screen.findByDisplayValue(original);
+      await screen.findByDisplayValue('REV');
+      fireEvent.change(input, { target: { value: 'FIRST' } });
+      fireEvent.click(screen.getAllByRole('button', { name: /saveConfiguration/ })[index]);
+      fireEvent.change(input, { target: { value: 'SECOND' } });
+      const result = { prefix: 'FIRST', sequencePadding: 6, preview: 'FIRST000001' };
+      request.resolve(
+        index === 0
+          ? [{ ...TEMPLATES[0], ...result }, TEMPLATES[1]]
+          : { ...result, template: '{PREFIX}{SEQ}' },
+      );
+      await screen.findByDisplayValue('6');
+      expect(input).toHaveValue('SECOND');
+      fireEvent.click(screen.getAllByRole('button', { name: /saveConfiguration/ })[index]);
+      expect(save).toHaveBeenCalledTimes(2);
+      const submitted = save.mock.calls[1][0];
+      expect(index === 0 ? submitted[0] : submitted).toMatchObject({
+        prefix: 'SECOND',
+        sequencePadding: 6,
+        expected: expect.objectContaining({ prefix: 'FIRST', sequencePadding: 6 }),
+      });
+    });
+
+    test(`sends original ${label} fields for a stale tab and keeps the draft on conflict`, async () => {
+      const save = index === 0 ? updateMock : revisionUpdateMock;
+      save.mockRejectedValueOnce(new Error('Template changed'));
+      render(<DocumentCodeSettings />);
+      const input = await screen.findByDisplayValue(original);
+      await screen.findByDisplayValue('REV');
+      fireEvent.change(input, { target: { value: 'EDIT' } });
+      fireEvent.click(screen.getAllByRole('button', { name: /saveConfiguration/ })[index]);
+      await screen.findByText('Template changed');
+      expect(input).toHaveValue('EDIT');
+      const submitted = save.mock.calls[0][0];
+      if (index === 0) expect(submitted).toHaveLength(1);
+      expect(index === 0 ? submitted[0] : submitted).toMatchObject({
+        prefix: 'EDIT',
+        expected: expect.objectContaining({ prefix: original }),
+      });
+    });
+  }
   test('shows validation, live preview, and saves normalized templates', async () => {
     render(<DocumentCodeSettings />);
 
@@ -106,6 +156,7 @@ describe('DocumentCodeSettings', () => {
         {
           moduleId: 'client_quote',
           prefix: 'QTE',
+          expected: { prefix: 'PREV', template: '{PREFIX}_{YY}_{SEQ}', sequencePadding: 4 },
           template: '{PREFIX}_{YYYY}_{SEQ}',
           sequencePadding: 4,
         },

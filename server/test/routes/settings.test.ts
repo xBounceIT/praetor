@@ -33,6 +33,7 @@ const findRoleByIdMock = mock();
 const listRolesByIdsMock = mock();
 const getRolePermissionsMock = mock();
 const getOrCreateForUserMock = mock();
+const guardedSaveMock = mock();
 const upsertForUserMock = mock();
 const listMcpTokensForUserMock = mock();
 const generateRawMcpTokenMock = mock();
@@ -68,6 +69,7 @@ beforeAll(async () => {
   mock.module('../../repositories/settingsRepo.ts', () => ({
     ...settingsRepoSnap,
     getOrCreateForUser: getOrCreateForUserMock,
+    updateRilDefaults: guardedSaveMock,
     upsertForUser: upsertForUserMock,
   }));
 
@@ -416,6 +418,22 @@ describe('PUT /api/settings', () => {
       language: 'it',
       rilWeekdayTransferDefaults: null,
     });
+  });
+
+  test('409 preserves concurrent settings when the original field is stale', async () => {
+    guardedSaveMock.mockResolvedValueOnce(undefined);
+    const response = await testApp.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      headers: authHeader(),
+      payload: {
+        rilWeekdayTransferDefaults: { monday: 'Remote' },
+        expectedRilWeekdayTransferDefaults: { monday: 'Office' },
+      },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(guardedSaveMock).toHaveBeenCalledTimes(1);
+    expect(upsertForUserMock).not.toHaveBeenCalled();
   });
 
   test('200 sanitizes and forwards rilWeekdayTransferDefaults', async () => {

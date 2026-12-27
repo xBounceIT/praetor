@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requireAnyPermission, requirePermission } from '../middleware/auth.ts';
 import * as documentCodeTemplatesRepo from '../repositories/documentCodeTemplatesRepo.ts';
+import { expectedCodeTemplateSchema } from '../schemas/codeTemplate.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import { previewDocumentCode } from '../services/documentCodes.ts';
 import { logAudit } from '../utils/audit.ts';
@@ -75,6 +76,7 @@ const updateTemplateSchema = {
   type: 'object',
   properties: {
     moduleId: moduleIdSchema,
+    expected: expectedCodeTemplateSchema,
     prefix: { type: 'string' },
     template: { type: 'string', description: templateDescription },
     sequencePadding: { type: 'integer' },
@@ -237,6 +239,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         return badRequest(reply, 'templates must be an array');
       }
 
+      const expected: documentCodeTemplatesRepo.StoredDocumentCodeTemplate[] = [];
       const seen = new Set<string>();
       const templates: documentCodeTemplatesRepo.StoredDocumentCodeTemplate[] = [];
       for (const [index, entry] of body.templates.entries()) {
@@ -244,6 +247,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           return badRequest(reply, `templates[${index}] must be an object`);
         }
         const candidate = entry as {
+          expected?: { prefix: unknown; template: unknown; sequencePadding: unknown };
           moduleId: unknown;
           prefix: unknown;
           template: unknown;
@@ -257,10 +261,26 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           return badRequest(reply, `templates[${index}]: duplicate moduleId`);
         }
         seen.add(result.value.moduleId);
+        if (candidate.expected !== undefined) {
+          const original = validateDocumentCodeTemplate({
+            ...candidate.expected,
+            moduleId: candidate.moduleId,
+          });
+          if (!original.ok) return badRequest(reply, original.message);
+          expected.push(original.value);
+        }
         templates.push(result.value);
       }
 
-      const updated = await documentCodeTemplatesRepo.upsertMany(templates);
+      if (expected.length && expected.length !== templates.length)
+        return badRequest(reply, 'Provide expected fields for every template');
+      const updated = expected.length
+        ? await documentCodeTemplatesRepo.updateExpected(
+            templates.map((submitted, index) => ({ submitted, expected: expected[index] })),
+          )
+        : await documentCodeTemplatesRepo.upsertMany(templates);
+      if (!updated)
+        return reply.code(409).send({ error: 'Document template changed. Reload before saving.' });
       await logAudit({
         request,
         action: 'settings.document_codes.updated',

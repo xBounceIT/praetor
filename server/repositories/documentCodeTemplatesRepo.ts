@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm';
-import { type DbExecutor, db, executeRows } from '../db/drizzle.ts';
+import { type DbExecutor, runAtomically, db, executeRows } from '../db/drizzle.ts';
 import { customerOffers } from '../db/schema/customerOffers.ts';
 import { documentCodeCounters, documentCodeTemplates } from '../db/schema/documentCodes.ts';
 import { invoices } from '../db/schema/invoices.ts';
@@ -10,10 +10,12 @@ import { supplierQuotes } from '../db/schema/supplierQuotes.ts';
 import { supplierSales } from '../db/schema/supplierSales.ts';
 import {
   DOCUMENT_CODE_MODULE_IDS,
+  validateDocumentCodeTemplate,
   type DocumentCodeModuleId,
   type DocumentCodeTemplateConfig,
   withDocumentCodeDefaults,
 } from '../utils/document-codes.ts';
+import { CODE_FIELDS, mergeSettings } from '../utils/mergeSettings.ts';
 
 export type StoredDocumentCodeTemplate = Omit<DocumentCodeTemplateConfig, 'label'>;
 
@@ -213,3 +215,30 @@ export const existsForModule = async (
     }
   }
 };
+
+export const updateExpected = async (
+  changes: { submitted: StoredDocumentCodeTemplate; expected: StoredDocumentCodeTemplate }[],
+  exec: DbExecutor = db,
+) =>
+  runAtomically(exec, async (tx) => {
+    // Seven configuration rows, some implicit until the first edit. Lock writers
+    // before reading defaults without blocking normal reads or sequence allocation.
+    await tx.execute(sql`LOCK TABLE ${documentCodeTemplates} IN SHARE ROW EXCLUSIVE MODE`);
+    const current = await list(tx);
+    const updates: StoredDocumentCodeTemplate[] = [];
+    for (const { submitted, expected } of changes) {
+      const row = current.find((item) => item.moduleId === submitted.moduleId);
+      if (!row) return undefined;
+      const merged = mergeSettings<StoredDocumentCodeTemplate>(
+        row,
+        expected,
+        submitted,
+        CODE_FIELDS,
+      );
+      if (!merged) return undefined;
+      const parsed = validateDocumentCodeTemplate(merged);
+      if (!parsed.ok) return undefined;
+      updates.push(parsed.value);
+    }
+    return upsertMany(updates, tx);
+  });

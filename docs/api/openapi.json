@@ -25867,6 +25867,33 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "expectedRilWeekdayTransferDefaults": {
+                    "type": "object",
+                    "properties": {
+                      "monday": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "tuesday": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "wednesday": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "thursday": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "friday": {
+                        "type": "string",
+                        "maxLength": 64
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "For RIL-only edits, send the original defaults. Only changed weekdays are applied. A conflicting weekday returns 409."
+                  },
                   "expectedProfile": {
                     "type": "object",
                     "description": "For profile-only edits, send original values of exactly the edited fields. A stale value returns 409 without applying any changes.",
@@ -28316,6 +28343,27 @@
                             "supplier_invoice"
                           ]
                         },
+                        "expected": {
+                          "type": "object",
+                          "description": "Original values. Only changes are applied. Conflicting edits return 409.",
+                          "properties": {
+                            "prefix": {
+                              "type": "string"
+                            },
+                            "template": {
+                              "type": "string"
+                            },
+                            "sequencePadding": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "prefix",
+                            "template",
+                            "sequencePadding"
+                          ],
+                          "additionalProperties": false
+                        },
                         "prefix": {
                           "type": "string"
                         },
@@ -28724,6 +28772,27 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "expected": {
+                    "type": "object",
+                    "description": "Original values. Only changes are applied. Conflicting edits return 409.",
+                    "properties": {
+                      "prefix": {
+                        "type": "string"
+                      },
+                      "template": {
+                        "type": "string"
+                      },
+                      "sequencePadding": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "prefix",
+                      "template",
+                      "sequencePadding"
+                    ],
+                    "additionalProperties": false
+                  },
                   "prefix": {
                     "type": "string"
                   },

@@ -1,8 +1,10 @@
 import { eq, sql } from 'drizzle-orm';
-import { type DbExecutor, db } from '../db/drizzle.ts';
+import { type DbExecutor, runAtomically, db } from '../db/drizzle.ts';
 import { revisionCodeTemplate } from '../db/schema/revisions.ts';
+import { CODE_FIELDS, mergeSettings } from '../utils/mergeSettings.ts';
 import {
   DEFAULT_REVISION_CODE_TEMPLATE,
+  validateRevisionCodeTemplate,
   type RevisionCodeTemplate,
 } from '../utils/revision-codes.ts';
 
@@ -39,3 +41,16 @@ export const upsert = async (
     });
   return get(exec);
 };
+
+export const updateExpected = async (
+  submitted: RevisionCodeTemplate,
+  expected: RevisionCodeTemplate,
+  exec: DbExecutor = db,
+) =>
+  runAtomically(exec, async (tx) => {
+    // The singleton can still be implicit. Serialize writers even before its first insert.
+    await tx.execute(sql`LOCK TABLE ${revisionCodeTemplate} IN SHARE ROW EXCLUSIVE MODE`);
+    const merged = mergeSettings(await get(tx), expected, submitted, CODE_FIELDS);
+    if (!merged || !validateRevisionCodeTemplate(merged).ok) return undefined;
+    return upsert(merged, tx);
+  });
