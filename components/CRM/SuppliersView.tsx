@@ -1002,18 +1002,23 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
     if (!trimmedName) {
       newErrors.name = t('common:validation.nameRequired');
     }
-    if (!trimmedSupplierCode) {
-      newErrors.supplierCode = t('crm:suppliers.codeRequired');
-    } else if (!/^[a-zA-Z0-9_-]+$/.test(trimmedSupplierCode)) {
-      newErrors.supplierCode = t('crm:suppliers.codeInvalid');
-    } else {
-      const isDuplicate = suppliers.some(
-        (s) =>
-          (s.supplierCode || '').toLowerCase() === trimmedSupplierCode.toLowerCase() &&
-          (!editingSupplier || s.id !== editingSupplier.id),
-      );
-      if (isDuplicate) {
-        newErrors.supplierCode = t('crm:suppliers.codeUnique');
+    const original = editingSupplier
+      ? createSupplierForm(editingSupplier)
+      : createEmptySupplierForm();
+    if (!editingSupplier || formData.supplierCode !== original.supplierCode) {
+      if (!trimmedSupplierCode) {
+        newErrors.supplierCode = t('crm:suppliers.codeRequired');
+      } else if (!/^[a-zA-Z0-9_-]+$/.test(trimmedSupplierCode)) {
+        newErrors.supplierCode = t('crm:suppliers.codeInvalid');
+      } else {
+        const isDuplicate = suppliers.some(
+          (s) =>
+            (s.supplierCode || '').toLowerCase() === trimmedSupplierCode.toLowerCase() &&
+            (!editingSupplier || s.id !== editingSupplier.id),
+        );
+        if (isDuplicate) {
+          newErrors.supplierCode = t('crm:suppliers.codeUnique');
+        }
       }
     }
 
@@ -1035,9 +1040,6 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
       supplierCode: trimmedSupplierCode,
       vatNumber: trimmedVatNumber,
     };
-    const original = editingSupplier
-      ? createSupplierForm(editingSupplier)
-      : createEmptySupplierForm();
     delete payload.contacts;
     if (JSON.stringify(normalizedContacts) !== JSON.stringify(original.contacts)) {
       const primaryContact = normalizedContacts[0];
