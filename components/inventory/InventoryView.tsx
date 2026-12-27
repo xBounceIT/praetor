@@ -172,7 +172,8 @@ function InventoryRegister({ view, permissions, currency }: Props) {
       } catch {
         if (!signal.aborted) {
           setFailed(true);
-          setDialog(undefined);
+          // A post-save refresh may finish after the next subscription editor opens.
+          if (!services) setDialog(undefined);
         }
       } finally {
         if (!signal.aborted) setLoading(false);
@@ -249,7 +250,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
   });
   const status: Column<Item> = {
     id: 'status',
-    ...(services && translatedFilter(['active', 'inactive'])),
+    ...translatedFilter(services ? ['active', 'inactive'] : ['internalUse', 'transferred']),
     header: t('status'),
     accessorFn: (row) =>
       'active' in row
@@ -267,6 +268,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
   const personalColumns: Column<Item>[] = [
     {
       id: 'target',
+      ...translatedFilter(['available', 'restricted']),
       header: t('assignee'),
       accessorFn: (row) =>
         assignee(row)?.name ?? ('userId' in row && row.userId ? t('restricted') : t('available')),
@@ -367,7 +369,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
     },
     {
       id: 'alerts',
-      ...(services && translatedFilter(['expired', 'soon', 'later', 'none'])),
+      ...translatedFilter(['expired', 'soon', 'later', 'none']),
       header: t('alerts'),
       accessorFn: alerts,
       cell: ({ row, value }) => {

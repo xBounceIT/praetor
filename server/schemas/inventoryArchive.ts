@@ -10,15 +10,15 @@ export const archiveImport = z.strictObject({
       z.strictObject({
         code: z
           .string()
+          .regex(/^[^\p{Cc}]+$/u)
           .trim()
           .min(1)
-          .max(100)
-          .regex(/^[^\p{Cc}]+$/u),
+          .max(100),
         employee: z
           .string()
+          .regex(/^[^\p{Cc}]*$/u)
           .trim()
           .max(255)
-          .regex(/^[^\p{Cc}]*$/u)
           .nullish(),
         effectiveOn: unknownDate,
         returnedOn: unknownDate,

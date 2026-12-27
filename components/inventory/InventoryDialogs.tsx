@@ -251,7 +251,9 @@ export function CatalogDialog({
     try {
       if (remove) await inventoryApi.deleteType(scope, item, intent.key([scope, item, remove]));
       else await inventoryApi.saveOption(item, intent.key([scope, item, remove]));
-      edit();
+      // Toggling a different recipient or flag does not submit the name field.
+      if (types || item.id === (draft?.id ?? '')) edit();
+      else intent.reset();
       if (types) {
         setChanged(true);
         reload();
