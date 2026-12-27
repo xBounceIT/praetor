@@ -610,6 +610,39 @@ describe('catalog row cloning', () => {
     );
   });
 
+  test('product names preserve 255 Unicode code points and keep overflow in the draft', async () => {
+    const onUpdateProduct = mock(noop);
+    const source = buildProduct({ version: 'observed' });
+    render(
+      <InternalListingView {...baseProps} products={[source]} onUpdateProduct={onUpdateProduct} />,
+    );
+    await settleCatalogLoad();
+    fireEvent.click(screen.getByText(source.name));
+    const dialog = within(await screen.findByRole('dialog'));
+    const field = dialog.getByDisplayValue(source.name);
+    const save = dialog.getByText('crm:internalListing.updateProduct');
+    const name = '🧰' + 'è'.repeat(254);
+    expect(field).not.toHaveAttribute('maxlength');
+    fireEvent.change(field, { target: { value: name + 'x' } });
+    expect(field).toHaveValue(name + 'x');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(dialog.getByText('common:validation.maxLength')).toBeVisible();
+    expect(save).toBeDisabled();
+    const form = field.closest('form');
+    if (!form) throw new Error('Missing product form');
+    fireEvent.submit(form);
+    expect(onUpdateProduct).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: name } });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await settleCatalogLoad();
+    expect(onUpdateProduct).toHaveBeenCalledWith(
+      source.id,
+      { name },
+      expect.objectContaining({ expectedVersion: 'observed', key: expect.any(String) }),
+    );
+  });
+
   test('description edits omit the classification that may have been renamed elsewhere', async () => {
     const onUpdateProduct = mock(noop);
     const source = buildProduct({

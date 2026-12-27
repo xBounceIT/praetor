@@ -13,6 +13,8 @@ Se il prodotto è disabilitato, la scheda lo segnala. Se manca il collegamento a
 
 Nel **Listino Interno**, quando crei o rinomini un tipo di prodotto puoi usare fino a 50 caratteri. Per categorie e sottocategorie il limite è di 100 caratteri.
 
+Il nome prodotto può contenere fino a 255 punti di codice Unicode. Ad esempio, 🧰 conta come un carattere. Se superi il limite, il testo resta nella bozza. Accorcialo per salvare.
+
 ## Clonare un prodotto o un pacchetto
 
 In **Catalogo → Listino Interno**, fai clic destro sulla riga in **Prodotti** o **Pacchetti** e scegli **Clona**. Puoi usare anche il menu con i tre puntini. L’azione è disponibile se puoi vedere e creare elementi di quel tipo.
