@@ -177,6 +177,31 @@ describe('<EntryEditDialog />', () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
+  test('locks the draft until a pending save settles and unlocks it for retry', async () => {
+    const save = Promise.withResolvers<void>();
+    render(
+      <EntryEditDialog
+        {...baseProps}
+        entry={sampleEntry}
+        onClose={() => {}}
+        onSave={() => save.promise}
+      />,
+    );
+    const notes = screen.getByDisplayValue('initial notes');
+    fireEvent.change(notes, { target: { value: 'first draft' } });
+    fireEvent.submit(notes.closest('form') as HTMLFormElement);
+    expect(notes).toBeDisabled();
+    expect(screen.getByDisplayValue('2,5')).toBeDisabled();
+    expect(screen.getByRole('combobox')).toBeDisabled();
+    for (const name of [/Alpha Client/, /Alpha Project/, /Alpha Task/]) {
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+    }
+
+    save.reject(new Error('retry'));
+    await waitFor(() => expect(notes).toBeEnabled());
+    expect(notes).toHaveValue('first draft');
+  });
+
   test('keeps the dialog open and surfaces a toast when onSave rejects', async () => {
     toastErrorMock.mockClear();
     const onSave = mock(() => Promise.reject(new Error('Server said no')));

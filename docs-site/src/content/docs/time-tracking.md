@@ -46,6 +46,8 @@ La vista settimanale aiuta a controllare rapidamente le ore distribuite sui gior
 
 Ogni registrazione esistente occupa una propria riga. La riga "Nuova voce" in alto serve esclusivamente a creare nuove registrazioni; sullo stesso giorno sono ammesse più righe con lo stesso progetto e attività.
 
+Il totale mensile si riferisce al mese della data selezionata. Se nascondi il weekend, il totale settimanale a video continua a includere tutti e sette i giorni. Il CSV somma solo i giorni esportati.
+
 ## RIL
 
 La pagina **RIL** nel modulo Presenze genera un prospetto mensile partendo dalle registrazioni dell'utente selezionato. È disponibile agli utenti con il permesso **timesheets.ril.view**. È possibile scegliere mese e anno e, per gli utenti gestiti, anche il collaboratore da consultare.

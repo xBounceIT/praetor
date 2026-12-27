@@ -290,7 +290,7 @@ const useRilController = ({
     draftStatus,
     error,
   } = state;
-  const sourceEntriesRef = useRef<TimeEntry[]>([]);
+  const generatedRowsRef = useRef<RilRow[]>([]);
   const projectCatalogRef = useRef<RilProjectReference[]>([]);
   const projectCatalogUserIdRef = useRef<string | null>(null);
   const loadTokenRef = useRef(0);
@@ -573,10 +573,10 @@ const useRilController = ({
         draftPromise,
       ]);
       if (loadTokenRef.current === token && nextEntries) {
-        sourceEntriesRef.current = nextEntries;
         projectCatalogRef.current = nextProjects;
         projectCatalogUserIdRef.current = effectiveUserId;
         const baseRows = generateRows(nextEntries, nextProjects);
+        generatedRowsRef.current = baseRows;
         if (draftResult.ok) {
           const sheet = draftSaveKey(effectiveUserId, draftMonthKey);
           const unsaved = failed.current.get(sheet);
@@ -608,7 +608,7 @@ const useRilController = ({
       }
     } catch (err) {
       if (loadTokenRef.current === token) {
-        sourceEntriesRef.current = [];
+        generatedRowsRef.current = [];
         projectCatalogRef.current = [];
         projectCatalogUserIdRef.current = null;
         dispatch({
@@ -727,6 +727,7 @@ const useRilController = ({
   const updateRow = useCallback(
     (day: number, field: EditableRilField, value: string) => {
       if (!canSave) return;
+      const generated = generatedRowsRef.current[day - 1];
       dispatch({
         type: 'updateRows',
         updater: (currentRows) =>
@@ -735,7 +736,7 @@ const useRilController = ({
 
             const nextRow = { ...row, [field]: value };
             if (field === 'entrance' || field === 'exit' || isRilAbsenceRow(nextRow)) {
-              return recomputeRilRow(nextRow, lunchBreakMinutes);
+              return recomputeRilRow(nextRow, lunchBreakMinutes, generated);
             }
             return nextRow;
           }),

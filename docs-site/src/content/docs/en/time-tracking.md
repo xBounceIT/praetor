@@ -46,6 +46,8 @@ The weekly view helps you quickly review hours across days. Use it to find missi
 
 Each existing entry occupies its own row. The "New entry" row at the top is for creating new entries only; multiple rows with the same project and task on the same day are allowed.
 
+The month total covers the month of the selected date. When you hide weekends, the on-screen week total still includes all seven days. The CSV totals only the exported days.
+
 ## RIL
 
 The **RIL** page in Timesheets generates a monthly attendance statement from the selected user's time entries. It is available to users with **timesheets.ril.view**. You can choose the month and year and, for managed users, the collaborator to review.

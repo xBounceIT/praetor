@@ -147,7 +147,7 @@ const RecurringTaskEditModal: React.FC<RecurringTaskEditModalProps> = ({
                   )}
                 </div>
               </ModalTitle>
-              <ModalCloseButton onClick={onClose} />
+              <ModalCloseButton onClick={onClose} disabled={saving} />
             </ModalHeader>
 
             <ModalBody className="space-y-5">
@@ -156,6 +156,7 @@ const RecurringTaskEditModal: React.FC<RecurringTaskEditModalProps> = ({
               <Field>
                 <SelectControl
                   id="recurring-pattern"
+                  disabled={saving}
                   label={t('recurring.pattern')}
                   required
                   options={[
@@ -180,6 +181,7 @@ const RecurringTaskEditModal: React.FC<RecurringTaskEditModalProps> = ({
                   </FieldLabel>
                   <DateField
                     id="recurring-start-date"
+                    disabled={saving}
                     value={startDate}
                     onChange={(value) => dispatch({ type: 'setStartDate', startDate: value })}
                   />
@@ -188,6 +190,7 @@ const RecurringTaskEditModal: React.FC<RecurringTaskEditModalProps> = ({
                   <FieldLabel htmlFor="recurring-end-date">{t('recurring.endDate')}</FieldLabel>
                   <DateField
                     id="recurring-end-date"
+                    disabled={saving}
                     value={endDate}
                     aria-invalid={Boolean(dateError)}
                     onChange={(value) => dispatch({ type: 'setEndDate', endDate: value })}
@@ -200,6 +203,7 @@ const RecurringTaskEditModal: React.FC<RecurringTaskEditModalProps> = ({
                 <FieldLabel htmlFor="recurring-duration">{t('recurring.duration')}</FieldLabel>
                 <ValidatedNumberInput
                   id="recurring-duration"
+                  disabled={saving}
                   value={parsedDuration ?? duration}
                   aria-invalid={parsedDuration === null}
                   onValueChange={(nextDuration) =>

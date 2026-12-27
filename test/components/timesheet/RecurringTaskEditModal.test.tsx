@@ -32,3 +32,32 @@ test('checks the unrounded limit and submits localized recurring hours at databa
   fireEvent.click(screen.getByText('common:buttons.update'));
   await waitFor(() => expect(onSave).toHaveBeenCalledWith('daily', '2026-03-29', undefined, 1.24));
 });
+
+test('locks the schedule while its update is pending', async () => {
+  const save = Promise.withResolvers<void>();
+  const onSave = mock(() => save.promise);
+  render(
+    <RecurringTaskEditModal
+      isOpen
+      task={{
+        id: 't1',
+        projectId: 'p1',
+        name: 'QA',
+        recurrencePattern: 'daily',
+        recurrenceStart: '2026-03-29',
+      }}
+      onClose={() => {}}
+      onSave={onSave}
+    />,
+  );
+  const hours = await screen.findByPlaceholderText('0,0');
+  fireEvent.change(hours, { target: { value: '1,125' } });
+  const update = screen.getByText('common:buttons.update');
+  fireEvent.click(update);
+  fireEvent.click(update);
+  expect(onSave).toHaveBeenCalledTimes(1);
+  expect(hours).toBeDisabled();
+  for (const selector of screen.getAllByRole('combobox')) expect(selector).toBeDisabled();
+  save.resolve();
+  await waitFor(() => expect(hours).toBeEnabled());
+});

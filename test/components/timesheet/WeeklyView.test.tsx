@@ -194,7 +194,7 @@ describe('<WeeklyView /> RBAC catalog scoping', () => {
         {
           id: 'entry-csv',
           userId: 'user-a',
-          date: todayDateOnly(),
+          date: '2027-01-01',
           clientId: 'client-alpha',
           clientName: 'Alpha Client',
           projectId: 'project-alpha',
@@ -208,7 +208,15 @@ describe('<WeeklyView /> RBAC catalog scoping', () => {
         },
       ];
 
-      render(<CsvWeeklyView entries={entries} {...alphaCatalog} {...sharedProps} />);
+      entries.push({ ...entries[0], id: 'weekend', date: '2027-01-02', duration: 2.5 });
+      render(
+        <CsvWeeklyView
+          entries={entries}
+          {...alphaCatalog}
+          {...sharedProps}
+          selectedDate="2027-01-01"
+        />,
+      );
       fireEvent.click(await screen.findByRole('button', { name: 'common:table.exportToCsv' }));
 
       expect(downloadCsvSpy).toHaveBeenCalledTimes(1);
@@ -218,6 +226,13 @@ describe('<WeeklyView /> RBAC catalog scoping', () => {
       );
       expect(entryRow).toBeDefined();
       expect(entryRow?.at(-1)).toBe('3,50');
+      expect(rows?.at(-1)?.at(-1)).toBe('6,00');
+
+      fireEvent.click(screen.getByRole('button', { name: 'weekly.hideWeekend' }));
+      fireEvent.click(screen.getByRole('button', { name: 'common:table.exportToCsv' }));
+      const weekdays = downloadCsvSpy.mock.calls[1][0];
+      expect(weekdays.at(-1)).toEqual(['weekly.total', '', '', '', '', '3,50', '3,50']);
+      expect(screen.getByText('weekly.weekTotal').parentElement).toHaveTextContent('6,00 h');
     } finally {
       downloadCsvSpy.mockRestore();
     }
@@ -344,6 +359,60 @@ describe('<WeeklyView /> submit mutations', () => {
       expect(document.body).toHaveTextContent('entry.notesRequired');
     });
     expect(addCalls).toEqual([]);
+  });
+
+  test('updates the note on a zero-hour placeholder without deleting it', async () => {
+    const updates: unknown[] = [];
+    const deletes: string[] = [];
+    render(
+      <WeeklyView
+        {...twoComboCatalog}
+        {...sharedProps}
+        entries={[{ ...entryBOn(todayDateOnly()), isPlaceholder: true, duration: 0 }]}
+        onUpdateEntry={(id, patch) => {
+          updates.push([id, patch]);
+        }}
+        onDeleteEntry={(id) => {
+          deletes.push(id);
+        }}
+      />,
+    );
+    fireEvent.change(screen.getByDisplayValue('Existing work note'), {
+      target: { value: 'corrected note' },
+    });
+    clickSubmit();
+    await screen.findByText('weekly.success');
+    expect(deletes).toEqual([]);
+    expect(updates).toEqual([
+      ['entry-b', expect.objectContaining({ duration: 0, notes: 'corrected note', version: 7 })],
+    ]);
+
+    const hours = findDurationInputWithValue('0');
+    if (!hours) throw new Error('missing zero-hour placeholder');
+    setDurationInput(hours, '');
+    clickSubmit();
+    await waitFor(() => expect(deletes).toEqual(['entry-b']));
+  });
+
+  test('the month total follows the selected date within a week spanning New Year', () => {
+    const entries = [
+      { ...entryBOn('2026-12-31'), duration: 1.51 },
+      { ...entryBOn('2027-01-01'), id: 'jan-1', duration: 0.04 },
+      { ...entryBOn('2027-01-04'), id: 'jan-4', duration: 2.26 },
+    ];
+    const week = (selectedDate: string) => (
+      <WeeklyView
+        {...twoComboCatalog}
+        {...sharedProps}
+        entries={entries}
+        selectedDate={selectedDate}
+      />
+    );
+    const view = render(week('2026-12-31'));
+    expect(screen.getByText('weekly.monthTotal').parentElement).toHaveTextContent('1,51 h');
+    view.rerender(week('2027-01-01'));
+    expect(screen.getByText('weekly.monthTotal').parentElement).toHaveTextContent('2,30 h');
+    expect(screen.getByText('weekly.weekTotal').parentElement).toHaveTextContent('1,55 h');
   });
 
   test('uses the weekly note when updating a legacy entry without notes', async () => {

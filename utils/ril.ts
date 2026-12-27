@@ -422,7 +422,11 @@ export const isRilAbsenceRow = (row: RilRow): boolean => {
 const isDraftableRilRow = (row: RilRow): boolean => Boolean(row.date);
 
 // Use the same attendance rules when editing a shift and restoring its draft.
-export const recomputeRilRow = (row: RilRow, lunchBreakMinutes: number): RilRow => {
+export const recomputeRilRow = (
+  row: RilRow,
+  lunchBreakMinutes: number,
+  generated?: RilRow,
+): RilRow => {
   if (isRilAbsenceRow(row)) {
     return {
       ...row,
@@ -435,7 +439,12 @@ export const recomputeRilRow = (row: RilRow, lunchBreakMinutes: number): RilRow 
       worked: false,
     };
   }
-  const hoursDecimal = calculateRilWorkedHoursFromTimes(row.entrance, row.exit, lunchBreakMinutes);
+  // Generated times only show whole minutes. Restore the precise tracker duration
+  // when the edited shift matches the generated one, just as on draft reload.
+  const hoursDecimal =
+    generated && generated.entrance === row.entrance && generated.exit === row.exit
+      ? generated.hoursDecimal
+      : calculateRilWorkedHoursFromTimes(row.entrance, row.exit, lunchBreakMinutes);
   return {
     ...row,
     hours: formatRilHoursAsDuration(hoursDecimal),
@@ -445,8 +454,6 @@ export const recomputeRilRow = (row: RilRow, lunchBreakMinutes: number): RilRow 
   };
 };
 
-// Generated times only show whole minutes. Keep the tracker's precise duration unless
-// the draft overrides the shift or marks a full-day absence.
 export const applyRilDraftToRows = (
   rows: RilRow[],
   draftRows: RilDraftRowsMap | null | undefined,
@@ -465,10 +472,7 @@ export const applyRilDraftToRows = (
       transfer: saved.transfer ?? row.transfer,
       code: saved.code ?? row.code,
     };
-    if (merged.entrance === row.entrance && merged.exit === row.exit && !isRilAbsenceRow(merged)) {
-      return merged;
-    }
-    return recomputeRilRow(merged, lunchBreakMinutes);
+    return recomputeRilRow(merged, lunchBreakMinutes, row);
   });
 };
 
