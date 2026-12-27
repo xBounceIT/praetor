@@ -18705,7 +18705,8 @@
                       "type": "object",
                       "properties": {
                         "name": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "Up to 255 characters after trimming."
                         },
                         "billingFrequency": {
                           "type": "string",
@@ -19576,7 +19577,8 @@
                 "type": "object",
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Up to 255 characters after trimming."
                   },
                   "billingFrequency": {
                     "type": "string",
@@ -19939,7 +19941,8 @@
                 "type": "object",
                 "properties": {
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Up to 255 characters after trimming."
                   },
                   "billingFrequency": {
                     "type": "string",
