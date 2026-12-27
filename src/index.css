@@ -569,3 +569,26 @@ table[data-auto-fit]
 .standard-table-value-cell [data-status-badge] {
   font-size: 0.714em;
 }
+
+/* Only include the flags used by the language picker in the startup stylesheet. */
+.fi {
+  position: relative;
+  display: inline-block;
+  width: 1.333333em;
+  line-height: 1em;
+  background-size: contain;
+  background-position: 50%;
+  background-repeat: no-repeat;
+}
+
+.fi::before {
+  content: "\00a0";
+}
+
+.fi-gb {
+  background-image: url("flag-icons/flags/4x3/gb.svg");
+}
+
+.fi-it {
+  background-image: url("flag-icons/flags/4x3/it.svg");
+}
