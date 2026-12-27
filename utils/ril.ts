@@ -445,9 +445,8 @@ export const recomputeRilRow = (row: RilRow, lunchBreakMinutes: number): RilRow 
   };
 };
 
-// Merge a saved draft onto freshly-generated rows: apply the five editable fields for each
-// editable day, then re-derive computed fields. Non-editable rows and days absent from the draft
-// are left untouched.
+// Generated times only show whole minutes. Keep the tracker's precise duration unless
+// the draft overrides the shift or marks a full-day absence.
 export const applyRilDraftToRows = (
   rows: RilRow[],
   draftRows: RilDraftRowsMap | null | undefined,
@@ -466,6 +465,9 @@ export const applyRilDraftToRows = (
       transfer: saved.transfer ?? row.transfer,
       code: saved.code ?? row.code,
     };
+    if (merged.entrance === row.entrance && merged.exit === row.exit && !isRilAbsenceRow(merged)) {
+      return merged;
+    }
     return recomputeRilRow(merged, lunchBreakMinutes);
   });
 };
