@@ -129,6 +129,8 @@ Activity costs remain editable: when the sum of activity costs does not match th
 
 Category names can contain up to 100 characters, excluding leading and trailing spaces. Cost and revenue for each activity must each be between 0 and 9,999,999,999,999.99.
 
+Activity names can contain up to 255 characters after trimming leading and trailing spaces. Category counts update on save without reloading the page.
+
 Resale categories are a dedicated catalog seeded with **Hardware**, **Sottoscrizione**, and **Licenza**. You manage them from the **Resale Categories** button in the Resales view or from the **Category** control inside the create-resale form, matching the internal-listing product category flow; a category used by activities cannot be deleted.
 
 Access is controlled by separate **Resales** permissions (`projects.resales.view/create/update/delete`), granted to the Manager and Top Manager profiles by default.
