@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { documentCodeTemplatesApi } from '../../../services/api/documentCodeTemplates';
+import { viewsApi } from '../../../services/api/views';
 import type { Client, Invoice, Product } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { LineDeleteConfirmStub } from '../../helpers/lineItemDeleteConfirm';
+import { clearSpyStateAfterAll } from '../../helpers/mockCleanup';
 import { renderWithActions } from '../../helpers/render';
 const render = renderWithActions(
   'accounting.clients_invoices.payment',
@@ -16,6 +19,14 @@ import {
 } from '../modalStylingTestUtils';
 
 installI18nMock();
+clearSpyStateAfterAll();
+spyOn(viewsApi, 'list').mockResolvedValue([]);
+spyOn(documentCodeTemplatesApi, 'preview').mockResolvedValue({
+  moduleId: 'client_invoice',
+  preview: 'INV-2026-001',
+  year: 2026,
+  sequence: 1,
+});
 
 // Other suites globally stub DeleteConfirmModal (Bun's mock.module is process-wide and
 // last-write-wins), so pin the shared deterministic stub against this file's binding.
@@ -229,6 +240,88 @@ describe('<ClientsInvoicesView /> duration unit (issue #757)', () => {
     expect(submittedInvoice?.items?.[0]).toEqual(
       expect.objectContaining({ durationMonths: undefined, durationUnit: 'months' }),
     );
+  });
+});
+
+describe('<ClientsInvoicesView /> line reconciliation', () => {
+  const twoLines = (price: number, taxTotal: number, total: number) => {
+    const invoice = buildInvoice('INV-CENTS', 'months');
+    const items = ['a', 'b'].map((id) => ({
+      ...invoice.items[0],
+      id,
+      quantity: 1,
+      durationMonths: 1,
+      unitPrice: price,
+      taxRate: 22,
+    }));
+    return { ...invoice, items, subtotal: price * 2, taxTotal, total };
+  };
+
+  test.each([
+    [0.03, '0,04 EUR', 0.07, '0,08 EUR', '-0,01 EUR', '0,07 EUR'],
+    [0.02, '0,02 EUR', 0.05, '0,04 EUR', '+0,01 EUR', '0,05 EUR'],
+  ] as const)(
+    'explains the signed VAT difference for two lines at %s',
+    async (price, line, total, sum, difference, displayedTotal) => {
+      const save = mock(async () => {});
+      const invoice = twoLines(price, 0.01, total);
+      const dialog = await openEditModal(invoice, save);
+      const editor = within(dialog);
+      expect(within(editor.getByRole('table')).getAllByText(line)).toHaveLength(2);
+      expect(
+        editor.getByText('accounting:clientsInvoices.lineSum').parentElement,
+      ).toHaveTextContent(sum);
+      expect(
+        editor.getByText('accounting:clientsInvoices.lineRounding').parentElement,
+      ).toHaveTextContent(difference);
+      expect(
+        editor.getByText('accounting:clientsInvoices.total').nextElementSibling,
+      ).toHaveTextContent(displayedTotal);
+      await act(async () => {
+        fireEvent.submit(
+          editor.getByText('common:buttons.save').closest('form') as HTMLFormElement,
+        );
+      });
+      expect(save).toHaveBeenCalledWith(
+        invoice.id,
+        expect.objectContaining({ total, taxTotal: 0.01, items: invoice.items }),
+        expect.anything(),
+      );
+    },
+  );
+
+  test('includes discounted lines on other pages in the signed difference', async () => {
+    const invoice = buildInvoice('INV-PAGES', 'months');
+    invoice.items = Array.from({ length: 6 }, (_, index) => ({
+      ...invoice.items[0],
+      id: String(index),
+      durationMonths: 1,
+      quantity: 1,
+      unitPrice: 100.05,
+      discount: 10,
+    }));
+    Object.assign(invoice, { subtotal: 540.27, total: 540.27 });
+    const editor = within(await openEditModal(invoice));
+    expect(within(editor.getByRole('table')).getAllByText('90,05 EUR')).toHaveLength(5);
+    expect(editor.getByText('accounting:clientsInvoices.lineSum').parentElement).toHaveTextContent(
+      '540,30 EUR',
+    );
+    expect(
+      editor.getByText('accounting:clientsInvoices.lineRounding').parentElement,
+    ).toHaveTextContent('-0,03 EUR');
+  });
+
+  test('distinguishes a saved historical difference and clears it after a price edit', async () => {
+    const editor = within(await openEditModal(twoLines(0.05, 0.01, 0.11)));
+    expect(
+      editor.getByText('accounting:clientsInvoices.historicalDifference').parentElement,
+    ).toHaveTextContent('-0,01 EUR');
+    expect(editor.queryByText('accounting:clientsInvoices.lineRounding')).toBeNull();
+    expect(
+      editor.getByText('accounting:clientsInvoices.total').nextElementSibling,
+    ).toHaveTextContent('0,11 EUR');
+    fireEvent.change(editor.getAllByDisplayValue('0,05')[0], { target: { value: '1' } });
+    expect(editor.queryByText('accounting:clientsInvoices.lineSum')).toBeNull();
   });
 });
 
