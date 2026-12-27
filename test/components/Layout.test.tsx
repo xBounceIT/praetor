@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from 'bun:test';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type React from 'react';
@@ -99,6 +99,37 @@ const renderLayout = (props: Partial<React.ComponentProps<typeof Layout>> = {}) 
   render(layout(props));
 
 describe('<Layout />', () => {
+  afterEach(() => {
+    // oxlint-disable-next-line no-restricted-properties -- Clear the same cookie as the sidebar.
+    document.cookie = 'sidebar_state=; path=/; max-age=0';
+  });
+
+  test('updates the header date when returning after local midnight', () => {
+    try {
+      setSystemTime(new Date(2026, 2, 29, 23, 59));
+      renderLayout();
+      expect(screen.getByText('Sunday, March 29')).toBeVisible();
+      setSystemTime(new Date(2026, 2, 30, 0, 1));
+      fireEvent.focus(window);
+      expect(screen.getByText('Monday, March 30')).toBeVisible();
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test('restores the last desktop sidebar state across remounts', () => {
+    const toggle = () => screen.getByRole('button', { name: 'sidebar.toggle' });
+    const first = renderLayout();
+    fireEvent.click(toggle());
+    first.unmount();
+    const second = renderLayout();
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle());
+    second.unmount();
+    renderLayout();
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+  });
+
   beforeEach(() => {
     mediaQueryListeners.clear();
     setMobileViewport(false);

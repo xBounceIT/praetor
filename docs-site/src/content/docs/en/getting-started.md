@@ -19,9 +19,9 @@ The source Compose template comes with a sample administrator for local developm
 
 With an active session, opening the Praetor root URL (`/`) takes you to the first page available to your role.
 
-The top bar shows the current section and page, for example **Timesheets › Time Tracker**. On pages with tabs, the last item shows the active tab. For example, selecting **Tasks** in **Projects › Jobs** changes the path from **Projects › Jobs › Jobs** to **Projects › Jobs › Tasks**. The top bar also shows the date and notifications. Look for the main action at the right edge of the first row in the content area, alongside the tabs on pages with tabs.
+The top bar shows the current section and page, for example **Timesheets › Time Tracker**. On pages with tabs, the last item shows the active tab. For example, selecting **Tasks** in **Projects › Jobs** changes the path from **Projects › Jobs › Jobs** to **Projects › Jobs › Tasks**. The top bar also shows notifications and the local date, which updates at midnight. Look for the main action at the right edge of the first row in the content area, alongside the tabs on pages with tabs.
 
-After opening a job and selecting **Back to jobs**, use your browser’s **Back** button to reopen that job and **Forward** to return to the list.
+After opening a job and selecting **Back to jobs**, use your browser’s **Back** button to reopen that job and **Forward** to return to the list. Jumping directly between jobs in your browser history reopens the selected job.
 
 Open notifications with the bell. Press **Tab** to reach the actions, including **Delete**, or **Esc** to close the panel and return focus to the bell.
 
@@ -73,7 +73,7 @@ Saving your profile updates only the fields you edited and trims spaces around y
 
 Open the menu with your name and role at the bottom of the sidebar to access settings, read the documentation, switch roles if you have multiple profiles, or sign out. On a small screen, open the sidebar with the button at the top left.
 
-On desktop, use the button beside the breadcrumb, the right edge of the sidebar, or **Ctrl+B** (**⌘+B** on Mac) to collapse or expand it. When the sidebar is collapsed, the icons identify sections. Expand it to access individual pages. You can still open the account menu from your avatar.
+On desktop, use the button beside the breadcrumb, the right edge of the sidebar, or **Ctrl+B** (**⌘+B** on Mac) to collapse or expand it. Your browser remembers this choice for seven days. When the sidebar is collapsed, the icons identify sections. Expand it to access individual pages. You can still open the account menu from your avatar.
 
 Choose **Settings** to open the dialog over your current page. Use **Search settings** above the section list to find a section or a preference such as theme, language, or table page size. Choose a result to open its section. Close the dialog with **Close settings** or **Escape** to return to the page.
 

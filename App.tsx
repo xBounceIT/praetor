@@ -173,7 +173,12 @@ import {
   createProgrammaticHashTracker,
   type ProgrammaticHashTracker,
 } from './utils/programmaticHashTracker';
-import { syncProjectDetail, readProjectId, replaceProjectDetail } from './utils/projectHistory';
+import {
+  syncProjectDetail,
+  readProjectId,
+  replaceProjectDetail,
+  subscribeProjectDetail,
+} from './utils/projectHistory';
 import { retryTransient } from './utils/retry';
 import {
   DEFAULT_RIL_EXIT_TIME,
@@ -4610,10 +4615,15 @@ const ProjectDetailRoute: React.FC<{ controller: AuthenticatedAppContentControll
     projectTasks,
     roles,
     selectedProjectId: openedProjectId,
+    setSelectedProjectId,
     setActiveView,
     setClientsOrderFilterId,
   } = controller;
   const selectedProjectId = openedProjectId ?? readProjectId(currentUser.id);
+  useEffect(
+    () => subscribeProjectDetail(currentUser.id, setSelectedProjectId),
+    [currentUser.id, setSelectedProjectId],
+  );
   const [loadedProject, setLoadedProject] = useState<{
     projectId: string;
     project: Project;
