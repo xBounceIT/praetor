@@ -118,20 +118,18 @@ export const getCustomerDocumentAmounts = (
   discount: number,
   discountType: 'percentage' | 'currency' = 'percentage',
 ) => {
-  // For whole-cent inputs, apply the percentage in basis points. Subtracting
-  // 10% from 2.05 in floating point yields 1.844999... instead of 1.845.
-  if (discountType === 'percentage' && discount > 0 && discount < 100) {
-    const cents = Math.round(subtotal * 100);
-    const basisPoints = Math.round(discount * 100);
-    if (subtotal === cents / 100 && discount === basisPoints / 100) {
-      return {
-        discountAmount: (cents * basisPoints) / 1_000_000,
-        total: (cents * (10_000 - basisPoints)) / 1_000_000,
-      };
-    }
+  if (discount <= 0 || !Number.isFinite(subtotal) || !Number.isFinite(discount)) {
+    const discountAmount = getDocumentDiscountAmount(subtotal, discount, discountType);
+    return { discountAmount, total: subtotal - discountAmount };
   }
-  const discountAmount = getDocumentDiscountAmount(subtotal, discount, discountType);
-  return { discountAmount, total: subtotal - discountAmount };
+  // A line discount can leave fractional cents. Apply both kinds of document
+  // discount in decimal before the caller rounds the final amount.
+  const net = new Money(subtotal);
+  const amount =
+    discountType === 'currency'
+      ? new Money(Math.min(discount, subtotal))
+      : net.times(Math.min(discount, 100)).div(100);
+  return { discountAmount: amount.toNumber(), total: net.minus(amount).toNumber() };
 };
 
 // Keep fractional cents until the document boundary. The extra precision covers
@@ -186,6 +184,12 @@ export const getSupplierInvoiceTotal = (
   );
   // Keep a previous half-cent result only for unchanged pricing on a stored invoice.
   if (!stored || stored.total === total || !sameInvoicePricing(items, stored.items)) return total;
+  // Precise lines were also saved with a floating-point document discount
+  // when the subtotal contained fractional cents.
+  if (subtotal !== roundCurrency(subtotal)) {
+    const prior = subtotal - getDocumentDiscountAmount(subtotal, orderDiscount, orderDiscountType);
+    if (roundCurrency(prior) === stored.total) return stored.total;
+  }
   const previous = stored.items.reduce((sum, item) => {
     const unit = (item.unitPrice ?? 0) * (1 - (item.discount ?? 0) / 100);
     const price = item.legacyDiscountRounding ? roundCurrency(unit) : unit;

@@ -833,3 +833,10 @@ test('commercial line discounts round half cents only at the document boundary',
     3.08,
   );
 });
+
+test('order totals retain fractional cents through both line and document discounts', () => {
+  const fixed = [{ quantity: 1, unitPrice: 19.95, discount: 10 }];
+  const percentage = [{ quantity: 1, unitPrice: 15.5, discount: 5 }];
+  expect(calculatePricingTotals(fixed, 5, 'currency').total).toBe(12.96);
+  expect(calculatePricingTotals(percentage, 40, 'percentage').total).toBe(8.84);
+});

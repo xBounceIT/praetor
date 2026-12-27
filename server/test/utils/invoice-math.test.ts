@@ -291,3 +291,17 @@ test('supplier invoice keeps the order discount and preserves an unchanged histo
   expect(getSupplierInvoiceTotal([line], 2.05, 'currency')).toBe(0);
   expect(getSupplierInvoiceTotal([line], 10, 'percentage', { items: [line], total: 0 })).toBe(1.85);
 });
+
+for (const [unitPrice, discount, orderDiscount, type, historical, expected] of [
+  [19.95, 10, 5, 'currency', 12.95, 12.96],
+  [15.5, 5, 40, 'percentage', 8.83, 8.84],
+  // Only the writer with precise lines and a floating-point document discount produced 15.95.
+  [39.95, 10, 20, 'currency', 15.95, 15.96],
+] as const) {
+  test(`supplier invoice applies the ${type} discount to the unrounded net of ${unitPrice}`, () => {
+    const items = [{ quantity: 1, unitPrice, discount, legacyDiscountRounding: false }];
+    const stored = { items, total: historical };
+    expect(getSupplierInvoiceTotal(items, orderDiscount, type)).toBe(expected);
+    expect(getSupplierInvoiceTotal(items, orderDiscount, type, stored)).toBe(stored.total);
+  });
+}

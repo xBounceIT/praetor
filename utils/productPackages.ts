@@ -8,6 +8,7 @@ import {
   getDiscountedLineTotal,
   type PricingItem,
   roundCurrency,
+  sumAmounts,
 } from './numbers';
 
 import { catalogProductPricing } from './pricingHandlers';
@@ -67,6 +68,7 @@ export function togglePackage<T extends PackageLine>(items: T[], id: string, col
 
 export function packageSummary(items: PackageLine[]) {
   const groups = new Map<string, PackageGroup & { index: number; amount: number; count: number }>();
+  const salesGroups = new Map<string, PackageLine[]>();
   const invoiceGroups = new Map<string, PackageLine[]>();
   for (const item of items) {
     const group = item.packageGroup;
@@ -77,13 +79,16 @@ export function packageSummary(items: PackageLine[]) {
       amount: 0,
       count: 0,
     };
-    if (item.taxRate != null) {
-      const lines = invoiceGroups.get(group.instanceId) ?? [];
-      lines.push(item);
-      invoiceGroups.set(group.instanceId, lines);
-    } else row.amount += getDiscountedLineTotal(item);
+    const lineGroups = item.taxRate == null ? salesGroups : invoiceGroups;
+    const lines = lineGroups.get(group.instanceId) ?? [];
+    lines.push(item);
+    lineGroups.set(group.instanceId, lines);
     row.count++;
     groups.set(group.instanceId, row);
+  }
+  for (const [id, lines] of salesGroups) {
+    const group = groups.get(id);
+    if (group) group.amount = sumAmounts(lines, getDiscountedLineTotal);
   }
   for (const [id, lines] of invoiceGroups) {
     const group = groups.get(id);

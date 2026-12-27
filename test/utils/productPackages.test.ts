@@ -296,3 +296,21 @@ test('customer print and CSV rows use the invoice VAT tie and any saved legacy t
     rounding: 0,
   });
 });
+
+test('a collapsed package keeps its net amount when discounted lines move', () => {
+  const packageGroup = { instanceId: 'bundle', name: 'Bundle', collapsed: true };
+  const lines = [50, 19.9, 19.95].map((unitPrice, i) => ({
+    id: String(i),
+    quantity: 1,
+    unitPrice,
+    discount: i === 2 ? 10 : 0,
+    packageGroup,
+  }));
+  for (const order of [lines, [lines[0], lines[2], lines[1]]]) {
+    expect(customerRows(order)).toMatchObject({
+      rows: [{ amount: 87.86 }],
+      total: 87.86,
+      rounding: 0,
+    });
+  }
+});
