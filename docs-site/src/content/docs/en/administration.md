@@ -14,6 +14,7 @@ The **Users** page stays focused on application access: username, role, permissi
 Manage tasks in **HR → Internal Employees**. Role assignment remains in **User Management**.
 In **User Management**, account details and roles are saved together. If the email is rejected, you can correct it in the form without losing your edits. Initials update when you save a new name.
 
+The name fields are locked while saving. If you try to rename a user after another tab has already changed the name, the form stays open and none of your edits are applied. Note your changes and reload the page to review the updated name.
 
 In **Roles**, choose a role at the top or click **Create**. Pick an area or search across actions. Changes stay pending when you switch pages or areas. Each Yes/No switch controls a single action. Save or cancel before switching role. A missing prerequisite stays off until you explicitly enable it. Personal notifications are always available. Admin is locked.
 

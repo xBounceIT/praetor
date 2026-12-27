@@ -464,6 +464,18 @@ describe('updateUserDynamic', () => {
     expect(exec.calls.length).toBe(0);
   });
 
+  test('conditional rename checks the original name in the update itself', async () => {
+    exec.enqueue({ rows: [], rowCount: 0 });
+    const result = await usersRepo.updateUserDynamic(
+      'user-1',
+      { name: 'Carla Bruni', expectedName: 'Carla Rossi' },
+      testDb,
+    );
+    expect(result).toBeNull();
+    expect(exec.calls[0].sql.split('where')[1].split('returning')[0]).toContain('"name"');
+    expect(exec.calls[0].params).toContain('Carla Rossi');
+  });
+
   test('writes initials together with a renamed user', async () => {
     exec.enqueue({ rows: [], rowCount: 0 });
     await usersRepo.updateUserDynamic('user-1', { name: 'Ada Lovelace' }, testDb);

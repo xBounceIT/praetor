@@ -257,6 +257,7 @@ export type UpdatedUserRow = {
 
 export type UserUpdateFields = {
   name?: string;
+  expectedName?: string;
   isDisabled?: boolean;
   costPerHour?: number | null;
   role?: string;
@@ -800,7 +801,11 @@ export const updateUserDynamic = async (
 
   if (Object.keys(set).length === 0) return null;
 
-  const rows = await exec.update(users).set(set).where(eq(users.id, id)).returning({
+  const match =
+    fields.expectedName === undefined
+      ? eq(users.id, id)
+      : and(eq(users.id, id), eq(users.name, fields.expectedName));
+  const rows = await exec.update(users).set(set).where(match).returning({
     id: users.id,
     name: users.name,
     username: users.username,

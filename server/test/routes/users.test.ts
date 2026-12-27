@@ -2144,6 +2144,24 @@ describe('PUT /api/users/:id', () => {
     expect(updateUserDynamicMock).not.toHaveBeenCalled();
   });
 
+  test('stale name rejects the whole edit before writing settings', async () => {
+    findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
+    updateUserDynamicMock.mockResolvedValue(null);
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/users/u-target',
+      headers: adminAuth(),
+      payload: { name: 'Carla Bruni', expectedName: 'Carla Rossi', email: 'new@example.test' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(updateUserDynamicMock).toHaveBeenCalledWith(
+      'u-target',
+      { name: 'Carla Bruni', expectedName: 'Carla Rossi' },
+      TX_SENTINEL,
+    );
+    expect(settingsUpsertForUserMock).not.toHaveBeenCalled();
+  });
+
   test('200 name + email change: settings upsert runs inside the user-update transaction', async () => {
     findCoreByIdMock.mockResolvedValue(SAMPLE_USER_CORE);
     updateUserDynamicMock.mockResolvedValue({

@@ -598,8 +598,10 @@ export interface UserRoleAssignment {
   primaryRoleId: string;
 }
 
-export type UserUpdate = Partial<User> &
-  (UserRoleAssignment | { roleIds?: never; primaryRoleId?: never });
+export type UserUpdate = Partial<User> & { expectedName?: string } & (
+    | UserRoleAssignment
+    | { roleIds?: never; primaryRoleId?: never }
+  );
 
 export interface SsoUserIdentity {
   authProviderId: string;
