@@ -22,6 +22,7 @@ export type UserHandlersDeps = {
   currentUser: User | null;
   viewingUserId: string;
   users: User[];
+  emailSaves: Map<string, { pending: number; submitted: number; applied: number; email?: string }>;
   setUsers: React.Dispatch<React.SetStateAction<User[]>>;
   setRoles: React.Dispatch<React.SetStateAction<Role[]>>;
   setWorkUnits: React.Dispatch<React.SetStateAction<WorkUnit[]>>;
@@ -30,15 +31,14 @@ export type UserHandlersDeps = {
 
 type EmployeeCreatePayload = Partial<User> & { name: string; costPerHour?: number };
 
-// Saves started from the same displayed row can settle in either order.
-const emailSaves = new WeakMap<User, { submitted: number; applied: number; email?: string }>();
-
-function beginEmailSave(original: User) {
-  let saves = emailSaves.get(original);
+// Keep the order of overlapping saves even if the displayed row is replaced.
+function beginEmailSave(emailSaves: UserHandlersDeps['emailSaves'], original: User) {
+  let saves = emailSaves.get(original.id);
   if (!saves) {
-    saves = { submitted: 0, applied: 0, email: original.email };
-    emailSaves.set(original, saves);
+    saves = { pending: 0, submitted: 0, applied: 0, email: original.email };
+    emailSaves.set(original.id, saves);
   }
+  saves.pending++;
   return { saves, order: ++saves.submitted };
 }
 
@@ -64,12 +64,12 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
   };
 
   const updateUser = async (id: string, updates: UserUpdate) => {
+    const original =
+      updates.email !== undefined && Object.keys(updates).length === 1
+        ? deps.users.find((u) => u.id === id)
+        : undefined;
+    const save = original && beginEmailSave(deps.emailSaves, original);
     try {
-      const original =
-        updates.email !== undefined && Object.keys(updates).length === 1
-          ? deps.users.find((u) => u.id === id)
-          : undefined;
-      const save = original && beginEmailSave(original);
       const updated = await api.users.update(id, updates);
       const previousEmail = save?.saves.email;
       if (save) {
@@ -82,11 +82,9 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
         prev.map((u) => {
           if (u.id !== id) return u;
           if (updates.expectedName !== undefined && u.name !== updates.expectedName) return u;
-          // An email-only save may finish after another edit has replaced the row.
-          if (original && u !== original) {
-            return u.email === previousEmail ? { ...u, email: updated.email } : u;
-          }
-          return updated;
+          if (!original) return updated;
+          if (u.email !== original.email && u.email !== previousEmail) return u;
+          return { ...u, email: updated.email };
         }),
       );
       return true;
@@ -94,6 +92,8 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
       console.error('Failed to update user:', err);
       toastError(`Failed to update user: ${getErrorMessage(err)}`);
       return false;
+    } finally {
+      if (save && --save.saves.pending === 0) deps.emailSaves.delete(id);
     }
   };
 

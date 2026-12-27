@@ -131,16 +131,19 @@ const buildHandlers = (overrides: Record<string, unknown> = {}) => {
   const viewingUserId = makeStubScalar<string>(
     (overrides.viewingUserId as string | undefined) ?? '',
   );
-  const handlers = makeUserHandlers({
-    currentUser: (overrides.currentUser as never) ?? null,
-    viewingUserId: viewingUserId.get(),
-    users: users.get() as never,
-    setUsers: users.setter as never,
-    setRoles: roles.setter as never,
-    setWorkUnits: workUnits.setter as never,
-    setViewingUserId: viewingUserId.setter as never,
-  });
-  return { handlers, users, roles, workUnits, viewingUserId };
+  const emailSaves = new Map();
+  const render = () =>
+    makeUserHandlers({
+      currentUser: (overrides.currentUser as never) ?? null,
+      viewingUserId: viewingUserId.get(),
+      users: users.get() as never,
+      emailSaves,
+      setUsers: users.setter as never,
+      setRoles: roles.setter as never,
+      setWorkUnits: workUnits.setter as never,
+      setViewingUserId: viewingUserId.setter as never,
+    });
+  return { handlers: render(), render, users, roles, workUnits, viewingUserId };
 };
 
 const silenceConsole = () => {
@@ -224,18 +227,25 @@ describe('makeUserHandlers - users', () => {
     expect(users.get()).toEqual([renamed]);
   });
 
-  test.each(['first', 'second'])(
-    'two overlapping email saves with the %s reply first',
-    async (order) => {
+  test.each([
+    ['first', false],
+    ['second', false],
+    ['first', true],
+    ['second', true],
+  ] as const)(
+    'two overlapping email saves with the %s reply first and row replacement = %s',
+    async (order, replaceRow) => {
       const original = { id: 'u5', name: 'Elena Rossi', email: 'old@example.test' };
       const first = { ...original, email: 'first@example.test' };
       const second = { ...original, email: 'second@example.test' };
       const a = Promise.withResolvers<typeof first>();
       const b = Promise.withResolvers<typeof second>();
       apiMocks.usersUpdate.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise);
-      const { handlers, users } = buildHandlers({ users: [original] });
+      const { handlers, users, render } = buildHandlers({ users: [original] });
       const saveA = handlers.updateUser(original.id, { email: first.email });
-      const saveB = handlers.updateUser(original.id, { email: second.email });
+      const current = replaceRow ? { ...original, department: 'Sales' } : original;
+      users.setter([current]);
+      const saveB = render().updateUser(original.id, { email: second.email });
       if (order === 'first') {
         a.resolve(first);
         await saveA;
@@ -246,7 +256,7 @@ describe('makeUserHandlers - users', () => {
         a.resolve(first);
       }
       expect(await Promise.all([saveA, saveB])).toEqual([true, true]);
-      expect(users.get()).toEqual([second]);
+      expect(users.get()).toEqual([{ ...current, email: second.email }]);
     },
   );
 
