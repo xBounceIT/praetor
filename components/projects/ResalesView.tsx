@@ -24,6 +24,7 @@ import type {
   UpsertResaleActivityBody,
 } from '@/services/api/resales';
 import { canEditEconomics } from '../../server/utils/actionCatalog';
+import { storedCurrencyAmount } from '../../server/utils/invoice-math';
 import type {
   Resale,
   ResaleActivity,
@@ -227,9 +228,12 @@ const resalesUiReducer = (state: ResalesUiState, action: ResalesUiAction): Resal
       // fields back with its newer version or silently resolve an overlapping edit.
       if (saved) {
         const next = activityFormFromRow(saved);
-        const overlaps = edits.some(
-          (key) => saved[key] !== payload[key] && next[key] !== draft[key],
-        );
+        const overlaps = edits.some((key) => {
+          // Compare against stored cents only here. Retries need the original payload.
+          const expected =
+            key === 'cost' || key === 'revenue' ? storedCurrencyAmount(payload[key]) : payload[key];
+          return saved[key] !== expected && next[key] !== draft[key];
+        });
         if (!overlaps) {
           const changes = Object.fromEntries(edits.map((key) => [key, draft[key]]));
           return { ...state, activityForm: { ...next, ...changes } };

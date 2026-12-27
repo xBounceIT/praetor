@@ -122,6 +122,10 @@ export const getCustomerDocumentAmounts = (
 // stored prices (20 decimal places), both rates, quantity and duration.
 const Money = Decimal.clone({ precision: 60, rounding: Decimal.ROUND_HALF_UP });
 const currency = (amount: Decimal) => amount.toDecimalPlaces(2).toNumber();
+
+// Match a numericForDb write to NUMERIC(..., 2) without an intermediate binary scale shift.
+export const storedCurrencyAmount = (value: number) => currency(new Money(numericForDb(value)));
+
 const durationOf = (item: ItemMath) =>
   effectiveDurationMultiplier(item.durationUnit, item.durationMonths, item.pricingSemanticsVersion);
 
