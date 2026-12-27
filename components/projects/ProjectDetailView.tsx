@@ -63,7 +63,7 @@ import type {
 } from '../../types';
 import { LEGACY_PROJECT_STATUS, PROJECT_TIPOS } from '../../types';
 import { createBrowserUuid } from '../../utils/browserUuid';
-import { formatInsertDate } from '../../utils/date';
+import { formatInsertDate, getLocalDateString } from '../../utils/date';
 import { formatNumber } from '../../utils/numbers';
 import {
   canEditTaskAssignments,
@@ -1209,13 +1209,29 @@ const useProjectDetailController = ({
   // Days elapsed vs total project duration, derived from project.startDate /
   // project.endDate. Null when either date is missing — we render an explicit
   // "set dates" empty state instead of a misleading 0% bar.
+  const [timelineDay, setTimelineDay] = useState(() => getLocalDateString());
+  useEffect(() => {
+    if (!project.startDate || !project.endDate) return;
+    const sync = () => setTimelineDay(getLocalDateString());
+    sync();
+    const midnight = new Date();
+    midnight.setHours(24, 0, 0, 0);
+    const timer = window.setTimeout(sync, midnight.getTime() - Date.now());
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, [project.startDate, project.endDate, timelineDay]);
+
   const projectTimeline = useMemo(() => {
     if (!project.startDate || !project.endDate) return null;
     const start = new Date(`${project.startDate}T00:00:00`);
     const end = new Date(`${project.endDate}T00:00:00`);
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = new Date(`${timelineDay}T00:00:00`);
     const MS_PER_DAY = 86400000;
     // +1 so a project that spans day N → day N counts as 1 day, not 0.
     const totalDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / MS_PER_DAY) + 1);
@@ -1226,7 +1242,7 @@ const useProjectDetailController = ({
     const phase: 'pending' | 'inProgress' | 'completed' =
       today < start ? 'pending' : today > end ? 'completed' : 'inProgress';
     return { totalDays, elapsedDays, remainingDays, pct, phase, start, end };
-  }, [project.startDate, project.endDate]);
+  }, [project.startDate, project.endDate, timelineDay]);
 
   const assignedUserIdSet = new Set(assignedUserIds);
   const assignedUsers = users.filter((u) => assignedUserIdSet.has(u.id));

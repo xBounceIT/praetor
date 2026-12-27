@@ -337,7 +337,10 @@ const TaskBillingFields: React.FC<{
   const translatedBillingTypeOptions = useBillingTypeOptions();
   const translatedBillingFrequencyOptions = useBillingFrequencyOptions();
   const { billingType, billingFrequency, monthlyEffort, duration, revenue } = formState;
-  const totalEffort = parseFormNumber(monthlyEffort) * parseFormNumber(duration, 1);
+  const totalEffort = computeDurationAmount(
+    parseFormNumber(duration, 1),
+    parseFormNumber(monthlyEffort),
+  );
   const totalRevenue = computeDurationAmount(
     parseFormNumber(duration, 1),
     parseFormNumber(revenue),
@@ -521,13 +524,18 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
     if (isEditing && !canUpdate) return;
     if (!isEditing && !canCreate) return;
     if (!name || !projectId) return;
+    // Empty controls reset existing values just like inline edits. Omit absent optional fields.
+    const numberField = (value: string, previous?: number, fallback = 0) => {
+      if (value) return parseFloat(value);
+      return isEditing && previous != null ? fallback : undefined;
+    };
     const details: TaskFormDetails = {
       billingType,
       billingFrequency,
-      monthlyEffort: monthlyEffort ? parseFloat(monthlyEffort) : undefined,
-      duration: duration ? parseFloat(duration) : undefined,
-      ...(permissions.canEditRevenue && { revenue: revenue ? parseFloat(revenue) : undefined }),
-      notes: notes.trim() || undefined,
+      monthlyEffort: numberField(monthlyEffort, editingTask?.monthlyEffort),
+      duration: numberField(duration, editingTask?.duration, 1),
+      ...(permissions.canEditRevenue && { revenue: numberField(revenue, editingTask?.revenue) }),
+      notes: notes.trim() || (isEditing && editingTask?.notes ? '' : undefined),
     };
     dispatch({ type: 'setSubmitting', isSubmitting: true });
     try {
@@ -701,7 +709,7 @@ const TaskFormModalSession: React.FC<TaskFormModalSessionProps> = ({
   );
 
   const form = (
-    <form onSubmit={handleSubmit} className="flex min-h-0 flex-col gap-0">
+    <form inert={isSubmitting} onSubmit={handleSubmit} className="flex min-h-0 flex-col gap-0">
       <TaskFormHeader
         isEditing={isEditing}
         isSubmitting={isSubmitting}

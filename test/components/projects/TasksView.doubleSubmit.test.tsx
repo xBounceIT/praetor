@@ -1,7 +1,8 @@
-import { describe, expect, mock, test } from 'bun:test';
+import { describe, expect, mock, test, spyOn } from 'bun:test';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createPortal } from 'react-dom';
+import { viewsApi } from '../../../services/api/views';
 import type { Client, Project, ProjectTask, Role, User } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { clearSpyStateAfterAll } from '../../helpers/mockCleanup.ts';
@@ -106,6 +107,7 @@ const renderTasksView = (
   const onUpdateTask = overrides.onUpdateTask ?? mock(() => Promise.resolve());
   const onDeleteTask = overrides.onDeleteTask ?? mock(() => Promise.resolve());
 
+  spyOn(viewsApi, 'list').mockResolvedValue([]);
   const utils = render(
     <TasksView
       tasks={overrides.tasks ?? [TASK]}
@@ -276,7 +278,7 @@ describe('<TasksView /> double-submit guards', () => {
 
     fireEvent.submit(form);
 
-    // While the submit is in flight, the Cancel button must be disabled.
+    expect(form.querySelector('#task-name')?.closest('[inert]')).toBeTruthy();
     const cancelButton = await screen.findByRole('button', { name: 'common:buttons.cancel' });
     expect((cancelButton as HTMLButtonElement).disabled).toBe(true);
 

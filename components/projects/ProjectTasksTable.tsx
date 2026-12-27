@@ -218,8 +218,10 @@ const useProjectTaskColumns = ({
         accessorFn: (row) => (row.monthlyEffort ?? 0) * (row.duration ?? 1),
         disableFiltering: true,
         cell: ({ row }) => {
-          const totalEffort =
-            parseTaskNumber(row, 'monthlyEffort', 0) * parseTaskNumber(row, 'duration', 1);
+          const totalEffort = computeDurationAmount(
+            parseTaskNumber(row, 'duration', 1),
+            parseTaskNumber(row, 'monthlyEffort', 0),
+          );
           return (
             <output className="flex h-8 min-w-[90px] items-center rounded-md border border-input bg-muted/40 px-3 text-xs text-muted-foreground tabular-nums">
               {formatTaskNumber(totalEffort)}h
@@ -445,7 +447,8 @@ const ProjectTasksTable: React.FC<ProjectTasksTableProps> = ({
     setTaskEdits((prev) => ({ ...prev, [taskId]: { ...prev[taskId], [field]: value } }));
   };
 
-  const commitTaskField = (
+  const pendingWrites = useRef(new Map<string, Promise<void>>());
+  const commitTaskField = async (
     row: ProjectTask,
     field: keyof ProjectTask,
     parseValue: (v: string) => unknown,
@@ -461,8 +464,16 @@ const ProjectTasksTable: React.FC<ProjectTasksTableProps> = ({
       delete fields[field];
       return { ...prev, [row.id]: fields };
     });
-    if (parsed === row[field]) return;
-    onUpdateTask(row.id, { version, [field]: parsed });
+    // The rendered value can still be the one the user is trying to restore.
+    if (parsed === row[field] && !pendingWrites.current.has(key)) return;
+    const write = onUpdateTask(row.id, { version, [field]: parsed });
+    if (!write) return;
+    pendingWrites.current.set(key, write);
+    try {
+      await write;
+    } finally {
+      if (pendingWrites.current.get(key) === write) pendingWrites.current.delete(key);
+    }
   };
 
   const parseTaskNumber = (
