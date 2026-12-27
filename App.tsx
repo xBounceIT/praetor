@@ -2000,6 +2000,10 @@ const useAppContentController = () => {
   const invoiceHandlers = useMemo(() => makeInvoiceHandlers({ setInvoices }), [setInvoices]);
 
   const supplierHandlers = useMemo(() => makeSupplierHandlers({ setSuppliers }), [setSuppliers]);
+  useLayoutEffect(
+    () => supplierHandlers.resetUpdates,
+    [supplierHandlers, currentUser?.id, currentUser?.role],
+  );
 
   const supplierInvoiceHandlers = useMemo(
     () =>

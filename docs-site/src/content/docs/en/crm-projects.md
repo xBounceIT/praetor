@@ -49,6 +49,8 @@ Each supplier requires `supplierCode`, `name`, and `vatNumber`. The template ide
 
 You can edit notes or other fields on a supplier record while keeping a legacy code such as `OLD/04`. If you change the code, the new value must follow the current format.
 
+You can keep typing while a supplier record is saving. The save button becomes available again when the request finishes. If you made further changes, the form stays open. Save again to confirm them.
+
 API and MCP creation require the same codes as the form. Client and supplier codes accept 1 to 50 ASCII letters, digits, hyphens and underscores. Omit the code on update to preserve the stored value. A blank or invalid code rejects the entire edit. Send text fields as JSON strings, even for all-digit codes.
 
 Client and supplier quotes require the **Channel** field to record how the quote was communicated or negotiated. The same channel is visible in the quote tables. The options are shared by both quote modules: users with quote-management permissions can use the gear **Manage** button above the field to add, rename, or remove available channels and choose an icon from the provided set. Email, Phone, and WhatsApp are default values with their own icons and cannot be modified or deleted. Custom channels already used by existing quotes cannot be deleted.

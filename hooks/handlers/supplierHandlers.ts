@@ -13,6 +13,7 @@ export const makeSupplierHandlers = (deps: SupplierHandlersDeps) => {
     try {
       const supplier = await api.suppliers.create(supplierData);
       setSuppliers((prev) => [...prev, supplier]);
+      return supplier;
     } catch (err) {
       console.error('Failed to add supplier:', err);
       throw err;
@@ -37,13 +38,34 @@ export const makeSupplierHandlers = (deps: SupplierHandlersDeps) => {
     }
   };
 
+  // PUT returns a full row without a revision. Order writes for the same
+  // supplier in this app so an older response cannot replace a newer snapshot.
+  let pending = new Map<string, Promise<Supplier>>();
+  const resetUpdates = () => {
+    pending = new Map();
+  };
+
   const update = async (id: string, updates: Partial<Supplier>) => {
-    try {
+    const queue = pending;
+    const previous = queue.get(id);
+    const save = async () => {
+      if (queue !== pending) throw new Error('Supplier update cancelled');
       const updated = await api.suppliers.update(id, updates);
-      setSuppliers((prev) => prev.map((s) => (s.id === id ? updated : s)));
+      if (queue === pending) {
+        setSuppliers((prev) => prev.map((s) => (s.id === id ? updated : s)));
+      }
+      return updated;
+    };
+    // Each intent retains its own expected values, even if the prior save failed.
+    const request = previous ? previous.then(save, save) : save();
+    queue.set(id, request);
+    try {
+      return await request;
     } catch (err) {
-      console.error('Failed to update supplier:', err);
+      if (queue === pending) console.error('Failed to update supplier:', err);
       throw err;
+    } finally {
+      if (queue.get(id) === request) queue.delete(id);
     }
   };
 
@@ -57,5 +79,5 @@ export const makeSupplierHandlers = (deps: SupplierHandlersDeps) => {
     }
   };
 
-  return { add, addBulk, update, delete: remove };
+  return { add, addBulk, update, resetUpdates, delete: remove };
 };

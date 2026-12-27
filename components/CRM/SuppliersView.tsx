@@ -1,6 +1,6 @@
 import { ChevronDown, FileSpreadsheet, Rows3 } from 'lucide-react';
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import HeaderAddButton from '@/components/shared/HeaderAddButton';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -50,9 +50,9 @@ export interface SuppliersViewProps {
   suppliers: Supplier[];
   loadSentTotals: (signal: AbortSignal) => Promise<{ supplierId: string; total: number }[]>;
   currency: string;
-  onAddSupplier: (supplierData: Partial<Supplier>) => Promise<void>;
+  onAddSupplier: (supplierData: Partial<Supplier>) => Promise<Supplier>;
   onAddSuppliersBulk: (suppliers: BulkSupplierCreateInput[]) => Promise<BulkSupplierCreateResponse>;
-  onUpdateSupplier: (id: string, updates: Partial<Supplier>) => Promise<void>;
+  onUpdateSupplier: (id: string, updates: Partial<Supplier>) => Promise<Supplier>;
   onDeleteSupplier: (id: string) => Promise<void>;
   permissions: string[];
 }
@@ -161,11 +161,17 @@ type SuppliersViewAction =
   | { type: 'patchContactDraft'; field: keyof SupplierContact; value: string }
   | { type: 'cancelContactDraft' }
   | { type: 'setContactDraftError'; error: string | null }
-  | { type: 'setContacts'; contacts: SupplierContact[] }
+  | { type: 'setContacts'; contacts: SupplierContact[]; editingIndex?: number }
+  | { type: 'restoreContactDraft'; original: SuppliersViewState; submitted: SuppliersViewState }
   | { type: 'removeContact'; index: number }
   | { type: 'clearError'; field: string }
   | { type: 'setErrors'; errors: Record<string, string> }
-  | { type: 'submitSuccess' }
+  | {
+      type: 'submitSuccess';
+      saved: Supplier;
+      submitted: SuppliersViewState;
+      expected?: Record<string, unknown>;
+    }
   | { type: 'confirmDelete'; supplier: Supplier }
   | { type: 'deleteSuccess' }
   | { type: 'setBulkCreateModalOpen'; value: boolean }
@@ -268,6 +274,20 @@ const suppliersViewReducer = (
       return {
         ...state,
         formData: { ...state.formData, contacts: action.contacts },
+        editingContactIndex: action.editingIndex ?? state.editingContactIndex,
+      };
+    case 'restoreContactDraft':
+      // Only undo the staging if the user is still editing that draft.
+      if (
+        !state.contactDraft ||
+        state.editingContactIndex !== action.submitted.editingContactIndex ||
+        state.formData.contacts !== action.submitted.formData.contacts
+      )
+        return state;
+      return {
+        ...state,
+        formData: { ...state.formData, contacts: action.original.formData.contacts },
+        editingContactIndex: action.original.editingContactIndex,
       };
     case 'removeContact':
       return {
@@ -287,8 +307,44 @@ const suppliersViewReducer = (
       return { ...state, errors: { ...state.errors, [action.field]: '' } };
     case 'setErrors':
       return { ...state, errors: action.errors };
-    case 'submitSuccess':
-      return { ...state, isModalOpen: false };
+    case 'submitSuccess': {
+      const { submitted, saved, expected } = action;
+      const changed = (Object.keys(state.formData) as (keyof Supplier)[]).filter(
+        (field) => state.formData[field] !== submitted.formData[field],
+      );
+      const draftChanged =
+        state.contactDraft !== null && state.contactDraft !== submitted.contactDraft;
+      if (!changed.length && !draftChanged) return { ...state, isModalOpen: false };
+
+      // Keep edits made after submit. For fields first edited while waiting,
+      // compare against what the user saw, even if the response has newer data.
+      if (
+        draftChanged &&
+        expected &&
+        !Object.hasOwn(expected, 'contacts') &&
+        !changed.includes('contacts')
+      ) {
+        changed.push('contacts');
+      }
+      const preserve = changed.filter((field) => expected && !Object.hasOwn(expected, field));
+      if (preserve.includes('contacts')) preserve.push('contactName', 'email', 'phone');
+      return {
+        ...state,
+        editingSupplier: {
+          ...saved,
+          ...Object.fromEntries(
+            preserve.map((field) => [field, submitted.editingSupplier?.[field]]),
+          ),
+        },
+        formData: {
+          ...createSupplierForm(saved),
+          ...Object.fromEntries(changed.map((field) => [field, state.formData[field]])),
+        },
+        contactDraft: draftChanged ? state.contactDraft : null,
+        editingContactIndex: draftChanged ? state.editingContactIndex : null,
+        errors: {},
+      };
+    }
     case 'confirmDelete':
       return { ...state, supplierToDelete: action.supplier, isDeleteConfirmOpen: true };
     case 'deleteSuccess':
@@ -315,6 +371,7 @@ type SupplierFormModalProps = {
     | 'contactDraftError'
   >;
   canSubmit: boolean;
+  saving: boolean;
   onSubmit: (event: React.FormEvent) => void;
   onClose: () => void;
   dispatch: React.Dispatch<SuppliersViewAction>;
@@ -382,6 +439,7 @@ const SupplierIdentitySection: React.FC<SupplierIdentitySectionProps> = ({
 const SupplierFormModal: React.FC<SupplierFormModalProps> = ({
   modalState,
   canSubmit,
+  saving,
   onSubmit,
   onClose,
   dispatch,
@@ -663,8 +721,12 @@ const SupplierFormModal: React.FC<SupplierFormModalProps> = ({
             <Button type="button" variant="outline" onClick={onClose}>
               {t('common:buttons.cancel')}
             </Button>
-            <Button type="submit" disabled={!canSubmit}>
-              {editingSupplier ? t('common:buttons.update') : t('common:buttons.save')}
+            <Button type="submit" disabled={!canSubmit || saving}>
+              {saving
+                ? t('common:buttons.saving')
+                : editingSupplier
+                  ? t('common:buttons.update')
+                  : t('common:buttons.save')}
             </Button>
           </ModalFooter>
         </form>
@@ -949,6 +1011,15 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
     formData,
   } = state;
 
+  const pendingSave = useRef<SuppliersViewState | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const closeModal = () => {
+    pendingSave.current = null;
+    setSaving(false);
+    dispatch({ type: 'closeModal' });
+  };
+
   const openAddModal = () => {
     if (!canCreateSuppliers) return;
     dispatch({ type: 'openAdd' });
@@ -962,6 +1033,7 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    if (pendingSave.current) return;
     if (editingSupplier && !canUpdateSuppliers) return;
     if (!editingSupplier && !canCreateSuppliers) return;
 
@@ -1049,31 +1121,49 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
       payload.phone = primaryContact?.phone || '';
     }
 
-    try {
-      if (editingSupplier) {
-        for (const field of Object.keys(original) as (keyof Supplier)[]) {
-          if (field !== 'contacts' && formData[field] === original[field]) delete payload[field];
-        }
-        for (const field of supplierDetailFields) {
-          if ((editingSupplier[field] ?? null) === details.values[field]) delete payload[field];
-        }
-        const fields = Object.keys(payload) as (keyof Supplier)[];
-        if (!fields.length) {
-          dispatch({ type: 'submitSuccess' });
-          return;
-        }
-        payload.expected = Object.fromEntries(
-          fields.map((field) => [
-            field,
-            editingSupplier[field] ?? (field === 'contacts' ? [] : null),
-          ]),
-        );
-        await onUpdateSupplier(editingSupplier.id, payload);
-      } else {
-        await onAddSupplier(payload);
+    if (editingSupplier) {
+      for (const field of Object.keys(original) as (keyof Supplier)[]) {
+        if (field !== 'contacts' && formData[field] === original[field]) delete payload[field];
       }
-      dispatch({ type: 'submitSuccess' });
+      for (const field of supplierDetailFields) {
+        if ((editingSupplier[field] ?? null) === details.values[field]) delete payload[field];
+      }
+      const fields = Object.keys(payload) as (keyof Supplier)[];
+      if (!fields.length) {
+        closeModal();
+        return;
+      }
+      payload.expected = Object.fromEntries(
+        fields.map((field) => [
+          field,
+          editingSupplier[field] ?? (field === 'contacts' ? [] : null),
+        ]),
+      );
+    }
+    // Apply the submitted draft to the working list before the user can
+    // switch contacts. Further typing edits the same row, even on an insert.
+    let submitted = state;
+    if (normalizedDraft?.fullName && payload.contacts) {
+      const stage = {
+        type: 'setContacts' as const,
+        contacts: normalizedContacts,
+        editingIndex: editingContactIndex ?? normalizedContacts.length - 1,
+      };
+      submitted = suppliersViewReducer(state, stage);
+      dispatch(stage);
+    }
+    pendingSave.current = submitted;
+    setSaving(true);
+    try {
+      const saved = editingSupplier
+        ? await onUpdateSupplier(editingSupplier.id, payload)
+        : await onAddSupplier(payload);
+      if (pendingSave.current !== submitted) return;
+      dispatch({ type: 'submitSuccess', saved, submitted, expected: payload.expected });
     } catch (err) {
+      if (pendingSave.current !== submitted) return;
+      if (submitted !== state)
+        dispatch({ type: 'restoreContactDraft', original: state, submitted });
       const message =
         (err as { errorCode?: string }).errorCode === 'supplier_fields_changed'
           ? t('crm:suppliers.staleEdit')
@@ -1091,6 +1181,11 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
         });
       }
       toastError(message || fallback);
+    } finally {
+      if (pendingSave.current === submitted) {
+        pendingSave.current = null;
+        setSaving(false);
+      }
     }
   };
 
@@ -1135,8 +1230,9 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
           contactDraftError,
         }}
         canSubmit={canSubmit}
+        saving={saving}
         onSubmit={handleSubmit}
-        onClose={() => dispatch({ type: 'closeModal' })}
+        onClose={closeModal}
         dispatch={dispatch}
       />
 

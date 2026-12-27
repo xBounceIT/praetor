@@ -70,7 +70,8 @@ describe('makeSupplierHandlers', () => {
     const suppliers = makeStubSetter<SupplierLike>([{ id: 's1' }]);
     const handlers = makeSupplierHandlers({ setSuppliers: suppliers.setter });
 
-    await handlers.add({ name: 'Acme' } as never);
+    const created = await handlers.add({ name: 'Acme' });
+    expect(created).toEqual({ id: 's-new', name: 'Acme' });
     expect(apiMocks.suppliersCreate).toHaveBeenCalledWith({ name: 'Acme' });
     expect(suppliers.get()).toEqual([{ id: 's1' }, { id: 's-new', name: 'Acme' }]);
   });
@@ -126,9 +127,95 @@ describe('makeSupplierHandlers', () => {
     ]);
     const handlers = makeSupplierHandlers({ setSuppliers: suppliers.setter });
 
-    await handlers.update('s1', { name: 'New' } as never);
+    const updated = await handlers.update('s1', { name: 'New' });
+    expect(updated).toEqual({ id: 's1', name: 'New' });
     expect(suppliers.get()[0]).toEqual({ id: 's1', name: 'New' });
     expect(suppliers.get()[1]).toEqual({ id: 's2', name: 'B' });
+  });
+
+  test('keeps a newer server snapshot after another tab edits a previously saved field', async () => {
+    const original = {
+      id: 's1',
+      name: 'Synthetic',
+      supplierCode: 'OLD/04',
+      notes: 'old',
+      paymentTerms: '30',
+    };
+    const suppliers = makeStubSetter([original]);
+    const handlers = makeSupplierHandlers({ setSuppliers: suppliers.setter });
+    const first = Promise.withResolvers<typeof original>();
+    const latest = { ...original, notes: 'first', paymentTerms: '90' };
+    apiMocks.suppliersUpdate.mockReturnValueOnce(first.promise).mockResolvedValueOnce(latest);
+    const pending = handlers.update(original.id, { paymentTerms: '60' });
+    const edit = { notes: 'first ', expected: { notes: 'old' } };
+    const next = handlers.update(original.id, edit);
+    first.resolve({ ...original, paymentTerms: '60' });
+    await pending;
+    expect(await next).toEqual(latest);
+    expect(suppliers.get()).toEqual([latest]);
+    expect(apiMocks.suppliersUpdate).toHaveBeenLastCalledWith(original.id, edit);
+  });
+
+  test('orders three saves per supplier without delaying a different row', async () => {
+    const original = { id: 's1', name: 'Synthetic', notes: 'old', paymentTerms: '30' };
+    const other = { ...original, id: 's2' };
+    const suppliers = makeStubSetter([original, other]);
+    const handlers = makeSupplierHandlers({ setSuppliers: suppliers.setter });
+    const first = Promise.withResolvers<typeof original>();
+    const second = { ...original, notes: 'first', paymentTerms: '60' };
+    const third = { ...second, notes: 'third' };
+    const independent = { ...other, notes: 'other' };
+    apiMocks.suppliersUpdate
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(independent)
+      .mockResolvedValueOnce(second)
+      .mockResolvedValueOnce(third);
+    const pending = handlers.update(original.id, { notes: 'first' });
+    const next = handlers.update(original.id, { paymentTerms: '60' });
+    const last = handlers.update(original.id, { notes: 'third' });
+    expect(apiMocks.suppliersUpdate).toHaveBeenCalledTimes(1);
+    expect(await handlers.update(other.id, { notes: 'other' })).toEqual(independent);
+    first.resolve({ ...original, notes: 'first' });
+    await pending;
+    expect(await next).toEqual(second);
+    expect(await last).toEqual(third);
+    expect(suppliers.get()).toEqual([third, independent]);
+  });
+
+  test('a rejected save does not swallow or retry a separate queued intent', async () => {
+    const handlers = makeSupplierHandlers({
+      setSuppliers: makeStubSetter<SupplierLike>([]).setter,
+    });
+    const first = Promise.withResolvers<unknown>();
+    const accepted = { id: 's1', name: 'Synthetic', notes: 'later' };
+    apiMocks.suppliersUpdate.mockReturnValueOnce(first.promise).mockResolvedValueOnce(accepted);
+    const restore = silenceConsole();
+    try {
+      const failed = handlers.update('s1', { name: 'stale' });
+      const next = handlers.update('s1', { notes: 'later' });
+      first.reject(new Error('Conflict'));
+      await expect(failed).rejects.toThrow('Conflict');
+      expect(await next).toEqual(accepted);
+      expect(apiMocks.suppliersUpdate).toHaveBeenCalledTimes(2);
+      expect(apiMocks.suppliersUpdate).toHaveBeenLastCalledWith('s1', { notes: 'later' });
+    } finally {
+      restore();
+    }
+  });
+
+  test('reset discards pending results and cancels unsent updates', async () => {
+    const suppliers = makeStubSetter<SupplierLike>([{ id: 's1' }]);
+    const handlers = makeSupplierHandlers({ setSuppliers: suppliers.setter });
+    const first = Promise.withResolvers<unknown>();
+    apiMocks.suppliersUpdate.mockReturnValueOnce(first.promise);
+    const pending = handlers.update('s1', { notes: 'old' });
+    const queued = handlers.update('s1', { paymentTerms: '60' });
+    handlers.resetUpdates();
+    first.resolve({ id: 's1', notes: 'old' });
+    await pending;
+    await expect(queued).rejects.toThrow('cancelled');
+    expect(suppliers.get()).toEqual([{ id: 's1' }]);
+    expect(apiMocks.suppliersUpdate).toHaveBeenCalledTimes(1);
   });
 
   test('update rethrows api error and keeps supplier unchanged', async () => {
