@@ -256,8 +256,8 @@ export const findById = async (id: string, exec: DbExecutor = db): Promise<Resal
   return hydrated[0] ?? null;
 };
 
-// The request fingerprint binds the parent. Legacy receipts contain only its ID.
-// Never infer a created child from ordering, a matching name or a sibling.
+// The request fingerprint binds the parent. Writers still record the parent ID.
+// Accept a child receipt only if it identifies a current activity of this resale.
 export const findActivityCreation = async (resaleId: string, receiptId: string, tx: DbExecutor) => {
   const resale = await findById(resaleId, tx);
   if (!resale || receiptId === resaleId || !resale.activities.some((row) => row.id === receiptId))

@@ -890,7 +890,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               createdActivityId: {
                 type: 'string',
                 description:
-                  'Created activity, when still available and identified by the receipt.',
+                  'ID of the created activity. Omitted on replay when the receipt identifies only the resale or the activity was deleted.',
               },
             },
           },
@@ -916,7 +916,8 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         const value = await reloadAfterActivityChange(tx, id);
         return {
           value: { ...value, createdActivityId: activityId },
-          resourceId: activityId,
+          // Keep receipts readable by writers that only understand resale IDs.
+          resourceId: id,
           audit: {
             entityType: 'resale_activity',
             entityId: activityId,

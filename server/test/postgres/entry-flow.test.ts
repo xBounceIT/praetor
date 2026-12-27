@@ -1118,10 +1118,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const maxName = prefix.padEnd(99, 'a') + '📦';
       const second = secondMemberSession;
       type Row = { id: string; updatedAt: number };
-      type Resale = Row & {
-        createdActivityId?: string;
-        activities: (Row & { cost: number; revenue: number; released: boolean })[];
-      };
+      type Resale = resalesRepo.Resale & { createdActivityId?: string };
       const write = <T = Resale>(
         url: string,
         method: 'POST' | 'PUT' | 'DELETE',
@@ -1230,7 +1227,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           (row) => row.id !== created.body.activities[0].id,
         );
         if (!newActivity) throw new Error('Missing created activity');
-        expect(added.body.createdActivityId).toBe(newActivity.id);
+        // Either caller can win. Only the actual insert knows the created activity.
+        const { createdActivityId: firstId, ...firstResale } = added.body;
+        const { createdActivityId: secondId, ...secondResale } = replayed.body;
+        expect([firstId, secondId].filter((id) => id !== undefined)).toEqual([newActivity.id]);
+        expect(secondResale).toEqual(firstResale);
         const receipt = async () =>
           db
             .select({
@@ -1240,16 +1241,15 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             .from(mutationReceipts)
             .where(eq(mutationReceipts.key, addKey));
         const recorded = await receipt();
-        expect(recorded).toEqual([{ resourceId: newActivity.id, expiresAt: expect.any(Date) }]);
+        expect(recorded).toEqual([{ resourceId: created.body.id, expiresAt: expect.any(Date) }]);
         expect(recorded[0].expiresAt.getTime() - Date.now()).toBeGreaterThan(23 * 60 * 60 * 1000);
-        // Older readers interpreted every receipt as a parent. New readers still
-        // accept that format without guessing which of several children was added.
-        expect(await resalesRepo.findById(newActivity.id)).toBeNull();
-        expect(
-          await resalesRepo.findActivityCreation(created.body.id, created.body.id, db),
-        ).toEqual(await resalesRepo.findById(created.body.id));
+        // The previous reader can still load the parent. A staged child reader
+        // must also identify the exact row without matching sibling values.
+        expect(await resalesRepo.findById(created.body.id)).toEqual(firstResale);
+        expect(await resalesRepo.findActivityCreation(created.body.id, newActivity.id, db)).toEqual(
+          { ...firstResale, createdActivityId: newActivity.id },
+        );
         expect(await categoryCount()).toBe(2);
-        expect(replayed.body).toEqual(added.body);
         expect((await write(activities, 'POST', { ...item, cost: 12 }, addKey)).status).toBe(409);
         const distinct = await Promise.all([
           write(activities, 'POST', item),
@@ -1294,9 +1294,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           idempotencyKey: addKey,
         });
         expect(replay.body.result.structuredContent.body.activities).toHaveLength(4);
-        expect(replay.body.result.structuredContent.body.createdActivityId).toBe(
-          added.body.createdActivityId,
-        );
+        expect(replay.body.result.structuredContent.body.createdActivityId).toBeUndefined();
         expect(await receipt()).toEqual(recorded);
         expect((await write(child, 'DELETE')).status).toBe(400);
         expect(
