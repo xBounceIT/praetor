@@ -33,6 +33,7 @@ import {
   packageGroupSchema,
   assertPackageReplacement,
   removedPackageGroupIdsSchema,
+  samePackageGroup,
   validPackageGroups,
 } from '../utils/packageGroup.ts';
 import { PATH_PARAMETER_MAX_LENGTH, requirePathSegment } from '../utils/path-segments.ts';
@@ -359,6 +360,22 @@ const validateAndNormalizeItems = (
 
   return normalizedItems;
 };
+
+// The editor submits the full array even for a notes-only edit. Keep stored IDs,
+// timestamps and exact database prices when every row still matches in order.
+const sameInvoiceItem = (item: NormalizedInvoiceItemInput, stored: invoicesRepo.InvoiceItem) =>
+  item.id === stored.id &&
+  item.productId === stored.productId &&
+  item.description === stored.description &&
+  item.unitOfMeasure === stored.unitOfMeasure &&
+  item.quantity === stored.quantity &&
+  item.unitPrice === stored.unitPrice &&
+  item.discount === stored.discount &&
+  item.taxRate === stored.taxRate &&
+  item.durationUnit === stored.durationUnit &&
+  (item.durationUnit === 'na' || item.durationMonths === stored.durationMonths) &&
+  item.pricingSemanticsVersion === stored.pricingSemanticsVersion &&
+  samePackageGroup(item.packageGroup, stored.packageGroup);
 
 const buildItemsForInsert = (items: NormalizedInvoiceItemInput[]): invoicesRepo.NewInvoiceItem[] =>
   items.map((item) => ({
@@ -873,20 +890,20 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
               ? renamedInvoice
               : await invoicesRepo.updateDraft(renamedInvoice?.id ?? idResult.value, patch, tx);
           if (!updated) return { invoice: null, items: [] };
-          if (normalizedItemsForUpdate) {
-            assertPackageReplacement(
-              await invoicesRepo.findItemsForInvoice(updated.id, tx),
-              normalizedItemsForUpdate,
-              request.body,
-            );
+          const stored = await invoicesRepo.findItemsForInvoice(updated.id, tx);
+          if (!normalizedItemsForUpdate) return { invoice: updated, items: stored };
+          assertPackageReplacement(stored, normalizedItemsForUpdate, request.body);
+          if (
+            stored.length === normalizedItemsForUpdate.length &&
+            normalizedItemsForUpdate.every((item, index) => sameInvoiceItem(item, stored[index]))
+          ) {
+            return { invoice: updated, items: stored };
           }
-          const itemsOut = normalizedItemsForUpdate
-            ? await invoicesRepo.replaceItems(
-                updated.id,
-                buildItemsForInsert(normalizedItemsForUpdate),
-                tx,
-              )
-            : await invoicesRepo.findItemsForInvoice(updated.id, tx);
+          const itemsOut = await invoicesRepo.replaceItems(
+            updated.id,
+            buildItemsForInsert(normalizedItemsForUpdate),
+            tx,
+          );
           return { invoice: updated, items: itemsOut };
         });
       } catch (error) {

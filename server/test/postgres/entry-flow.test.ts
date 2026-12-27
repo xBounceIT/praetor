@@ -1887,6 +1887,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
               const result = await saveLines(draft.version, draft.items);
               expect(result.status).toBe(200);
               expect(result.body).toMatchObject({ subtotal: 2.35, taxTotal: 0.31, total: 2.66 });
+              expect(result.body.items).toEqual(draft.items);
             }
             const draft = await listDraft();
             const concurrent = await Promise.all([
@@ -1896,7 +1897,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
             expect(concurrent.map((result) => result.status).sort()).toEqual([200, 409]);
             const finalDraft = await listDraft();
             expect(finalDraft).toMatchObject({ taxTotal: 0.31, total: 2.66 });
-            expect(finalDraft).toEqual(concurrent.find((result) => result.status === 200)?.body);
+            expect(concurrent.find((result) => result.status === 200)?.body).toEqual(finalDraft);
           }
           const url = path + '/' + first.body.id;
           const versioned = url + '?expectedVersion=' + first.body.version;
