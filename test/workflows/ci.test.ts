@@ -64,3 +64,22 @@ describe('CI Postgres log scan', () => {
     expect(scanStep).toContain('exit 1');
   });
 });
+
+test('CI uses the Bun release shipped in the application image', async () => {
+  const dockerfile = await Bun.file(new URL('../../Dockerfile', import.meta.url)).text();
+  const version = /^FROM oven\/bun:([\d.]+)-slim@\S+ AS release$/m.exec(dockerfile)?.[1];
+  expect(version).toBeDefined();
+
+  const { env, jobs } = Bun.YAML.parse(workflow) as {
+    env?: { BUN_VERSION?: string };
+    jobs: Record<string, { steps?: { uses?: string; with?: Record<string, string> }[] }>;
+  };
+  expect(env?.BUN_VERSION).toBe(version);
+  const setups = Object.values(jobs)
+    .flatMap((job) => job.steps ?? [])
+    .filter((step) => step.uses?.startsWith('oven-sh/setup-bun@'));
+  expect(setups.length).toBeGreaterThan(0);
+  for (const step of setups) {
+    expect(step.with?.['bun-version']).toBe('${{ env.BUN_VERSION }}');
+  }
+});

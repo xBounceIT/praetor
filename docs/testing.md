@@ -1,6 +1,6 @@
 # Praetor test stack
 
-Run with Bun 1.4.5 and the two checked-in lockfiles:
+Run with Bun 1.5.0, matching Dockerfile and CI, and the two checked-in lockfiles:
 
 ```sh
 bun install --frozen-lockfile
@@ -19,13 +19,11 @@ formatting and import ordering, or `bun run format:check` to check them.
 | `bun run test:postgres` | Clean Better Auth schema and Fastify HTTP contracts for stored credentials, roles, browser sessions, assignments, tracker entries and cost data. Baseline checks exercise constraints, default grants and triggers on the installed schema. | A freshly migrated disposable PostgreSQL database |
 | `bun run build` | Build user docs and production frontend and run the bundle boot smoke. | None after dependencies are installed |
 
-Frontend and backend are run in different Bun processes because their preloads differ. The full
-frontend run keeps the suites with incompatible global fetch/module mocks in a separate
-batch. This includes project analytics because shared API stubs can omit task and entry methods.
-Inventory runs in its own process so the sales panels' process-wide modal stubs cannot replace
-the real deletion dialog. The frontend suites allow 15 seconds per test. The quote suites run
-in separate processes so a slow React update cannot leave unrelated
-component tests with an unfinished `act` scope. Use scoped mocks or fixtures in new tests and
+Frontend and backend run in separate Bun processes because their preloads differ. Multi-file
+offline suites use `--isolate` to give each test file fresh globals and modules. This prevents
+earlier imports of the server routes or the supplier quote API from bypassing later mocks.
+Use the same flag when running several test files directly. The frontend keeps the existing
+CI groups and 15-second per-test timeout. Use scoped mocks or fixtures in new tests and
 assert observable outputs. Run the PostgreSQL tests separately using a disposable loopback database.
 
 The docs build pins Astro 7.4.12, its compatible compiler and Vite plugin, and Pagefind 1.5.2.

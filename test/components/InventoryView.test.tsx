@@ -43,15 +43,17 @@ test('the standard type filter reaches later pages and flags and alerts have sep
         currency="EUR"
       />,
     );
-    await screen.findByText('device-0');
-    expect(screen.queryByText('device-11')).toBeNull();
+    // AutoFit also renders off-page values in a hidden measurement sample.
+    const table = within(await screen.findByRole('table'));
+    await table.findByText('device-0');
+    expect(table.queryByText('device-11')).toBeNull();
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByText('newAsset')).toBeNull();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'table.filters type' }));
     fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'SIM' }));
     await user.keyboard('{Escape}');
-    const row = await screen.findByRole('row', { name: /device-11/ });
+    const row = await table.findByRole('row', { name: /device-11/ });
     const cells = within(row)
       .getAllByRole('cell')
       .map((cell) => cell.textContent);
@@ -61,7 +63,7 @@ test('the standard type filter reaches later pages and flags and alerts have sep
     // The summary covers the entire register, even when the table shows one match.
     expect(screen.getByText('assetsCount').parentElement?.textContent).toContain('12');
     expect(screen.getByText('outdated').parentElement?.textContent).toContain('12');
-    expect(screen.queryByText('device-0')).toBeNull();
+    expect(table.queryByText('device-0')).toBeNull();
   } finally {
     request.mockRestore();
   }
@@ -550,7 +552,7 @@ test('opening and closing the archive keeps AutoFit widths from later pages', as
         currency="EUR"
       />,
     );
-    await screen.findByText('device-0');
+    await within(await screen.findByRole('table')).findByText('device-0');
     const code = container.querySelector('col');
     await waitFor(() => expect(code?.style.width).toBe('420px'));
     fireEvent.click(screen.getByRole('button', { name: 'archive' }));
