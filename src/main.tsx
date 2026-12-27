@@ -5,7 +5,6 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import App from '../App';
 import i18n from '../i18n';
 import './index.css';
-import 'flag-icons/css/flag-icons.min.css';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
