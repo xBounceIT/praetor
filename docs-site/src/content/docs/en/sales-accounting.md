@@ -185,6 +185,8 @@ Rows that automatically generated a **supplier order** (identifiable from the *S
 
 If another user changes an open supplier order, reload it before saving or restoring a version. Renaming the order preserves customer order references. You cannot remove a supplier order or line that a customer order still uses.
 
+Supplier order history lists the current order separately from saved versions. To undo a restore, select and restore the version saved just before that restore. If no other changes have been made, it is the first entry below the current order.
+
 When you create an order from a supplier quote (with the dedicated button or through the automatic conversion), each line keeps its list price, discount, quantity unit, and duration value/unit. If the quote contains an explicitly synchronized net cost that differs from the formula because of rounding, the order line instead preserves that cost as its net price without applying a second discount. The order **Total** is computed as `Unit Cost × Qty × displayed Duration`, so it matches the quote. As in the quote, any fractional cents in the discounted cost are retained through the multipliers and the result is rounded to currency precision only at the end; the same rule continues in supplier invoices generated from the order and in reports. The duration stays editable, with the **Months** / **Years** / **N/A** selector, while the order is a draft; choosing **N/A** keeps the multiplier at 1.
 
 ## Invoices
@@ -200,6 +202,8 @@ The amount paid cannot exceed the invoice total. When an invoice is set to **pai
 Both **customer and supplier invoices** carry the **Duration** column on their lines, with the same **Months** / **Years** / **N/A** selector, and multiply the line total by the displayed number without converting the unit. When you create a **supplier invoice** from a supplier order the duration is carried over so the invoice total matches the order; otherwise it can be edited per line while the invoice is a draft. Selecting **N/A** keeps the multiplier at 1.
 
 The server calculates the supplier invoice total from its lines and rejects conflicting amounts. To mark an invoice as paid, the cumulative amount paid must equal the total. If someone changes the invoice while you edit it, reload it before retrying.
+
+A cancelled supplier invoice shows a zero balance due in both the list and the details. The invoice total and any amounts already paid remain visible.
 
 Praetor rounds taxable amounts, VAT, costs, and totals to two currency decimals using commercial half-cent rounding: values such as `1,005` become `1,01`. Every decimal shown or entered in the interface uses a comma as the decimal separator and dots only for thousands (for example `1.234,56`), including when the interface language is English.
 

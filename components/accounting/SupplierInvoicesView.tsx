@@ -73,6 +73,9 @@ const getStatusOptions = (t: (key: string) => string) =>
 const getStatusLabel = (status: SupplierInvoice['status'], t: (key: string) => string) =>
   t(statusLabelMap[status] ?? String(status));
 
+const getBalanceDue = ({ status, amountPaid }: Partial<SupplierInvoice>, total: number) =>
+  status === 'cancelled' ? 0 : Number(total) - Number(amountPaid || 0);
+
 const calculateTotals = (items: SupplierInvoiceItem[]) => {
   const { grossSubtotal, subtotal } = calculatePricingTotals(items, 0);
 
@@ -347,7 +350,7 @@ const useSupplierInvoicesController = ({
   );
 
   const totals = useMemo(() => calculateTotals(formData.items || []), [formData.items]);
-  const balanceDue = Number(totals.total) - Number(formData.amountPaid || 0);
+  const balanceDue = getBalanceDue(formData, totals.total);
 
   const columns = useMemo(
     () => [
@@ -419,9 +422,9 @@ const useSupplierInvoicesController = ({
       {
         header: t('accounting:supplierInvoices.balance'),
         id: 'balance',
-        accessorFn: (row: SupplierInvoice) => Number(row.total) - Number(row.amountPaid || 0),
+        accessorFn: (row: SupplierInvoice) => getBalanceDue(row, row.total),
         cell: ({ row }: { row: SupplierInvoice }) => {
-          const balance = Number(row.total) - Number(row.amountPaid || 0);
+          const balance = getBalanceDue(row, row.total);
           return (
             <span className={`font-bold ${balance > 0 ? 'text-red-500' : 'text-emerald-600'}`}>
               {formatDecimal(balance)} {currency}

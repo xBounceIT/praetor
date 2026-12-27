@@ -39,6 +39,11 @@ const SupplierOrderVersionsPanel: React.FC<SupplierOrderVersionsPanelProps> = ({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [restoreInFlight, setRestoreInFlight] = useState(false);
 
+  const previewRequest = useRef(0);
+  const invalidatePreview = useCallback(() => {
+    previewRequest.current++;
+  }, []);
+
   const reload = useCallback(async () => {
     dispatchHistory({ type: 'loading' });
     try {
@@ -51,20 +56,25 @@ const SupplierOrderVersionsPanel: React.FC<SupplierOrderVersionsPanelProps> = ({
 
   useEffect(() => {
     reload();
-  }, [reload]);
+    return invalidatePreview;
+  }, [reload, invalidatePreview]);
 
   const handleSelect = useCallback(
     async (row: SupplierOrderVersionRow) => {
+      if (restoreInFlight) return;
+      const request = ++previewRequest.current;
       if (row.id === selectedVersionId) return;
       try {
         const version = await supplierOrdersApi.getVersion(orderId, row.id);
+        if (previewRequest.current !== request) return;
         dispatchHistory({ type: 'setError', error: null });
         onPreview(version);
       } catch {
+        if (previewRequest.current !== request) return;
         dispatchHistory({ type: 'setError', error: t('supplierOrders.versionHistory.loadFailed') });
       }
     },
-    [orderId, onPreview, selectedVersionId, t],
+    [orderId, onPreview, selectedVersionId, restoreInFlight, t],
   );
 
   const restoreIntent = useRef<{ payload: string; key: string } | null>(null);
@@ -101,6 +111,7 @@ const SupplierOrderVersionsPanel: React.FC<SupplierOrderVersionsPanelProps> = ({
       <VersionHistoryPanel
         layout={layout}
         className={className}
+        separateCurrent
         rows={historyState.rows}
         selectedVersionId={selectedVersionId}
         isLoading={historyState.isLoading}
@@ -123,14 +134,23 @@ const SupplierOrderVersionsPanel: React.FC<SupplierOrderVersionsPanelProps> = ({
           infoTooltip: t('supplierOrders.versionHistory.infoTooltip'),
         }}
         onSelect={handleSelect}
-        onClearPreview={onClearPreview}
-        onRestore={() => setConfirmOpen(true)}
+        onClearPreview={() => {
+          if (restoreInFlight) return;
+          invalidatePreview();
+          onClearPreview();
+        }}
+        onRestore={() => {
+          invalidatePreview();
+          setConfirmOpen(true);
+        }}
       />
       <DeleteConfirmModal
         isOpen={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         onConfirm={handleRestoreConfirmed}
         zIndex={70}
+        isDeleting={restoreInFlight}
+        restoreLabel={t('supplierOrders.versionHistory.restoreButton')}
         title={t('supplierOrders.versionHistory.restoreConfirmTitle')}
         description={t('supplierOrders.versionHistory.restoreConfirmDescription')}
       />

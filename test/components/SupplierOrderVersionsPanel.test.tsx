@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import type { OrderIntent } from '../../services/api/supplierOrders';
 import type { SupplierOrderVersion, SupplierOrderVersionRow, SupplierSaleOrder } from '../../types';
 import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 import { render } from '../helpers/render';
@@ -23,15 +24,15 @@ const listVersionsMock = mock<(id: string) => Promise<SupplierOrderVersionRow[]>
 const getVersionMock = mock<(id: string, versionId: string) => Promise<SupplierOrderVersion>>(() =>
   Promise.reject(new Error('not configured')),
 );
-const restoreVersionMock = mock<(id: string, versionId: string) => Promise<SupplierSaleOrder>>(() =>
-  Promise.reject(new Error('not configured')),
-);
+const restoreVersionMock = mock<
+  (id: string, versionId: string, intent: OrderIntent) => Promise<SupplierSaleOrder>
+>(() => Promise.reject(new Error('not configured')));
 
 mock.module('../../services/api/supplierOrders', () => ({
   supplierOrdersApi: {
     listVersions: (id: string) => listVersionsMock(id),
     getVersion: (id: string, vid: string) => getVersionMock(id, vid),
-    restoreVersion: (id: string, vid: string) => restoreVersionMock(id, vid),
+    restoreVersion: restoreVersionMock,
   },
 }));
 
@@ -191,6 +192,41 @@ describe('<SupplierOrderVersionsPanel />', () => {
     expect(onPreview).toHaveBeenCalledWith(FULL_VERSION);
   });
 
+  test('the only saved snapshot is selectable separately from the live order', async () => {
+    listVersionsMock.mockResolvedValue([VERSION_ROW_UPDATE]);
+    getVersionMock.mockResolvedValue(FULL_VERSION);
+    const onPreview = mock(() => {});
+    render(<SupplierOrderVersionsPanel {...baseProps} onPreview={onPreview} />);
+    fireEvent.click(await screen.findByText('formatted-1700000000000'));
+    await waitFor(() => expect(onPreview).toHaveBeenCalledWith(FULL_VERSION));
+  });
+
+  test('a late response cannot reopen history after returning to the draft', async () => {
+    listVersionsMock.mockResolvedValue([VERSION_ROW_RESTORE, VERSION_ROW_UPDATE]);
+    let resolve!: (value: SupplierOrderVersion) => void;
+    const pending = new Promise<SupplierOrderVersion>((done) => {
+      resolve = done;
+    });
+    getVersionMock.mockReturnValue(pending);
+    const onPreview = mock(() => {});
+    const onClearPreview = mock(() => {});
+    render(
+      <SupplierOrderVersionsPanel
+        {...baseProps}
+        selectedVersionId="sov-2"
+        onPreview={onPreview}
+        onClearPreview={onClearPreview}
+      />,
+    );
+    fireEvent.click(await screen.findByText('formatted-1700000000000'));
+    expect(getVersionMock).toHaveBeenCalled();
+    fireEvent.click(screen.getByText('supplierOrders.versionHistory.backToCurrent'));
+    expect(onClearPreview).toHaveBeenCalled();
+    resolve(FULL_VERSION);
+    await pending;
+    expect(onPreview).not.toHaveBeenCalled();
+  });
+
   test('re-clicking the already-selected version is a no-op (no extra fetch)', async () => {
     listVersionsMock.mockImplementation(() => Promise.resolve([VERSION_ROW_UPDATE]));
     render(<SupplierOrderVersionsPanel {...baseProps} selectedVersionId="sov-1" />);
@@ -228,14 +264,17 @@ describe('<SupplierOrderVersionsPanel />', () => {
     expect(restoreBtn.disabled).toBe(true);
   });
 
-  test('Restore flow: confirm → restoreVersion called → onRestored called → list reloaded', async () => {
+  test('restoring the new snapshot undoes a restore with a fresh intent and updated version', async () => {
     listVersionsMock.mockImplementation(() => Promise.resolve([VERSION_ROW_UPDATE]));
     restoreVersionMock.mockImplementation(() => Promise.resolve(RESTORED_ORDER));
     const onRestored = mock(() => {});
-    render(
+    const onPreview = mock(() => {});
+    const { rerender } = render(
       <SupplierOrderVersionsPanel
         {...baseProps}
         selectedVersionId="sov-1"
+        expectedUpdatedAt={1}
+        onPreview={onPreview}
         onRestored={onRestored}
       />,
     );
@@ -248,13 +287,43 @@ describe('<SupplierOrderVersionsPanel />', () => {
     await waitFor(() => expect(screen.getByText('confirm-yes')).toBeInTheDocument());
 
     // Confirm
-    listVersionsMock.mockClear();
+    listVersionsMock.mockResolvedValue([VERSION_ROW_RESTORE, VERSION_ROW_UPDATE]);
     fireEvent.click(screen.getByText('confirm-yes'));
 
-    await waitFor(() => expect(restoreVersionMock).toHaveBeenCalledWith('so-1', 'sov-1'));
+    await waitFor(() =>
+      expect(restoreVersionMock).toHaveBeenCalledWith(
+        'so-1',
+        'sov-1',
+        expect.objectContaining({ expectedUpdatedAt: 1 }),
+      ),
+    );
     expect(onRestored).toHaveBeenCalledWith(RESTORED_ORDER);
-    // After success, the panel reloads the list.
-    await waitFor(() => expect(listVersionsMock).toHaveBeenCalled());
+    // The pre-restore snapshot can be selected to undo, with older history intact.
+    getVersionMock.mockResolvedValue({ ...FULL_VERSION, ...VERSION_ROW_RESTORE });
+    fireEvent.click(await screen.findByText('formatted-1700000001000'));
+    await waitFor(() =>
+      expect(onPreview).toHaveBeenCalledWith(expect.objectContaining({ id: 'sov-2' })),
+    );
+    rerender(
+      <SupplierOrderVersionsPanel
+        {...baseProps}
+        selectedVersionId="sov-2"
+        expectedUpdatedAt={RESTORED_ORDER.updatedAt}
+      />,
+    );
+    fireEvent.click(screen.getByText('supplierOrders.versionHistory.restoreButton'));
+    fireEvent.click(await screen.findByText('confirm-yes'));
+    await waitFor(() =>
+      expect(restoreVersionMock).toHaveBeenCalledWith(
+        'so-1',
+        'sov-2',
+        expect.objectContaining({ expectedUpdatedAt: RESTORED_ORDER.updatedAt }),
+      ),
+    );
+    expect(restoreVersionMock.mock.calls[1][2].key).not.toBe(
+      restoreVersionMock.mock.calls[0][2].key,
+    );
+    expect(screen.getByText('formatted-1700000000000')).toBeInTheDocument();
   });
 
   test('Restore error surfaces the server message verbatim', async () => {

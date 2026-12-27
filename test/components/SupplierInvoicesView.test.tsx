@@ -65,6 +65,26 @@ afterEach(() => {
   document.body.style.overflow = '';
 });
 
+describe('supplier invoice balance after loading', () => {
+  for (const [status, due] of [
+    ['cancelled', '0,00 EUR'],
+    ['sent', '475,00 EUR'],
+  ] as const) {
+    test(`${status} shows the correct balance in the list and details without changing payments`, () => {
+      const invoice = buildInvoice({ status, subtotal: 600, total: 600, amountPaid: 125 });
+      render(<SupplierInvoicesView {...baseProps} invoices={[invoice]} />);
+      expect(screen.getByText('600,00 EUR')).toBeInTheDocument();
+      expect(screen.getByText('125,00 EUR')).toBeInTheDocument();
+      expect(screen.getByText(due)).toBeInTheDocument();
+      fireEvent.click(screen.getByText(invoice.id));
+      expect(
+        screen.getByText('accounting:supplierInvoices.balanceDue').parentElement,
+      ).toHaveTextContent(due);
+      expect(screen.getAllByText('600,00 EUR').length).toBeGreaterThan(1);
+    });
+  }
+});
+
 describe('<SupplierInvoicesView /> line item duration (issue #776/#775)', () => {
   test('scales the invoice line total by the duration in the edit dialog', () => {
     const invoice = buildInvoice({ id: 'SINV-DUR', status: 'draft' });

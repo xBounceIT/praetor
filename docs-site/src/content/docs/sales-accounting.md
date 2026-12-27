@@ -185,6 +185,8 @@ Gli **ordini fornitore** mantengono la stessa sequenza di colonne del preventivo
 
 Se un altro utente modifica un ordine fornitore aperto, ricaricalo prima di salvare o ripristinare una versione. La rinomina mantiene i riferimenti negli ordini cliente. Non puoi eliminare un ordine o una riga ancora collegati a un ordine cliente.
 
+Nello storico degli ordini fornitore, la versione corrente è separata dalle versioni salvate. Per annullare un ripristino, seleziona e ripristina la versione salvata subito prima di quel ripristino. Se non hai apportato altre modifiche, è la prima sotto la versione corrente.
+
 Creando un ordine da un preventivo fornitore (con il pulsante dedicato o nella conversione automatica), ogni riga mantiene prezzo di listino, sconto, unità della quantità, valore e unità della durata. Se il preventivo contiene un costo netto esplicito sincronizzato che differisce dalla formula per effetto degli arrotondamenti, la riga dell'ordine conserva invece quel costo come prezzo netto senza applicare un secondo sconto. Il **Totale** dell'ordine è calcolato come `Costo unitario × Qtà × valore Durata`, così coincide con quello del preventivo. Come nel preventivo, eventuali frazioni di centesimo del costo scontato vengono conservate durante i moltiplicatori e il risultato viene arrotondato ai centesimi soltanto alla fine; la stessa regola prosegue nelle fatture fornitore generate dall'ordine e nei report. La durata resta modificabile, con il selettore **Mesi** / **Anni** / **N/D**, finché l'ordine è in bozza; scegliendo **N/D** il moltiplicatore resta 1.
 
 ## Fatture
@@ -200,6 +202,8 @@ L'importo pagato non può superare il totale della fattura. Quando una fattura v
 Sia le **fatture clienti sia quelle fornitori** riportano la colonna **Durata** sulle righe, con lo stesso selettore **Mesi** / **Anni** / **N/D**, e moltiplicano il totale per il numero visualizzato senza conversioni dell'unità. Quando crei una **fattura fornitore** da un ordine fornitore la durata viene riportata così il totale della fattura coincide con quello dell'ordine; altrimenti è modificabile riga per riga finché la fattura è in bozza. Selezionando **N/D** il moltiplicatore resta 1.
 
 Il server calcola il totale della fattura fornitore dalle righe e rifiuta importi incoerenti. Per segnare la fattura come pagata, il pagato cumulativo deve coincidere con il totale. Se la fattura è cambiata durante la modifica, ricaricala prima di riprovare.
+
+Per una fattura fornitore annullata, il saldo da pagare è zero sia in elenco sia nel dettaglio. Il totale e gli importi già pagati restano visibili.
 
 Praetor arrotonda imponibili, IVA, costi e totali alla precisione monetaria di due decimali usando l'arrotondamento commerciale sui mezzi centesimi: valori come 1,005 diventano 1,01. Tutti i numeri decimali mostrati o inseriti nell'interfaccia usano la virgola come separatore decimale e il punto esclusivamente per le migliaia (per esempio `1.234,56`), anche quando l'interfaccia è in inglese.
 
