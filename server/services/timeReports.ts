@@ -209,7 +209,7 @@ export const buildTimeReportRows = (
         aggregate?.duration ?? groupedEntries.reduce((sum, entry) => sum + entry.duration, 0);
       const cost =
         aggregate?.cost ??
-        Math.round(groupedEntries.reduce((sum, entry) => sum + entry.cost, 0) * 100) / 100;
+        groupedEntries.reduce((sum, entry) => sum + Math.round(entry.cost * 100), 0) / 100;
       subtotalSequence += 1;
       rows.push(
         subtotalRow(

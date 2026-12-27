@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { getProjectRevenue } from '../../../components/projects/projectRevenue';
+import {
+  getProjectRevenue,
+  sumActivityRevenue,
+  taskRevenue,
+} from '../../../components/projects/projectRevenue';
 
 describe('ProjectsView (create-only dialog after detail-page revamp)', () => {
   test('renders commesse and task tabs while reusing the task view internally', async () => {
@@ -257,6 +261,18 @@ describe('ProjectsView create-form validation', () => {
       expect(loc.projects.statusHelp.in_pausa).toBeTruthy();
       expect(loc.detail.rules.values.status).toEqual(expectedLabels);
     }
+  });
+
+  test('task amounts match storage precision and add up before and after reload', () => {
+    const draft = { revenue: '10.17', duration: '1.5' };
+    expect(sumActivityRevenue([draft, draft])).toBe(30.52);
+    expect(sumActivityRevenue([{ totalRevenue: 15.26 }, draft])).toBe(30.52);
+    expect(taskRevenue({ revenue: '10.17', duration: '' })).toBe(10.17);
+    expect(taskRevenue({ revenue: 10.17, duration: 0 })).toBe(0);
+    expect(taskRevenue({ revenue: '10.174', duration: '1.504' })).toBe(15.26);
+    expect(taskRevenue({ revenue: 1_000_000_000_000.45, duration: 1.5 })).toBe(
+      1_500_000_000_000.68,
+    );
   });
 
   test('revenue precedence: activity sum > manual, and read-only unless manual', async () => {

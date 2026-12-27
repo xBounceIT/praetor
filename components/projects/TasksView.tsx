@@ -21,6 +21,7 @@ import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
 import { TableActionTooltip } from '../shared/TableActionTooltip';
 import UserAssignmentModal from '../shared/UserAssignmentModal';
+import { taskRevenue } from './projectRevenue';
 import TaskFormModal, { type RecurringConfig } from './TaskFormModal';
 import TaskUsersPanel from './TaskUsersPanel';
 
@@ -348,9 +349,9 @@ const useTaskColumns = ({
       {
         header: `${t('projects:projects.taskTotalRevenue')} (${currency})`,
         id: 'totalRevenue',
-        accessorFn: (task) => task.totalRevenue ?? (task.revenue ?? 0) * (task.duration ?? 1),
+        accessorFn: taskRevenue,
         cell: ({ row }) => {
-          const totalRevenue = row.totalRevenue ?? (row.revenue ?? 0) * (row.duration ?? 1);
+          const totalRevenue = taskRevenue(row);
           if (!totalRevenue) return <span className="text-xs text-zinc-400">-</span>;
           return (
             <span className="text-xs font-bold text-zinc-600 tabular-nums">

@@ -5,6 +5,7 @@ import { tasks, userTasks } from '../db/schema/tasks.ts';
 import { timeEntries } from '../db/schema/timeEntries.ts';
 import {
   type BillingFrequency,
+  computeDurationAmount,
   DEFAULT_BILLING_FREQUENCY,
   DEFAULT_BILLING_TYPE,
   normalizeBillingFrequency,
@@ -70,7 +71,7 @@ const mapRow = (
     monthlyEffort,
     duration,
     revenue,
-    totalRevenue: roundToTwo((revenue ?? 0) * duration),
+    totalRevenue: computeDurationAmount(duration, revenue ?? 0),
     notes: row.notes ?? undefined,
     isDisabled: row.isDisabled ?? false,
     createdAt: row.createdAt?.getTime() ?? 0,

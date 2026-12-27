@@ -23,6 +23,25 @@ const editingTask: ProjectTask = {
 const permissions = { canCreate: true, canUpdate: true, canDelete: true };
 
 describe('<TaskFormModal /> project lock (deepsec logic-bug-9a7143142c)', () => {
+  test('rounds a reloaded task revenue at a half cent', () => {
+    render(
+      <TaskFormModal
+        isOpen
+        onClose={() => {}}
+        mode="edit"
+        editingTask={{ ...editingTask, revenue: 10.17, duration: 1.5 }}
+        projects={projects}
+        clients={clients}
+        currency="€"
+        permissions={{ ...permissions, canReadRevenue: true }}
+        onAdd={mock(async () => editingTask)}
+        onUpdate={mock(async () => {})}
+      />,
+    );
+
+    expect(document.getElementById('task-total-revenue')).toHaveTextContent('15,26');
+  });
+
   test('edit mode disables the project selector even when projectLocked is omitted', () => {
     render(
       <TaskFormModal

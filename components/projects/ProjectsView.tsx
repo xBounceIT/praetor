@@ -79,6 +79,12 @@ import {
   projectOfferOptions,
   projectOrderOptions,
 } from './projectLinkOptions';
+import {
+  taskRevenue,
+  sumActivityRevenue,
+  getProjectRevenue,
+  type RevenueSource,
+} from './projectRevenue';
 import { ProjectStatusInfoTooltip } from './ProjectStatusInfoTooltip';
 import {
   getProjectStatusBadgeType,
@@ -113,21 +119,6 @@ const tipoOptions = PROJECT_TIPOS.map((id) => ({
   id,
   name: `projects:projects.tipoValues.${id}`,
 }));
-import { getProjectRevenue, type RevenueSource } from './projectRevenue';
-type RevenueLike = {
-  revenue?: number | string | null;
-  duration?: number | string | null;
-  totalRevenue?: number | string | null;
-};
-
-const sumActivityRevenue = (tasks: RevenueLike[]): number =>
-  tasks.reduce((sum, t) => {
-    const totalRevenue =
-      t.totalRevenue !== undefined && t.totalRevenue !== null
-        ? Number(t.totalRevenue)
-        : (Number(t.revenue) || 0) * (t.duration === '' ? 1 : Number(t.duration ?? 1) || 0);
-    return sum + (Number.isFinite(totalRevenue) ? totalRevenue : 0);
-  }, 0);
 
 const parseDraftNumber = (value: string, fallback = 0) => {
   if (value.trim() === '') return fallback;
@@ -849,10 +840,10 @@ const useProjectsController = ({
     {
       header: `${t('projects:projects.taskTotalRevenue')} (${currency})`,
       id: 'totalRevenue',
-      accessorFn: (row) => parseDraftNumber(row.revenue) * parseDraftNumber(row.duration, 1),
+      accessorFn: taskRevenue,
       disableFiltering: true,
       cell: ({ row }) => {
-        const totalRevenue = parseDraftNumber(row.revenue) * parseDraftNumber(row.duration, 1);
+        const totalRevenue = taskRevenue(row);
         return (
           <output className="flex h-8 min-w-[110px] items-center rounded-md border border-input bg-muted/40 px-3 text-xs text-muted-foreground tabular-nums">
             {currency}

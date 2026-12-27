@@ -177,7 +177,7 @@ export const listForProjects = async (
       WITH task_metrics AS (
         SELECT
           t.project_id,
-          COALESCE(SUM(COALESCE(t.revenue, 0) * COALESCE(t.duration, 1)), 0) AS task_revenue,
+          COALESCE(SUM(ROUND(COALESCE(t.revenue, 0) * COALESCE(t.duration, 1), 2)), 0) AS task_revenue,
           COUNT(*) AS tasks_count,
           COUNT(*) FILTER (WHERE COALESCE(t.is_disabled, false) = false) AS enabled_tasks_count,
           COALESCE(

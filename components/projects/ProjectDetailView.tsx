@@ -99,6 +99,7 @@ import {
   projectOfferOptions,
   projectOrderOptions,
 } from './projectLinkOptions';
+import { sumActivityRevenue, getProjectRevenue, type RevenueSource } from './projectRevenue';
 import ProjectRules from './ProjectRules';
 import { ProjectStatusInfoTooltip } from './ProjectStatusInfoTooltip';
 import {
@@ -169,22 +170,6 @@ const formatMonthBucket = (date: string, locale: string): string => {
   if (Number.isNaN(d.getTime())) return date.slice(0, 7);
   return d.toLocaleString(locale, { month: 'short', year: '2-digit' });
 };
-
-import { getProjectRevenue, type RevenueSource } from './projectRevenue';
-type RevenueLike = {
-  revenue?: number | string | null;
-  duration?: number | string | null;
-  totalRevenue?: number | string | null;
-};
-
-const sumActivityRevenue = (tasks: ReadonlyArray<RevenueLike>): number =>
-  tasks.reduce((sum, t) => {
-    const totalRevenue =
-      t.totalRevenue !== undefined && t.totalRevenue !== null
-        ? Number(t.totalRevenue)
-        : (Number(t.revenue) || 0) * (Number(t.duration ?? 1) || 0);
-    return sum + (Number.isFinite(totalRevenue) ? totalRevenue : 0);
-  }, 0);
 
 export interface ProjectDetailViewProps {
   project: Project;

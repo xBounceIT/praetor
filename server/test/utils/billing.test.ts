@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { computeEntryCost } from '../../utils/billing.ts';
+import { computeEntryCost, computeDurationAmount } from '../../utils/billing.ts';
 
 describe('computeEntryCost', () => {
   test('returns 0 when duration is 0', () => {
@@ -34,6 +34,7 @@ describe('computeEntryCost', () => {
   });
 
   test('rounds floating-point half-cent boundaries up', () => {
+    expect(computeEntryCost(0.75, 20.06)).toBe(15.05);
     expect(computeEntryCost(1, 1.005)).toBe(1.01);
     expect(computeEntryCost(1, 1.015)).toBe(1.02);
   });
@@ -41,4 +42,12 @@ describe('computeEntryCost', () => {
   test('handles negative duration as math allows (caller is responsible for validation)', () => {
     expect(computeEntryCost(-2, 50)).toBe(-100);
   });
+});
+
+test('duration amounts guard invalid drafts and round ties away from zero', () => {
+  expect(computeDurationAmount(1, Number.MAX_VALUE)).toBe(0);
+  expect(computeDurationAmount(1, Number.NaN)).toBe(0);
+  expect(computeDurationAmount(-0.75, 20.06)).toBe(-15.05);
+  expect(computeDurationAmount(1.5, 10.16)).toBe(15.24);
+  expect(computeEntryCost(0.125, 10)).toBe(1.25);
 });
