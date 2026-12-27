@@ -18,6 +18,7 @@ export default defineConfig({
       title: 'Praetor',
       description: 'Documentazione utente della piattaforma Praetor.',
       disable404Route: true,
+      routeMiddleware: './src/apiLinks.ts',
       defaultLocale: 'root',
       locales: {
         root: {
