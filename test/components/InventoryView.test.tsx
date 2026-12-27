@@ -864,3 +864,126 @@ test('an uncertain subscription save keeps its key until a new form is opened', 
     save.mockRestore();
   }
 });
+
+test('disabling another recipient preserves the current rename draft', async () => {
+  const first = { id: 'a', kind: 'recipient' as const, name: 'First', version: 1, active: true };
+  const second = { ...first, id: 'b', name: 'Second' };
+  const load = spyOn(inventoryApi, 'assets').mockResolvedValue({
+    assets: [],
+    people: [],
+    catalog: [first, second],
+  });
+  const save = spyOn(inventoryApi, 'saveOption').mockResolvedValue({ id: second.id });
+  try {
+    render(
+      <InventoryView
+        view="inventory/internal"
+        permissions={['inventory.assets.view', 'inventory.catalog.update']}
+        currency="EUR"
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'configuration' }));
+    await user.click(screen.getByRole('menuitem', { name: 'recipients' }));
+    const modal = within(await screen.findByRole('dialog'));
+    await user.click(modal.getAllByRole('button', { name: 'rename' })[0]);
+    const field = modal.getByRole('textbox', { name: 'name' });
+    fireEvent.change(field, { target: { value: 'New first' } });
+    await user.click(modal.getAllByRole('button', { name: 'disable' })[1]);
+    expect(field).toHaveValue('New first');
+    await user.click(modal.getByRole('button', { name: 'save' }));
+    expect(save.mock.calls.map(([item]) => item)).toEqual([
+      { ...second, active: false },
+      { ...first, name: 'New first' },
+    ]);
+    expect(field).toHaveValue('');
+  } finally {
+    load.mockRestore();
+    save.mockRestore();
+  }
+});
+
+for (const [view, header, option] of [
+  ['inventory/personal', 'assignee', 'available'],
+  ['inventory/personal', 'alerts', 'expired'],
+  ['inventory/internal', 'status', 'internalUse'],
+] as const) {
+  test('changing language keeps the asset filter for ' + header, async () => {
+    const directory: AssetDirectory = {
+      assets: [],
+      catalog: [],
+      people: [{ id: 'u', name: 'Example', enabled: true, flagIds: [] }],
+    };
+    const asset = newItem(view, directory) as Asset;
+    directory.assets = [
+      { ...asset, id: '1', code: 'Match', warrantyUntil: '2000-03-29' },
+      {
+        ...asset,
+        id: '2',
+        code: 'Other',
+        ...(view === 'inventory/personal' ? { userId: 'u' } : { placement: 'transferred' }),
+      },
+    ];
+    const load = spyOn(inventoryApi, 'assets').mockResolvedValue(directory);
+    const renderView = () => (
+      <InventoryView view={view} permissions={['inventory.assets.view']} currency="EUR" />
+    );
+    const language = (language: string) => {
+      const t = (key: keyof typeof en, options?: { lng?: string }) =>
+        ((options?.lng ?? language) === 'it' ? it : en)[key] ?? key;
+      mock.module('react-i18next', () => ({ useTranslation: () => ({ t, i18n: { language } }) }));
+    };
+    try {
+      language('it');
+      const { rerender } = render(renderView());
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'table.filters ' + it[header] }));
+      fireEvent.click(screen.getByRole('menuitemcheckbox', { name: it[option] }));
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('row', { name: /Other/ })).toBeNull();
+      language('en');
+      rerender(renderView());
+      expect(screen.getByRole('row', { name: /Match/ })).toHaveTextContent(en[option]);
+      expect(screen.queryByRole('row', { name: /Other/ })).toBeNull();
+    } finally {
+      load.mockRestore();
+      installI18nMock();
+    }
+  });
+}
+
+test('a failed refresh from a previous save keeps the next subscription draft', async () => {
+  const refresh = Promise.withResolvers<Subscription[]>();
+  const load = spyOn(inventoryApi, 'subscriptions')
+    .mockResolvedValueOnce([])
+    .mockReturnValueOnce(refresh.promise)
+    .mockResolvedValue([]);
+  const save = spyOn(inventoryApi, 'saveSubscription').mockResolvedValue({ id: 'created' });
+  try {
+    const user = userEvent.setup();
+    render(
+      <InventoryView
+        view="inventory/subscriptions"
+        permissions={['inventory.subscriptions.view', 'inventory.subscriptions.create']}
+        currency="EUR"
+      />,
+    );
+    for (const product of ['First', 'Second']) {
+      await user.click(await screen.findByRole('button', { name: 'newSubscription' }));
+      const modal = within(await screen.findByRole('dialog'));
+      fireEvent.change(modal.getByLabelText(/product/), { target: { value: product } });
+      fireEvent.change(modal.getByLabelText(/supplier/), { target: { value: 'Provider' } });
+      if (product === 'Second') {
+        await act(async () => refresh.reject(new Error('refresh failed')));
+        expect(screen.getByText('loadError')).toBeInTheDocument();
+        expect(screen.getByLabelText(/product/)).toHaveValue('Second');
+      }
+      await user.click(modal.getByRole('button', { name: 'save' }));
+    }
+    expect(save.mock.calls.map(([item]) => item.product)).toEqual(['First', 'Second']);
+    await waitFor(() => expect(screen.queryByText('loadError')).toBeNull());
+  } finally {
+    save.mockRestore();
+    load.mockRestore();
+  }
+});
