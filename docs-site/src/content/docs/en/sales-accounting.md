@@ -13,6 +13,8 @@ The tooltip flags disabled products. If there is no catalog link, the line item 
 
 In **Internal Listing**, use up to 50 characters when creating or renaming a product type. Category and subcategory names can contain up to 100 characters.
 
+Product names can contain up to 255 Unicode code points. For example, 🧰 counts as one character. If you exceed the limit, the full draft stays visible. Shorten the name to save.
+
 ## Clone a product or package
 
 In **Catalog → Internal Listing**, right-click a row under **Products** or **Packages** and select **Clone**. You can also use the three-dot menu. You need permission to view and create entries of that kind.

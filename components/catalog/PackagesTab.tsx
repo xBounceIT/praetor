@@ -34,6 +34,7 @@ import type { Product, ProductPackage } from '@/types';
 import { createBrowserUuid } from '@/utils/browserUuid';
 import { copyCatalogCode, copyName } from '@/utils/catalogCopy';
 import { toastError } from '@/utils/toast';
+import { exceedsCatalogLimit } from './catalogText';
 
 function focusNewProduct(row: HTMLTableRowElement | null) {
   row?.querySelector<HTMLButtonElement>('[data-select-trigger]')?.focus();
@@ -83,11 +84,8 @@ export function PackagesTab({ products, actionOutlet }: Props) {
       : code && rows.some((row) => row.id !== draft?.id && row.packageCode === code)
         ? t('common:validation.productCodeUnique')
         : null;
-  // Native maxlength counts UTF-16 units, while the API counts Unicode code points.
   const lengthError = (text: string | null | undefined, max: number) =>
-    text && text.length > max && (text.length > 2 * max || Array.from(text).length > max)
-      ? t('common:validation.maxLength', { max })
-      : null;
+    exceedsCatalogLimit(text, max) ? t('common:validation.maxLength', { max }) : null;
   const nameError = lengthError(draft?.name, packageNameSchema.maxLength);
   const notesError = lengthError(draft?.notes, PACKAGE_NOTES_MAX_LENGTH);
   const allowed =

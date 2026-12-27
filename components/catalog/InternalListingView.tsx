@@ -1,6 +1,6 @@
 import { Ban, Box, Copy, PackageOpen, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTabsBar } from '@/components/shared/PageTabsBar';
@@ -59,6 +59,7 @@ import SelectControl, { type Option } from '../shared/SelectControl';
 import StandardTable from '../shared/StandardTable';
 import StatusBadge from '../shared/StatusBadge';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
+import { exceedsCatalogLimit } from './catalogText';
 import { PackagesTab } from './PackagesTab';
 import { productEditBaseline } from './productEditBaseline';
 
@@ -310,7 +311,8 @@ const useInternalListingController = ({
     formData,
   } = state;
 
-  const canSaveProduct = !savingProduct && (editingProduct ? canEdit : canCreate);
+  const nameTooLong = exceedsCatalogLimit(formData.name, PRODUCT_NAME_MAX_LENGTH);
+  const canSaveProduct = !nameTooLong && !savingProduct && (editingProduct ? canEdit : canCreate);
 
   const costUnitByProductType = useMemo(
     () => new Map(productTypes.map(({ name, costUnit }) => [name, costUnit])),
@@ -495,7 +497,7 @@ const useInternalListingController = ({
         subcategories: [],
         formData: {
           name: clone
-            ? copyName(product.name, products, 255, t('common:buttons.copy'))
+            ? copyName(product.name, products, PRODUCT_NAME_MAX_LENGTH, t('common:buttons.copy'))
             : product.name,
           productCode: clone
             ? copyCatalogCode(
@@ -672,7 +674,7 @@ const useInternalListingController = ({
   const classificationError = (name: string, max: number, required: string) => {
     if (!name) return required;
     // Match JSON Schema and PostgreSQL character counts, including supplementary code points.
-    return Array.from(name).length > max ? t('common:validation.maxLength', { max }) : null;
+    return exceedsCatalogLimit(name, max) ? t('common:validation.maxLength', { max }) : null;
   };
 
   const handleSaveCategory = async () => {
@@ -1142,6 +1144,7 @@ const useInternalListingController = ({
     canDelete,
     canEdit,
     canSaveProduct,
+    nameTooLong,
     closeProductModal,
     savingProduct,
     categories,
@@ -1899,9 +1902,12 @@ const InternalListingProductDetailsSection: React.FC<{ controller: InternalListi
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       <InternalListingTextField
         label={controller.t('crm:internalListing.productName')}
-        maxLength={PRODUCT_NAME_MAX_LENGTH}
         value={controller.formData.name || ''}
-        error={controller.errors.name}
+        error={
+          controller.nameTooLong
+            ? controller.t('common:validation.maxLength', { max: PRODUCT_NAME_MAX_LENGTH })
+            : controller.errors.name
+        }
         placeholder={controller.t('crm:internalListing.productNamePlaceholder')}
         required
         onChange={(value) => {
@@ -1948,26 +1954,35 @@ const InternalListingTextField: React.FC<{
   error?: string;
   hint?: string;
   label: string;
-  maxLength: number;
+  maxLength?: number;
   onChange: (value: string) => void;
   placeholder: string;
   required?: boolean;
   value: string;
-}> = ({ error, hint, label, maxLength, onChange, placeholder, required = false, value }) => (
-  <div className="space-y-1.5">
-    <FieldLabel required={required}>{label}</FieldLabel>
-    <Input
-      type="text"
-      maxLength={maxLength}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      placeholder={placeholder}
-      className={error ? 'border-destructive' : undefined}
-    />
-    {error && <p className="text-red-500 text-[10px] font-bold ml-1 mt-1">{error}</p>}
-    {hint && <p className="text-[10px] text-zinc-400 ml-1">{hint}</p>}
-  </div>
-);
+}> = ({ error, hint, label, maxLength, onChange, placeholder, required = false, value }) => {
+  const errorId = useId();
+  return (
+    <div className="space-y-1.5">
+      <FieldLabel required={required}>{label}</FieldLabel>
+      <Input
+        type="text"
+        maxLength={maxLength}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? errorId : undefined}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        className={error ? 'border-destructive' : undefined}
+      />
+      {error && (
+        <p id={errorId} className="text-red-500 text-[10px] font-bold ml-1 mt-1">
+          {error}
+        </p>
+      )}
+      {hint && <p className="text-[10px] text-zinc-400 ml-1">{hint}</p>}
+    </div>
+  );
+};
 
 const InternalListingFieldHeader: React.FC<{
   children: React.ReactNode;
