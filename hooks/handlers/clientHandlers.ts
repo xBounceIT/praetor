@@ -44,7 +44,18 @@ export const makeClientHandlers = (deps: ClientHandlersDeps) => {
   const update = async (id: string, updates: Partial<Client>) => {
     try {
       const updated = await api.clients.update(id, updates);
-      setClients((prev) => prev.map((c) => (c.id === id ? updated : c)));
+      // Client writes omit the quote and order totals supplied by the directory.
+      setClients((prev) =>
+        prev.map((c) =>
+          c.id === id
+            ? {
+                ...updated,
+                totalSentQuotes: updated.totalSentQuotes ?? c.totalSentQuotes,
+                totalAcceptedOrders: updated.totalAcceptedOrders ?? c.totalAcceptedOrders,
+              }
+            : c,
+        ),
+      );
     } catch (err) {
       console.error('Failed to update client:', err);
       throw err;

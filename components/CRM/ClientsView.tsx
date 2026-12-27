@@ -265,6 +265,12 @@ type ClientsViewAction =
   | { type: 'setIsWorkbookImportModalOpen'; value: boolean }
   | { type: 'setIsManageProfileOptionModalOpen'; value: boolean }
   | { type: 'setEditingProfileOption'; value: ClientProfileOption | null }
+  | {
+      type: 'profileOptionRenamed';
+      category: ClientProfileOptionCategory;
+      previous: string;
+      value: string;
+    }
   | { type: 'setNewProfileOptionValue'; value: string }
   | { type: 'setProfileOptionError'; value: string | null }
   | { type: 'setIsSavingProfileOption'; value: boolean }
@@ -321,9 +327,25 @@ const clientsViewReducer = (
     case 'setIsWorkbookImportModalOpen':
       return { ...state, isWorkbookImportModalOpen: action.value };
     case 'setIsManageProfileOptionModalOpen':
+      if (state.isSavingProfileOption) return state;
       return { ...state, isManageProfileOptionModalOpen: action.value };
     case 'setEditingProfileOption':
       return { ...state, editingProfileOption: action.value };
+    case 'profileOptionRenamed': {
+      // The rename already cascaded to saved clients. Keep independent draft edits intact.
+      const { category, previous, value } = action;
+      return {
+        ...state,
+        editingClient:
+          state.editingClient?.[category] === previous
+            ? { ...state.editingClient, [category]: value }
+            : state.editingClient,
+        formData:
+          state.formData[category] === previous
+            ? { ...state.formData, [category]: value }
+            : state.formData,
+      };
+    }
     case 'setNewProfileOptionValue':
       return { ...state, newProfileOptionValue: action.value };
     case 'setProfileOptionError':
@@ -654,10 +676,10 @@ const useClientsController = ({
     [editingContactIndex, setContacts],
   );
 
-  const [savingEdit, setSavingEdit] = useState(false);
+  const [savingClient, setSavingClient] = useState(false);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (savingEdit) return;
+    if (savingClient) return;
 
     if (editingClient && !canUpdateClients) return;
     if (!editingClient && !canCreateClients) return;
@@ -712,11 +734,12 @@ const useClientsController = ({
     } else if (trimmedName.length > CLIENT_LIMITS.name) {
       newErrors.name = t('common:validation.maxLength', { max: CLIENT_LIMITS.name });
     }
+    const codeChanged = trimmedClientCode !== editingClient?.clientCode?.trim();
     if (!trimmedClientCode) {
       newErrors.clientCode = t('common:validation.required');
-    } else if (!/^[a-zA-Z0-9_-]+$/.test(trimmedClientCode)) {
+    } else if (codeChanged && !/^[a-zA-Z0-9_-]+$/.test(trimmedClientCode)) {
       newErrors.clientCode = t('common:validation.clientCodeInvalid');
-    } else if (trimmedClientCode !== editingClient?.clientCode) {
+    } else if (codeChanged) {
       const isDuplicate = clients.some(
         (client) =>
           (client.clientCode || '').toLowerCase() === trimmedClientCode.toLowerCase() &&
@@ -768,11 +791,11 @@ const useClientsController = ({
       officeCountRange: formData.officeCountRange,
     };
 
+    setSavingClient(true);
     try {
       if (editingClient) {
         const changes = clientChanges(editingClient, payload);
         if (Object.keys(changes.expected).length) {
-          setSavingEdit(true);
           await onUpdateClient(editingClient.id, changes);
         }
       } else {
@@ -802,7 +825,7 @@ const useClientsController = ({
         dispatch({ type: 'setErrors', value: { general: t('common:messages.errorOccurred') } });
       }
     } finally {
-      setSavingEdit(false);
+      setSavingClient(false);
     }
   };
 
@@ -820,11 +843,11 @@ const useClientsController = ({
   };
 
   const handleModalClose = () => {
-    if (savingEdit) return;
+    if (savingClient) return;
     dispatch({ type: 'closeModal' });
   };
 
-  const canSubmit = editingClient ? canUpdateClients && !savingEdit : canCreateClients;
+  const canSubmit = !savingClient && (editingClient ? canUpdateClients : canCreateClients);
 
   const openManageProfileOptions = (category: ClientProfileOptionCategory) => {
     if (!canManageProfileOptions) return;
@@ -832,7 +855,7 @@ const useClientsController = ({
   };
 
   const handleSaveProfileOption = async () => {
-    if (!canManageProfileOptions) return;
+    if (!canManageProfileOptions || isSavingProfileOption) return;
 
     const trimmedValue = newProfileOptionValue.trim();
     if (!trimmedValue) {
@@ -845,13 +868,16 @@ const useClientsController = ({
 
     try {
       if (editingProfileOption) {
-        await onUpdateClientProfileOption(manageCategory, editingProfileOption.id, {
+        const saved = await onUpdateClientProfileOption(manageCategory, editingProfileOption.id, {
           value: trimmedValue,
           sortOrder: editingProfileOption.sortOrder,
         });
-        if (formData[manageCategory] === editingProfileOption.value) {
-          dispatch({ type: 'patchFormData', value: { [manageCategory]: trimmedValue } });
-        }
+        dispatch({
+          type: 'profileOptionRenamed',
+          category: manageCategory,
+          previous: editingProfileOption.value,
+          value: saved.value,
+        });
       } else {
         await onCreateClientProfileOption(manageCategory, trimmedValue);
       }
@@ -901,6 +927,7 @@ const useClientsController = ({
     dispatch({ type: 'setProfileOptionError', value: null });
   };
 
+  const hasContactDraft = contactDraft !== null;
   const contactColumns = useMemo<Column<ContactTableRow>[]>(
     () => [
       {
@@ -942,6 +969,7 @@ const useClientsController = ({
                 <span className="inline-flex">
                   <button
                     type="button"
+                    disabled={hasContactDraft}
                     onClick={(e) => {
                       e.stopPropagation();
                       editContact(row.contactIndex);
@@ -977,7 +1005,7 @@ const useClientsController = ({
         ),
       },
     ],
-    [editContact, removeContact, t],
+    [editContact, hasContactDraft, removeContact, t],
   );
 
   const columns = useMemo<Column<Client>[]>(() => {
@@ -1317,7 +1345,7 @@ const useClientsController = ({
     configurationOpen,
     setConfigurationOpen,
     canSubmit,
-    savingEdit,
+    savingClient,
     canUpdateClients,
     clientToDelete,
     clients: directory,
@@ -1458,6 +1486,7 @@ const ClientProfileOptionsModal: React.FC<{ controller: ClientsController }> = (
           })}
         </ModalTitle>
         <ModalCloseButton
+          disabled={controller.isSavingProfileOption}
           onClick={() =>
             controller.dispatch({ type: 'setIsManageProfileOptionModalOpen', value: false })
           }
@@ -1480,6 +1509,7 @@ const ClientProfileOptionEditor: React.FC<{ controller: ClientsController }> = (
       <Input
         id="client-profile-option-value"
         type="text"
+        readOnly={controller.isSavingProfileOption}
         value={controller.newProfileOptionValue}
         onChange={(event) =>
           controller.dispatch({ type: 'setNewProfileOptionValue', value: event.target.value })
@@ -1493,7 +1523,12 @@ const ClientProfileOptionEditor: React.FC<{ controller: ClientsController }> = (
     )}
     <div className="flex justify-end gap-2">
       {controller.editingProfileOption && (
-        <Button type="button" variant="outline" onClick={controller.handleCancelProfileOptionEdit}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={controller.isSavingProfileOption}
+          onClick={controller.handleCancelProfileOptionEdit}
+        >
           {controller.t('common:buttons.cancel')}
         </Button>
       )}
@@ -1533,6 +1568,7 @@ const ClientProfileOptionsTable: React.FC<{ controller: ClientsController }> = (
         id: 'actions',
         disableSorting: true,
         disableFiltering: true,
+        inlineActions: true,
         cell: ({ row: option }) => (
           <ClientProfileOptionActions controller={controller} option={option} />
         ),
@@ -1579,6 +1615,7 @@ const ClientProfileOptionActions: React.FC<{
           <span className="inline-flex">
             <button
               type="button"
+              disabled={controller.isSavingProfileOption}
               onClick={() => controller.handleEditProfileOption(option)}
               aria-label={controller.t('common:buttons.edit')}
               className="p-1.5 text-zinc-400 hover:text-praetor hover:bg-zinc-100 rounded-lg transition-colors"
@@ -1595,7 +1632,7 @@ const ClientProfileOptionActions: React.FC<{
             <button
               type="button"
               onClick={() => void controller.handleDeleteProfileOption(option)}
-              disabled={isDeleteBlocked}
+              disabled={isDeleteBlocked || controller.isSavingProfileOption}
               aria-label={controller.t('common:buttons.delete')}
               className={`p-1.5 rounded-lg transition-colors ${
                 isDeleteBlocked
@@ -1635,8 +1672,8 @@ const ClientFormModal: React.FC<{ controller: ClientsController }> = ({ controll
         <form
           ref={form}
           onSubmit={controller.handleSubmit}
-          inert={controller.savingEdit}
-          aria-busy={controller.savingEdit}
+          inert={controller.savingClient}
+          aria-busy={controller.savingClient}
           className="flex min-h-0 flex-1 flex-col"
           noValidate
         >
@@ -1883,6 +1920,7 @@ const ClientContactsList: React.FC<{ controller: ClientsController }> = ({ contr
         type="button"
         variant="secondary"
         size="sm"
+        disabled={Boolean(controller.contactDraft)}
         onClick={controller.addContact}
         className="gap-2"
       >

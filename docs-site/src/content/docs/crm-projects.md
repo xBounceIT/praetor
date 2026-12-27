@@ -9,6 +9,8 @@ sidebar:
 
 Quando modifichi un cliente o un fornitore, Praetor salva solo i campi cambiati. Se nel frattempo qualcuno ha modificato gli stessi campi, il modulo rimane aperto e Praetor non salva alcuna modifica. Copia le tue modifiche, ricarica la pagina e confrontale con i dati aggiornati. I contatti vengono confrontati come un unico elenco. Nella scheda cliente puoi cancellare descrizione, sito web, codice ATECO e numero civico svuotando i campi e salvando. L’indirizzo completo si aggiorna automaticamente.
 
+Durante il salvataggio di un cliente o di un valore del profilo azienda, attendi la risposta prima di modificare o chiudere il modulo. Per passare a un altro contatto, salva o annulla prima la bozza del contatto aperto. Puoi modificare gli altri dati lasciando invariato un codice cliente storico come `OLD/04`.
+
 Le anagrafiche CRM raccolgono i dati usati nei flussi commerciali e contabili. Mantieni nomi, contatti, indirizzi e dati fiscali aggiornati prima di creare offerte, ordini o fatture.
 
 Evita duplicati: prima di creare una nuova anagrafica, cerca se il cliente o fornitore esiste già.
