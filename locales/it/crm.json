@@ -1,5 +1,6 @@
 {
   "clients": {
+    "editConflict": "Un altro salvataggio ha modificato gli stessi dati. Copia le modifiche e ricarica la pagina prima di riprovare.",
     "classification": "Classificazione",
     "configuration": "Configurazione",
     "searchClassifications": "Cerca classificazione",

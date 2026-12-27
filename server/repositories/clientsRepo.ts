@@ -1,7 +1,8 @@
+import { isDeepStrictEqual } from 'node:util';
 import { and, eq, getTableColumns, ne, type SQL, sql } from 'drizzle-orm';
 import { type DbExecutor, db, executeRows, runAtomically } from '../db/drizzle.ts';
 import { clients } from '../db/schema/clients.ts';
-import { formatClientAddress } from '../utils/client-address.ts';
+import { buildAddress, editAddressFields, formatClientAddress } from '../utils/client-address.ts';
 import { getUniqueViolation } from '../utils/db-errors.ts';
 import { parseDbNumber } from '../utils/parse.ts';
 export const OWN_COMPANY_CLIENT_ID = 'praetor-own-company';
@@ -489,128 +490,112 @@ export const create = async (input: NewClient, exec: DbExecutor = db): Promise<C
         officeCountRange: input.officeCountRange,
       })
       .returning({ ...getTableColumns(clients), classification: returningClassification });
-    // Re-shape Drizzle's $inferSelect into the snake_case Record<string, unknown> that
-    // mapClientRow expects. mapClientRow is shared with the executeRows-based paths above,
-    // which receive raw snake_case rows.
-    const row = rows[0];
-    return mapClientRow({
-      id: row.id,
-      classification_id: row.classificationId,
-      classification: row.classification,
-      name: row.name,
-      is_disabled: row.isDisabled,
-      is_own_company: row.isOwnCompany,
-      created_at: row.createdAt,
-      type: row.type,
-      contact_name: row.contactName,
-      client_code: row.clientCode,
-      email: row.email,
-      phone: row.phone,
-      address: row.address,
-      description: row.description,
-      ateco_code: row.atecoCode,
-      website: row.website,
-      sector: row.sector,
-      number_of_employees: row.numberOfEmployees,
-      revenue: row.revenue,
-      fiscal_code: row.fiscalCode,
-      vat_number: row.vatNumber,
-      tax_code: row.taxCode,
-      office_count_range: row.officeCountRange,
-      contacts: row.contacts,
-      address_country: row.addressCountry,
-      address_state: row.addressState,
-      address_cap: row.addressCap,
-      address_province: row.addressProvince,
-      address_civic_number: row.addressCivicNumber,
-      address_line: row.addressLine,
-    });
+    return mapReturnedClient(rows[0]);
   });
 
-export type ClientUpdate = {
-  classificationId?: string;
-  // COALESCE fields (null = keep existing)
-  name: string | null;
-  isDisabled: boolean | null;
-  type: string | null;
-  contacts: ClientContact[] | null;
-  clientCode: string | null;
-  address: string | null;
-  addressCountry: string | null;
-  addressState: string | null;
-  addressCap: string | null;
-  addressProvince: string | null;
-  addressCivicNumber: string | null;
-  addressLine: string | null;
-  description: string | null;
-  atecoCode: string | null;
-  website: string | null;
-  fiscalCode: string | null;
-  // CASE WHEN fields (set when *Provided is true)
-  vatNumber: string | null;
-  vatNumberProvided: boolean;
-  taxCode: string | null;
-  taxCodeProvided: boolean;
-  contactName: string | null;
-  contactNameProvided: boolean;
-  email: string | null;
-  emailProvided: boolean;
-  phone: string | null;
-  phoneProvided: boolean;
-  sector: string | null;
-  sectorProvided: boolean;
-  numberOfEmployees: string | null;
-  numberOfEmployeesProvided: boolean;
-  revenue: string | null;
-  revenueProvided: boolean;
-  officeCountRange: string | null;
-  officeCountRangeProvided: boolean;
+function mapReturnedClient(row: typeof clients.$inferSelect & { classification: string }) {
+  // Re-shape Drizzle's $inferSelect into the snake_case Record<string, unknown> that
+  // mapClientRow expects. mapClientRow is shared with the executeRows-based paths above,
+  // which receive raw snake_case rows.
+
+  return mapClientRow({
+    id: row.id,
+    classification_id: row.classificationId,
+    classification: row.classification,
+    name: row.name,
+    is_disabled: row.isDisabled,
+    is_own_company: row.isOwnCompany,
+    created_at: row.createdAt,
+    type: row.type,
+    contact_name: row.contactName,
+    client_code: row.clientCode,
+    email: row.email,
+    phone: row.phone,
+    address: row.address,
+    description: row.description,
+    ateco_code: row.atecoCode,
+    website: row.website,
+    sector: row.sector,
+    number_of_employees: row.numberOfEmployees,
+    revenue: row.revenue,
+    fiscal_code: row.fiscalCode,
+    vat_number: row.vatNumber,
+    tax_code: row.taxCode,
+    office_count_range: row.officeCountRange,
+    contacts: row.contacts,
+    address_country: row.addressCountry,
+    address_state: row.addressState,
+    address_cap: row.addressCap,
+    address_province: row.addressProvince,
+    address_civic_number: row.addressCivicNumber,
+    address_line: row.addressLine,
+  });
+}
+
+export class ClientEditConflict extends Error {}
+
+export type ClientUpdate = Partial<Omit<NewClient, 'id'>> & {
+  isDisabled?: boolean;
+  expected?: Partial<Client>;
 };
+
+const addressKeys = [
+  'addressLine',
+  'addressCivicNumber',
+  'addressCountry',
+  'addressCap',
+  'addressProvince',
+  'addressState',
+] as const;
 
 export const update = async (
   id: string,
-  patch: ClientUpdate,
+  { expected, ...patch }: ClientUpdate,
   exec: DbExecutor = db,
 ): Promise<Client | null> =>
   runAtomically(exec, async (tx) => {
-    if (patch.clientCode) await checkClientCode(patch.clientCode, id, tx);
-    // The COALESCE/CASE WHEN hybrid encodes two separate semantics (null = keep, *Provided
-    // flag = explicit set). The structure is preserved as-is via executeRows - rewriting in
-    // the builder would obscure the dual semantics encoded in the ClientUpdate type.
-    const contactsJson = patch.contacts === null ? null : JSON.stringify(patch.contacts);
-    const rows = await executeRows<Record<string, unknown>>(
-      tx,
-      sql`UPDATE clients SET
-        classification_id = COALESCE(${patch.classificationId ?? null}, classification_id),
-        name = COALESCE(${patch.name}, name),
-        is_disabled = COALESCE(${patch.isDisabled}, is_disabled),
-        type = COALESCE(${patch.type}, type),
-        contacts = COALESCE(${contactsJson}::jsonb, contacts),
-        contact_name = CASE WHEN ${patch.contactNameProvided} THEN ${patch.contactName} ELSE contact_name END,
-        client_code = COALESCE(${patch.clientCode}, client_code),
-        email = CASE WHEN ${patch.emailProvided} THEN ${patch.email} ELSE email END,
-        phone = CASE WHEN ${patch.phoneProvided} THEN ${patch.phone} ELSE phone END,
-        address = COALESCE(${patch.address}, address),
-        address_country = COALESCE(${patch.addressCountry}, address_country),
-        address_state = COALESCE(${patch.addressState}, address_state),
-        address_cap = COALESCE(${patch.addressCap}, address_cap),
-        address_province = COALESCE(${patch.addressProvince}, address_province),
-        address_civic_number = COALESCE(${patch.addressCivicNumber}, address_civic_number),
-        address_line = COALESCE(${patch.addressLine}, address_line),
-        description = COALESCE(${patch.description}, description),
-        ateco_code = COALESCE(${patch.atecoCode}, ateco_code),
-        website = COALESCE(${patch.website}, website),
-        sector = CASE WHEN ${patch.sectorProvided} THEN ${patch.sector} ELSE sector END,
-        number_of_employees = CASE WHEN ${patch.numberOfEmployeesProvided} THEN ${patch.numberOfEmployees} ELSE number_of_employees END,
-        revenue = CASE WHEN ${patch.revenueProvided} THEN ${patch.revenue} ELSE revenue END,
-        fiscal_code = COALESCE(${patch.fiscalCode}, fiscal_code),
-        vat_number = CASE WHEN ${patch.vatNumberProvided} THEN ${patch.vatNumber} ELSE vat_number END,
-        tax_code = CASE WHEN ${patch.taxCodeProvided} THEN ${patch.taxCode} ELSE tax_code END,
-        office_count_range = CASE WHEN ${patch.officeCountRangeProvided} THEN ${patch.officeCountRange} ELSE office_count_range END
-      WHERE id = ${id}
-      RETURNING *, ${returningClassification} AS classification`,
+    const fields = (Object.keys(patch) as (keyof typeof patch)[]).filter(
+      (key) => patch[key] !== undefined,
     );
-    return rows[0] ? mapClientRow(rows[0]) : null;
+    const composeAddress =
+      patch.address === undefined && addressKeys.some((key) => patch[key] !== undefined);
+    // Compare the entire edit before writing. Compose derived data from this same locked row.
+    if (expected || composeAddress || !fields.length) {
+      const [row] = await executeRows<Record<string, unknown>>(
+        tx,
+        sql`SELECT *, ${returningClassification} AS classification FROM clients WHERE id = ${id} FOR UPDATE`,
+      );
+      if (!row) return null;
+      const current = mapClientRow(row);
+      if (!fields.length) return current;
+      if (expected) {
+        for (const key of fields) {
+          const previous =
+            key === 'contacts' ? parseContactsFromDb(expected.contacts) : expected[key];
+          // The street shown in the form can come from legacy free text.
+          const actual =
+            key === 'addressLine' ? editAddressFields(current).addressLine || null : current[key];
+          if (!Object.hasOwn(expected, key) || !isDeepStrictEqual(actual, previous))
+            throw new ClientEditConflict('Client changed');
+        }
+      }
+      if (composeAddress) {
+        const address = editAddressFields(current);
+        for (const key of addressKeys) {
+          if (patch[key] !== undefined) address[key] = patch[key] ?? '';
+        }
+        // Persist a street recovered from legacy free text on the first address edit.
+        if (!current.addressLine && address.addressLine) patch.addressLine = address.addressLine;
+        patch.address = buildAddress(address) || null;
+      }
+    }
+    if (patch.clientCode) await checkClientCode(patch.clientCode, id, tx);
+    const [row] = await tx
+      .update(clients)
+      .set(patch)
+      .where(eq(clients.id, id))
+      .returning({ ...getTableColumns(clients), classification: returningClassification });
+    return row ? mapReturnedClient(row) : null;
   });
 
 export const deleteById = async (

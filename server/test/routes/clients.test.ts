@@ -978,7 +978,6 @@ describe('PUT /api/clients/:id', () => {
     { type: 'a'.repeat(21) },
     { contacts: [{ fullName: 'Ada', phone: '1'.repeat(51) }] },
   ])('rejects oversized client fields before updating %o', async (payload) => {
-    findContactsForUpdateMock.mockResolvedValue({ contacts: [] });
     updateClientMock.mockResolvedValue(SAMPLE_CLIENT);
     const res = await testApp.inject({
       method: 'PUT',
@@ -992,7 +991,6 @@ describe('PUT /api/clients/:id', () => {
   });
 
   test('accepts a trimmed 20-character postal code or null', async () => {
-    findContactsForUpdateMock.mockResolvedValue({ contacts: [] });
     updateClientMock.mockResolvedValue(SAMPLE_CLIENT);
     for (const addressCap of [' ' + '1'.repeat(20) + ' ', null]) {
       const res = await testApp.inject({
@@ -1019,7 +1017,6 @@ describe('PUT /api/clients/:id', () => {
   });
 
   test('200 happy update emits client.updated audit', async () => {
-    findContactsForUpdateMock.mockResolvedValue({ contacts: [] });
     updateClientMock.mockResolvedValue({ ...SAMPLE_CLIENT, name: 'Renamed' });
 
     const res = await testApp.inject({
@@ -1052,7 +1049,6 @@ describe('PUT /api/clients/:id', () => {
   });
 
   test('200 isDisabled=true alone audits as client.disabled', async () => {
-    findContactsForUpdateMock.mockResolvedValue({ contacts: [] });
     updateClientMock.mockResolvedValue({ ...SAMPLE_CLIENT, isDisabled: true });
 
     const res = await testApp.inject({
@@ -1069,7 +1065,6 @@ describe('PUT /api/clients/:id', () => {
   });
 
   test('200 isDisabled=false alone audits as client.enabled', async () => {
-    findContactsForUpdateMock.mockResolvedValue({ contacts: [] });
     updateClientMock.mockResolvedValue({ ...SAMPLE_CLIENT, isDisabled: false });
 
     const res = await testApp.inject({
@@ -1088,7 +1083,6 @@ describe('PUT /api/clients/:id', () => {
   test('200 crm.clients_all.update bypasses assigned-client check', async () => {
     getRolePermissionsMock.mockResolvedValue(['crm.clients.options', 'crm.clients_all.update']);
     isClientAssignedToUserMock.mockResolvedValue(false);
-    findContactsForUpdateMock.mockResolvedValue({ contacts: [] });
     updateClientMock.mockResolvedValue({ ...SAMPLE_CLIENT, name: 'Renamed' });
 
     const res = await testApp.inject({
@@ -1104,7 +1098,7 @@ describe('PUT /api/clients/:id', () => {
   });
 
   test('404 when current client missing', async () => {
-    findContactsForUpdateMock.mockResolvedValue(null);
+    updateClientMock.mockResolvedValue(null);
 
     const res = await testApp.inject({
       method: 'PUT',
@@ -1128,7 +1122,6 @@ describe('PUT /api/clients/:id', () => {
   });
 
   test('400 fiscal duplicate', async () => {
-    findContactsForUpdateMock.mockResolvedValue({ contacts: [] });
     findByFiscalCodeMock.mockResolvedValue(true);
 
     const res = await testApp.inject({
@@ -1146,7 +1139,6 @@ describe('PUT /api/clients/:id', () => {
     // Regression for the issue where a taxCode-only PUT would set
     // resolvedFiscalCode = taxCode, overwriting fiscal_code (which is the unique-index
     // backing column) and allowing duplicate vatNumbers to slip through detection.
-    findContactsForUpdateMock.mockResolvedValue({ contacts: [] });
     updateClientMock.mockResolvedValue(SAMPLE_CLIENT);
 
     const res = await testApp.inject({
@@ -1159,25 +1151,47 @@ describe('PUT /api/clients/:id', () => {
     expect(res.statusCode).toBe(200);
     expect(findByFiscalCodeMock).not.toHaveBeenCalled();
     expect(updateClientMock).toHaveBeenCalledTimes(1);
-    const patch = updateClientMock.mock.calls[0][1] as {
-      fiscalCode: string | null;
-      taxCode: string | null;
-      taxCodeProvided: boolean;
-      vatNumberProvided: boolean;
-    };
-    // fiscal_code must NOT be updated (null → repo's COALESCE keeps existing value)
-    expect(patch.fiscalCode).toBeNull();
+    const patch = updateClientMock.mock.calls[0][1];
+    expect(patch.fiscalCode).toBeUndefined();
     expect(patch.taxCode).toBe('RSSMRO80A01H501Z');
-    expect(patch.taxCodeProvided).toBe(true);
-    expect(patch.vatNumberProvided).toBe(false);
+    expect(patch.vatNumber).toBeUndefined();
+  });
+
+  test('client form sends sparse clears and original fields through PUT', async () => {
+    updateClientMock.mockResolvedValue(SAMPLE_CLIENT);
+    const expected = { website: 'old', addressCivicNumber: '12', description: null };
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/clients/c-1',
+      headers: authHeader(),
+      payload: { expected, website: null, addressCivicNumber: '', description: 'new' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(updateClientMock.mock.calls[0][1]).toMatchObject({
+      expected,
+      website: null,
+      addressCivicNumber: null,
+      description: 'new',
+    });
+    expect(updateClientMock.mock.calls[0][1].atecoCode).toBeUndefined();
+  });
+
+  test('client form receives 409 for conflicting fields', async () => {
+    updateClientMock.mockRejectedValue(new clientsRepoSnap.ClientEditConflict());
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/clients/c-1',
+      headers: authHeader(),
+      payload: { expected: { website: 'old' }, website: 'new' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().errorCode).toBe('client_fields_changed');
   });
 
   test('200 null email/phone/contactName clears the columns (regression for #405)', async () => {
     // Regression for #405: when the edit form blanks out email/phone/contactName,
     // the frontend now sends explicit `null` instead of omitting the keys. The
-    // route must translate that into `{value: null, *Provided: true}` so the
-    // repo's CASE-WHEN clears the columns instead of preserving the old values.
-    findContactsForUpdateMock.mockResolvedValue({ contacts: [] });
+    // route must pass these nulls through to the repository.
     updateClientMock.mockResolvedValue(SAMPLE_CLIENT);
 
     const res = await testApp.inject({
@@ -1188,24 +1202,14 @@ describe('PUT /api/clients/:id', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    const patch = updateClientMock.mock.calls[0][1] as {
-      email: string | null;
-      emailProvided: boolean;
-      phone: string | null;
-      phoneProvided: boolean;
-      contactName: string | null;
-      contactNameProvided: boolean;
-    };
-    expect(patch.email).toBeNull();
-    expect(patch.emailProvided).toBe(true);
-    expect(patch.phone).toBeNull();
-    expect(patch.phoneProvided).toBe(true);
-    expect(patch.contactName).toBeNull();
-    expect(patch.contactNameProvided).toBe(true);
+    expect(updateClientMock.mock.calls[0][1]).toMatchObject({
+      email: null,
+      phone: null,
+      contactName: null,
+    });
   });
 
   test('200 vatNumber-only PUT updates fiscal_code shadow to vatNumber', async () => {
-    findContactsForUpdateMock.mockResolvedValue({ contacts: [] });
     findByFiscalCodeMock.mockResolvedValue(false);
     updateClientMock.mockResolvedValue(SAMPLE_CLIENT);
 
@@ -1219,12 +1223,10 @@ describe('PUT /api/clients/:id', () => {
     expect(res.statusCode).toBe(200);
     // Duplicate check ran against the resolved fiscal_code
     expect(findByFiscalCodeMock).toHaveBeenCalledWith('IT99999999999', 'c-1');
-    const patch = updateClientMock.mock.calls[0][1] as {
-      fiscalCode: string | null;
-      vatNumberProvided: boolean;
-    };
-    expect(patch.fiscalCode).toBe('IT99999999999');
-    expect(patch.vatNumberProvided).toBe(true);
+    expect(updateClientMock.mock.calls[0][1]).toMatchObject({
+      fiscalCode: 'IT99999999999',
+      vatNumber: 'IT99999999999',
+    });
   });
 
   test('401 missing token', async () => {

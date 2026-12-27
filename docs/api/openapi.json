@@ -7164,6 +7164,157 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "expected": {
+                    "type": "object",
+                    "properties": {
+                      "classificationId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 50,
+                        "pattern": "^[a-z0-9-]+$"
+                      },
+                      "classification": {
+                        "type": "string",
+                        "readOnly": true
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "isDisabled": {
+                        "type": "boolean"
+                      },
+                      "isOwnCompany": {
+                        "type": "boolean"
+                      },
+                      "type": {
+                        "type": "string"
+                      },
+                      "contacts": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "fullName": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "email": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "phone": {
+                              "type": "string",
+                              "nullable": true
+                            }
+                          },
+                          "required": [
+                            "fullName"
+                          ]
+                        }
+                      },
+                      "contactName": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "clientCode": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "email": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "phone": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "address": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "addressCountry": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "addressState": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "addressCap": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "addressProvince": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "addressCivicNumber": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "addressLine": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "atecoCode": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "website": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "sector": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "numberOfEmployees": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "revenue": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "fiscalCode": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "officeCountRange": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "vatNumber": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "taxCode": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "createdAt": {
+                        "type": "number"
+                      },
+                      "totalSentQuotes": {
+                        "type": "number"
+                      },
+                      "totalAcceptedOrders": {
+                        "type": "number"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "Original values for every changed field, including primary aliases when replacing contacts. A mismatch rejects the entire edit with 409. Omit for legacy unconditional updates."
+                  },
                   "classificationId": {
                     "type": "string",
                     "minLength": 1,

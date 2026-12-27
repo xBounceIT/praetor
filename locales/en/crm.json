@@ -1,5 +1,6 @@
 {
   "clients": {
+    "editConflict": "Another save changed the same fields. Copy your edits and reload the page before trying again.",
     "classification": "Classification",
     "configuration": "Configuration",
     "searchClassifications": "Search classifications",

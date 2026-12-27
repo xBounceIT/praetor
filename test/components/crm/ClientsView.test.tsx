@@ -859,9 +859,8 @@ describe('<ClientsView /> contact validation', () => {
       expect(props.onUpdateClient).toHaveBeenCalledWith(
         'c',
         expect.objectContaining({
-          addressLine: street,
           addressCountry: 'Francia',
-          address: street ? 'Via Roma 10, Francia' : '10, Francia',
+          expected: { addressCountry: 'Italia' },
         }),
       );
     },
@@ -881,9 +880,8 @@ describe('<ClientsView /> contact validation', () => {
     expect(props.onUpdateClient).toHaveBeenCalledWith(
       'c',
       expect.objectContaining({
-        addressLine: 'Via Roma',
         addressState: 'Milano',
-        address: 'Via Roma, Milano',
+        expected: { addressState: null },
       }),
     );
   });
@@ -904,6 +902,90 @@ describe('<ClientsView /> contact validation', () => {
       'maxlength',
       '20',
     );
+  });
+
+  const savedClient = {
+    id: 'c',
+    name: 'Synthetic',
+    clientCode: 'TEST',
+    fiscalCode: 'IT1',
+    website: 'https://old.example',
+    description: 'Old text',
+    atecoCode: '42.10',
+    addressLine: 'Via Test',
+    addressCivicNumber: '12',
+    address: 'Via Test 12',
+  };
+
+  test('submits only changed description from an older client form', async () => {
+    const props = renderClientsView({ clients: [savedClient] });
+    const user = userEvent.setup();
+    await user.click(await screen.findByText(savedClient.name));
+    await user.type(await screen.findByDisplayValue('Old text'), ' updated');
+    await submitClientForm(user);
+    expect(props.onUpdateClient).toHaveBeenCalledWith('c', {
+      description: 'Old text updated',
+      expected: { description: 'Old text' },
+    });
+  });
+
+  test('submits explicit clears for optional text and civic number', async () => {
+    const props = renderClientsView({ clients: [savedClient] });
+    const user = userEvent.setup();
+    await user.click(await screen.findByText(savedClient.name));
+    for (const value of ['Old text', savedClient.website, '42.10', '12'])
+      await user.clear(await screen.findByDisplayValue(value));
+    await submitClientForm(user);
+    expect(props.onUpdateClient).toHaveBeenCalledWith('c', {
+      description: null,
+      website: null,
+      atecoCode: null,
+      addressCivicNumber: '',
+      expected: {
+        description: 'Old text',
+        website: savedClient.website,
+        atecoCode: '42.10',
+        addressCivicNumber: '12',
+      },
+    });
+  });
+
+  test('keeps unsaved changes visible on conflict and skips an unchanged save', async () => {
+    const props = renderClientsView({ clients: [savedClient] });
+    const user = userEvent.setup();
+    await user.click(await screen.findByText(savedClient.name));
+    await submitClientForm(user);
+    expect(props.onUpdateClient).not.toHaveBeenCalled();
+    await user.click(await screen.findByText(savedClient.name));
+    (props.onUpdateClient as ReturnType<typeof mock>).mockRejectedValueOnce(
+      Object.assign(new Error('Client changed'), {
+        status: 409,
+        errorCode: 'client_fields_changed',
+      }),
+    );
+    await user.type(await screen.findByDisplayValue('Old text'), ' draft');
+    await submitClientForm(user);
+    expect(await screen.findByText('crm:clients.editConflict')).toBeVisible();
+    expect(screen.getByDisplayValue('Old text draft')).toBeVisible();
+  });
+
+  test('ignores a second submit while the first edit is pending', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const onUpdateClient = mock(() => pending);
+    renderClientsView({ clients: [savedClient], onUpdateClient });
+    const user = userEvent.setup();
+    await user.click(await screen.findByText(savedClient.name));
+    await user.type(await screen.findByDisplayValue('Old text'), ' edit');
+    await submitClientForm(user);
+    await submitClientForm(user);
+    expect(onUpdateClient).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish();
+      await pending;
+    });
   });
 
   const contactCases: Partial<Client>[] = [
