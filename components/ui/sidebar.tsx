@@ -41,7 +41,7 @@ function useSidebar() {
 }
 
 function SidebarProvider({
-  defaultOpen = true,
+  defaultOpen,
   open: openProp,
   onOpenChange: setOpenProp,
   className,
@@ -59,7 +59,14 @@ function SidebarProvider({
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
-  const [_open, _setOpen] = React.useState(defaultOpen);
+  const [_open, _setOpen] = React.useState(() => {
+    if (defaultOpen !== undefined) return defaultOpen;
+    if (typeof document === 'undefined') return true;
+    // oxlint-disable-next-line no-restricted-properties -- Read the sidebar cookie before first paint.
+    return !document.cookie
+      .split(';')
+      .some((part) => part.trim() === `${SIDEBAR_COOKIE_NAME}=false`);
+  });
   const open = openProp ?? _open;
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {

@@ -27,7 +27,7 @@ import {
   Webhook,
 } from 'lucide-react';
 import type React from 'react';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppSidebar } from '@/components/app-sidebar';
 import type { SidebarModuleItem, SidebarRouteItem } from '@/components/nav-main';
@@ -64,12 +64,36 @@ interface RouteConfig {
 
 const EMPTY_NOTIFICATIONS: Notification[] = [];
 
-const formatTodayLabel = (language: string) =>
-  new Date().toLocaleDateString(language, {
+const formatTodayLabel = (language: string, now = new Date()) =>
+  now.toLocaleDateString(language, {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
   });
+
+function useTodayLabel(language: string) {
+  const [label, setLabel] = useState(() => formatTodayLabel(language));
+  useEffect(() => {
+    let timer: number;
+    const sync = () => {
+      window.clearTimeout(timer);
+      const now = new Date();
+      setLabel(formatTodayLabel(language, now));
+      const midnight = new Date(now);
+      midnight.setHours(24, 0, 0, 0);
+      timer = window.setTimeout(sync, midnight.getTime() - now.getTime());
+    };
+    sync();
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, [language]);
+  return label;
+}
 
 const getModuleFromRoute = (route: View): string => {
   if (route === 'docs' || route.startsWith('docs/')) return 'docs';
@@ -511,7 +535,7 @@ const Layout: React.FC<LayoutProps> = ({
           : (activeRoute.title ?? activeRoute.label);
     }
   }
-  const todayLabel = useMemo(() => formatTodayLabel(i18n.language), [i18n.language]);
+  const todayLabel = useTodayLabel(i18n.language);
 
   return (
     <SidebarProvider {...themeScope} className="h-dvh bg-sidebar">

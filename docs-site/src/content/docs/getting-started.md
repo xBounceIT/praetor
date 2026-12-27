@@ -19,9 +19,9 @@ Il modello Compose per l'avvio dai sorgenti include un amministratore di esempio
 
 Se la sessione è attiva, aprendo la radice di Praetor (`/`) arrivi alla prima pagina disponibile per il tuo ruolo.
 
-La barra superiore mostra il percorso della pagina corrente, per esempio **Presenze › Time Tracker**. Nelle pagine con più schede, l’ultima voce indica la scheda attiva. In **Progetti › Commesse**, per esempio, il percorso passa da **Progetti › Commesse › Commesse** a **Progetti › Commesse › Attività** quando selezioni **Attività**. Qui trovi anche la data e le notifiche. L'azione principale, quando disponibile, si trova a destra nella prima riga dell'area dei contenuti, accanto alle tab nelle pagine che le prevedono.
+La barra superiore mostra il percorso della pagina corrente, per esempio **Presenze › Time Tracker**. Nelle pagine con più schede, l’ultima voce indica la scheda attiva. In **Progetti › Commesse**, per esempio, il percorso passa da **Progetti › Commesse › Commesse** a **Progetti › Commesse › Attività** quando selezioni **Attività**. Qui trovi anche la data locale, che si aggiorna a mezzanotte, e le notifiche. L'azione principale, quando disponibile, si trova a destra nella prima riga dell'area dei contenuti, accanto alle tab nelle pagine che le prevedono.
 
-Dopo aver aperto una commessa e selezionato **Torna alle commesse**, usa **Indietro** nel browser per riaprire quella commessa e **Avanti** per tornare alla lista.
+Dopo aver aperto una commessa e selezionato **Torna alle commesse**, usa **Indietro** nel browser per riaprire quella commessa e **Avanti** per tornare alla lista. Se passi direttamente da una commessa a un’altra nella cronologia, si riapre la commessa selezionata.
 
 Apri le notifiche dalla campanella. Premi **Tab** per raggiungere le azioni, inclusa **Elimina**, oppure **Esc** per chiudere il pannello e tornare alla campanella.
 
@@ -77,7 +77,7 @@ All’aggiornamento, Praetor ripristina la paginazione delle tabelle per cui il 
 
 Apri il menu con il tuo nome e ruolo in fondo alla barra laterale per accedere alle impostazioni, consultare la documentazione, cambiare ruolo se hai più profili o uscire. Su uno schermo piccolo, apri la barra laterale dal pulsante in alto a sinistra.
 
-Su desktop, usa il pulsante accanto al percorso, il bordo destro della barra o la scorciatoia **Ctrl+B** (**⌘+B** su Mac) per comprimerla o espanderla. Quando la barra è compressa, le icone indicano le sezioni. Espandila per accedere alle singole voci. Il menu personale resta disponibile dall’avatar.
+Su desktop, usa il pulsante accanto al percorso, il bordo destro della barra o la scorciatoia **Ctrl+B** (**⌘+B** su Mac) per comprimerla o espanderla. Il browser ricorda la scelta per sette giorni. Quando la barra è compressa, le icone indicano le sezioni. Espandila per accedere alle singole voci. Il menu personale resta disponibile dall’avatar.
 
 Scegli **Impostazioni** per aprire la finestra sopra la pagina corrente. Usa **Cerca nelle impostazioni**, sopra l’elenco delle sezioni, per trovare una sezione o una preferenza come tema, lingua o righe per pagina. Seleziona un risultato per aprire la sezione. Premi **Chiudi impostazioni** o **Esc** per tornare alla pagina.
 

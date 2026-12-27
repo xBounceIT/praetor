@@ -19,6 +19,17 @@ export function readProjectId(userId: string): string | null {
     : null;
 }
 
+// Jumping between two jobs skips the list and fires popstate without hashchange.
+export function subscribeProjectDetail(userId: string, select: (id: string | null) => void) {
+  const restore = () => {
+    if (parseViewHash(window.location.hash).path === 'projects/detail') {
+      select(readProjectId(userId));
+    }
+  };
+  window.addEventListener('popstate', restore);
+  return () => window.removeEventListener('popstate', restore);
+}
+
 export function replaceProjectDetail() {
   if (parseViewHash(window.location.hash).path === 'projects/detail') {
     window.history.replaceState(null, '', buildViewDeepLink('projects/manage'));
