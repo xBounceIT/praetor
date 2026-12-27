@@ -988,6 +988,145 @@ describe('<ClientsView /> contact validation', () => {
     });
   });
 
+  test('locks creation through a pending save and preserves the draft on failure', async () => {
+    const pending = Promise.withResolvers<void>();
+    const onAddClient = mock(() => pending.promise);
+    renderClientsView({ onAddClient });
+    const user = await openAddClientModal();
+    await fillRequiredClientFields(user);
+    await submitClientForm(user);
+    await submitClientForm(user);
+    expect(onAddClient).toHaveBeenCalledTimes(1);
+    expect(screen.getByDisplayValue('Acme Srl').closest('form')).toHaveAttribute('inert');
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog')).toBeVisible();
+    await act(async () => pending.reject(new Error('Fiscal code already exists')));
+    expect(screen.getByDisplayValue('IT12345678901')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByDisplayValue('Acme Srl').closest('form')).not.toHaveAttribute('inert');
+    onAddClient.mockResolvedValueOnce(undefined);
+    await submitClientForm(user);
+    expect(onAddClient).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('protects the contact draft until saved or cancelled', async () => {
+    const props = renderClientsView({ clients: [savedClient] });
+    const user = userEvent.setup();
+    await user.click(await screen.findByText(savedClient.name));
+    const add = screen.getByRole('button', { name: 'crm:clients.addContact' });
+    await user.click(add);
+    const name = screen.getByPlaceholderText('crm:clients.fullNamePlaceholder');
+    fireEvent.change(name, { target: { value: 'First' } });
+    await user.click(add);
+    expect(name).toHaveValue('First');
+    await user.click(screen.getByRole('button', { name: 'common:buttons.save' }));
+    await user.click(add);
+    fireEvent.change(screen.getByPlaceholderText('crm:clients.fullNamePlaceholder'), {
+      target: { value: 'Second' },
+    });
+    await submitClientForm(user);
+    expect(props.onUpdateClient).toHaveBeenCalledWith(
+      savedClient.id,
+      expect.objectContaining({
+        contacts: [
+          expect.objectContaining({ fullName: 'First' }),
+          expect.objectContaining({ fullName: 'Second' }),
+        ],
+      }),
+    );
+  });
+
+  test('validates changed codes but omits an unchanged historic code', async () => {
+    const props = renderClientsView({ clients: [{ ...savedClient, clientCode: 'OLD/04' }] });
+    const user = userEvent.setup();
+    await user.click(await screen.findByText(savedClient.name));
+    const code = await screen.findByDisplayValue('OLD/04');
+    fireEvent.change(code, { target: { value: 'BAD/04' } });
+    await submitClientForm(user);
+    expect(code).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(code, { target: { value: 'OLD/04' } });
+    fireEvent.change(screen.getByDisplayValue('Old text'), { target: { value: 'New text' } });
+    await submitClientForm(user);
+    expect(props.onUpdateClient).toHaveBeenCalledWith(savedClient.id, {
+      description: 'New text',
+      expected: { description: 'Old text' },
+    });
+  });
+
+  const openSectorOptions = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByText(savedClient.name));
+    await user.click(screen.getAllByRole('button', { name: 'common:buttons.manage' })[0]);
+    return screen.findByPlaceholderText('crm:clients.valuePlaceholder');
+  };
+
+  test('locks profile option edits and repeated Enter during save', async () => {
+    const pending = Promise.withResolvers<ClientProfileOption>();
+    const create = mock(() => pending.promise);
+    renderClientsView({ clients: [savedClient], onCreateClientProfileOption: create });
+    const user = userEvent.setup();
+    const input = await openSectorOptions(user);
+    fireEvent.change(input, { target: { value: profileOption.value } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(input).toHaveAttribute('readonly');
+    await user.keyboard('{Escape}');
+    expect(input).toBeVisible();
+    await act(async () => pending.resolve(profileOption));
+    expect(input).toHaveValue('');
+    expect(input).not.toHaveAttribute('readonly');
+  });
+
+  test('shows profile edit and delete actions and blocks deletion of used options', async () => {
+    const used = { ...profileOption, id: 'used', value: 'Retail', usageCount: 1 };
+    listAllProfileOptions.mockResolvedValueOnce({
+      ...emptyProfileOptions,
+      sector: [used, profileOption],
+    });
+    const props = renderClientsView({ clients: [savedClient] });
+    const user = userEvent.setup();
+    const input = await openSectorOptions(user);
+    const row = (value: string) =>
+      within(screen.getByRole('cell', { name: value }).closest('tr') as HTMLElement);
+    expect(row(used.value).getByRole('button', { name: 'common:buttons.delete' })).toBeDisabled();
+    await user.click(row(used.value).getByRole('button', { name: 'common:buttons.edit' }));
+    expect(input).toHaveValue(used.value);
+    await user.click(
+      within(input.closest('[role=dialog]') as HTMLElement).getByRole('button', {
+        name: 'common:buttons.cancel',
+      }),
+    );
+    await user.click(
+      row(profileOption.value).getByRole('button', { name: 'common:buttons.delete' }),
+    );
+    expect(props.onDeleteClientProfileOption).toHaveBeenCalledWith('sector', profileOption.id);
+  });
+
+  test('renaming the selected profile option leaves only the independent edit to save', async () => {
+    const updated = { ...profileOption, value: 'Industry' };
+    listAllProfileOptions
+      .mockResolvedValueOnce({ ...emptyProfileOptions, sector: [profileOption] })
+      .mockResolvedValueOnce({ ...emptyProfileOptions, sector: [updated] });
+    const props = renderClientsView({
+      clients: [{ ...savedClient, sector: profileOption.value }],
+      onUpdateClientProfileOption: mock(async () => updated),
+    });
+    const user = userEvent.setup();
+    const input = await openSectorOptions(user);
+    const dialog = within(input.closest('[role=dialog]') as HTMLElement);
+    await user.click(dialog.getByRole('button', { name: 'common:buttons.edit' }));
+    fireEvent.change(input, { target: { value: updated.value } });
+    await user.click(dialog.getByRole('button', { name: 'common:buttons.update' }));
+    await dialog.findByRole('cell', { name: updated.value });
+    await user.click(dialog.getByRole('button', { name: 'Close' }));
+    fireEvent.change(screen.getByDisplayValue('Old text'), { target: { value: 'New text' } });
+    await submitClientForm(user);
+    expect(props.onUpdateClient).toHaveBeenCalledWith(savedClient.id, {
+      description: 'New text',
+      expected: { description: 'Old text' },
+    });
+  });
+
   const contactCases: Partial<Client>[] = [
     { email: 'office@example.test', phone: '+39 06 1234' },
     { email: 'office@example.test' },

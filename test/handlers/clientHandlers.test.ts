@@ -152,6 +152,23 @@ describe('makeClientHandlers', () => {
     ]);
   });
 
+  test('preserves directory totals missing from the update, accepting an explicit zero', async () => {
+    const original = { id: 'c1', name: 'Alpha', totalSentQuotes: 150, totalAcceptedOrders: 270 };
+    const clients = makeStubSetter([original]);
+    const handlers = makeClientHandlers({
+      getProjects: () => [],
+      setClients: clients.setter,
+      setProjects: makeStubSetter<ProjectLike>([]).setter,
+      setProjectTasks: makeStubSetter<TaskLike>([]).setter,
+    });
+    apiMocks.clientsUpdate.mockResolvedValueOnce({ id: 'c1', name: 'Changed' });
+    await handlers.update('c1', { name: 'Changed' });
+    expect(clients.get()[0]).toEqual({ ...original, name: 'Changed' });
+    apiMocks.clientsUpdate.mockResolvedValueOnce({ ...original, totalAcceptedOrders: 0 });
+    await handlers.update('c1', { name: 'Alpha' });
+    expect(clients.get()[0].totalAcceptedOrders).toBe(0);
+  });
+
   test('update replaces matching client', async () => {
     apiMocks.clientsUpdate.mockImplementation((id: string, updates: unknown) =>
       Promise.resolve({ id, ...(updates as object) }),
