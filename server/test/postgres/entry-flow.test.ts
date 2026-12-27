@@ -1217,13 +1217,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const activities = url + '/activities';
         const addKey = randomUUID();
         expect((await write(activities, 'POST', excessRevenue, addKey)).status).toBe(400);
-        const invalidMcp = await callTool(writer, 'praetor_mutate', {
-          path: activities,
-          method: 'POST',
-          body: oversized,
-          idempotencyKey: addKey,
-        });
-        expect(invalidMcp.body.result.structuredContent.status).toBe(400);
+        expect((await write(activities, 'POST', oversized, addKey)).status).toBe(400);
         expect(await categoryCount()).toBe(1);
         const [added, replayed] = await Promise.all([
           write(activities, 'POST', item, addKey),
