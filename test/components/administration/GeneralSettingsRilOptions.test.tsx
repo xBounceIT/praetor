@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { GeneralSettings as IGeneralSettings } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
 import { render } from '../../helpers/render';
@@ -32,6 +32,35 @@ const settings: IGeneralSettings = {
 describe('<GeneralSettings /> RIL option settings', () => {
   afterEach(() => {
     cleanup();
+  });
+
+  test('a tracking save omits unrelated settings and preserves edits during the request', async () => {
+    const pending = Promise.withResolvers<void>();
+    const onUpdate = mock((_changes: Partial<IGeneralSettings>) => pending.promise);
+    const form = (value: IGeneralSettings) => (
+      <GeneralSettings
+        settings={value}
+        onUpdate={onUpdate}
+        branding={{ companyName: null, logoUrl: null }}
+        onBrandingChange={() => {}}
+      />
+    );
+    const { rerender } = render(form(settings));
+    fireEvent.click(screen.getByText('general.tabs.tracking'));
+    const name = screen.getByLabelText('general.rilCompanyNameLabel');
+    fireEvent.change(name, { target: { value: 'First' } });
+    fireEvent.click(screen.getByRole('button', { name: 'general.saveConfiguration' }));
+
+    fireEvent.change(name, { target: { value: 'Next' } });
+    await act(async () => {
+      rerender(form({ ...settings, rilCompanyName: 'First', rilLunchBreakMinutes: 45 }));
+      pending.resolve();
+    });
+    expect(name).toHaveValue('Next');
+    expect(onUpdate).toHaveBeenCalledWith({ rilCompanyName: 'First' });
+    expect(screen.getByLabelText('general.rilLunchBreakMinutesLabel')).toHaveDisplayValue('45');
+    expect(screen.getByRole('button', { name: 'general.saveConfiguration' })).toBeEnabled();
+    expect(screen.queryByText('general.changesSaved')).toBeNull();
   });
 
   test('edits RIL note and transfer values through global settings', async () => {

@@ -25916,7 +25916,8 @@
                     "minProperties": 1
                   },
                   "fullName": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "At most 255 characters after trimming whitespace."
                   },
                   "email": {
                     "type": "string"

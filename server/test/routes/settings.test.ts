@@ -330,6 +330,20 @@ describe('PUT /api/settings', () => {
     });
   });
 
+  test('limits the trimmed profile name to 255 Unicode characters before writing', async () => {
+    const save = (fullName: string) =>
+      testApp.inject({
+        method: 'PUT',
+        url: '/api/settings',
+        headers: authHeader(),
+        payload: { fullName },
+      });
+    upsertForUserMock.mockResolvedValue(HAPPY_SETTINGS);
+    expect((await save('Q'.repeat(256))).statusCode).toBe(400);
+    expect(upsertForUserMock).not.toHaveBeenCalled();
+    expect((await save(' ' + '🌿'.repeat(255) + ' ')).statusCode).toBe(200);
+  });
+
   test('400 fullName whitespace-only', async () => {
     const res = await testApp.inject({
       method: 'PUT',
