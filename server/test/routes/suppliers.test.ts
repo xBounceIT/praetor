@@ -1017,6 +1017,18 @@ describe('PUT /api/suppliers/:id', () => {
     expect(JSON.parse(res.body)).toEqual({ error: 'Supplier not found' });
   });
 
+  test('409 reports a genuine same-field edit conflict to the supplier form', async () => {
+    updateMock.mockResolvedValue({ ok: false, reason: 'stale' });
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/suppliers/s-1',
+      headers: authHeader(),
+      payload: { notes: 'draft', expected: { notes: 'old' } },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ errorCode: 'supplier_fields_changed' });
+  });
+
   test('409 rejects a supplier code already used by another supplier', async () => {
     updateMock.mockResolvedValue({ ok: false, reason: 'duplicate_code' });
 

@@ -70,7 +70,8 @@ describe('makeSupplierHandlers', () => {
     const suppliers = makeStubSetter<SupplierLike>([{ id: 's1' }]);
     const handlers = makeSupplierHandlers({ setSuppliers: suppliers.setter });
 
-    await handlers.add({ name: 'Acme' } as never);
+    const created = await handlers.add({ name: 'Acme' });
+    expect(created).toEqual({ id: 's-new', name: 'Acme' });
     expect(apiMocks.suppliersCreate).toHaveBeenCalledWith({ name: 'Acme' });
     expect(suppliers.get()).toEqual([{ id: 's1' }, { id: 's-new', name: 'Acme' }]);
   });
@@ -126,7 +127,8 @@ describe('makeSupplierHandlers', () => {
     ]);
     const handlers = makeSupplierHandlers({ setSuppliers: suppliers.setter });
 
-    await handlers.update('s1', { name: 'New' } as never);
+    const updated = await handlers.update('s1', { name: 'New' });
+    expect(updated).toEqual({ id: 's1', name: 'New' });
     expect(suppliers.get()[0]).toEqual({ id: 's1', name: 'New' });
     expect(suppliers.get()[1]).toEqual({ id: 's2', name: 'B' });
   });

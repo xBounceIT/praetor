@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'bun:test';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Workbook, type Worksheet } from 'exceljs';
 import type { ComponentProps } from 'react';
@@ -59,12 +59,12 @@ const supplierProps = (overrides: Partial<ComponentProps<typeof SuppliersView>> 
     suppliers: [supplier],
     loadSentTotals: async () => [],
     currency: 'EUR',
-    onAddSupplier: mock(async () => {}),
+    onAddSupplier: mock(async () => supplier),
     onAddSuppliersBulk: mock(async (suppliers: BulkSupplierCreateInput[]) => ({
       summary: { total: suppliers.length, succeeded: suppliers.length, failed: 0 },
       results: suppliers.map((_, index) => ({ index, success: true as const, supplier })),
     })),
-    onUpdateSupplier: mock(async () => {}),
+    onUpdateSupplier: mock(async () => supplier),
     onDeleteSupplier: mock(async () => {}),
     permissions: ['crm.suppliers.view'],
     ...overrides,
@@ -120,7 +120,7 @@ describe('SuppliersView CRUD failure surfacing', () => {
     expectSourceContainsAll(source, [
       "import { toastError } from '../../utils/toast';",
       'const handleSubmit = async (e: React.FormEvent)',
-      'await onUpdateSupplier(editingSupplier.id, payload);',
+      'await onUpdateSupplier(editingSupplier.id, payload)',
       'await onAddSupplier(payload);',
       'const handleDelete = async () =>',
       'await onDeleteSupplier(supplierToDelete.id);',
@@ -441,6 +441,178 @@ describe('<SuppliersView /> supplier-order totals', () => {
     await screen.findByText(supplier.name);
     expect(loadSentTotals).not.toHaveBeenCalled();
     expect(screen.queryByText('0,00 EUR')).not.toBeInTheDocument();
+  });
+});
+
+describe('<SuppliersView /> pending saves', () => {
+  const original = { ...supplier, supplierCode: 'OLD/04', notes: 'old', paymentTerms: '30' };
+  const startEdit = async () => {
+    const pending = Promise.withResolvers<Supplier>();
+    const update = mock(() => pending.promise);
+    const props = supplierProps({
+      suppliers: [original],
+      permissions: ['crm.suppliers_all.view', 'crm.suppliers_all.update'],
+      onUpdateSupplier: update,
+    });
+    const view = render(<SuppliersView {...props} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByText(original.name));
+    const notes = await screen.findByDisplayValue('old');
+    fireEvent.change(notes, { target: { value: 'first' } });
+    const submit = screen.getByRole('button', { name: 'common:buttons.update' });
+    return { pending, update, props, view, user, notes, submit };
+  };
+
+  test('a double click and repeated form submission send one pending update', async () => {
+    const { user, submit, pending, update } = await startEdit();
+    await user.dblClick(submit);
+    expect(update).toHaveBeenCalledTimes(1);
+    const form = submit.closest('form');
+    if (!form) throw new Error('Missing supplier form');
+    fireEvent.submit(form);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(submit).toBeDisabled();
+    await act(async () => pending.resolve({ ...original, notes: 'first' }));
+    expect(screen.queryByText('crm:suppliers.editSupplier')).toBeNull();
+  });
+
+  test('keeps later notes and saves only their delta against the acknowledged value', async () => {
+    const { user, submit, pending, update, notes, view, props } = await startEdit();
+    fireEvent.change(notes, { target: { value: 'first ' } });
+    await user.click(submit);
+    expect(update).toHaveBeenCalledWith(original.id, {
+      notes: 'first ',
+      expected: { notes: 'old' },
+    });
+    await user.type(notes, 'draft');
+    const saved = { ...original, notes: 'first', paymentTerms: '60' };
+    view.rerender(<SuppliersView {...props} suppliers={[saved]} />);
+    await act(async () => pending.resolve(saved));
+    expect(screen.queryByDisplayValue('first draft')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('60')).toBeInTheDocument();
+    expect(update).toHaveBeenCalledTimes(1);
+    const latest = { ...saved, notes: 'first draft' };
+    update.mockResolvedValueOnce(latest);
+    await user.click(submit);
+    expect(update).toHaveBeenLastCalledWith(original.id, {
+      notes: latest.notes,
+      expected: { notes: 'first' },
+    });
+    expect(screen.queryByText('crm:suppliers.editSupplier')).toBeNull();
+    view.unmount();
+    renderSuppliersView({ ...props, suppliers: [latest] });
+    await user.click(screen.getByText(original.name));
+    expect(await screen.findByDisplayValue('first draft')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('OLD/04')).toBeInTheDocument();
+  });
+
+  test('keeps the original comparison for an unsent field edited while saving', async () => {
+    const { user, submit, pending, update } = await startEdit();
+    await user.click(submit);
+    fireEvent.change(screen.getByDisplayValue('30'), { target: { value: '90' } });
+    await act(async () => pending.resolve({ ...original, notes: 'first', paymentTerms: '60' }));
+    update.mockRejectedValueOnce(
+      Object.assign(new Error('Conflict'), {
+        status: 409,
+        errorCode: 'supplier_fields_changed',
+      }),
+    );
+    await user.click(submit);
+    expect(update).toHaveBeenLastCalledWith(original.id, {
+      paymentTerms: '90',
+      expected: { paymentTerms: '30' },
+    });
+    expect(await screen.findByText('crm:suppliers.staleEdit')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('90')).toBeInTheDocument();
+    expect(submit).toBeEnabled();
+  });
+
+  test('preserves a contact draft and its original primary aliases during a notes save', async () => {
+    const { user, submit, pending, update } = await startEdit();
+    await user.click(submit);
+    await user.click(screen.getByRole('button', { name: 'crm:suppliers.addContact' }));
+    const name = await screen.findByPlaceholderText('crm:suppliers.fullNamePlaceholder');
+    fireEvent.change(name, { target: { value: 'New contact' } });
+    await act(async () =>
+      pending.resolve({
+        ...original,
+        notes: 'first',
+        contacts: [{ fullName: 'Other' }],
+        contactName: 'Other',
+      }),
+    );
+    expect(name).toHaveValue('New contact');
+    await user.click(submit);
+    expect(update).toHaveBeenLastCalledWith(
+      original.id,
+      expect.objectContaining({
+        contacts: expect.arrayContaining([expect.objectContaining({ fullName: 'New contact' })]),
+        expected: {
+          contacts: original.contacts,
+          contactName: original.contactName,
+          email: original.email,
+          phone: original.phone,
+        },
+      }),
+    );
+  });
+
+  test('keeps a later note on a failed save and releases the pending guard', async () => {
+    const { user, submit, pending, update, notes } = await startEdit();
+    await user.click(submit);
+    fireEvent.change(notes, { target: { value: 'later' } });
+    await act(async () => pending.reject(new Error('Save failed')));
+    expect(await screen.findByText('Save failed')).toBeInTheDocument();
+    expect(notes).toHaveValue('later');
+    update.mockResolvedValueOnce({ ...original, notes: 'later' });
+    await user.click(submit);
+    expect(update).toHaveBeenLastCalledWith(original.id, {
+      notes: 'later',
+      expected: { notes: 'old' },
+    });
+    expect(screen.queryByText('crm:suppliers.editSupplier')).toBeNull();
+  });
+
+  test('saving later notes on a new record updates the created supplier only once', async () => {
+    const pending = Promise.withResolvers<Supplier>();
+    const create = mock(() => pending.promise);
+    const props = renderSuppliersView({
+      suppliers: [],
+      permissions: ['crm.suppliers.create', 'crm.suppliers_all.view', 'crm.suppliers_all.update'],
+      onAddSupplier: create,
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'crm:suppliers.addSupplier' }));
+    for (const [field, value] of Object.entries({
+      code: supplier.supplierCode,
+      name: supplier.name,
+      vat: supplier.vatNumber,
+    })) {
+      fireEvent.change(screen.getByPlaceholderText(`crm:suppliers.${field}Placeholder`), {
+        target: { value },
+      });
+    }
+    await user.dblClick(screen.getByRole('button', { name: 'common:buttons.save' }));
+    fireEvent.change(screen.getByPlaceholderText('crm:suppliers.notesPlaceholder'), {
+      target: { value: 'later' },
+    });
+    await act(async () => pending.resolve({ ...supplier, contacts: [], contactName: undefined }));
+    await user.click(screen.getByRole('button', { name: 'common:buttons.update' }));
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(props.onUpdateSupplier).toHaveBeenCalledWith(supplier.id, {
+      notes: 'later',
+      expected: { notes: null },
+    });
+  });
+
+  test('a completed save cannot close a reopened editor', async () => {
+    const { user, submit, pending } = await startEdit();
+    await user.click(submit);
+    await user.click(screen.getByRole('button', { name: 'common:buttons.cancel' }));
+    await user.click(screen.getByText(original.name));
+    fireEvent.change(await screen.findByDisplayValue('old'), { target: { value: 'reopened' } });
+    await act(async () => pending.resolve({ ...original, notes: 'first' }));
+    expect(screen.queryByDisplayValue('reopened')).toBeInTheDocument();
   });
 });
 

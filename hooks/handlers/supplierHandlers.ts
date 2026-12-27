@@ -13,6 +13,7 @@ export const makeSupplierHandlers = (deps: SupplierHandlersDeps) => {
     try {
       const supplier = await api.suppliers.create(supplierData);
       setSuppliers((prev) => [...prev, supplier]);
+      return supplier;
     } catch (err) {
       console.error('Failed to add supplier:', err);
       throw err;
@@ -41,6 +42,7 @@ export const makeSupplierHandlers = (deps: SupplierHandlersDeps) => {
     try {
       const updated = await api.suppliers.update(id, updates);
       setSuppliers((prev) => prev.map((s) => (s.id === id ? updated : s)));
+      return updated;
     } catch (err) {
       console.error('Failed to update supplier:', err);
       throw err;
