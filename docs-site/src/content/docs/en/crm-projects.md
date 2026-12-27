@@ -125,6 +125,8 @@ If you lose the response, retry in the same form with unchanged values. If someo
 
 Each resale shows **Resale revenue** as the sum of the revenues entered on its activities. The official **Resale cost** is imported from the supplier order total and is not edited manually. The create form shows both values as read-only fields while you fill in the activities. Resale activities are entered manually and include activity name, billing frequency (monthly, quarterly, annual, or one-time), category, cost, revenue, released status, independent due date, and notes.
 
+If you edit an activity while saving, the dialog keeps your later changes. Save again to apply them. If another edit conflicts, copy your draft and reopen the activity to review the saved values. If you retry creation after losing the response, copy any later edits and reopen the saved activity to apply them.
+
 **Cost** and **Revenue** are required for every activity. Enter **0** for a zero amount. If you leave either field blank, you can correct it without losing your other edits in the dialog.
 
 Activity costs remain editable: when the sum of activity costs does not match the supplier order total, the view shows a **variance**. The variance is an operational warning and does not block saving, so you can reconcile the activity costs progressively.

@@ -548,6 +548,7 @@
       "dateOrder": "The due date cannot be before the start date.",
       "activityName": "Activity name is required",
       "activitiesRequired": "Add at least one activity to the resale",
+      "activitySaveConflict": "Copy your unsaved edits and reopen the activity to review the saved values before continuing.",
       "activityNameLimit": "Use at most 255 characters for the activity name",
       "categoryLimit": "Use at most 100 characters for the category name",
       "costLimit": "Each activity cost must be at most 9,999,999,999,999.99",

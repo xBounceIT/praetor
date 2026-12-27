@@ -67,6 +67,7 @@ import * as clientOrders from '../../repositories/clientsOrdersRepo.ts';
 import { findAssets } from '../../repositories/inventoryRepo.ts';
 import * as invoicesRepo from '../../repositories/invoicesRepo.ts';
 import * as projectMetrics from '../../repositories/projectMetricsRepo.ts';
+import * as resalesRepo from '../../repositories/resalesRepo.ts';
 import * as taskWrites from '../../repositories/tasksRepo.ts';
 import { lockById, lockAssignmentUsers } from '../../repositories/usersRepo.ts';
 import { runMutation } from '../../services/mutation.ts';
@@ -1117,9 +1118,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
       const maxName = prefix.padEnd(99, 'a') + '📦';
       const second = secondMemberSession;
       type Row = { id: string; updatedAt: number };
-      type Resale = Row & {
-        activities: (Row & { cost: number; revenue: number; released: boolean })[];
-      };
+      type Resale = resalesRepo.Resale & { createdActivityId?: string };
       const write = <T = Resale>(
         url: string,
         method: 'POST' | 'PUT' | 'DELETE',
@@ -1224,8 +1223,33 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           write(activities, 'POST', item, addKey, second),
         ]);
         expect(added.body.activities).toHaveLength(2);
+        const newActivity = added.body.activities.find(
+          (row) => row.id !== created.body.activities[0].id,
+        );
+        if (!newActivity) throw new Error('Missing created activity');
+        // Either caller can win. Only the actual insert knows the created activity.
+        const { createdActivityId: firstId, ...firstResale } = added.body;
+        const { createdActivityId: secondId, ...secondResale } = replayed.body;
+        expect([firstId, secondId].filter((id) => id !== undefined)).toEqual([newActivity.id]);
+        expect(secondResale).toEqual(firstResale);
+        const receipt = async () =>
+          db
+            .select({
+              resourceId: mutationReceipts.resourceId,
+              expiresAt: mutationReceipts.expiresAt,
+            })
+            .from(mutationReceipts)
+            .where(eq(mutationReceipts.key, addKey));
+        const recorded = await receipt();
+        expect(recorded).toEqual([{ resourceId: created.body.id, expiresAt: expect.any(Date) }]);
+        expect(recorded[0].expiresAt.getTime() - Date.now()).toBeGreaterThan(23 * 60 * 60 * 1000);
+        // The previous reader can still load the parent. A staged child reader
+        // must also identify the exact row without matching sibling values.
+        expect(await resalesRepo.findById(created.body.id)).toEqual(firstResale);
+        expect(await resalesRepo.findActivityCreation(created.body.id, newActivity.id, db)).toEqual(
+          { ...firstResale, createdActivityId: newActivity.id },
+        );
         expect(await categoryCount()).toBe(2);
-        expect(replayed.body).toEqual(added.body);
         expect((await write(activities, 'POST', { ...item, cost: 12 }, addKey)).status).toBe(409);
         const distinct = await Promise.all([
           write(activities, 'POST', item),
@@ -1270,6 +1294,8 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           idempotencyKey: addKey,
         });
         expect(replay.body.result.structuredContent.body.activities).toHaveLength(4);
+        expect(replay.body.result.structuredContent.body.createdActivityId).toBeUndefined();
+        expect(await receipt()).toEqual(recorded);
         expect((await write(child, 'DELETE')).status).toBe(400);
         expect(
           (await write(child + version(current), 'PUT', { categoryId: prefix + '-gone' })).status,
@@ -1277,6 +1303,9 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const removeKey = randomUUID();
         const removed = await write(child + version(current), 'DELETE', undefined, removeKey);
         expect(removed.body.activities).toHaveLength(3);
+        expect(await resalesRepo.findActivityCreation(created.body.id, original.id, db)).toEqual(
+          await resalesRepo.findById(created.body.id),
+        );
         expect(await categoryCount()).toBe(3);
         expect(
           (await write(child + version(current), 'DELETE', undefined, removeKey)).body,

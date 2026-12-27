@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'bun:test';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -276,6 +276,195 @@ describe('ResalesView wiring', () => {
     expect(keys[2]).not.toBe(keys[0]);
   });
 
+  const activityPermissions = [
+    'projects.resales.view',
+    'projects.resales.create',
+    'projects.resales.update',
+    'projects.economics.view',
+    'projects.economics.edit',
+  ];
+  const editActivity = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'table.rowActions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'common:buttons.edit' }));
+    return within(await screen.findByRole('dialog'));
+  };
+
+  test('keeps edits made during a save and submits them against the returned activity version', async () => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers<Resale | null>();
+    const update = mock<React.ComponentProps<typeof ResalesView>['onUpdateActivity']>()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue(resale);
+    renderResalesView([resale], activityPermissions, { onUpdateActivity: update });
+    await user.click(screen.getByText('CO-1'));
+    const dialog = await editActivity(user);
+    const save = dialog.getByRole('button', { name: 'common:buttons.save' });
+    const notes = dialog.getByLabelText(/resales.columns.notes/);
+    await user.type(notes, 'First');
+    await user.click(save);
+    await user.type(notes, ' draft');
+    const saved = { ...resale.activities[0], notes: 'First', updatedAt: resale.updatedAt + 1 };
+    await act(async () => pending.resolve({ ...resale, activities: [saved] }));
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(notes).toHaveValue('First draft');
+    await user.click(save);
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update.mock.calls[1]).toEqual([
+      resale.id,
+      saved.id,
+      expect.objectContaining({ notes: 'First draft' }),
+      { key: expect.any(String), expectedUpdatedAt: resale.updatedAt + 1 },
+    ]);
+    expect(update.mock.calls[1][3].key).not.toBe(update.mock.calls[0][3].key);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('does not overwrite intervening server changes on an uncertain retry', async () => {
+    const user = userEvent.setup();
+    const retry = Promise.withResolvers<Resale | null>();
+    const update = mock<React.ComponentProps<typeof ResalesView>['onUpdateActivity']>()
+      .mockResolvedValueOnce(null)
+      .mockReturnValueOnce(retry.promise)
+      .mockResolvedValue(null);
+    renderResalesView([resale], activityPermissions, { onUpdateActivity: update });
+    await user.click(screen.getByText('CO-1'));
+    const dialog = await editActivity(user);
+    const save = dialog.getByRole('button', { name: 'common:buttons.save' });
+    await user.click(save);
+    await user.click(save);
+    expect(update.mock.calls[1][3]).toEqual(update.mock.calls[0][3]);
+    await user.type(dialog.getByLabelText(/resales.columns.notes/), 'Pending');
+    await user.click(save);
+    expect(update).toHaveBeenCalledTimes(2);
+    await act(async () =>
+      retry.resolve({
+        ...resale,
+        activities: [
+          {
+            ...resale.activities[0],
+            name: 'New authoritative name',
+            updatedAt: resale.updatedAt + 2,
+          },
+        ],
+      }),
+    );
+    expect(dialog.getByLabelText(/resales.columns.activityName/)).toHaveValue(
+      'New authoritative name',
+    );
+    await user.click(save);
+    expect(update.mock.calls[2][2]).toMatchObject({
+      notes: 'Pending',
+      name: 'New authoritative name',
+    });
+    expect(update.mock.calls[2][3].expectedUpdatedAt).toBe(resale.updatedAt + 2);
+    expect(dialog.getByLabelText(/resales.columns.notes/)).toHaveValue('Pending');
+  });
+
+  test.each([true, false])(
+    'keeps pending edits without guessing the created activity (ID available: %s)',
+    async (identified) => {
+      const user = userEvent.setup();
+      const pending = Promise.withResolvers<Resale>();
+      const create = mock(() => pending.promise);
+      const update = mock(async () => resale);
+      renderResalesView([resale], activityPermissions, {
+        onAddActivity: create,
+        onUpdateActivity: update,
+      });
+      await user.click(screen.getByText('CO-1'));
+      await user.click(screen.getByRole('button', { name: 'resales.addActivity' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      await user.type(dialog.getByLabelText(/resales.columns.activityName/), 'New');
+      await user.type(dialog.getByLabelText(/resales.columns.cost/), '5');
+      await user.type(dialog.getByLabelText(/resales.columns.revenue/), '6');
+      await user.click(dialog.getByRole('button', { name: 'common:buttons.create' }));
+      await user.type(dialog.getByLabelText(/resales.columns.notes/), 'Later');
+      const added = {
+        ...resale.activities[0],
+        id: 'created',
+        name: 'New',
+        cost: 5,
+        revenue: 6,
+        updatedAt: 43,
+      };
+      await act(async () =>
+        pending.resolve({
+          ...resale,
+          createdActivityId: identified ? added.id : undefined,
+          activities: [...resale.activities, added, { ...added, id: 'another' }],
+        }),
+      );
+      if (!identified) {
+        expect(dialog.getByLabelText(/resales.columns.notes/)).toHaveValue('Later');
+        expect(dialog.getByRole('button', { name: 'common:buttons.create' })).toBeDisabled();
+        expect(update).not.toHaveBeenCalled();
+        return;
+      }
+      await user.click(screen.getByRole('button', { name: 'common:buttons.save' }));
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledWith(
+        resale.id,
+        added.id,
+        expect.objectContaining({ notes: 'Later' }),
+        expect.objectContaining({ expectedUpdatedAt: 43 }),
+      );
+    },
+  );
+
+  test('preserves overlapping edits for review instead of silently overwriting a replay', async () => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers<Resale | null>();
+    const update = mock(() => pending.promise);
+    renderResalesView([resale], activityPermissions, { onUpdateActivity: update });
+    await user.click(screen.getByText('CO-1'));
+    const dialog = await editActivity(user);
+    const save = dialog.getByRole('button', { name: 'common:buttons.save' });
+    await user.click(save);
+    const notes = dialog.getByLabelText(/resales.columns.notes/);
+    await user.type(notes, 'Local');
+    await act(async () =>
+      pending.resolve({
+        ...resale,
+        activities: [
+          { ...resale.activities[0], notes: 'External', updatedAt: resale.updatedAt + 3 },
+        ],
+      }),
+    );
+    expect(notes).toHaveValue('Local');
+    expect(dialog.getByText('resales.validation.activitySaveConflict')).toBeVisible();
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  test('keeps later input on failure and ignores a stale success after reopening', async () => {
+    const user = userEvent.setup();
+    const failure = Promise.withResolvers<Resale | null>();
+    const late = Promise.withResolvers<Resale | null>();
+    const update = mock<React.ComponentProps<typeof ResalesView>['onUpdateActivity']>()
+      .mockReturnValueOnce(failure.promise)
+      .mockReturnValueOnce(late.promise);
+    renderResalesView([resale], activityPermissions, { onUpdateActivity: update });
+    await user.click(screen.getByText('CO-1'));
+    const dialog = await editActivity(user);
+    const save = dialog.getByRole('button', { name: 'common:buttons.save' });
+    await user.click(save);
+    const notes = dialog.getByLabelText(/resales.columns.notes/);
+    await user.type(notes, 'Keep');
+    await act(async () => failure.resolve(null));
+    expect(notes).toHaveValue('Keep');
+    expect(save).toBeEnabled();
+    await user.click(save);
+    expect(update.mock.calls[1][3].key).not.toBe(update.mock.calls[0][3].key);
+    expect(update.mock.calls[1][3].expectedUpdatedAt).toBe(resale.activities[0].updatedAt);
+    await user.click(dialog.getByRole('button', { name: 'common:buttons.cancel' }));
+    const reopened = await editActivity(user);
+    await user.type(reopened.getByLabelText(/resales.columns.notes/), 'New draft');
+    await act(async () => late.resolve(resale));
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(reopened.getByLabelText(/resales.columns.notes/)).toHaveValue('New draft');
+  });
+
   test('keeps cleared amounts in the draft until explicit values are submitted', async () => {
     const user = userEvent.setup();
     const update = mock(async () => resale);
@@ -290,9 +479,7 @@ describe('ResalesView wiring', () => {
       { onUpdateActivity: update },
     );
     await user.click(screen.getByText('CO-1'));
-    await user.click(screen.getByRole('button', { name: 'table.rowActions' }));
-    await user.click(screen.getByRole('menuitem', { name: 'common:buttons.edit' }));
-    const dialog = within(await screen.findByRole('dialog'));
+    const dialog = await editActivity(user);
     const cost = dialog.getByLabelText(/resales.columns.cost/);
     const revenue = dialog.getByLabelText(/resales.columns.revenue/);
     const save = dialog.getByRole('button', { name: 'common:buttons.save' });
