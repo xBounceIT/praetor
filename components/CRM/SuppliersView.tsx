@@ -161,7 +161,8 @@ type SuppliersViewAction =
   | { type: 'patchContactDraft'; field: keyof SupplierContact; value: string }
   | { type: 'cancelContactDraft' }
   | { type: 'setContactDraftError'; error: string | null }
-  | { type: 'setContacts'; contacts: SupplierContact[] }
+  | { type: 'setContacts'; contacts: SupplierContact[]; editingIndex?: number }
+  | { type: 'restoreContactDraft'; original: SuppliersViewState; submitted: SuppliersViewState }
   | { type: 'removeContact'; index: number }
   | { type: 'clearError'; field: string }
   | { type: 'setErrors'; errors: Record<string, string> }
@@ -273,6 +274,20 @@ const suppliersViewReducer = (
       return {
         ...state,
         formData: { ...state.formData, contacts: action.contacts },
+        editingContactIndex: action.editingIndex ?? state.editingContactIndex,
+      };
+    case 'restoreContactDraft':
+      // Only undo the staging if the user is still editing that draft.
+      if (
+        !state.contactDraft ||
+        state.editingContactIndex !== action.submitted.editingContactIndex ||
+        state.formData.contacts !== action.submitted.formData.contacts
+      )
+        return state;
+      return {
+        ...state,
+        formData: { ...state.formData, contacts: action.original.formData.contacts },
+        editingContactIndex: action.original.editingContactIndex,
       };
     case 'removeContact':
       return {
@@ -303,7 +318,14 @@ const suppliersViewReducer = (
 
       // Keep edits made after submit. For fields first edited while waiting,
       // compare against what the user saw, even if the response has newer data.
-      if (draftChanged && !changed.includes('contacts')) changed.push('contacts');
+      if (
+        draftChanged &&
+        expected &&
+        !Object.hasOwn(expected, 'contacts') &&
+        !changed.includes('contacts')
+      ) {
+        changed.push('contacts');
+      }
       const preserve = changed.filter((field) => expected && !Object.hasOwn(expected, field));
       if (preserve.includes('contacts')) preserve.push('contactName', 'email', 'phone');
       return {
@@ -1118,16 +1140,30 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
         ]),
       );
     }
-    pendingSave.current = state;
+    // Apply the submitted draft to the working list before the user can
+    // switch contacts. Further typing edits the same row, even on an insert.
+    let submitted = state;
+    if (normalizedDraft?.fullName && payload.contacts) {
+      const stage = {
+        type: 'setContacts' as const,
+        contacts: normalizedContacts,
+        editingIndex: editingContactIndex ?? normalizedContacts.length - 1,
+      };
+      submitted = suppliersViewReducer(state, stage);
+      dispatch(stage);
+    }
+    pendingSave.current = submitted;
     setSaving(true);
     try {
       const saved = editingSupplier
         ? await onUpdateSupplier(editingSupplier.id, payload)
         : await onAddSupplier(payload);
-      if (pendingSave.current !== state) return;
-      dispatch({ type: 'submitSuccess', saved, submitted: state, expected: payload.expected });
+      if (pendingSave.current !== submitted) return;
+      dispatch({ type: 'submitSuccess', saved, submitted, expected: payload.expected });
     } catch (err) {
-      if (pendingSave.current !== state) return;
+      if (pendingSave.current !== submitted) return;
+      if (submitted !== state)
+        dispatch({ type: 'restoreContactDraft', original: state, submitted });
       const message =
         (err as { errorCode?: string }).errorCode === 'supplier_fields_changed'
           ? t('crm:suppliers.staleEdit')
@@ -1146,7 +1182,7 @@ const SuppliersView: React.FC<SuppliersViewProps> = ({
       }
       toastError(message || fallback);
     } finally {
-      if (pendingSave.current === state) {
+      if (pendingSave.current === submitted) {
         pendingSave.current = null;
         setSaving(false);
       }

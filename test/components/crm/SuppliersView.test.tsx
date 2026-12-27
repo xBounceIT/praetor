@@ -557,6 +557,79 @@ describe('<SuppliersView /> pending saves', () => {
     );
   });
 
+  test('keeps the submitted primary contact when editing another during the save', async () => {
+    const { user, submit, pending, update } = await startEdit();
+    const editContact = async (name: string, replacement: string) => {
+      const row = (await within(screen.getByRole('dialog')).findByText(name)).closest('tr');
+      if (!row) throw new Error('Missing contact row');
+      await user.click(within(row).getByRole('button', { name: 'table.rowActions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'common:buttons.edit' }));
+      fireEvent.change(await screen.findByDisplayValue(name), { target: { value: replacement } });
+    };
+    await editContact('Andrea Monti', 'Primary updated');
+    await user.click(submit);
+    await editContact('Laura Bianchi', 'Second updated');
+    const contacts = original.contacts?.map((contact, i) =>
+      i === 0 ? { ...contact, fullName: 'Primary updated' } : contact,
+    );
+    await act(async () =>
+      pending.resolve({ ...original, contacts, contactName: 'Primary updated', notes: 'first' }),
+    );
+    await user.click(submit);
+    expect(update).toHaveBeenLastCalledWith(
+      original.id,
+      expect.objectContaining({
+        contacts: [
+          expect.objectContaining({ fullName: 'Primary updated' }),
+          expect.objectContaining({ fullName: 'Second updated' }),
+        ],
+        contactName: 'Primary updated',
+        expected: expect.objectContaining({ contacts, contactName: 'Primary updated' }),
+      }),
+    );
+  });
+
+  test('continues editing a new contact in place after submitting the supplier', async () => {
+    const { user, submit, pending, update } = await startEdit();
+    await user.click(screen.getByRole('button', { name: 'crm:suppliers.addContact' }));
+    const name = await screen.findByPlaceholderText('crm:suppliers.fullNamePlaceholder');
+    fireEvent.change(name, { target: { value: 'New' } });
+    await user.click(submit);
+    await user.type(name, ' contact');
+    const contacts = [...(original.contacts ?? []), { fullName: 'New' }];
+    await act(async () => pending.resolve({ ...original, contacts, notes: 'first' }));
+    await user.click(submit);
+    expect(update).toHaveBeenLastCalledWith(
+      original.id,
+      expect.objectContaining({
+        contacts: [
+          expect.objectContaining({ fullName: 'Andrea Monti' }),
+          expect.objectContaining({ fullName: 'Laura Bianchi' }),
+          expect.objectContaining({ fullName: 'New contact' }),
+        ],
+        expected: expect.objectContaining({ contacts }),
+      }),
+    );
+  });
+
+  test('a failed save still lets the user discard the submitted contact draft', async () => {
+    const { user, submit, pending, update } = await startEdit();
+    await user.click(screen.getByRole('button', { name: 'crm:suppliers.addContact' }));
+    const name = await screen.findByPlaceholderText('crm:suppliers.fullNamePlaceholder');
+    fireEvent.change(name, { target: { value: 'Discard me' } });
+    await user.click(submit);
+    await act(async () => pending.reject(new Error('Save failed')));
+    const panel = name.closest<HTMLElement>('.grid');
+    if (!panel) throw new Error('Missing draft panel');
+    await user.click(within(panel).getByRole('button', { name: 'common:buttons.cancel' }));
+    update.mockResolvedValueOnce({ ...original, notes: 'first' });
+    await user.click(submit);
+    expect(update).toHaveBeenLastCalledWith(original.id, {
+      notes: 'first',
+      expected: { notes: 'old' },
+    });
+  });
+
   test('keeps a later note on a failed save and releases the pending guard', async () => {
     const { user, submit, pending, update, notes } = await startEdit();
     await user.click(submit);
