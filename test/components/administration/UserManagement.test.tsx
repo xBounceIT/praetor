@@ -448,6 +448,41 @@ describe('<UserManagement />', () => {
     expect(next).toHaveValue('Taylor');
   });
 
+  test('pending name creation locks the submitted fields until the request settles', async () => {
+    const pending = Promise.withResolvers<{ success: boolean }>();
+    const { user, firstNameInput } = await openCreateUserModal({
+      onAddUser: () => pending.promise,
+    });
+    const surname = screen.getByPlaceholderText('e.g. Smith');
+    fireEvent.change(firstNameInput, { target: { value: 'Ada' } });
+    fireEvent.change(surname, { target: { value: 'Brown' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. alice.smith@example.com'), {
+      target: { value: 'ada@example.test' },
+    });
+    fireEvent.change(screen.getByLabelText(/hr:workforce.password/), { target: { value: 'pw' } });
+    await user.click(screen.getByRole('button', { name: 'common:buttons.add' }));
+    expect(firstNameInput).toBeDisabled();
+    expect(surname).toBeDisabled();
+    pending.resolve({ success: false });
+    await waitFor(() => expect(surname).toBeEnabled());
+    expect(surname).toHaveValue('Brown');
+  });
+
+  test('pending name edit keeps the draft intact and editable on failure', async () => {
+    const pending = Promise.withResolvers<boolean>();
+    const user = userEvent.setup();
+    renderUserManagement({ onUpdateUser: () => pending.promise });
+    await user.click(getRowFor('Bob Brown'));
+    const first = screen.getByDisplayValue('Bob');
+    fireEvent.change(first, { target: { value: 'Ada' } });
+    await user.click(screen.getByRole('button', { name: 'hr:workforce.saveChanges' }));
+    expect(first).toBeDisabled();
+    expect(screen.getByDisplayValue('Brown')).toBeDisabled();
+    pending.resolve(false);
+    await waitFor(() => expect(first).toBeEnabled());
+    expect(first).toHaveValue('Ada');
+  });
+
   test('submits a rename without resending the current roles', async () => {
     const user = userEvent.setup();
     const { onUpdateUser, onUpdateUserRoles } = renderUserManagement(roleOptions);
@@ -455,7 +490,10 @@ describe('<UserManagement />', () => {
     await screen.findByRole('checkbox', { name: 'user' });
     fireEvent.change(screen.getByDisplayValue('Bob'), { target: { value: 'Ada' } });
     await user.click(screen.getByRole('button', { name: 'hr:workforce.saveChanges' }));
-    expect(onUpdateUser).toHaveBeenCalledWith('u2', { name: 'Ada Brown' });
+    expect(onUpdateUser).toHaveBeenCalledWith('u2', {
+      name: 'Ada Brown',
+      expectedName: 'Bob Brown',
+    });
     expect(onUpdateUserRoles).not.toHaveBeenCalled();
     expect(screen.queryByText('hr:workforce.editUser')).not.toBeInTheDocument();
   });

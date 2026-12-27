@@ -246,6 +246,11 @@ const userUpdateBodySchema = {
       description: 'Full original calendar including the baseline. Required for keyed rate edits.',
     },
     name: { type: 'string' },
+    expectedName: {
+      type: 'string',
+      description:
+        'Original display name for a rename. A mismatch returns 409 without applying the edit.',
+    },
     isDisabled: { type: 'boolean' },
     costPerHour: { type: 'number' },
     hourlyCostPeriods: { type: 'array', items: hourlyCostPeriodInputSchema, minItems: 1 },
@@ -1335,6 +1340,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         const nameResult = requireNonEmptyString(name, 'name');
         if (!nameResult.ok) return badRequest(reply, nameResult.message);
         fields.name = nameResult.value;
+        if (typeof body.expectedName === 'string') fields.expectedName = body.expectedName;
       }
 
       let costPeriodsToApply: userHourlyCostPeriodsRepo.HourlyCostPeriodInput[] | undefined;
@@ -1711,6 +1717,12 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           }
           if (hasFieldUpdates) {
             const row = await usersRepo.updateUserDynamic(idResult.value, fields, tx);
+            if (!row && fields.expectedName !== undefined) {
+              throw Object.assign(
+                new Error('The user name changed. Reload the page and review your changes.'),
+                { statusCode: 409 },
+              );
+            }
             if (!row) return null;
             if (isDisabled === true) await usersRepo.revokeUserCredentials(idResult.value, tx);
           }

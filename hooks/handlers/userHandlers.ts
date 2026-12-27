@@ -48,7 +48,14 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
   const updateUser = async (id: string, updates: UserUpdate) => {
     try {
       const updated = await api.users.update(id, updates);
-      setUsers((prev) => prev.map((u) => (u.id === id ? updated : u)));
+      // A newer name may already be visible when an older save finally returns.
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === id && (updates.expectedName === undefined || u.name === updates.expectedName)
+            ? updated
+            : u,
+        ),
+      );
       return true;
     } catch (err) {
       console.error('Failed to update user:', err);

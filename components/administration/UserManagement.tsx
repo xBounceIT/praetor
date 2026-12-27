@@ -163,7 +163,7 @@ interface UserManagementState {
   editPrimaryRoleId: string;
   initialEditAssignedRoleIds: string[];
   initialEditPrimaryRoleId: string;
-  isLoadingEditRoles: boolean;
+  editPending: 'roles' | 'save' | null;
   editRolesError: string;
   editFormErrors: Record<string, string>;
   editIsDisabled: boolean;
@@ -199,7 +199,7 @@ const getInitialUserManagementState = (defaultRole: string): UserManagementState
   editPrimaryRoleId: '',
   initialEditAssignedRoleIds: [],
   initialEditPrimaryRoleId: '',
-  isLoadingEditRoles: false,
+  editPending: null,
   editRolesError: '',
   editFormErrors: {},
   editIsDisabled: false,
@@ -475,7 +475,7 @@ const useUserManagementController = ({
         editPrimaryRoleId: user.role,
         initialEditAssignedRoleIds: fallback,
         initialEditPrimaryRoleId: user.role,
-        isLoadingEditRoles: loadRoles,
+        editPending: loadRoles ? 'roles' : null,
       },
     });
     if (!loadRoles) return;
@@ -507,7 +507,7 @@ const useUserManagementController = ({
       })
       .finally(() => {
         if (editRequest.current === request)
-          dispatch({ type: 'set', values: { isLoadingEditRoles: false } });
+          dispatch({ type: 'set', values: { editPending: null } });
       });
   };
 
@@ -520,7 +520,7 @@ const useUserManagementController = ({
   };
 
   const saveEdit = async () => {
-    if (editingUser && !state.isLoadingEditRoles) {
+    if (editingUser && !state.editPending) {
       const request = editRequest.current;
       const identityReadOnly = isProviderManagedIdentity(editingUser);
       const newErrors: Record<string, string> = {};
@@ -540,13 +540,14 @@ const useUserManagementController = ({
         return;
       }
 
-      const updates: Partial<User> = {};
+      const updates: UserUpdate = {};
 
       if (!identityReadOnly) {
         const name = buildFullName(editFirstName, editSurname);
         const email = editEmail.trim();
         if (name !== editingUser.name) {
           updates.name = name;
+          updates.expectedName = editingUser.name;
         }
         if (email !== (editingUser.email || '')) {
           updates.email = email;
@@ -593,7 +594,7 @@ const useUserManagementController = ({
 
       const hasUpdates = Object.keys(updates).length > 0;
       if (hasUpdates || hasRoleAssignmentChanges) {
-        dispatch({ type: 'set', values: { isLoadingEditRoles: true } });
+        dispatch({ type: 'set', values: { editPending: 'save' } });
         try {
           if (!hasUpdates) {
             await onUpdateUserRoles(editingUser.id, editAssignedRoleIds, editPrimaryRoleId);
@@ -608,7 +609,7 @@ const useUserManagementController = ({
           return;
         } finally {
           if (editRequest.current === request)
-            dispatch({ type: 'set', values: { isLoadingEditRoles: false } });
+            dispatch({ type: 'set', values: { editPending: null } });
         }
       }
       if (editRequest.current === request) closeEditModal();
@@ -1056,6 +1057,7 @@ const UserCreateNameField: React.FC<{
       </Label>
       <Input
         id={`create-user-${field}`}
+        disabled={controller.state.isCreating}
         type="text"
         value={value}
         onChange={(event) => {
@@ -1107,6 +1109,7 @@ const UserCreateEmailField: React.FC<{ controller: UserManagementController }> =
     </Label>
     <Input
       id="create-user-email"
+      disabled={controller.state.isCreating}
       type="email"
       value={controller.state.newEmail}
       onChange={(event) => {
@@ -1140,6 +1143,7 @@ const UserCreateUsernameField: React.FC<{ controller: UserManagementController }
     </Label>
     <Input
       id="create-user-username"
+      disabled={controller.state.isCreating}
       maxLength={100}
       type="text"
       value={controller.state.newUsername}
@@ -1314,7 +1318,7 @@ const UserEditModal: React.FC<{ controller: UserManagementController }> = ({ con
           <Button
             type="button"
             onClick={controller.saveEdit}
-            disabled={!controller.hasEditChanges || state.isLoadingEditRoles}
+            disabled={!controller.hasEditChanges || state.editPending !== null}
           >
             {controller.t('hr:workforce.saveChanges')}
           </Button>
@@ -1353,6 +1357,7 @@ const UserEditTextField: React.FC<{
     },
   }[field];
   const error = editFormErrors[field];
+  const disabled = controller.editIdentityReadOnly || state.editPending === 'save';
 
   const setValue = (value: string) => {
     const values =
@@ -1372,10 +1377,7 @@ const UserEditTextField: React.FC<{
   };
 
   return (
-    <Field
-      data-disabled={controller.editIdentityReadOnly || undefined}
-      data-invalid={Boolean(error) || undefined}
-    >
+    <Field data-disabled={disabled || undefined} data-invalid={Boolean(error) || undefined}>
       <FieldLabel
         htmlFor={fieldConfig.id}
         required={fieldConfig.required}
@@ -1391,7 +1393,7 @@ const UserEditTextField: React.FC<{
         placeholder={fieldConfig.placeholder}
         aria-label={fieldConfig.label}
         readOnly={controller.editIdentityReadOnly}
-        disabled={controller.editIdentityReadOnly}
+        disabled={disabled}
         aria-invalid={Boolean(error)}
       />
       <FieldError className="text-xs">{error}</FieldError>
@@ -1453,9 +1455,9 @@ const UserEditRolesField: React.FC<{ controller: UserManagementController }> = (
             values: { editAssignedRoleIds: roleIds, editPrimaryRoleId: primaryRoleId },
           })
         }
-        disabled={controller.state.isLoadingEditRoles || Boolean(controller.state.editRolesError)}
+        disabled={controller.state.editPending !== null || Boolean(controller.state.editRolesError)}
       />
-      {controller.state.isLoadingEditRoles && (
+      {controller.state.editPending === 'roles' && (
         <p className="text-xs font-medium text-muted-foreground">
           {controller.t('hr:workforce.loadingRoles')}
         </p>

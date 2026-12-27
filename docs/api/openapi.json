@@ -1871,6 +1871,10 @@
                   "name": {
                     "type": "string"
                   },
+                  "expectedName": {
+                    "type": "string",
+                    "description": "Original display name for a rename. A mismatch returns 409 without applying the edit."
+                  },
                   "isDisabled": {
                     "type": "boolean"
                   },

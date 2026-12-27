@@ -188,6 +188,17 @@ describe('makeUserHandlers - users', () => {
     expect(ctx.users.get()[0]).toEqual({ id: 'u1', name: 'New' });
   });
 
+  test('a late rename response cannot replace a more recent row', async () => {
+    const pending = Promise.withResolvers<UserLike>();
+    apiMocks.usersUpdate.mockReturnValueOnce(pending.promise);
+    const ctx = buildHandlers({ users: [{ id: 'u1', name: 'Dino Verdi' }] });
+    const save = ctx.handlers.updateUser('u1', { name: 'Dario Verdi', expectedName: 'Dino Verdi' });
+    ctx.users.setter([{ id: 'u1', name: 'Diego Verdi' }]);
+    pending.resolve({ id: 'u1', name: 'Dario Verdi' });
+    expect(await save).toBe(true);
+    expect(ctx.users.get()[0].name).toBe('Diego Verdi');
+  });
+
   test('updateUser surfaces error via toast and swallows', async () => {
     apiMocks.usersUpdate.mockImplementation(() => Promise.reject(new Error('boom')));
     const ctx = buildHandlers({ users: [{ id: 'u1' }] });

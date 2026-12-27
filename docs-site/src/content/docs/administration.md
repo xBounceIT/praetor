@@ -14,6 +14,7 @@ La pagina **Utenti** resta focalizzata sull'accesso applicativo: username, ruolo
 Gestisci le attività da **HR → Dipendenti Interni**. L’assegnazione dei ruoli resta in **Gestione Utenti**.
 In **Gestione Utenti**, il salvataggio applica insieme le modifiche ai dati dell’account e ai ruoli. Se l’email viene rifiutata, puoi correggerla nel modulo senza perdere le modifiche proposte. Le iniziali si aggiornano quando salvi il nuovo nome.
 
+Durante il salvataggio i campi Nome e Cognome restano bloccati. Se provi a rinominare un utente dopo che un’altra scheda ne ha già cambiato il nome, il modulo resta aperto e nessuna delle tue modifiche viene applicata. Annota le modifiche e ricarica la pagina per verificare il nome aggiornato.
 
 In **Ruoli** scegli il ruolo in alto oppure premi **Crea**. Seleziona una sezione o cerca tra tutte le azioni. Le modifiche restano in sospeso anche quando cambi pagina o sezione. Ogni interruttore Sì/No controlla una sola azione. Salva o annulla prima di cambiare ruolo. Se manca un requisito, abilitalo separatamente. Le notifiche personali sono sempre disponibili. Il ruolo Admin è protetto.
 
