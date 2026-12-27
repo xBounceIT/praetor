@@ -147,6 +147,22 @@ describe('TimeReportView', () => {
     }
   }
 
+  test('preserves the next favorite name while a save is pending', async () => {
+    const pending = Promise.withResolvers<void>();
+    createViewMock.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({});
+    renderView(['reports.time_report.view']);
+    const name = await screen.findByLabelText('timeReport.favorites.name');
+    fireEvent.change(name, { target: { value: 'First' } });
+    fireEvent.click(screen.getByText('timeReport.favorites.save'));
+    await waitFor(() => expect(createViewMock).toHaveBeenCalledTimes(1));
+    fireEvent.change(name, { target: { value: 'Next' } });
+    await act(async () => pending.resolve());
+    expect(name).toHaveValue('Next');
+    fireEvent.click(screen.getByText('timeReport.favorites.save'));
+    await waitFor(() => expect(name).toHaveValue(''));
+    expect(createViewMock.mock.calls[1][0].name).toBe('Next');
+  });
+
   test('keeps the current report options when a superseded request finishes last', async () => {
     const user = userEvent.setup();
     const options = (name: string): Awaited<ReturnType<ReportApi['options']>> => ({

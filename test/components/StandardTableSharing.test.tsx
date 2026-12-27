@@ -602,6 +602,28 @@ describe('<StandardTable /> server-backed sharing', () => {
     return sortedView;
   };
 
+  test('locks the custom view draft while a save is pending', async () => {
+    const pending = Promise.withResolvers<SavedViewDto>();
+    createMock.mockReturnValueOnce(pending.promise);
+    renderTable({ viewKey: 'people.directory' });
+    await openCustomViews();
+    clickMenuItemByText('buttons.add');
+    const name = await screen.findByPlaceholderText('table.viewNamePlaceholder');
+    fireEvent.change(name, { target: { value: 'New view' } });
+    const save = screen.getByText('table.save');
+    fireEvent.click(save);
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
+    expect(name).toBeDisabled();
+    expect(save).toBeDisabled();
+    expect(screen.getByText('table.deselectAllCols')).toBeDisabled();
+    expect(screen.getByLabelText('table.reorderColumnHandle: Name')).toHaveAttribute(
+      'draggable',
+      'false',
+    );
+    await act(async () => pending.resolve({ ...OWNED_VIEW, name: 'New view' }));
+    expect(name).not.toBeInTheDocument();
+  });
+
   test('renaming sends no stale config from the opening snapshot', async () => {
     const sortedView = await openRenamedView();
     act(() => fireEvent.click(screen.getByText('table.save')));

@@ -31,6 +31,7 @@ export interface CustomViewModalColumn {
 
 export interface CustomViewModalProps {
   isOpen: boolean;
+  isSaving: boolean;
   onClose: () => void;
   onSave: (view: Pick<CustomView, 'name' | 'hiddenColIds' | 'columnOrder'>) => void;
   columns: CustomViewModalColumn[];
@@ -66,6 +67,7 @@ const getReorderableColumnIdSet = (columns: CustomViewModalColumn[]) => {
 // (which produces fresh `columns` / `initialHiddenColIds` references).
 const CustomViewModal: React.FC<CustomViewModalProps> = ({
   isOpen,
+  isSaving,
   onClose,
   onSave,
   columns,
@@ -157,6 +159,7 @@ const CustomViewModal: React.FC<CustomViewModalProps> = ({
               </FieldLabel>
               <Input
                 id="custom-view-name"
+                disabled={isSaving}
                 type="text"
                 data-autofocus
                 value={name}
@@ -165,7 +168,7 @@ const CustomViewModal: React.FC<CustomViewModalProps> = ({
               />
             </Field>
 
-            <FieldSet>
+            <FieldSet disabled={isSaving}>
               <div className="flex items-center justify-between">
                 <FieldLegend variant="label">{t('table.columns')}</FieldLegend>
                 {allowColumnHiding && (
@@ -255,7 +258,7 @@ const CustomViewModal: React.FC<CustomViewModalProps> = ({
                       {col.reorderable ? (
                         <button
                           type="button"
-                          draggable
+                          draggable={!isSaving}
                           data-custom-view-column-drag-handle={col.id}
                           title={`${t('table.reorderColumnHandle')}: ${col.header}`}
                           aria-label={`${t('table.reorderColumnHandle')}: ${col.header}`}
@@ -321,7 +324,7 @@ const CustomViewModal: React.FC<CustomViewModalProps> = ({
             <Button type="button" variant="outline" onClick={onClose}>
               {t('table.cancel')}
             </Button>
-            <Button type="button" onClick={handleSave} disabled={!canSave}>
+            <Button type="button" onClick={handleSave} disabled={isSaving || !canSave}>
               {t('table.save')}
             </Button>
           </ModalFooter>

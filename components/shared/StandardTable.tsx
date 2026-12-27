@@ -320,7 +320,9 @@ const HeaderFilter = <T extends object>({
 }: HeaderFilterProps<T>) => {
   if (!column.getCanFilter()) return null;
   const selectedValues = getSelectedFilterValues(column);
-  const selectedValueSet = new Set(selectedValues);
+  // Mirror matchesFilter: labels ignore case, explicit keys are exact.
+  const selectionKey = (value: string) => (sourceColumn.filterKeys ? value : value.toLowerCase());
+  const selectedValueSet = new Set(selectedValues.map(selectionKey));
   const hasFilter = selectedValues.length > 0;
   const normalizedFilterSearch = filterSearch.trim().toLocaleLowerCase();
   const visibleOptions = normalizedFilterSearch
@@ -372,14 +374,16 @@ const HeaderFilter = <T extends object>({
           {visibleOptions.length > 0 ? (
             visibleOptions.map((option) => {
               const key = sourceColumn.filterKeys?.get(option) ?? option;
+              const normalizedKey = selectionKey(key);
+              const checked = selectedValueSet.has(normalizedKey);
               return (
                 <DropdownMenuCheckboxItem
                   key={key || '__empty__'}
-                  checked={selectedValueSet.has(key)}
+                  checked={checked}
                   onSelect={(event) => {
                     event.preventDefault();
-                    const next = selectedValueSet.has(key)
-                      ? selectedValues.filter((value) => value !== key)
+                    const next = checked
+                      ? selectedValues.filter((value) => selectionKey(value) !== normalizedKey)
                       : [...selectedValues, key];
                     column.setFilterValue(next.length > 0 ? next : undefined);
                     onResetPage();
@@ -4597,6 +4601,7 @@ const StandardTableCustomViewModal = <T extends object>({
             : 'closed'
       }
       isOpen={modalState !== null}
+      isSaving={controller.viewBusy}
       onClose={() => setModalState(null)}
       onSave={(view) => {
         void saveView(view);

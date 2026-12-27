@@ -392,7 +392,7 @@ const TimeReportView = ({
         name,
         config: definition as unknown as Record<string, unknown>,
       });
-      setFavoriteName('');
+      setFavoriteName((current) => (current === favoriteName ? '' : current));
       await loadFavorites();
       toastSuccess(t('timeReport.favorites.saved'));
     } catch (saveError) {
