@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'bun:test';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -66,14 +66,17 @@ const renderResalesView = (
   callbacks: Partial<
     Pick<React.ComponentProps<typeof ResalesView>, 'onUpdateActivity' | 'onAddActivity'>
   > = {},
-) =>
-  render(
+) => {
+  const view = (resales: Resale[]) =>
     React.createElement(
       TooltipProvider,
       null,
       React.createElement(ResalesView, {
         resales,
-        categories: [{ id: 'cat-1', name: 'Licenses' }],
+        categories: [
+          { id: 'cat-1', name: 'Licenses', activityCount: 1, hasLinkedActivities: true },
+          { id: 'cat-2', name: 'Hardware' },
+        ],
         orderOptions: [],
         permissions,
         currency: 'EUR',
@@ -87,8 +90,10 @@ const renderResalesView = (
         onDeleteCategory: async () => {},
         ...callbacks,
       }),
-    ),
-  );
+    );
+  const result = render(view(resales));
+  return { ...result, setResales: (rows: Resale[]) => result.rerender(view(rows)) };
+};
 
 const getTabRow = () => {
   const row = screen.getByRole('tablist').closest<HTMLElement>('[data-slot="page-action-row"]');
@@ -118,7 +123,42 @@ describe('ResalesView wiring', () => {
     expect(screen.queryAllByRole('button', { name: 'resales.addActivity' }).length).toBe(0);
   });
 
-  test('shows a reversed period inline and clears it when the start date is corrected', async () => {
+  test('counts every saved activity and prevents deleting its category', async () => {
+    const user = userEvent.setup();
+    const first = resale.activities[0];
+    const { setResales } = renderResalesView(
+      [resale],
+      [
+        'projects.resales.view',
+        'projects.resales.create',
+        'projects.resales.delete',
+        'projects.economics.view',
+        'projects.economics.edit',
+      ],
+    );
+    await user.click(getTabRow().getByRole('button', { name: 'resales.manageCategories' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const row = (name: string) => within(dialog.getByRole('row', { name: new RegExp(name) }));
+    expect(row('Licenses').getByText('1')).toBeVisible();
+    const second = { ...first, id: 'activity-2' };
+    setResales([{ ...resale, activities: [first, second] }]);
+    expect(row('Licenses').getByText('2')).toBeVisible();
+    setResales([{ ...resale, activities: [first, { ...second, categoryId: 'cat-2' }] }]);
+    expect(row('Licenses').getByText('1')).toBeVisible();
+    expect(row('Hardware').getByText('1')).toBeVisible();
+    setResales([resale]);
+    expect(row('Hardware').getByText('0')).toBeVisible();
+    setResales([]);
+    expect(row('Licenses').getByText('0')).toBeVisible();
+    setResales([{ ...resale, activities: [{ ...first, categoryId: 'cat-2' }] }]);
+    await user.click(row('Hardware').getByLabelText('table.rowActions'));
+    expect(await screen.findByRole('menuitem', { name: 'common:buttons.delete' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
+  test('shows and clears inline errors for reversed periods and oversized draft names', async () => {
     const user = userEvent.setup();
     renderResalesView(
       [],
@@ -136,9 +176,14 @@ describe('ResalesView wiring', () => {
     await user.click(await screen.findByText('20', { selector: 'span' }));
     await user.click(due);
     await user.click(await screen.findByText('10', { selector: 'span' }));
-    await user.type(screen.getByPlaceholderText('resales.columns.activityName'), 'License');
+    const draftName = screen.getByPlaceholderText('resales.columns.activityName');
+    fireEvent.change(draftName, { target: { value: 'a'.repeat(256) } });
     for (const amount of screen.getAllByPlaceholderText('0,00')) await user.type(amount, '0');
     await user.click(screen.getByRole('button', { name: 'common:buttons.create' }));
+    expect(screen.getByText('resales.validation.activityNameLimit')).toBeVisible();
+    fireEvent.change(draftName, { target: { value: '📦'.repeat(255) } });
+    await user.click(screen.getByRole('button', { name: 'common:buttons.create' }));
+    expect(screen.queryByText('resales.validation.activityNameLimit')).toBeNull();
     expect(due.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('resales.validation.dateOrder')).toBeVisible();
     await user.click(start);
@@ -174,7 +219,7 @@ describe('ResalesView wiring', () => {
     expect(await screen.findByRole('dialog')).toBeVisible();
   });
 
-  test('requires both amounts when adding an activity to an existing resale', async () => {
+  test('validates names and amounts before adding an activity to an existing resale', async () => {
     const user = userEvent.setup();
     const keys: string[] = [];
     const create = mock(async (_id: string, _body: unknown, intent: { key: string }) => {
@@ -209,6 +254,12 @@ describe('ResalesView wiring', () => {
     expect(cost).toHaveAccessibleDescription('resales.validation.costLimit');
     await user.clear(cost);
     await user.type(cost, '0');
+    const name = dialog.getByLabelText(/resales.columns.activityName/);
+    fireEvent.change(name, { target: { value: '📦'.repeat(256) } });
+    await user.click(submit);
+    expect(create).not.toHaveBeenCalled();
+    expect(dialog.getByText('resales.validation.activityNameLimit')).toBeVisible();
+    fireEvent.change(name, { target: { value: 'New license' } });
     await user.click(submit);
     expect(create).toHaveBeenCalledWith(
       'resale-1',

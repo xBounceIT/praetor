@@ -348,6 +348,24 @@ describe('resale routes', () => {
     expect(createMock).not.toHaveBeenCalled();
   });
 
+  test('rejects a 256-character second activity before writing any rows', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/projects/resales',
+      headers: authHeaders(),
+      payload: {
+        clientOrderId: 'ord-1',
+        supplierOrderId: 'so-1',
+        startDate: '2026-06-01',
+        dueDate: '2026-06-30',
+        activities: [SAMPLE_ACTIVITY_INPUT, { ...SAMPLE_ACTIVITY_INPUT, name: 'a'.repeat(256) }],
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(createMock).not.toHaveBeenCalled();
+    expect(createActivityMock).not.toHaveBeenCalled();
+  });
+
   test('POST creates a resale and returns derived economic totals', async () => {
     const res = await app.inject({
       method: 'POST',

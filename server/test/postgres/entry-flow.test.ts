@@ -1157,7 +1157,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect(renamed.status).toBe(200);
         expect((await write(cat + version(first.body), 'DELETE')).status).toBe(409);
         const item = {
-          name: prefix,
+          name: 'a'.repeat(254) + '📦',
           categoryId: first.body.id,
           cost: 10.01,
           revenue: 20,
@@ -1171,6 +1171,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           activities: [{ ...item, cost: '9999999999999,99', revenue: '9999999999999,99' }],
         };
         const longName = { name: 'a'.repeat(101) };
+        const oversized = { ...item, name: item.name + 'b' };
+        const categoryCount = async () =>
+          (
+            await request<(Row & { activityCount: number })[]>(categories, { headers: member })
+          ).body.find((row) => row.id === first.body.id)?.activityCount;
         const overflow = { ...item, cost: 10_000_000_000_000 };
         const badCategory = await write(categories, 'POST', longName);
         const badCost = await write(path, 'POST', { ...body, activities: [overflow] });
@@ -1197,6 +1202,10 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         );
         expect(invalid.status).toBe(400);
         expect(invalid.body).toMatchObject({ error: 'revenue must not exceed 9999999999999.99' });
+        expect(
+          (await write(path, 'POST', { ...body, activities: [item, oversized] }, createKey)).status,
+        ).toBe(400);
+        expect(await categoryCount()).toBe(0);
         const created = await write(path, 'POST', body, createKey);
         expect(created.status).toBe(201);
         expect(created.body.activities[0].revenue).toBe(9_999_999_999_999.99);
@@ -1208,11 +1217,20 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const activities = url + '/activities';
         const addKey = randomUUID();
         expect((await write(activities, 'POST', excessRevenue, addKey)).status).toBe(400);
+        const invalidMcp = await callTool(writer, 'praetor_mutate', {
+          path: activities,
+          method: 'POST',
+          body: oversized,
+          idempotencyKey: addKey,
+        });
+        expect(invalidMcp.body.result.structuredContent.status).toBe(400);
+        expect(await categoryCount()).toBe(1);
         const [added, replayed] = await Promise.all([
           write(activities, 'POST', item, addKey),
           write(activities, 'POST', item, addKey, second),
         ]);
         expect(added.body.activities).toHaveLength(2);
+        expect(await categoryCount()).toBe(2);
         expect(replayed.body).toEqual(added.body);
         expect((await write(activities, 'POST', { ...item, cost: 12 }, addKey)).status).toBe(409);
         const distinct = await Promise.all([
@@ -1230,6 +1248,11 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
           );
         const before = await readResale();
         expect(before?.activities).toHaveLength(4);
+        expect(await categoryCount()).toBe(4);
+        expect((await write(stale, 'PUT', { name: oversized.name, released: true })).status).toBe(
+          400,
+        );
+        expect(await readResale()).toEqual(before);
         expect(
           (await write(stale, 'PUT', { released: true, revenue: '10000000000000,00' })).status,
         ).toBe(400);
@@ -1260,6 +1283,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         const removeKey = randomUUID();
         const removed = await write(child + version(current), 'DELETE', undefined, removeKey);
         expect(removed.body.activities).toHaveLength(3);
+        expect(await categoryCount()).toBe(3);
         expect(
           (await write(child + version(current), 'DELETE', undefined, removeKey)).body,
         ).toEqual(removed.body);
@@ -1278,6 +1302,7 @@ describe('Praetor HTTP API on a migrated PostgreSQL database', () => {
         expect((await write(remove, 'DELETE', undefined, deleteKey)).status).toBe(204);
         expect((await write(remove, 'DELETE', undefined, deleteKey)).status).toBe(204);
         expect((await write(path, 'POST', body, createKey)).status).toBe(404);
+        expect(await categoryCount()).toBe(0);
         expect((await write(cat + version(renamed.body), 'DELETE')).status).toBe(204);
         await db
           .delete(rolePermissions)

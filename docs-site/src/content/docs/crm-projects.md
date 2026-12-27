@@ -129,6 +129,8 @@ Il costo delle attività è modificabile: se la somma dei costi attività non co
 
 Il nome della categoria può contenere al massimo 100 caratteri, esclusi gli spazi iniziali e finali. Per ogni attività, costo e ricavo devono essere compresi tra 0 e 9.999.999.999.999,99.
 
+Il nome di ogni attività può contenere al massimo 255 caratteri, esclusi gli spazi iniziali e finali. I conteggi per categoria si aggiornano al salvataggio, senza ricaricare la pagina.
+
 Le categorie Rivendite sono un catalogo dedicato, inizializzato con **Hardware**, **Sottoscrizione** e **Licenza**. Puoi gestirle dal pulsante **Categorie Rivendite** nella vista Rivendite oppure dal controllo **Categoria** dentro il form di creazione rivendita, con lo stesso comportamento delle categorie prodotto del listino interno; una categoria usata da attività non può essere eliminata.
 
 L'accesso è governato dai permessi separati **Rivendite** (`projects.resales.view/create/update/delete`), assegnati per impostazione predefinita ai profili Manager e Top Manager.

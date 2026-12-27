@@ -25,13 +25,14 @@ import {
 
 const MAX_ACTIVITY_AMOUNT = 9_999_999_999_999.99;
 const MAX_CATEGORY_LENGTH = 100;
+const MAX_ACTIVITY_NAME_LENGTH = 255;
 
-const validateCategoryName = (name: unknown) => {
+const validateName = (name: unknown, limit: number) => {
   const result = requireNonEmptyString(name, 'name');
-  if (result.ok && Array.from(result.value).length > MAX_CATEGORY_LENGTH) {
+  if (result.ok && Array.from(result.value).length > limit) {
     return {
       ok: false as const,
-      message: `name must contain at most ${MAX_CATEGORY_LENGTH} characters`,
+      message: `name must contain at most ${limit} characters`,
     };
   }
   return result;
@@ -342,7 +343,10 @@ const activityAmountSchema = {
 const activityCreateBodySchema = {
   type: 'object',
   properties: {
-    name: { type: 'string' },
+    name: {
+      type: 'string',
+      description: `Up to ${MAX_ACTIVITY_NAME_LENGTH} characters after trimming.`,
+    },
     billingFrequency: { type: 'string', enum: RESALE_BILLING_FREQUENCIES },
     categoryId: { type: 'string' },
     cost: activityAmountSchema,
@@ -399,7 +403,7 @@ const validateActivityInput = (
   const value: Partial<Omit<resalesRepo.NewResaleActivity, 'id' | 'resaleId'>> = {};
 
   if (mode === 'create' || Object.hasOwn(body, 'name')) {
-    const nameResult = requireNonEmptyString(body.name, 'name');
+    const nameResult = validateName(body.name, MAX_ACTIVITY_NAME_LENGTH);
     if (!nameResult.ok) return { ok: false, reply: badRequest(reply, nameResult.message) };
     value.name = nameResult.value;
   }
@@ -500,7 +504,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
     },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { name } = request.body as { name: unknown };
-      const nameResult = validateCategoryName(name);
+      const nameResult = validateName(name, MAX_CATEGORY_LENGTH);
       if (!nameResult.ok) return badRequest(reply, nameResult.message);
       return mutate(
         request,
@@ -548,7 +552,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       const { name } = request.body as { name: unknown };
       const idResult = requireNonEmptyString(id, 'id');
       if (!idResult.ok) return badRequest(reply, idResult.message);
-      const nameResult = validateCategoryName(name);
+      const nameResult = validateName(name, MAX_CATEGORY_LENGTH);
       if (!nameResult.ok) return badRequest(reply, nameResult.message);
       return mutate(
         request,

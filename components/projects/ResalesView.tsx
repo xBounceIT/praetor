@@ -281,6 +281,8 @@ export interface ResalesViewProps {
 
 const MAX_ACTIVITY_AMOUNT = 9_999_999_999_999.99;
 
+const activityNameTooLong = (name: string) => Array.from(name.trim()).length > 255;
+
 const parseMoney = (value: string) => {
   if (!value.trim()) return null;
   const amount = Number(value);
@@ -578,6 +580,10 @@ const useResalesController = ({
         errors.activities = t('resales.validation.activityRows');
         break;
       }
+      if (activityNameTooLong(activity.name)) {
+        errors.activities = t('resales.validation.activityNameLimit');
+        break;
+      }
       if (cost > MAX_ACTIVITY_AMOUNT) {
         errors.activities = t('resales.validation.costLimit');
         break;
@@ -667,6 +673,8 @@ const useResalesController = ({
     if (!selectedResale || selectedResale.id !== activityForm.resaleId) return;
     const errors: Record<string, string> = {};
     if (!activityForm.name.trim()) errors.name = t('resales.validation.activityName');
+    else if (activityNameTooLong(activityForm.name))
+      errors.name = t('resales.validation.activityNameLimit');
     if (!activityForm.categoryId) errors.categoryId = t('resales.validation.category');
     const cost = parseMoney(activityForm.cost);
     const revenue = parseMoney(activityForm.revenue);
@@ -963,6 +971,19 @@ const useResalesController = ({
     [canDelete, canUpdate, formatMoney, i18n.language, openEditActivity, setActivityToDelete, t],
   );
 
+  const categoriesWithCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const resale of resales) {
+      for (const { categoryId } of resale.activities) {
+        counts.set(categoryId, (counts.get(categoryId) ?? 0) + 1);
+      }
+    }
+    return categories.map((category) => {
+      const activityCount = counts.get(category.id) ?? 0;
+      return { ...category, activityCount, hasLinkedActivities: activityCount > 0 };
+    });
+  }, [categories, resales]);
+
   const categoryColumns = useMemo<Column<ResaleCategory>[]>(
     () => [
       { id: 'name', header: t('resales.columns.category'), accessorKey: 'name' },
@@ -1190,7 +1211,7 @@ const useResalesController = ({
     canUpdate,
     canDelete,
     resales,
-    categories,
+    categories: categoriesWithCounts,
     currency,
     resaleColumns,
     activityColumns,
