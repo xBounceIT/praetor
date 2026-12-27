@@ -77,6 +77,8 @@ On desktop, use the button beside the breadcrumb, the right edge of the sidebar,
 
 Choose **Settings** to open the dialog over your current page. Use **Search settings** above the section list to find a section or a preference such as theme, language, or table page size. Choose a result to open its section. Close the dialog with **Close settings** or **Escape** to return to the page.
 
+If you close and reopen settings while a save is in progress, you still see your latest language and RIL choices. You can change them again. Praetor saves changes to each preference in the order you made them.
+
 In **Settings → Preferences**, choose **Default rows per page** to apply 5, 10, 20, or 50 rows to tables where you have not selected a page size. The choice is saved to your account. A page size you choose in a table’s footer takes precedence for that table in the current browser. Select **Use each table’s default** to restore the original defaults for tables without an individual choice.
 
 On upgrade, Praetor resets old table page sizes stored in the browser without an account. Table choices already associated with your account are preserved.

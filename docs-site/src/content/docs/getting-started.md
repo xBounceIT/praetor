@@ -81,6 +81,8 @@ Su desktop, usa il pulsante accanto al percorso, il bordo destro della barra o l
 
 Scegli **Impostazioni** per aprire la finestra sopra la pagina corrente. Usa **Cerca nelle impostazioni**, sopra l’elenco delle sezioni, per trovare una sezione o una preferenza come tema, lingua o righe per pagina. Seleziona un risultato per aprire la sezione. Premi **Chiudi impostazioni** o **Esc** per tornare alla pagina.
 
+Se chiudi e riapri le impostazioni durante il salvataggio, ritrovi la lingua e le preferenze RIL appena selezionate. Puoi modificarle di nuovo. Praetor salva le modifiche a ciascuna preferenza in ordine di selezione.
+
 Se ricevi un avviso di inattività, scegli **Rimani connesso** per riprendere il lavoro. Quando la sessione si avvicina alla durata massima, non puoi prolungarla. Scegli **Continua** per lavorare fino alla scadenza oppure esci e accedi di nuovo.
 
 Se il logout dal server non può essere confermato, Praetor cancella comunque la sessione locale e mostra un avviso perché le altre sessioni Praetor e quella presso il provider di identità, se usato, potrebbero essere ancora attive. Prima di accedere di nuovo, chiudi il browser o esci direttamente dal provider, soprattutto su un dispositivo condiviso.
