@@ -605,6 +605,25 @@ describe('<SuppliersView /> pending saves', () => {
     });
   });
 
+  test('an obsolete failure cannot unlock or show errors in a newer save', async () => {
+    const { user, submit, pending, update } = await startEdit();
+    await user.click(submit);
+    await user.click(screen.getByRole('button', { name: 'common:buttons.cancel' }));
+    await user.click(screen.getByText(original.name));
+    const notes = await screen.findByDisplayValue('old');
+    fireEvent.change(notes, { target: { value: 'second' } });
+    const second = Promise.withResolvers<Supplier>();
+    update.mockReturnValueOnce(second.promise);
+    const nextSubmit = screen.getByRole('button', { name: 'common:buttons.update' });
+    await user.click(nextSubmit);
+    await act(async () => pending.reject(new Error('Obsolete error')));
+    expect(screen.queryByText('Obsolete error')).toBeNull();
+    expect(nextSubmit).toBeDisabled();
+    expect(notes).toHaveValue('second');
+    await act(async () => second.resolve({ ...original, notes: 'second' }));
+    expect(screen.queryByText('crm:suppliers.editSupplier')).toBeNull();
+  });
+
   test('a completed save cannot close a reopened editor', async () => {
     const { user, submit, pending } = await startEdit();
     await user.click(submit);

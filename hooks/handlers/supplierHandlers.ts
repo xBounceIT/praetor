@@ -38,14 +38,38 @@ export const makeSupplierHandlers = (deps: SupplierHandlersDeps) => {
     }
   };
 
+  let sequence = 0;
+  const pendingUpdates = new Set<{
+    id: string;
+    order: number;
+    updates: Partial<Supplier>;
+    acknowledged: Partial<Supplier>;
+  }>();
+
   const update = async (id: string, updates: Partial<Supplier>) => {
+    const request = { id, order: ++sequence, updates, acknowledged: {} };
+    pendingUpdates.add(request);
     try {
       const updated = await api.suppliers.update(id, updates);
-      setSuppliers((prev) => prev.map((s) => (s.id === id ? updated : s)));
-      return updated;
+      // A delayed response can predate edits already confirmed in another
+      // editor. Carry those fields forward, including server normalization.
+      const current = { ...updated, ...request.acknowledged };
+      for (const other of pendingUpdates) {
+        if (other === request || other.id !== id) continue;
+        for (const field of Object.keys(updates)) {
+          if (field === 'expected' || Object.hasOwn(request.acknowledged, field)) continue;
+          // A newer request that writes this field must use its own result.
+          if (other.order > request.order && Object.hasOwn(other.updates, field)) continue;
+          Object.assign(other.acknowledged, { [field]: current[field as keyof Supplier] });
+        }
+      }
+      setSuppliers((prev) => prev.map((s) => (s.id === id ? current : s)));
+      return current;
     } catch (err) {
       console.error('Failed to update supplier:', err);
       throw err;
+    } finally {
+      pendingUpdates.delete(request);
     }
   };
 

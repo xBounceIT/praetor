@@ -133,6 +133,61 @@ describe('makeSupplierHandlers', () => {
     expect(suppliers.get()[1]).toEqual({ id: 's2', name: 'B' });
   });
 
+  test('a late update response cannot roll back another acknowledged field in the list', async () => {
+    const original = {
+      id: 's1',
+      name: 'Synthetic',
+      supplierCode: 'OLD/04',
+      notes: 'old',
+      paymentTerms: '30',
+    };
+    const suppliers = makeStubSetter([original]);
+    const handlers = makeSupplierHandlers({ setSuppliers: suppliers.setter });
+    const first = Promise.withResolvers<typeof original>();
+    const latest = { ...original, notes: 'first', paymentTerms: '60' };
+    apiMocks.suppliersUpdate.mockReturnValueOnce(first.promise).mockResolvedValueOnce(latest);
+    const edit = { notes: 'first ', expected: { notes: 'old' } };
+    const pending = handlers.update(original.id, edit);
+    await handlers.update(original.id, { paymentTerms: '60' });
+    first.resolve({ ...original, notes: 'first' });
+    await pending;
+    expect(suppliers.get()).toEqual([latest]);
+
+    const refreshed = { ...latest, notes: 'next', paymentTerms: '90' };
+    apiMocks.suppliersUpdate.mockResolvedValueOnce(refreshed);
+    await handlers.update(original.id, { notes: 'next' });
+    expect(suppliers.get()).toEqual([refreshed]);
+  });
+
+  test.each(['before', 'after'])(
+    'first response arrives %s the third save response',
+    async (order) => {
+      const original = { id: 's1', name: 'Synthetic', notes: 'old', paymentTerms: '30' };
+      const suppliers = makeStubSetter([original]);
+      const handlers = makeSupplierHandlers({ setSuppliers: suppliers.setter });
+      const first = Promise.withResolvers<typeof original>();
+      const second = { ...original, notes: 'first', paymentTerms: '60' };
+      const third = { ...second, notes: 'third' };
+      const last = Promise.withResolvers<typeof third>();
+      apiMocks.suppliersUpdate
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValueOnce(second)
+        .mockReturnValueOnce(last.promise);
+      const pending = handlers.update(original.id, { notes: 'first' });
+      await handlers.update(original.id, { paymentTerms: '60' });
+      const next = handlers.update(original.id, { notes: 'third' });
+      if (order === 'after') {
+        last.resolve(third);
+        await next;
+      }
+      first.resolve({ ...original, notes: 'first' });
+      await pending;
+      if (order === 'before') last.resolve(third);
+      expect(await next).toEqual(third);
+      expect(suppliers.get()).toEqual([third]);
+    },
+  );
+
   test('update rethrows api error and keeps supplier unchanged', async () => {
     apiMocks.suppliersUpdate.mockImplementation(() => Promise.reject(new Error('nope')));
     const suppliers = makeStubSetter<SupplierLike>([{ id: 's1', name: 'Old' }]);
