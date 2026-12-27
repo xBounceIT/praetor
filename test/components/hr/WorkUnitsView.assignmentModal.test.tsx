@@ -14,6 +14,7 @@ installI18nMock();
 
 const getUsersMock = mock(async (_id: string, _signal?: AbortSignal) => ['u1']);
 const updateUsersMock = mock(async (_id: string, _userIds: string[]) => {});
+const toastWarningMock = mock((_message: string) => {});
 const toastErrorMock = mock((_message: string) => {});
 
 mock.module('../../../services/api/workUnits', () => ({
@@ -25,6 +26,7 @@ mock.module('../../../services/api/workUnits', () => ({
 
 mock.module('../../../utils/toast', () =>
   toastMock({
+    toastWarning: toastWarningMock,
     toastError: toastErrorMock,
   }),
 );
@@ -249,6 +251,33 @@ describe('<WorkUnitsView /> member assignments', () => {
         expect.any(String),
       ),
     );
+  });
+
+  test('passes the dialog cancellation signal to the missing-name lookup', async () => {
+    getUsersMock.mockResolvedValueOnce(['u3']);
+    const pending = Promise.withResolvers<WorkUnit[]>();
+    const refresh = mock((_options?: { signal?: AbortSignal }) => pending.promise);
+    renderUnit(undefined, refresh);
+    fireEvent.click(screen.getByText('hr:competenceCenters.manageMembers'));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByText('buttons.cancel'));
+    pending.resolve([UNIT]);
+    expect(refresh.mock.calls[0][0]?.signal?.aborted).toBe(true);
+  });
+
+  test('distinguishes a failed refresh from a failed member write', async () => {
+    updateUsersMock.mockClear();
+    toastWarningMock.mockClear();
+    const refresh = mock(() => Promise.resolve());
+    renderUnit(undefined, refresh, UNIT, [{ ...USERS[0], department: 'Engineering' }]);
+    fireEvent.click(screen.getByText('hr:competenceCenters.manageMembers'));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.doubleClick(await dialog.findByText('Alice'));
+    fireEvent.click(dialog.getByRole('button', { name: /saveAssignments/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(updateUsersMock).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledWith({ removedUserIds: ['u1'] });
+    expect(toastWarningMock).toHaveBeenCalledWith('hr:competenceCenters.assignmentsRefreshFailed');
   });
 
   test('blocks saving when the refreshed roster cannot resolve an assigned ID', async () => {

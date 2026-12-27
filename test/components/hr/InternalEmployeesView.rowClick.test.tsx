@@ -556,6 +556,39 @@ describe('<InternalEmployeesView /> row click', () => {
     expect(bodyText.indexOf('Anna Verdi')).toBeLessThan(bodyText.indexOf('Mario Rossi'));
   });
 
+  test('protects internal notes and hourly costs until a pending save settles', async () => {
+    const pending = Promise.withResolvers<{ success: boolean; error?: string }>();
+    const onUpdateEmployee = mock(() => pending.promise);
+    renderView({
+      onUpdateEmployee,
+      permissions: [
+        'hr.internal.view',
+        'hr.internal.update',
+        'hr.costs_all.view',
+        'hr.costs_all.update',
+      ],
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByText('Mario Rossi'));
+    const dialog = within(screen.getByRole('dialog'));
+    const notes = dialog.getByLabelText('employeeProfile.notes');
+    await user.type(notes, 'draft');
+    await user.click(await dialog.findByRole('button', { name: 'table.rowActions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'common:buttons.edit' }));
+    const rate = dialog.getByLabelText('employeeProfile.costPeriods.costPerHour');
+    fireEvent.change(rate, { target: { value: '42' } });
+    await user.click(dialog.getByText('internalEmployees.saveChanges'));
+    expect(onUpdateEmployee).toHaveBeenCalledTimes(1);
+    expect(notes).toBeDisabled();
+    expect(rate).toBeDisabled();
+    pending.resolve({ success: false, error: 'Update rejected' });
+    await dialog.findByText('Update rejected');
+    expect(notes).toBeEnabled();
+    expect(notes).toHaveValue('draft');
+    expect(rate).toBeEnabled();
+    expect(rate).toHaveValue('42');
+  });
+
   test('keeps the edit modal open and shows an error when update fails', async () => {
     const onUpdateEmployee = mock(async () => ({
       success: false as const,

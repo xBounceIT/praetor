@@ -155,6 +155,7 @@
     "changed": "This center changed or was deleted. Close the dialog and review the latest data before trying again.",
     "intentExpired": "This save has expired. Reload and check the center before trying again.",
     "failedToSave": "Could not save the competence center.",
+    "assignmentsRefreshFailed": "Assignments saved. HR data could not be refreshed. Reload the page to verify your changes.",
     "assignmentConflict": "Assignments changed. The refreshed list includes your edits. Review and save again.",
     "failedToSaveManagers": "Failed to save managers",
     "failedToSaveAssignments": "Failed to save assignments",

@@ -278,6 +278,25 @@ describe('<ExternalEmployeesView /> row click', () => {
     expect(screen.getByLabelText('employeeProfile.phone')).toBeEnabled();
   });
 
+  test('a pending external save cannot dismiss the editor or lose later input', async () => {
+    const pending = Promise.withResolvers<{ success: boolean }>();
+    const onUpdateEmployee = mock(() => pending.promise);
+    renderView({ onUpdateEmployee });
+    const user = userEvent.setup();
+    await user.click(screen.getByText('Mario Rossi'));
+    const notes = screen.getByLabelText('employeeProfile.notes');
+    await user.type(notes, 'draft');
+    await user.click(screen.getByText('externalEmployees.saveChanges'));
+    expect(onUpdateEmployee).toHaveBeenCalledTimes(1);
+    expect(notes).toBeDisabled();
+    expect(screen.getByText('common:buttons.cancel')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(notes).toBeInTheDocument();
+    pending.resolve({ success: true });
+    await waitFor(() => expect(notes).not.toBeInTheDocument());
+  });
+
   test('keeps the edit modal open and shows an error when update fails', async () => {
     const onUpdateEmployee = mock(async () => ({
       success: false as const,

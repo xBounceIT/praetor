@@ -2,7 +2,7 @@ import type { WorkUnit, WorkUnitMutationPayload } from '../../types';
 import { fetchApi } from './client';
 
 export const workUnitsApi = {
-  list: (): Promise<WorkUnit[]> => fetchApi('/work-units'),
+  list: (signal?: AbortSignal): Promise<WorkUnit[]> => fetchApi('/work-units', { signal }),
 
   create: (data: WorkUnitMutationPayload, key: string): Promise<WorkUnit> =>
     fetchApi('/work-units', {
