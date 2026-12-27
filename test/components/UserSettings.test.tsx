@@ -4,6 +4,7 @@ import type { UserSettingsProps } from '../../components/UserSettings';
 import type { PersonalAccessToken, Settings, SettingsUpdate } from '../../services/api';
 import { ApiError } from '../../services/api/client';
 import type { UserAuthMethod } from '../../types';
+import { applyTheme, THEME_STORAGE_KEY } from '../../utils/theme';
 import { installI18nMock } from '../helpers/i18n';
 import { settleComponentTasks, reactTest as test } from '../helpers/reactTest';
 import { renderWithActions } from '../helpers/render';
@@ -134,6 +135,26 @@ describe('<UserSettings /> profile form', () => {
       fullName: 'Alice Smith',
       expectedProfile: { fullName: 'Alice' },
     });
+  });
+
+  test('a late profile response updates only untouched fields in the reopened dialog', () => {
+    const dialog = (open: boolean, fullName: string) => (
+      <UserSettingsDialog
+        {...profileProps}
+        open={open}
+        onOpenChange={() => {}}
+        settings={{ ...settings, fullName }}
+      />
+    );
+    const { rerender } = render(dialog(true, 'Alice'));
+    rerender(dialog(false, 'Alice'));
+    rerender(dialog(true, 'Alice'));
+    rerender(dialog(true, 'Alice Smith'));
+    expect(screen.getByLabelText(/userProfile.fullName/)).toHaveValue('Alice Smith');
+    expect(screen.getByRole('button', { name: 'general.saveChanges' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/userProfile.fullName/), { target: { value: 'Draft' } });
+    rerender(dialog(true, 'Another save'));
+    expect(screen.getByLabelText(/userProfile.fullName/)).toHaveValue('Draft');
   });
 
   test('ignores a trailing space when the name is otherwise unchanged', () => {
@@ -312,6 +333,28 @@ test('shows the active settings directly under accessible headings without neste
       expect(screen.getByRole('heading', { level: 3, name })).toBeVisible();
     }
     expect(dialog.querySelector('[data-slot="card"]')).toBeNull();
+  }
+});
+
+test('opening settings after another tab changed the theme reflects the applied choice', () => {
+  const previous = localStorage.getItem(THEME_STORAGE_KEY);
+  const scope = document.createElement('div');
+  scope.dataset.shadcnThemeScope = '';
+  document.body.append(scope);
+  try {
+    applyTheme('light');
+    localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+    renderSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'appearance.title' }));
+    expect(
+      screen.getByRole('button', { name: /appearance.dark.name/, pressed: true }),
+    ).toBeVisible();
+    expect(scope.dataset.shadcnTheme).toBe('dark');
+  } finally {
+    scope.remove();
+    act(() => applyTheme('auto', { persist: false }));
+    if (previous === null) localStorage.removeItem(THEME_STORAGE_KEY);
+    else localStorage.setItem(THEME_STORAGE_KEY, previous);
   }
 });
 
@@ -653,7 +696,7 @@ describe('<UserSettings /> MCP tokens', () => {
 });
 
 describe('reopened preferences', () => {
-  const start = (selectedTab: 'language' | 'ril') => {
+  const start = (selectedTab: 'language' | 'ril' | 'preferences') => {
     let saved = settings;
     const pending: Array<ReturnType<typeof Promise.withResolvers<void>>> = [];
     const update = mock(async (fields: SettingsUpdate) => {
@@ -662,9 +705,11 @@ describe('reopened preferences', () => {
       await request.promise;
       saved = {
         ...saved,
-        ...(fields.language
-          ? { language: fields.language }
-          : { rilWeekdayTransferDefaults: fields.rilWeekdayTransferDefaults }),
+        ...('defaultTableRowsPerPage' in fields
+          ? { defaultTableRowsPerPage: fields.defaultTableRowsPerPage }
+          : fields.language
+            ? { language: fields.language }
+            : { rilWeekdayTransferDefaults: fields.rilWeekdayTransferDefaults }),
       };
     });
     const dialog = (open: boolean) => (
@@ -709,6 +754,29 @@ describe('reopened preferences', () => {
     fireEvent.click(document.getElementById('ril-transfer-' + day) as HTMLButtonElement);
     fireEvent.click(screen.getByRole('option', { name: value }));
   };
+
+  test('serializes page size changes across reopenings including reset and rollback', async () => {
+    const { update, reopen, settle } = start('preferences');
+    const selection = () =>
+      screen.getByRole('combobox', { name: 'preferences.defaultRowsPerPage' });
+    const choose = (name: string) => {
+      fireEvent.click(selection());
+      fireEvent.click(screen.getByRole('option', { name }));
+    };
+    choose('20');
+    reopen();
+    expect(selection()).toHaveTextContent('20');
+    choose('50');
+    expect(update).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(update.mock.calls[1][0]).toEqual({ defaultTableRowsPerPage: 50 });
+    expect((await settle()).defaultTableRowsPerPage).toBe(50);
+    choose('preferences.useTableDefault');
+    reopen();
+    expect(selection()).toHaveTextContent('preferences.useTableDefault');
+    await settle(false);
+    expect(selection()).toHaveTextContent('50');
+  });
 
   test('keeps the previous weekday in the next save after reopening', async () => {
     const { update, reopen, settle } = start('ril');

@@ -112,7 +112,7 @@ const settingsUpdateBodySchema = {
       additionalProperties: false,
       minProperties: 1,
     },
-    fullName: { type: 'string' },
+    fullName: { type: 'string', description: 'At most 255 characters after trimming whitespace.' },
     email: { type: 'string' },
     language: { type: 'string', enum: [...settingsRepo.LANGUAGES] },
     rilWeekdayTransferDefaults: rilWeekdayTransferDefaultsSchema,
@@ -262,6 +262,9 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       };
       const fullNameResult = optionalNonEmptyString(fullName, 'fullName');
       if (!fullNameResult.ok) return badRequest(reply, fullNameResult.message);
+      if (fullNameResult.value && Array.from(fullNameResult.value).length > 255) {
+        return badRequest(reply, 'fullName must be at most 255 characters');
+      }
 
       const emailResult = optionalEmail(email, 'email');
       if (!emailResult.ok) return badRequest(reply, emailResult.message);

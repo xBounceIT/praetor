@@ -12,7 +12,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import type React from 'react';
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -45,7 +45,7 @@ import DocumentCodeSettings from './DocumentCodeSettings';
 
 export interface GeneralSettingsProps {
   settings: IGeneralSettings;
-  onUpdate: (updates: Partial<IGeneralSettings>) => void;
+  onUpdate: (updates: Partial<IGeneralSettings>) => void | Promise<void>;
   branding: AppBranding;
   onBrandingChange: (branding: AppBranding) => void;
 }
@@ -120,14 +120,9 @@ const toEditableRilTransferOptions = (value: unknown): EditableRilTransferOption
 const toPersistedRilTransferOptions = (options: EditableRilTransferOption[]): string[] =>
   options.map((option) => option.value);
 
-const areRilNoteOptionsEqual = (left: RilNoteOption[], right: unknown): boolean =>
-  JSON.stringify(normalizeRilNoteOptions(left)) === JSON.stringify(normalizeRilNoteOptions(right));
+type SavedFields = Omit<GeneralSettingsState, 'activeTab' | 'isSaving' | 'isSaved'>;
 
-const areRilTransferOptionsEqual = (left: string[], right: unknown): boolean =>
-  JSON.stringify(normalizeRilTransferOptions(left)) ===
-  JSON.stringify(normalizeRilTransferOptions(right));
-
-const createGeneralSettingsPatch = (settings: IGeneralSettings): Partial<GeneralSettingsState> => ({
+const createGeneralSettingsPatch = (settings: IGeneralSettings): SavedFields => ({
   currency: settings.currency,
   dailyLimit: settings.dailyLimit,
   startOfWeek: settings.startOfWeek,
@@ -156,71 +151,58 @@ const createGeneralSettingsPatch = (settings: IGeneralSettings): Partial<General
   modelCheck: { state: 'idle' },
 });
 
-const createGeneralSettingsUpdate = (state: GeneralSettingsState): Partial<IGeneralSettings> => ({
-  currency: state.currency,
-  dailyLimit: state.dailyLimit,
-  startOfWeek: state.startOfWeek,
-  treatSaturdayAsHoliday: state.treatSaturdayAsHoliday,
-  allowWeekendSelection: state.allowWeekendSelection,
-  defaultLocation: state.defaultLocation,
-  rilCompanyName: state.rilCompanyName,
-  rilDefaultStartTime: state.rilDefaultStartTime,
-  rilDefaultExitTime: state.rilDefaultExitTime,
-  rilLunchBreakMinutes: state.rilLunchBreakMinutes,
-  rilNoteOptions: normalizeRilNoteOptions(toPersistedRilNoteOptions(state.rilNoteOptions)),
-  rilTransferOptions: normalizeRilTransferOptions(
-    toPersistedRilTransferOptions(state.rilTransferOptions),
-  ),
-  enableAiReporting: state.enableAiReporting,
-  geminiApiKey: state.geminiApiKey,
-  aiProvider: state.aiProvider,
-  openrouterApiKey: state.openrouterApiKey,
-  anthropicApiKey: state.anthropicApiKey,
-  openaiApiKey: state.openaiApiKey,
-  localApiKey: state.localApiKey,
-  localBaseUrl: state.localBaseUrl,
-  geminiModelId: state.geminiModelId,
-  openrouterModelId: state.openrouterModelId,
-  anthropicModelId: state.anthropicModelId,
-  openaiModelId: state.openaiModelId,
-  localModelId: state.localModelId,
-});
-
-const hasGeneralSettingsChanges = (
+// Omitted fields are preserved by the API. Keep the existing provider configuration
+// together when it changes, but never resend it for an unrelated tracking edit.
+const createGeneralSettingsUpdate = (
   state: GeneralSettingsState,
-  settings: IGeneralSettings,
-): boolean =>
-  state.currency !== settings.currency ||
-  state.dailyLimit !== settings.dailyLimit ||
-  state.startOfWeek !== settings.startOfWeek ||
-  state.treatSaturdayAsHoliday !== settings.treatSaturdayAsHoliday ||
-  state.allowWeekendSelection !== (settings.allowWeekendSelection ?? true) ||
-  state.defaultLocation !== (settings.defaultLocation || 'remote') ||
-  state.rilCompanyName !== (settings.rilCompanyName || '') ||
-  state.rilDefaultStartTime !== (settings.rilDefaultStartTime || DEFAULT_RIL_START_TIME) ||
-  state.rilDefaultExitTime !== (settings.rilDefaultExitTime || DEFAULT_RIL_EXIT_TIME) ||
-  state.rilLunchBreakMinutes !== (settings.rilLunchBreakMinutes ?? 60) ||
-  !areRilNoteOptionsEqual(
-    toPersistedRilNoteOptions(state.rilNoteOptions),
-    settings.rilNoteOptions,
-  ) ||
-  !areRilTransferOptionsEqual(
+  previous: SavedFields,
+): Partial<IGeneralSettings> => {
+  const changes: Partial<IGeneralSettings> = {};
+  for (const key of [
+    'currency',
+    'dailyLimit',
+    'startOfWeek',
+    'treatSaturdayAsHoliday',
+    'allowWeekendSelection',
+    'defaultLocation',
+    'rilCompanyName',
+    'rilDefaultStartTime',
+    'rilDefaultExitTime',
+    'rilLunchBreakMinutes',
+  ] as const) {
+    if (state[key] !== previous[key]) Object.assign(changes, { [key]: state[key] });
+  }
+  const notes = normalizeRilNoteOptions(toPersistedRilNoteOptions(state.rilNoteOptions));
+  const transfers = normalizeRilTransferOptions(
     toPersistedRilTransferOptions(state.rilTransferOptions),
-    settings.rilTransferOptions,
-  ) ||
-  state.enableAiReporting !== settings.enableAiReporting ||
-  state.geminiApiKey !== (settings.geminiApiKey || '') ||
-  state.aiProvider !== (settings.aiProvider || 'gemini') ||
-  state.openrouterApiKey !== (settings.openrouterApiKey || '') ||
-  state.anthropicApiKey !== (settings.anthropicApiKey || '') ||
-  state.openaiApiKey !== (settings.openaiApiKey || '') ||
-  state.localApiKey !== (settings.localApiKey || '') ||
-  state.localBaseUrl !== (settings.localBaseUrl || '') ||
-  state.geminiModelId !== (settings.geminiModelId || '') ||
-  state.openrouterModelId !== (settings.openrouterModelId || '') ||
-  state.anthropicModelId !== (settings.anthropicModelId || '') ||
-  state.openaiModelId !== (settings.openaiModelId || '') ||
-  state.localModelId !== (settings.localModelId || '');
+  );
+  if (JSON.stringify(notes) !== JSON.stringify(toPersistedRilNoteOptions(previous.rilNoteOptions)))
+    changes.rilNoteOptions = notes;
+  if (
+    JSON.stringify(transfers) !==
+    JSON.stringify(toPersistedRilTransferOptions(previous.rilTransferOptions))
+  )
+    changes.rilTransferOptions = transfers;
+  const ai = {
+    enableAiReporting: state.enableAiReporting,
+    geminiApiKey: state.geminiApiKey,
+    aiProvider: state.aiProvider,
+    openrouterApiKey: state.openrouterApiKey,
+    anthropicApiKey: state.anthropicApiKey,
+    openaiApiKey: state.openaiApiKey,
+    localApiKey: state.localApiKey,
+    localBaseUrl: state.localBaseUrl,
+    geminiModelId: state.geminiModelId,
+    openrouterModelId: state.openrouterModelId,
+    anthropicModelId: state.anthropicModelId,
+    openaiModelId: state.openaiModelId,
+    localModelId: state.localModelId,
+  };
+  const aiChanged = (Object.keys(ai) as (keyof typeof ai)[]).some(
+    (key) => ai[key] !== previous[key],
+  );
+  return aiChanged ? { ...changes, ...ai } : changes;
+};
 
 interface GeneralSettingsState {
   currency: string;
@@ -1053,6 +1035,9 @@ const GeneralSettings: React.FC<GeneralSettingsProps> = ({
   } = state;
   const [loadedSettings, setLoadedSettings] = useState<IGeneralSettings | null>(null);
 
+  const saved = useMemo(() => createGeneralSettingsPatch(settings), [settings]);
+  const [submitted, setSubmitted] = useState<GeneralSettingsState | null>(null);
+
   const handleTabChange = (id: TabId) => {
     if (id === activeTab) return;
     dispatch({
@@ -1064,10 +1049,15 @@ const GeneralSettings: React.FC<GeneralSettingsProps> = ({
   if (loadedSettings !== settings) {
     // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- React-supported prop snapshot adjustment; no updater callback is involved.
     setLoadedSettings(settings);
-    dispatch({
-      type: 'merge',
-      patch: createGeneralSettingsPatch(settings),
-    });
+    const patch: Partial<GeneralSettingsState> = { ...saved };
+    if (submitted) {
+      // Preserve raw edits (including unfinished option rows) made after this submission.
+      for (const key of Object.keys(patch) as (keyof GeneralSettingsState)[]) {
+        if (state[key] !== submitted[key]) delete patch[key];
+      }
+      setSubmitted(null);
+    }
+    dispatch({ type: 'merge', patch });
   }
 
   const providerFields = AI_PROVIDER_FIELDS[aiProvider];
@@ -1194,24 +1184,27 @@ const GeneralSettings: React.FC<GeneralSettingsProps> = ({
     }
   };
 
+  const changes = createGeneralSettingsUpdate(state, saved);
+  const hasChanges = Object.keys(changes).length > 0;
+  const submitDisabled = isSaving || invalid || !hasChanges;
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (invalid) return;
-    dispatch({ type: 'merge', patch: { isSaving: true } });
+    if (submitDisabled) return;
+    setSubmitted(state);
+    dispatch({ type: 'merge', patch: { isSaving: true, isSaved: false } });
     try {
-      await onUpdate(createGeneralSettingsUpdate(state));
+      await onUpdate(changes);
       dispatch({ type: 'merge', patch: { isSaved: true } });
       setTimeout(() => dispatch({ type: 'merge', patch: { isSaved: false } }), 3000);
     } catch (err) {
+      setSubmitted(null);
       console.error('Failed to save general settings:', err);
     } finally {
       dispatch({ type: 'merge', patch: { isSaving: false } });
     }
   };
 
-  const hasChanges = hasGeneralSettingsChanges(state, settings);
-
-  const submitDisabled = isSaving || invalid || (!hasChanges && !isSaved);
   const rilOptionActions = createRilOptionActions(dispatch);
 
   return (
@@ -1277,7 +1270,11 @@ const GeneralSettings: React.FC<GeneralSettingsProps> = ({
         )}
 
         {(activeTab === 'localization' || activeTab === 'tracking' || activeTab === 'ai') && (
-          <GeneralSettingsSubmit disabled={submitDisabled} isSaving={isSaving} isSaved={isSaved} />
+          <GeneralSettingsSubmit
+            disabled={submitDisabled}
+            isSaving={isSaving}
+            isSaved={isSaved && !hasChanges}
+          />
         )}
       </form>
 

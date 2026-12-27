@@ -81,7 +81,7 @@ Su desktop, usa il pulsante accanto al percorso, il bordo destro della barra o l
 
 Scegli **Impostazioni** per aprire la finestra sopra la pagina corrente. Usa **Cerca nelle impostazioni**, sopra l’elenco delle sezioni, per trovare una sezione o una preferenza come tema, lingua o righe per pagina. Seleziona un risultato per aprire la sezione. Premi **Chiudi impostazioni** o **Esc** per tornare alla pagina.
 
-Se chiudi e riapri le impostazioni durante il salvataggio, ritrovi la lingua e le preferenze RIL appena selezionate. Puoi modificarle di nuovo. Praetor salva le modifiche a ciascuna preferenza in ordine di selezione.
+Se chiudi e riapri le impostazioni durante il salvataggio, ritrovi le ultime scelte per lingua, righe per pagina e preferenze RIL. Puoi modificarle di nuovo. Praetor salva le modifiche a ciascuna preferenza in ordine di selezione.
 
 Le modifiche da altre schede a giorni RIL diversi vengono conservate. Se è cambiato lo stesso giorno, ricarica la pagina prima di riprovare.
 

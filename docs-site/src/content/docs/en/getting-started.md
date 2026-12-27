@@ -77,7 +77,7 @@ On desktop, use the button beside the breadcrumb, the right edge of the sidebar,
 
 Choose **Settings** to open the dialog over your current page. Use **Search settings** above the section list to find a section or a preference such as theme, language, or table page size. Choose a result to open its section. Close the dialog with **Close settings** or **Escape** to return to the page.
 
-If you close and reopen settings while a save is in progress, you still see your latest language and RIL choices. You can change them again. Praetor saves changes to each preference in the order you made them.
+If you close and reopen settings while a save is in progress, you still see your latest choices for language, rows per page and RIL. You can change them again. Praetor saves changes to each preference in the order you made them.
 
 Changes in other tabs to different RIL weekdays are preserved. If the same day has changed, reload before trying again.
 

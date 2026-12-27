@@ -3344,14 +3344,6 @@ const useAppContentController = () => {
     return updated;
   };
 
-  const handleUpdateGeneralSettings = async (updates: Partial<IGeneralSettings>) => {
-    try {
-      await updateGeneralSettings(updates);
-    } catch (err) {
-      handleGeneralSettingsUpdateError(err);
-    }
-  };
-
   const handleUpdateGeneralSettingsStrict = async (updates: Partial<IGeneralSettings>) => {
     try {
       await updateGeneralSettings(updates);
@@ -3588,7 +3580,6 @@ const useAppContentController = () => {
     handleUpdateUser,
     handleUpdateUserRoles,
     handleBrandingChange,
-    handleUpdateGeneralSettings,
     handleUpdateGeneralSettingsStrict,
     handleUpdateUserSettings,
     isLoadingUserSettings,
@@ -4758,7 +4749,6 @@ const AdministrationRoutes: React.FC<{ controller: AuthenticatedAppContentContro
     handleRenameRole,
     handleSaveEmailConfig,
     handleTestEmail,
-    handleUpdateGeneralSettings,
     handleUpdateGeneralSettingsStrict,
     handleUpdateRolePermissions,
     handleUpdateUser,
@@ -4790,7 +4780,7 @@ const AdministrationRoutes: React.FC<{ controller: AuthenticatedAppContentContro
       {isActiveAdminView('administration/general') && (
         <GeneralSettings
           settings={generalSettings}
-          onUpdate={handleUpdateGeneralSettings}
+          onUpdate={handleUpdateGeneralSettingsStrict}
           branding={branding}
           onBrandingChange={handleBrandingChange}
         />

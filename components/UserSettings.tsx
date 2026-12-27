@@ -263,8 +263,8 @@ const normalizeSettingsSearch = (value: string) =>
 type StateUpdate<T> = T | ((prev: T) => T);
 
 type UserSettingsState = {
-  fullName: string;
-  email: string;
+  fullName: string | null;
+  email: string | null;
   currentTheme: Theme;
   activeTab: UserSettingsTab;
   isSaving: boolean;
@@ -303,9 +303,9 @@ type UserSettingsAction =
 const resolveStateUpdate = <T,>(current: T, update: StateUpdate<T>): T =>
   typeof update === 'function' ? (update as (prev: T) => T)(current) : update;
 
-const createUserSettingsInitialState = (settings: Settings): UserSettingsState => ({
-  fullName: settings.fullName,
-  email: settings.email,
+const createUserSettingsInitialState = (): UserSettingsState => ({
+  fullName: null,
+  email: null,
   currentTheme: getTheme(),
   activeTab: 'profile',
   isSaving: false,
@@ -368,7 +368,7 @@ function useQueuedPreference<T>(
   const enqueue = async (edit: Edit) => {
     const edits = queue.current;
     edits.push(edit);
-    setDraft((current) => edit(current ?? saved));
+    setDraft((current) => edit(current === undefined ? saved : current));
     if (edits.length > 1) return;
 
     // Apply each edit to the last successful write. A rejection must neither
@@ -390,7 +390,7 @@ function useQueuedPreference<T>(
     }
     setDraft(undefined);
   };
-  return [draft ?? saved, enqueue] as const;
+  return [draft === undefined ? saved : draft, enqueue] as const;
 }
 
 function useDialogPreferences({ settings, onUpdate }: UserSettingsProps) {
@@ -398,6 +398,10 @@ function useDialogPreferences({ settings, onUpdate }: UserSettingsProps) {
     settings.language || 'auto',
     (language) => onUpdate({ language }),
     applyLanguagePreference,
+  );
+  const [defaultTableRowsPerPage, saveRowsPerPage] = useQueuedPreference(
+    settings.defaultTableRowsPerPage ?? null,
+    (size) => onUpdate({ defaultTableRowsPerPage: size }),
   );
   const [rilWeekdayTransferDefaults, saveWeekday] = useQueuedPreference<RilWeekdayTransferDefaults>(
     settings.rilWeekdayTransferDefaults ?? {},
@@ -420,6 +424,8 @@ function useDialogPreferences({ settings, onUpdate }: UserSettingsProps) {
   return {
     language,
     handleLanguageChange,
+    defaultTableRowsPerPage,
+    saveRowsPerPage,
     rilWeekdayTransferDefaults,
     handleWeekdayTransferChange,
   };
@@ -461,7 +467,7 @@ const useUserSettingsController = ({
 
   const [userSettingsState, dispatchUserSettings] = useReducer(
     userSettingsReducer,
-    settings,
+    undefined,
     createUserSettingsInitialState,
   );
   const setUserSettingsField = useCallback(
@@ -471,8 +477,6 @@ const useUserSettingsController = ({
     [],
   );
   const {
-    fullName,
-    email,
     currentTheme,
     activeTab: internalActiveTab,
     isSaving,
@@ -496,14 +500,17 @@ const useUserSettingsController = ({
     isRenewingToken,
     tokenError,
   } = userSettingsState;
+  // Untouched fields follow confirmations that arrive after the dialog reopens.
+  const fullName = userSettingsState.fullName ?? settings.fullName;
+  const email = userSettingsState.email ?? settings.email;
   const personalAccessToken = tokenState === 'revoked' ? null : tokenState;
   const activeTab = selectedTab ?? internalActiveTab;
   const setFullName = useCallback(
-    (update: StateUpdate<string>) => setUserSettingsField('fullName', update),
+    (update: StateUpdate<string | null>) => setUserSettingsField('fullName', update),
     [setUserSettingsField],
   );
   const setEmail = useCallback(
-    (update: StateUpdate<string>) => setUserSettingsField('email', update),
+    (update: StateUpdate<string | null>) => setUserSettingsField('email', update),
     [setUserSettingsField],
   );
   const setCurrentTheme = useCallback(
@@ -668,6 +675,14 @@ const useUserSettingsController = ({
     setTokenError,
   ]);
 
+  useEffect(() => {
+    if (activeTab !== 'appearance') return;
+    // Reconcile the selected and applied theme if another tab changed storage.
+    const theme = getTheme();
+    setCurrentTheme(theme);
+    applyTheme(theme, { persist: false });
+  }, [activeTab, setCurrentTheme]);
+
   const handleThemeChange = (theme: Theme) => {
     if (theme === currentTheme) return;
     setCurrentTheme(theme);
@@ -699,7 +714,8 @@ const useUserSettingsController = ({
         expectedProfile.email = settings.email;
       }
       await onUpdate(updates);
-      setFullName((current) => (current === fullName ? normalizedName : current));
+      setFullName((current) => (current === fullName ? null : current));
+      setEmail((current) => (current === email ? null : current));
       setIsSaved(true);
       setTimeout(() => setIsSaved(false), 3000);
     } catch (err) {
@@ -714,9 +730,7 @@ const useUserSettingsController = ({
     if (isSavingRowsPerPage || (size !== null && !isTablePageSize(size))) return;
     setIsSavingRowsPerPage(true);
     try {
-      await onUpdate({ defaultTableRowsPerPage: size });
-    } catch {
-      // The settings handler reports the error and the select retains the saved value.
+      await preferences.saveRowsPerPage(() => size);
     } finally {
       setIsSavingRowsPerPage(false);
     }
@@ -857,7 +871,6 @@ const useUserSettingsController = ({
     confirmPassword,
     currentPassword,
     currentTheme,
-    defaultTableRowsPerPage: settings.defaultTableRowsPerPage,
     email,
     formatPersonalAccessTokenDate,
     fullName,
