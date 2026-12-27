@@ -1,6 +1,6 @@
 import { RotateCcw } from 'lucide-react';
 import type React from 'react';
-import { useCallback, useMemo, useReducer, useState } from 'react';
+import { useCallback, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PackageLines, AddLineMenu } from '@/components/sales/PackageLines';
 import { LinkedRecordHeaderButton } from '@/components/shared/LinkedRecordHeaderButton';
@@ -13,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useAction } from '@/contexts/actionContext';
 import { packageRemovalPatch } from '@/utils/productPackages';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
+import { useLatestRef } from '../../hooks/useLatestRef';
 import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import { isTimeCostUnit } from '../../server/utils/cost-unit';
 import { customerActions, type CustomerIntent } from '../../services/api/customerIntent';
@@ -264,7 +265,7 @@ const clientOffersViewReducer = (
     case 'setEditingOffer':
       return { ...state, editingOffer: action.offer };
     case 'closeModal':
-      return { ...state, isModalOpen: false };
+      return { ...state, isModalOpen: false, isSubmitting: false };
     case 'openRevertConfirm':
       return {
         ...state,
@@ -472,20 +473,34 @@ const useClientOffersController = ({
     isReverting,
   } = state;
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formData, setFormData] = useState<Partial<ClientOffer>>(() => getDefaultFormData());
+  const session = useRef(0);
+  const [draft, setFormData] = useState<Partial<ClientOffer>>(() => getDefaultFormData());
   const [submitEdit] = useState(customerActions<ClientOffer>);
   const saveEdit = (owner: object, id: string, updates: Partial<ClientOffer>) =>
     submitEdit(owner, JSON.stringify(['update', id, updates]), undefined, (intent) =>
       onUpdateOffer(id, updates, intent),
     );
+  const latest = useLatestRef(draft);
+  const [previewVersion, setPreviewVersion] = useState<OfferVersion | null>(null);
+  const formData = useMemo(
+    () =>
+      previewVersion
+        ? offerToFormData({
+            ...previewVersion.snapshot.offer,
+            id: editingOffer?.id ?? previewVersion.snapshot.offer.id,
+            items: previewVersion.snapshot.items.map(normalizeClientOfferItem),
+          })
+        : draft,
+    [draft, editingOffer, previewVersion],
+  );
   const isSourcedCreate = !editingOffer && Boolean(formData.linkedQuoteId);
   const { preview: clientOfferCodePreview } = useDocumentCodePreview('client_offer', {
     enabled: isModalOpen && !editingOffer && !isSourcedCreate,
   });
-  const [previewVersion, setPreviewVersion] = useState<OfferVersion | null>(null);
   const [productRowToDelete, setProductRowToDelete] = useState<number | null>(null);
 
   const closeModal = useCallback(() => {
+    session.current++;
     dispatch({ type: 'closeModal' });
     setProductRowToDelete(null);
   }, []);
@@ -567,31 +582,16 @@ const useClientOffersController = ({
     setPreviewVersion(null);
   }, []);
 
-  const handleVersionPreview = useCallback(
-    (version: OfferVersion) => {
-      // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- Version selection handler queues independent state transitions.
-      setPreviewVersion(version);
-      setFormData(
-        offerToFormData({
-          ...version.snapshot.offer,
-          id: editingOffer?.id ?? version.snapshot.offer.id,
-          items: version.snapshot.items.map(normalizeClientOfferItem),
-        }),
-      );
-      setErrors({});
-    },
-    [editingOffer],
-  );
-
-  const handleClearPreview = useCallback(() => {
-    if (editingOffer) setFormData(offerToFormData(editingOffer));
-    setPreviewVersion(null);
-  }, [editingOffer]);
+  const handleVersionPreview = setPreviewVersion;
+  const handleClearPreview = useCallback(() => setPreviewVersion(null), []);
 
   const handleVersionRestored = useCallback(
     (updated: ClientOffer) => {
+      session.current++;
+      dispatch({ type: 'setIsSubmitting', value: false });
       dispatch({ type: 'setEditingOffer', offer: updated });
       setFormData(offerToFormData(updated));
+      setErrors({});
       setPreviewVersion(null);
       onOfferRestored?.(updated);
     },
@@ -624,10 +624,16 @@ const useClientOffersController = ({
   }, []);
 
   const handleStatusUpdate = async (offer: ClientOffer, updates: Partial<ClientOffer>) => {
+    const started = session.current;
     const { id, updatedAt } = offer;
     try {
       const updated = await saveEdit(offer, id, { ...updates, updatedAt });
-      if (editingOffer?.id === id && updates.status === 'draft') {
+      if (
+        isModalOpen &&
+        started === session.current &&
+        editingOffer?.id === id &&
+        updates.status === 'draft'
+      ) {
         applyOfferDraftLocally(updated || editingOffer);
       }
     } catch (err) {
@@ -646,6 +652,7 @@ const useClientOffersController = ({
 
   const handleRevertToDraft = async () => {
     if (!offerToRevert || !onRevertOfferToDraft || isReverting) return;
+    const started = session.current;
     dispatch({ type: 'setIsReverting', value: true });
     try {
       const reason = revertReason.trim();
@@ -655,7 +662,7 @@ const useClientOffersController = ({
         String(offerToRevert.updatedAt),
         (intent) => onRevertOfferToDraft(offerToRevert.id, reason || undefined, intent),
       );
-      if (editingOffer?.id === offerToRevert.id) {
+      if (isModalOpen && started === session.current && editingOffer?.id === offerToRevert.id) {
         applyOfferDraftLocally(updated || offerToRevert);
       }
       dispatch({ type: 'revertSuccess' });
@@ -1354,6 +1361,7 @@ const useClientOffersController = ({
     event.preventDefault();
     if (isSubmitting) return;
 
+    const started = session.current;
     // Read-only-except-date mode (sent/expired, issue #779): submitting extends ONLY the
     // expiration date. Revalidation needs a date from today onward — a cleared or still-past
     // date would leave the offer expired, so reject it loudly instead of silently "saving".
@@ -1368,15 +1376,20 @@ const useClientOffersController = ({
       }
       dispatch({ type: 'setIsSubmitting', value: true });
       try {
-        await saveEdit(formData, editingOffer.id, {
+        const saved = await saveEdit(formData, editingOffer.id, {
           updatedAt: editingOffer.updatedAt,
           expirationDate: formData.expirationDate,
         });
+        if (session.current !== started) return;
+        if (latest.current !== draft) {
+          if (saved) dispatch({ type: 'setEditingOffer', offer: saved });
+          return;
+        }
       } catch (err) {
         toastError((err as Error).message || t('sales:clientOffers.failedToSave'));
         return;
       } finally {
-        dispatch({ type: 'setIsSubmitting', value: false });
+        if (session.current === started) dispatch({ type: 'setIsSubmitting', value: false });
       }
       closeModal();
       return;
@@ -1420,11 +1433,30 @@ const useClientOffersController = ({
     try {
       if (editingOffer) {
         const { status: _status, ...updates } = payload;
-        await saveEdit(formData, editingOffer.id, {
+        const saved = await saveEdit(formData, editingOffer.id, {
           ...updates,
           updatedAt: editingOffer.updatedAt,
           ...packageRemovalPatch(editingOffer.items, updates.items ?? []),
         });
+        if (session.current !== started) return;
+        if (latest.current !== draft) {
+          if (saved) {
+            dispatch({ type: 'setEditingOffer', offer: saved });
+            const rows = new Map(
+              (formData.items ?? []).map((item, index) => [item.id, saved.items[index]?.id]),
+            );
+            setFormData((current) => ({
+              ...current,
+              id: current.id === draft.id ? saved.id : current.id,
+              items: current.items?.map((item) => ({
+                ...item,
+                id: rows.get(item.id) ?? item.id,
+                offerId: saved.id,
+              })),
+            }));
+          }
+          return;
+        }
       } else if (onAddOffer) {
         await onAddOffer(payload);
       }
@@ -1436,7 +1468,7 @@ const useClientOffersController = ({
       );
       return;
     } finally {
-      dispatch({ type: 'setIsSubmitting', value: false });
+      if (session.current === started) dispatch({ type: 'setIsSubmitting', value: false });
     }
     closeModal();
   };
@@ -1504,7 +1536,7 @@ const useClientOffersController = ({
     isReverting,
     clientOfferCodePreview,
     isSourcedCreate,
-    errors,
+    errors: previewVersion ? {} : errors,
     formData,
     setFormData,
     previewVersion,

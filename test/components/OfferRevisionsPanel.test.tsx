@@ -140,6 +140,11 @@ beforeEach(() => {
   listRevisionsMock.mockImplementation(() => Promise.resolve([REVISION_ROW, OLDER_REVISION_ROW]));
 });
 
+async function openRevisionRestore() {
+  await screen.findByRole('radio', { name: 'REV2' });
+  fireEvent.click(screen.getByText('clientOffers.revisionHistory.restoreButton'));
+}
+
 describe('<OfferRevisionsPanel />', () => {
   test('assigns an active preview to exactly one history section', () => {
     expect(getHistoryPreviewIds({ id: 'or-2', revisionCode: 'REV2' })).toEqual({
@@ -293,7 +298,7 @@ describe('<OfferRevisionsPanel />', () => {
     const view = render(
       <OfferRevisionsPanel {...props} selectedRevisionId="or-2" expectedUpdatedAt={2} />,
     );
-    fireEvent.click(await screen.findByText('clientOffers.revisionHistory.restoreButton'));
+    await openRevisionRestore();
     view.rerender(
       <OfferRevisionsPanel {...props} selectedRevisionId="or-1" expectedUpdatedAt={3} />,
     );
@@ -331,7 +336,7 @@ describe('<OfferRevisionsPanel />', () => {
     const view = render(
       <OfferRevisionsPanel {...baseProps} selectedRevisionId="or-2" onRestored={onRestored} />,
     );
-    fireEvent.click(await screen.findByText('clientOffers.revisionHistory.restoreButton'));
+    await openRevisionRestore();
     fireEvent.click(screen.getByTestId('confirm-restore'));
     fireEvent.click(screen.getByTestId('confirm-restore'));
     expect(restoreRevisionMock).toHaveBeenCalledTimes(1);
@@ -376,7 +381,7 @@ describe('<OfferRevisionsPanel />', () => {
         revisionApi={{ ...baseProps.revisionApi, restoreRevision }}
       />,
     );
-    fireEvent.click(await screen.findByText('clientOffers.revisionHistory.restoreButton'));
+    await openRevisionRestore();
     fireEvent.click(screen.getByTestId('confirm-restore'));
     await screen.findByText('response lost');
     expect(onRestored).not.toHaveBeenCalled();
@@ -393,10 +398,7 @@ describe('<OfferRevisionsPanel />', () => {
       <OfferRevisionsPanel {...baseProps} selectedRevisionId="or-2" onRestored={onRestored} />,
     );
 
-    await waitFor(() =>
-      expect(screen.getByText('clientOffers.revisionHistory.restoreButton')).toBeInTheDocument(),
-    );
-    fireEvent.click(screen.getByText('clientOffers.revisionHistory.restoreButton'));
+    await openRevisionRestore();
     fireEvent.click(await screen.findByText('cancel-restore'));
     expect(screen.queryByTestId('confirm-restore')).not.toBeInTheDocument();
     expect(restoreRevisionMock).not.toHaveBeenCalled();

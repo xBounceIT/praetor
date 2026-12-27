@@ -7,6 +7,7 @@ import type { ClientOffer, OfferVersion, OfferVersionRow } from '../../types';
 import { asyncRowsReducer, createInitialAsyncRowsState } from '../shared/asyncRowsState';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import { VersionHistoryPanel } from '../shared/VersionHistoryPanel';
+import { useCustomerVersionPreview } from './useCustomerVersionPreview';
 
 type OfferVersionApi = Pick<
   typeof clientOffersApi,
@@ -45,7 +46,11 @@ const OfferVersionsPanel: React.FC<OfferVersionsPanelProps> = ({
   );
   const [submit] = useState(customerActions);
   const [owner] = useState({});
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const { confirmation, startPreview, confirm, cancel } = useCustomerVersionPreview(
+    offerId,
+    updatedAt,
+    selectedVersionId,
+  );
   const [restoreInFlight, setRestoreInFlight] = useState(false);
 
   const reload = useCallback(async () => {
@@ -64,31 +69,35 @@ const OfferVersionsPanel: React.FC<OfferVersionsPanelProps> = ({
 
   const handleSelect = useCallback(
     async (row: OfferVersionRow) => {
-      if (row.id === selectedVersionId) return;
+      if (confirmation || row.id === selectedVersionId) return;
+      const current = startPreview();
       try {
         const version = await versionApi.getVersion(offerId, row.id);
+        if (!current()) return;
         dispatchHistory({ type: 'setError', error: null });
         onPreview(version);
       } catch {
+        if (!current()) return;
         dispatchHistory({ type: 'setError', error: t('clientOffers.versionHistory.loadFailed') });
       }
     },
-    [offerId, onPreview, selectedVersionId, t, versionApi],
+    [confirmation, startPreview, offerId, onPreview, selectedVersionId, t, versionApi],
   );
 
-  const handleRestoreConfirmed = useCallback(async () => {
-    if (!selectedVersionId) return;
+  const handleRestoreConfirmed = async () => {
+    if (!confirmation || restoreInFlight || disabled) return;
+    const { versionId, updatedAt: expected } = confirmation;
     setRestoreInFlight(true);
     try {
       await submit(
         owner,
-        JSON.stringify([offerId, updatedAt, selectedVersionId]),
-        String(updatedAt),
+        JSON.stringify([offerId, expected, versionId]),
+        String(expected),
         async (intent) => {
-          const updated = await versionApi.restoreVersion(offerId, selectedVersionId, intent);
+          const updated = await versionApi.restoreVersion(offerId, versionId, intent);
           dispatchHistory({ type: 'setError', error: null });
           onRestored(updated);
-          setConfirmOpen(false);
+          cancel();
           await reload();
         },
       );
@@ -101,7 +110,7 @@ const OfferVersionsPanel: React.FC<OfferVersionsPanelProps> = ({
     } finally {
       setRestoreInFlight(false);
     }
-  }, [submit, owner, updatedAt, selectedVersionId, offerId, onRestored, reload, t, versionApi]);
+  };
 
   return (
     <>
@@ -132,11 +141,11 @@ const OfferVersionsPanel: React.FC<OfferVersionsPanelProps> = ({
         }}
         onSelect={handleSelect}
         onClearPreview={onClearPreview}
-        onRestore={() => setConfirmOpen(true)}
+        onRestore={confirm}
       />
       <DeleteConfirmModal
-        isOpen={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
+        isOpen={Boolean(confirmation)}
+        onClose={cancel}
         onConfirm={handleRestoreConfirmed}
         zIndex={70}
         restoreLabel={t('clientOffers.versionHistory.restoreButton')}

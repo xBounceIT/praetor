@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { CustomerIntent } from '../../services/api/customerIntent';
 import type { ClientOffer, OfferVersion, OfferVersionRow } from '../../types';
@@ -281,4 +281,34 @@ describe('<OfferVersionsPanel />', () => {
     await waitFor(() => expect(restoreVersionMock).toHaveBeenCalledTimes(2));
     expect(restoreVersionMock.mock.calls[1][2]).toEqual(restoreVersionMock.mock.calls[0][2]);
   });
+});
+
+test('keeps the confirmed offer version when an older preview resolves late', async () => {
+  const late = Promise.withResolvers<OfferVersion>();
+  const preview = mock(() => {});
+  listVersionsMock.mockResolvedValue([VERSION_ROW_UPDATE, VERSION_ROW_RESTORE]);
+  getVersionMock.mockReturnValue(late.promise);
+  restoreVersionMock.mockResolvedValue(RESTORED_OFFER);
+  const props = { ...baseProps, onPreview: preview, selectedVersionId: VERSION_ROW_RESTORE.id };
+  const { rerender } = render(<OfferVersionsPanel {...props} />);
+  fireEvent.click(await screen.findByText('formatted-1700000000000'));
+  expect(getVersionMock).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText('clientOffers.versionHistory.restoreButton'));
+  await act(async () => late.resolve(FULL_VERSION));
+  expect(preview).not.toHaveBeenCalled();
+  rerender(
+    <OfferVersionsPanel
+      {...props}
+      updatedAt={baseProps.updatedAt + 1}
+      selectedVersionId={VERSION_ROW_UPDATE.id}
+    />,
+  );
+  fireEvent.click(screen.getByText('confirm-yes'));
+  await waitFor(() =>
+    expect(restoreVersionMock).toHaveBeenCalledWith(
+      baseProps.offerId,
+      VERSION_ROW_RESTORE.id,
+      expect.objectContaining({ version: String(baseProps.updatedAt) }),
+    ),
+  );
 });

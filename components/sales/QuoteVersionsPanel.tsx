@@ -7,6 +7,7 @@ import type { Quote, QuoteVersion, QuoteVersionRow } from '../../types';
 import { asyncRowsReducer, createInitialAsyncRowsState } from '../shared/asyncRowsState';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
 import { VersionHistoryPanel } from '../shared/VersionHistoryPanel';
+import { useCustomerVersionPreview } from './useCustomerVersionPreview';
 
 interface QuoteVersionsPanelProps {
   quoteId: string;
@@ -38,7 +39,11 @@ const QuoteVersionsPanel: React.FC<QuoteVersionsPanelProps> = ({
   );
   const [submit] = useState(customerActions);
   const [owner] = useState({});
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const { confirmation, startPreview, confirm, cancel } = useCustomerVersionPreview(
+    quoteId,
+    updatedAt,
+    selectedVersionId,
+  );
   const [restoreInFlight, setRestoreInFlight] = useState(false);
 
   const reload = useCallback(async () => {
@@ -57,31 +62,35 @@ const QuoteVersionsPanel: React.FC<QuoteVersionsPanelProps> = ({
 
   const handleSelect = useCallback(
     async (row: QuoteVersionRow) => {
-      if (row.id === selectedVersionId) return;
+      if (confirmation || row.id === selectedVersionId) return;
+      const current = startPreview();
       try {
         const version = await clientQuotesApi.getVersion(quoteId, row.id);
+        if (!current()) return;
         dispatchHistory({ type: 'setError', error: null });
         onPreview(version);
       } catch {
+        if (!current()) return;
         dispatchHistory({ type: 'setError', error: t('clientQuotes.versionHistory.loadFailed') });
       }
     },
-    [quoteId, onPreview, selectedVersionId, t],
+    [confirmation, startPreview, quoteId, onPreview, selectedVersionId, t],
   );
 
-  const handleRestoreConfirmed = useCallback(async () => {
-    if (!selectedVersionId) return;
+  const handleRestoreConfirmed = async () => {
+    if (!confirmation || restoreInFlight || disabled) return;
+    const { versionId, updatedAt: expected } = confirmation;
     setRestoreInFlight(true);
     try {
       await submit(
         owner,
-        JSON.stringify([quoteId, updatedAt, selectedVersionId]),
-        String(updatedAt),
+        JSON.stringify([quoteId, expected, versionId]),
+        String(expected),
         async (intent) => {
-          const updated = await clientQuotesApi.restoreVersion(quoteId, selectedVersionId, intent);
+          const updated = await clientQuotesApi.restoreVersion(quoteId, versionId, intent);
           dispatchHistory({ type: 'setError', error: null });
           onRestored(updated);
-          setConfirmOpen(false);
+          cancel();
           await reload();
         },
       );
@@ -94,7 +103,7 @@ const QuoteVersionsPanel: React.FC<QuoteVersionsPanelProps> = ({
     } finally {
       setRestoreInFlight(false);
     }
-  }, [submit, owner, updatedAt, selectedVersionId, quoteId, onRestored, reload, t]);
+  };
 
   return (
     <>
@@ -125,11 +134,11 @@ const QuoteVersionsPanel: React.FC<QuoteVersionsPanelProps> = ({
         }}
         onSelect={handleSelect}
         onClearPreview={onClearPreview}
-        onRestore={() => setConfirmOpen(true)}
+        onRestore={confirm}
       />
       <DeleteConfirmModal
-        isOpen={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
+        isOpen={Boolean(confirmation)}
+        onClose={cancel}
         onConfirm={handleRestoreConfirmed}
         zIndex={70}
         restoreLabel={t('clientQuotes.versionHistory.restoreButton')}

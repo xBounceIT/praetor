@@ -28,6 +28,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useAction } from '@/contexts/actionContext';
 import { duplicatePackageGroups, packageRemovalPatch } from '@/utils/productPackages';
 import { useDocumentCodePreview } from '../../hooks/useDocumentCodePreview';
+import { useLatestRef } from '../../hooks/useLatestRef';
 import { useVersionHistoryDialogOpen } from '../../hooks/useVersionHistoryDialogOpen';
 import { isTimeCostUnit } from '../../server/utils/cost-unit';
 import { ApiError } from '../../services/api/client';
@@ -170,7 +171,7 @@ export interface ClientQuotesViewProps {
   onUpdateCommunicationChannel?: ChannelActions['onUpdate'];
   onDeleteCommunicationChannel?: ChannelActions['onDelete'];
 
-  onAddQuote: (quoteData: QuoteMutation, intent?: CustomerIntent) => void | Promise<void>;
+  onAddQuote: (quoteData: QuoteMutation, intent?: CustomerIntent) => void | Promise<Quote | void>;
   onUpdateQuote: (
     id: string,
     updates: QuoteMutation,
@@ -456,7 +457,7 @@ const clientQuotesViewReducer = (
         isModalOpen: true,
       };
     case 'closeModal':
-      return { ...state, isModalOpen: false };
+      return { ...state, isModalOpen: false, isSubmitting: false };
     case 'setEditingQuote':
       return { ...state, editingQuote: action.quote };
     case 'setPendingClientChange':
@@ -615,21 +616,32 @@ const useClientQuotesController = ({
     [isHistoryRow, isQuoteExpired, hasOfferForQuote],
   );
 
-  const [formData, setFormData] = useState<Partial<Quote>>(() => getDefaultFormData());
+  const session = useRef(0);
+  const [draft, setFormData] = useState<Partial<Quote>>(() => getDefaultFormData());
   const [submitEdit] = useState(customerActions<Quote>);
   const saveEdit = (owner: object, id: string, updates: QuoteMutation) =>
     submitEdit(owner, JSON.stringify(['update', id, updates]), undefined, (intent) =>
       onUpdateQuote(id, updates, intent),
     );
-  const [candidateDrafts, setCandidateDrafts] = useState<QuoteCandidate[]>([]);
-  const [activeCandidateId, setActiveCandidateId] = useState<string | null>(null);
+  const [variants, setCandidateDrafts] = useState<QuoteCandidate[]>([]);
+  const [activeId, setActiveCandidateId] = useState<string | null>(null);
   const [duplicatePrimaryCandidateId, setDuplicatePrimaryCandidateId] = useState<string | null>(
     null,
   );
   const [promotionQuote, setPromotionQuote] = useState<Quote | null>(null);
   const [promotionCandidateId, setPromotionCandidateId] = useState<string | null>(null);
   const [isPromoting, setIsPromoting] = useState(false);
-  const [previewVersion, setPreviewVersion] = useState<QuoteVersion | null>(null);
+  const latest = useLatestRef({ draft, variants, activeId });
+  const [preview, setPreview] = useState<{
+    version: QuoteVersion;
+    quote: Quote;
+    candidates: QuoteCandidate[];
+    selected: QuoteCandidate;
+  } | null>(null);
+  const previewVersion = preview?.version ?? null;
+  const candidateDrafts = preview?.candidates ?? variants;
+  const activeCandidateId = preview?.selected.id ?? activeId;
+  const formData = preview ? candidateToFormData(preview.quote, preview.selected) : draft;
   // Non-draft quotes (including sent) are fully read-only, matching offers. Expired quotes stay
   // read-only EXCEPT their expiration date, which remains editable so the user can revalidate
   // the quote (issue #779). Linked-offer quotes lock everything.
@@ -721,9 +733,10 @@ const useClientQuotesController = ({
   };
 
   const closeModal = useCallback(() => {
+    session.current++;
     dispatch({ type: 'closeModal' });
     setDuplicatePrimaryCandidateId(null);
-    setPreviewVersion(null);
+    setPreview(null);
     setProductRowToDelete(null);
     setCandidateToDeleteId(null);
   }, []);
@@ -758,7 +771,7 @@ const useClientQuotesController = ({
     setDuplicatePrimaryCandidateId(null);
     setFormData(defaults);
     setErrors({});
-    setPreviewVersion(null);
+    setPreview(null);
   };
 
   const applyQuoteToCandidateForm = useCallback((quote: Quote) => {
@@ -777,7 +790,7 @@ const useClientQuotesController = ({
       dispatch({ type: 'openEditModal', quote });
       // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- Modal event handler calls a form helper, not a functional state updater.
       applyQuoteToCandidateForm(quote);
-      setPreviewVersion(null);
+      setPreview(null);
     },
     [applyQuoteToCandidateForm],
   );
@@ -791,7 +804,7 @@ const useClientQuotesController = ({
     setDuplicatePrimaryCandidateId(duplicate.activeCandidateId);
     setFormData(duplicate.formData);
     setErrors({});
-    setPreviewVersion(null);
+    setPreview(null);
   }, []);
 
   const currentCandidateDrafts = () =>
@@ -800,6 +813,11 @@ const useClientQuotesController = ({
     );
 
   const handleSelectCandidate = (candidateId: string) => {
+    if (preview) {
+      const selected = preview.candidates.find((candidate) => candidate.id === candidateId);
+      if (selected) setPreview({ ...preview, selected });
+      return;
+    }
     const nextDrafts = currentCandidateDrafts();
     const next = nextDrafts.find((candidate) => candidate.id === candidateId);
     if (!next) return;
@@ -960,6 +978,7 @@ const useClientQuotesController = ({
 
   const rollbackCandidatePromotion = async (quote: Quote) => {
     if (!onRollbackPromotion) return;
+    const started = session.current;
     try {
       const {
         id: quoteId,
@@ -976,7 +995,7 @@ const useClientQuotesController = ({
           offerVersion,
           candidateId,
         });
-        if (editingQuote?.id === quoteId) {
+        if (isModalOpen && started === session.current && editingQuote?.id === quoteId) {
           applyQuoteDraftLocally(saved || editingQuote, true);
         }
       });
@@ -1012,25 +1031,27 @@ const useClientQuotesController = ({
         items: [],
         candidates,
       });
-      // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- Version selection handler queues independent state transitions.
-      setPreviewVersion(version);
-      // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- Version selection handler calls a form helper, not an updater callback.
-      applyQuoteToCandidateForm(previewQuote);
+      const rows = quoteCandidatesForForm(previewQuote);
+      setPreview({
+        version,
+        quote: previewQuote,
+        candidates: rows,
+        selected: rows[getPrimaryCandidateIndex(previewQuote, rows)],
+      });
     },
-    [applyQuoteToCandidateForm, communicationChannels, editingQuote],
+    [communicationChannels, editingQuote],
   );
 
-  const handleClearPreview = useCallback(() => {
-    if (editingQuote) applyQuoteToCandidateForm(editingQuote);
-    setPreviewVersion(null);
-  }, [applyQuoteToCandidateForm, editingQuote]);
+  const handleClearPreview = useCallback(() => setPreview(null), []);
 
   const handleVersionRestored = useCallback(
     (updated: Quote) => {
+      session.current++;
+      dispatch({ type: 'setIsSubmitting', value: false });
       dispatch({ type: 'setEditingQuote', quote: updated });
       // react-doctor-disable-next-line react-doctor/no-impure-state-updater -- Restore callback calls a form helper, not a functional state updater.
       applyQuoteToCandidateForm(updated);
-      setPreviewVersion(null);
+      setPreview(null);
       onQuoteRestored?.(updated);
     },
     [applyQuoteToCandidateForm, onQuoteRestored],
@@ -1039,6 +1060,7 @@ const useClientQuotesController = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    const started = session.current;
     // Expired quotes are read-only EXCEPT their expiration date: submitting in that mode extends
     // ONLY the expiration (lifting the quote out of `expired`). Every other field stays untouched —
     // and the server rejects content edits on an expired quote — so send just the date (issue #779).
@@ -1056,15 +1078,20 @@ const useClientQuotesController = ({
       }
       dispatch({ type: 'setIsSubmitting', value: true });
       try {
-        await saveEdit(formData, editingQuote.id, {
+        const saved = await saveEdit(formData, editingQuote.id, {
           updatedAt: editingQuote.updatedAt,
           expirationDate: formData.expirationDate,
         });
+        if (session.current !== started) return;
+        if (latest.current.draft !== draft) {
+          if (saved) dispatch({ type: 'setEditingQuote', quote: saved });
+          return;
+        }
       } catch (err) {
         toastError((err as Error).message || t('sales:clientQuotes.failedToSave'));
         return;
       } finally {
-        dispatch({ type: 'setIsSubmitting', value: false });
+        if (session.current === started) dispatch({ type: 'setIsSubmitting', value: false });
       }
       closeModal();
       return;
@@ -1176,7 +1203,12 @@ const useClientQuotesController = ({
             : Number(item.supplierQuoteUnitPrice),
       }));
     const itemsWithSnapshots = serializeItems(formData.items || []);
-    const candidatePayloads = pendingCandidateDrafts.map((candidate) => ({
+    const primaryIndex = pendingCandidateDrafts.findIndex(
+      (c) => c.id === duplicatePrimaryCandidateId,
+    );
+    if (primaryIndex > 0)
+      pendingCandidateDrafts.unshift(...pendingCandidateDrafts.splice(primaryIndex, 1));
+    const submittedCandidatePayloads = pendingCandidateDrafts.map((candidate) => ({
       ...(candidate.id.startsWith('tmp_candidate_') ? {} : { id: candidate.id }),
       name: candidate.name,
       paymentTerms: candidate.paymentTerms,
@@ -1188,21 +1220,7 @@ const useClientQuotesController = ({
       items:
         candidate.id === activeCandidateId ? itemsWithSnapshots : serializeItems(candidate.items),
     }));
-    const duplicatePrimaryCandidateIndex = duplicatePrimaryCandidateId
-      ? pendingCandidateDrafts.findIndex(
-          (candidate) => candidate.id === duplicatePrimaryCandidateId,
-        )
-      : 0;
-    const primaryCandidate =
-      candidatePayloads[duplicatePrimaryCandidateIndex] ?? candidatePayloads[0];
-    const submittedCandidatePayloads =
-      duplicatePrimaryCandidateId && duplicatePrimaryCandidateIndex > 0
-        ? [
-            primaryCandidate,
-            ...candidatePayloads.slice(0, duplicatePrimaryCandidateIndex),
-            ...candidatePayloads.slice(duplicatePrimaryCandidateIndex + 1),
-          ]
-        : candidatePayloads;
+    const primaryCandidate = submittedCandidatePayloads[0];
 
     const payload: QuoteMutation = {
       ...formData,
@@ -1219,11 +1237,12 @@ const useClientQuotesController = ({
 
     dispatch({ type: 'setIsSubmitting', value: true });
     try {
+      let saved: Quote | void;
       if (editingQuote) {
         const { status: _status, ...updates } = payload;
         const originalItems =
           editingQuote.candidates?.flatMap((candidate) => candidate.items) ?? editingQuote.items;
-        await saveEdit(formData, editingQuote.id, {
+        saved = await saveEdit(formData, editingQuote.id, {
           ...updates,
           updatedAt: editingQuote.updatedAt,
           ...packageRemovalPatch(
@@ -1232,14 +1251,69 @@ const useClientQuotesController = ({
           ),
         });
       } else {
-        await submitQuoteAction(
+        saved = await submitEdit(
           formData,
           JSON.stringify(['create', payload]),
           undefined,
           (intent) => onAddQuote(payload, intent),
         );
       }
+      if (started !== session.current) return;
+      const current = latest.current;
+      if (current.draft !== draft || current.variants !== variants) {
+        if (saved) {
+          dispatch({ type: 'setEditingQuote', quote: saved });
+          // The server assigns IDs in submitted order. Match later edits by their
+          // original IDs so moves, additions and removals during the save survive.
+          const savedByDraftId = new Map(
+            pendingCandidateDrafts.map((candidate, index) => [
+              candidate.id,
+              saved.candidates?.[index],
+            ]),
+          );
+          const savedLines = new Map(
+            pendingCandidateDrafts.flatMap((candidate, index) =>
+              candidate.items.map(
+                (item, line) => [item.id, saved.candidates?.[index]?.items[line]] as const,
+              ),
+            ),
+          );
+          const remap = (items: QuoteItem[]) =>
+            items.map((item) => {
+              const line = savedLines.get(item.id);
+              if (!line) {
+                const source = item.copiedFromItemId && savedLines.get(item.copiedFromItemId);
+                return source ? { ...item, copiedFromItemId: source.id } : item;
+              }
+              return {
+                ...item,
+                id: line.id,
+                quoteId: saved.id,
+                candidateId: line.candidateId,
+                copiedFromItemId: undefined,
+              };
+            });
+          const nextId = (id: string | null) => (id ? (savedByDraftId.get(id)?.id ?? id) : null);
+          setCandidateDrafts(
+            current.variants.map((c) => ({
+              ...c,
+              id: savedByDraftId.get(c.id)?.id ?? c.id,
+              quoteId: saved.id,
+              items: remap(c.items),
+            })),
+          );
+          setActiveCandidateId(nextId(current.activeId));
+          setDuplicatePrimaryCandidateId(nextId(duplicatePrimaryCandidateId));
+          setFormData({
+            ...current.draft,
+            id: current.draft.id === draft.id ? saved.id : current.draft.id,
+            items: remap(current.draft.items ?? []),
+          });
+        }
+        return;
+      }
     } catch (err) {
+      if (session.current !== started) return;
       if (isQuoteCodeConflictError(err)) {
         setErrors((prev) => ({
           ...prev,
@@ -1252,7 +1326,7 @@ const useClientQuotesController = ({
       toastError((err as Error).message || t('sales:clientQuotes.failedToSave'));
       return;
     } finally {
-      dispatch({ type: 'setIsSubmitting', value: false });
+      if (session.current === started) dispatch({ type: 'setIsSubmitting', value: false });
     }
     closeModal();
   };
@@ -1262,6 +1336,7 @@ const useClientQuotesController = ({
   }, []);
 
   const handleStatusUpdate = async (quote: Quote, updates: QuoteMutation) => {
+    const started = session.current;
     const { id, updatedAt } = quote;
     try {
       if (updates.status === 'sent' && quote.candidates?.length) {
@@ -1283,7 +1358,12 @@ const useClientQuotesController = ({
         });
       } else {
         const saved = await saveEdit(quote, id, { ...updates, updatedAt });
-        if (editingQuote?.id === id && updates.status === 'draft')
+        if (
+          isModalOpen &&
+          started === session.current &&
+          editingQuote?.id === id &&
+          updates.status === 'draft'
+        )
           applyQuoteDraftLocally(saved || editingQuote);
       }
     } catch (err) {
@@ -2371,7 +2451,7 @@ const useClientQuotesController = ({
     isSubmitting,
     isDeleting,
     clientQuoteCodePreview,
-    errors,
+    errors: previewVersion ? {} : errors,
     setErrors,
     productRowToDelete,
     setProductRowToDelete,
