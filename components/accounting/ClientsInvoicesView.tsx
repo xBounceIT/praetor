@@ -525,16 +525,39 @@ const useClientsInvoicesController = ({
   };
 
   const roundedItems = useMemo(() => (formData.items ?? []).map(prepareItem), [formData.items]);
-  const { grossSubtotal, subtotal, taxTotal, total } = useMemo(() => {
+  const {
+    grossSubtotal,
+    subtotal,
+    taxTotal,
+    total,
+    hasHistoricalTotal,
+    lineTotals,
+    lineSum,
+    lineDifference,
+  } = useMemo(() => {
     const summary = invoiceSummary(roundedItems);
-    if (!editingInvoice || !sameInvoicePricing(roundedItems, editingInvoice.items)) return summary;
-    const { subtotal, taxTotal, total } = editingInvoice;
-    return { grossSubtotal: summary.grossSubtotal, subtotal, taxTotal, total };
+    const { subtotal, taxTotal, total } =
+      editingInvoice && sameInvoicePricing(roundedItems, editingInvoice.items)
+        ? editingInvoice
+        : summary;
+    // Compare VAT-inclusive amounts across all pages. This is display-only:
+    // the document total already includes the difference.
+    const lineTotals =
+      roundedItems.length === 1
+        ? [total]
+        : roundedItems.map((item) => computeInvoiceTotals([item]).total);
+    const cents = lineTotals.reduce((sum, amount) => sum + Math.round(amount * 100), 0);
+    return {
+      grossSubtotal: summary.grossSubtotal,
+      subtotal,
+      taxTotal,
+      total,
+      hasHistoricalTotal: total !== summary.total,
+      lineTotals,
+      lineSum: cents / 100,
+      lineDifference: (Math.round(total * 100) - cents) / 100,
+    };
   }, [roundedItems, editingInvoice]);
-  const getLineTotal = (item: InvoiceItem) =>
-    roundedItems.length === 1
-      ? total
-      : computeInvoiceTotals([{ ...item, taxRate: getInvoiceItemTaxRate(item) }]).total;
   const totalDiscount = roundCurrency(grossSubtotal - subtotal);
 
   const columns = useMemo(
@@ -669,7 +692,10 @@ const useClientsInvoicesController = ({
     errors,
     formData,
     grossSubtotal,
-    getLineTotal,
+    hasHistoricalTotal,
+    lineTotals,
+    lineSum,
+    lineDifference,
     handleClientChange,
     handleDelete,
     handleDurationUnitChange,
@@ -899,6 +925,7 @@ const InvoiceItemsSection: React.FC<{ controller: ClientsInvoicesController }> =
     () => createLineItemIndexResolver(controller.formData.items),
     [controller.formData.items],
   );
+  const getLineTotal = (item: InvoiceItem) => controller.lineTotals[getIndex(item)];
   const columns: Column<InvoiceItem>[] = [
     {
       id: 'product',
@@ -993,9 +1020,11 @@ const InvoiceItemsSection: React.FC<{ controller: ClientsInvoicesController }> =
     {
       id: 'total',
       header: controller.t('common:labels.total'),
-      accessorFn: controller.getLineTotal,
+      accessorFn: getLineTotal,
       align: 'right',
-      cell: ({ row }) => <InvoiceItemTotalField controller={controller} item={row} />,
+      cell: ({ row }) => (
+        <InvoiceItemTotalField controller={controller} amount={getLineTotal(row)} />
+      ),
     },
     {
       id: 'actions',
@@ -1054,6 +1083,23 @@ const InvoiceItemsSection: React.FC<{ controller: ClientsInvoicesController }> =
           </div>
         }
       />
+      {items.length > 1 && controller.lineDifference !== 0 && (
+        <FieldDescription className="flex flex-wrap justify-end gap-x-4 tabular-nums">
+          <span>
+            <span>{controller.t('accounting:clientsInvoices.lineSum')}</span>{' '}
+            {formatDecimal(controller.lineSum)} {controller.currency}
+          </span>
+          <span>
+            <span>
+              {controller.hasHistoricalTotal
+                ? controller.t('accounting:clientsInvoices.historicalDifference')
+                : controller.t('accounting:clientsInvoices.lineRounding')}
+            </span>{' '}
+            {controller.lineDifference > 0 ? '+' : ''}
+            {formatDecimal(controller.lineDifference)} {controller.currency}
+          </span>
+        </FieldDescription>
+      )}
     </div>
   );
 };
@@ -1270,14 +1316,14 @@ const InvoiceItemNumberField: React.FC<{
 
 const InvoiceItemTotalField: React.FC<{
   controller: ClientsInvoicesController;
-  item: InvoiceItem;
-}> = ({ controller, item }) => (
+  amount: number;
+}> = ({ controller, amount }) => (
   <div className="space-y-1 lg:col-span-2">
     <FieldLabel className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground lg:hidden">
       {controller.t('common:labels.total')}
     </FieldLabel>
     <div className="flex min-h-[42px] items-center justify-end whitespace-nowrap px-3 py-2 text-sm font-semibold text-foreground">
-      {formatDecimal(controller.getLineTotal(item))} {controller.currency}
+      {formatDecimal(amount)} {controller.currency}
     </div>
   </div>
 );

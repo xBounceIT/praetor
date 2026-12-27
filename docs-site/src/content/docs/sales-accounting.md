@@ -211,6 +211,8 @@ Praetor arrotonda imponibili, IVA, costi e totali alla precisione monetaria di d
 
 Le righe mantengono l’ordine di salvataggio. Praetor arrotonda separatamente imponibile e IVA al centesimo dopo aver sommato le righe. Lo sconto mostrato è la differenza tra lordo e imponibile arrotondati. Se i dati di prezzo restano invariati, il salvataggio conserva gli importi storici.
 
+Se due righe da 0,03 € hanno IVA al 22%, ciascuna mostra 0,04 € IVA inclusa. Sull’intera fattura l’IVA è 0,01 €, quindi il totale è 0,07 €. Sotto la tabella trovi la somma di tutte le pagine (0,08 €) e l’**Arrotondamento sul documento** (−0,01 €), già incluso nel totale. Se il totale storico è diverso dal calcolo attuale, l’editor indica invece la differenza necessaria per arrivare al totale salvato.
+
 Ogni riga della fattura cliente ha la propria aliquota IVA in percentuale. Il valore predefinito per le nuove righe è 22% (aliquota ordinaria italiana), ma puoi modificarla per riflettere aliquote ridotte (10%, 5%, 4%) o le righe esenti (0%). Il pannello di riepilogo mostra il subtotale (imponibile), l'IVA totale e il totale generale (imponibile + IVA). Le fatture precedenti alla migrazione vengono caricate con aliquota IVA pari a 0%, mantenendo invariato il loro totale.
 
 Se un documento deriva da un ordine o da un'offerta, usa il collegamento automatico per preservare la tracciabilità.
