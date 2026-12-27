@@ -1,13 +1,13 @@
 import { ImageOff, Loader2, Save, Trash2, Upload } from 'lucide-react';
 import type React from 'react';
-import { useReducer, useRef, useState } from 'react';
+import { useReducer, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import api from '../../services/api';
+import api, { ApiError } from '../../services/api';
 import type { AppBranding } from '../../types';
 import { toastError, toastSuccess } from '../../utils/toast';
 
@@ -25,7 +25,7 @@ export interface BrandingSettingsProps {
 // The editable company-name field plus the three mutually-exclusive in-flight flags and the
 // failed-logo URL form one cohesive panel state, so they live in a single reducer.
 interface BrandingState {
-  companyName: string;
+  draft: { value: string; original: string | null } | null;
   isSavingName: boolean;
   isUploading: boolean;
   isRemoving: boolean;
@@ -35,16 +35,17 @@ interface BrandingState {
   failedLogoUrl: string | null;
 }
 
-const initBrandingState = (companyName: string): BrandingState => ({
-  companyName,
+const initialBrandingState: BrandingState = {
+  draft: null,
   isSavingName: false,
   isUploading: false,
   isRemoving: false,
   failedLogoUrl: null,
-});
+};
 
 type BrandingAction =
-  | { type: 'setCompanyName'; value: string }
+  | { type: 'setCompanyName'; value: string; saved: string | null }
+  | { type: 'nameSaved'; submitted: string; saved: string | null }
   | { type: 'savingStart' }
   | { type: 'savingEnd' }
   | { type: 'uploadStart' }
@@ -56,7 +57,21 @@ type BrandingAction =
 const brandingReducer = (state: BrandingState, action: BrandingAction): BrandingState => {
   switch (action.type) {
     case 'setCompanyName':
-      return { ...state, companyName: action.value };
+      return {
+        ...state,
+        draft:
+          !state.isSavingName && action.value === (action.saved ?? '')
+            ? null
+            : { value: action.value, original: state.draft ? state.draft.original : action.saved },
+      };
+    case 'nameSaved':
+      return {
+        ...state,
+        draft:
+          state.draft && state.draft.value !== action.submitted
+            ? { ...state.draft, original: action.saved }
+            : null,
+      };
     case 'savingStart':
       return { ...state, isSavingName: true };
     case 'savingEnd':
@@ -82,41 +97,32 @@ const BrandingSettings: React.FC<BrandingSettingsProps> = ({
   animationClass,
 }) => {
   const { t } = useTranslation('settings');
-  const [state, dispatch] = useReducer(
-    brandingReducer,
-    branding.companyName ?? '',
-    initBrandingState,
-  );
-  const { companyName, isSavingName, isUploading, isRemoving, failedLogoUrl } = state;
+  const [state, dispatch] = useReducer(brandingReducer, initialBrandingState);
+  const { draft, isSavingName, isUploading, isRemoving, failedLogoUrl } = state;
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Keep the local field in sync when branding is (re)loaded or changed elsewhere. React supports
-  // adjusting state during render when a prop snapshot changes, avoiding a stale effect render.
-  const brandingName = branding.companyName ?? '';
-  const [submittedName, setSubmittedName] = useState<string | null>(null);
-  const [lastSyncedName, setLastSyncedName] = useState(brandingName);
-  if (lastSyncedName !== brandingName) {
-    setLastSyncedName(brandingName);
-    setSubmittedName(null);
-    if (companyName === (submittedName ?? lastSyncedName) || companyName.trim() === brandingName) {
-      dispatch({ type: 'setCompanyName', value: brandingName });
-    }
-  }
-
+  // A logo response may include another tab's new name. Keep the original
+  // comparison value until the user discards the draft or saves it successfully.
+  const companyName = draft?.value ?? branding.companyName ?? '';
   const nameChanged = companyName.trim() !== (branding.companyName ?? '');
   const busy = isSavingName || isUploading || isRemoving;
 
   const handleSaveName = async () => {
+    if (busy || !draft || !nameChanged) return;
     dispatch({ type: 'savingStart' });
     try {
       const trimmed = companyName.trim();
-      const updated = await api.branding.updateName(trimmed.length > 0 ? trimmed : null);
-      setSubmittedName(companyName);
+      const updated = await api.branding.updateName(trimmed || null, draft.original);
+      dispatch({ type: 'nameSaved', submitted: companyName, saved: updated.companyName });
       onChange(updated);
       toastSuccess(t('branding.nameSaved'));
     } catch (err) {
       console.error('Failed to save company name:', err);
-      toastError(t('branding.saveFailed'));
+      toastError(
+        err instanceof ApiError && err.status === 409
+          ? t('branding.nameConflict')
+          : t('branding.saveFailed'),
+      );
     } finally {
       dispatch({ type: 'savingEnd' });
     }
@@ -194,7 +200,13 @@ const BrandingSettings: React.FC<BrandingSettingsProps> = ({
               id="branding-company-name"
               value={companyName}
               maxLength={COMPANY_NAME_MAX_LENGTH}
-              onChange={(event) => dispatch({ type: 'setCompanyName', value: event.target.value })}
+              onChange={(event) =>
+                dispatch({
+                  type: 'setCompanyName',
+                  value: event.target.value,
+                  saved: branding.companyName,
+                })
+              }
               placeholder={t('branding.companyNamePlaceholder')}
             />
             <Button type="button" onClick={handleSaveName} disabled={busy || !nameChanged}>

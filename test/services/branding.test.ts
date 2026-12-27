@@ -66,6 +66,17 @@ describe('brandingApi.getPublic', () => {
 });
 
 describe('brandingApi.updateName', () => {
+  test('distinguishes an initially empty name from an omitted comparison', async () => {
+    await brandingApi.updateName('First', null);
+    await brandingApi.updateName(null, 'First');
+    expect(
+      fetchMock.mock.calls.map(([, init]) => JSON.parse((init as RequestInit).body as string)),
+    ).toEqual([
+      { companyName: 'First', expectedCompanyName: null },
+      { companyName: null, expectedCompanyName: 'First' },
+    ]);
+  });
+
   test('PUTs the company name as JSON and maps the response', async () => {
     fetchMock.mockImplementation(async () =>
       respondWith({ companyName: 'Acme', hasLogo: false, logoUpdatedAt: null }),

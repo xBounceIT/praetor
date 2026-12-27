@@ -90,6 +90,35 @@ describe('setCompanyName', () => {
   });
 });
 
+describe('compareAndSetCompanyName', () => {
+  test('checks the original name in the update and preserves a newer logo', async () => {
+    exec.enqueue({ rows: [[null, 'new.png', 'image/png', 120, LOGO_DATE]] });
+    const result = await brandingRepo.compareAndSetCompanyName(null, 'Old', testDb);
+    expect(result?.companyName).toBeNull();
+    expect(result?.logoStoredName).toBe('new.png');
+    expect(exec.calls).toHaveLength(1);
+    const { sql, params } = exec.calls[0];
+    expect(sql).toMatch(/update "app_branding".*where .*"company_name" = \$\d/i);
+    expect(sql.split('where')[0]).not.toContain('logo_');
+    expect(params).toContain('Old');
+  });
+
+  test('checks an initially empty name even when another tab creates the singleton first', async () => {
+    exec.enqueue({ rows: [] });
+    expect(await brandingRepo.compareAndSetCompanyName('Later', null, testDb)).toBeUndefined();
+    const { sql } = exec.calls[0];
+    expect(sql).toContain('insert into "app_branding"');
+    expect(setClauseOf(sql)).toContain('where "app_branding"."company_name" is null');
+    expect(setClauseOf(sql)).not.toContain('logo_');
+    expect(exec.calls).toHaveLength(1);
+  });
+
+  test('skips unchanged values without an update', async () => {
+    expect(await brandingRepo.compareAndSetCompanyName('Same', 'Same', testDb)).toBeUndefined();
+    expect(exec.calls).toHaveLength(0);
+  });
+});
+
 describe('setLogo', () => {
   test('upserts logo metadata, returns it, and does not touch the company name', async () => {
     exec.enqueue({ rows: [['Acme', 'stored.svg', 'image/svg+xml', 512, LOGO_DATE]] });

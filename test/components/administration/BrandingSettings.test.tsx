@@ -9,10 +9,12 @@ import { toastMock } from '../../helpers/toastMock';
 
 installI18nMock();
 
-const updateNameMock = mock(async (_name: string | null): Promise<AppBranding> => ({
-  companyName: 'Acme',
-  logoUrl: null,
-}));
+const updateNameMock = mock(
+  async (_name: string | null, _expected: string | null): Promise<AppBranding> => ({
+    companyName: 'Acme',
+    logoUrl: null,
+  }),
+);
 const uploadLogoMock = mock(async (_file: File): Promise<AppBranding> => ({
   companyName: null,
   logoUrl: '/api/branding/logo?v=2',
@@ -30,7 +32,7 @@ const deleteLogoMock = mock(async (): Promise<AppBranding> => ({
 mock.module('../../../services/api', () => ({
   default: {
     branding: {
-      updateName: (name: string | null) => updateNameMock(name),
+      updateName: updateNameMock,
       uploadLogo: (file: File) => uploadLogoMock(file),
       deleteLogo: () => deleteLogoMock(),
     },
@@ -67,6 +69,27 @@ describe('<BrandingSettings />', () => {
     toastErrorMock.mockClear();
   });
 
+  for (const original of ['Original', null]) {
+    test(`a logo refresh keeps the dirty name's original comparison value (${original})`, async () => {
+      const onChange = mock((_branding: AppBranding) => {});
+      const view = (companyName: string | null, logoUrl: string | null) => (
+        <BrandingSettings branding={{ companyName, logoUrl }} onChange={onChange} />
+      );
+      const { rerender } = render(view(original, null));
+      const input = screen.getByLabelText('branding.companyNameLabel');
+      fireEvent.change(input, { target: { value: 'Dra' } });
+      rerender(view('Other tab', '/api/branding/logo?v=2'));
+      expect(input).toHaveValue('Dra');
+      fireEvent.change(input, { target: { value: 'Draft' } });
+      updateNameMock.mockRejectedValueOnce(new ApiErrorStub('Changed', 409));
+      fireEvent.click(screen.getByRole('button', { name: /branding.save/ }));
+      await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith('branding.nameConflict'));
+      expect(updateNameMock).toHaveBeenCalledWith('Draft', original);
+      expect(input).toHaveValue('Draft');
+      expect(onChange).not.toHaveBeenCalled();
+    });
+  }
+
   test('keeps company name edits made while saving', async () => {
     const request = Promise.withResolvers<AppBranding>();
     updateNameMock.mockReturnValueOnce(request.promise);
@@ -78,12 +101,16 @@ describe('<BrandingSettings />', () => {
     const input = screen.getByLabelText('branding.companyNameLabel');
     fireEvent.change(input, { target: { value: 'First' } });
     fireEvent.click(screen.getByRole('button', { name: /branding.save/ }));
+    fireEvent.click(screen.getByRole('button', { name: /branding.save/ }));
+    expect(updateNameMock).toHaveBeenCalledTimes(1);
     fireEvent.change(input, { target: { value: 'Second' } });
     request.resolve({ companyName: 'First', logoUrl: null });
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     rerender(dialog('First'));
     expect(input).toHaveValue('Second');
-    expect(screen.getByRole('button', { name: /branding.save/ })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /branding.save/ }));
+    expect(updateNameMock).toHaveBeenLastCalledWith('Second', 'First');
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
   });
   test('Save is disabled until the company name changes, then persists the trimmed value', async () => {
     const onChange = mock((_b: AppBranding) => {});
@@ -99,7 +126,7 @@ describe('<BrandingSettings />', () => {
 
     fireEvent.click(saveButton);
 
-    await waitFor(() => expect(updateNameMock).toHaveBeenCalledWith('Acme'));
+    await waitFor(() => expect(updateNameMock).toHaveBeenCalledWith('Acme', ''));
     await waitFor(() =>
       expect(onChange).toHaveBeenCalledWith({ companyName: 'Acme', logoUrl: null }),
     );
@@ -118,7 +145,7 @@ describe('<BrandingSettings />', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /branding\.save/ }));
 
-    await waitFor(() => expect(updateNameMock).toHaveBeenCalledWith(null));
+    await waitFor(() => expect(updateNameMock).toHaveBeenCalledWith(null, 'Acme'));
   });
 
   test('shows the current logo and removing it calls deleteLogo', async () => {

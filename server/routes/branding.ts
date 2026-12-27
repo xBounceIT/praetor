@@ -38,6 +38,12 @@ const companyNameBodySchema = {
   additionalProperties: false,
   properties: {
     companyName: { type: ['string', 'null'], maxLength: COMPANY_NAME_MAX_LENGTH },
+    expectedCompanyName: {
+      type: ['string', 'null'],
+      maxLength: COMPANY_NAME_MAX_LENGTH,
+      description:
+        'Original display name, or null if unset. A conflicting change returns 409. Omit for legacy unconditional updates.',
+    },
   },
 } as const;
 
@@ -108,20 +114,37 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         body: companyNameBodySchema,
       },
     },
-    async (request: FastifyRequest, _reply: FastifyReply) => {
-      const body = (request.body ?? {}) as { companyName?: string | null };
-      const trimmed = typeof body.companyName === 'string' ? body.companyName.trim() : '';
-      const companyName = trimmed.length > 0 ? trimmed.slice(0, COMPANY_NAME_MAX_LENGTH) : null;
-      const updated = await withDbTransaction(async (tx) => {
-        const [record, ownCompanyClient] = await Promise.all([
-          brandingRepo.setCompanyName(companyName, tx),
-          clientsRepo.ensureOwnCompanyClient(companyName, tx),
-        ]);
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const body = (request.body ?? {}) as {
+        companyName?: string | null;
+        expectedCompanyName?: string | null;
+      };
+      const expected = body.expectedCompanyName;
+      if (expected !== undefined && body.companyName === undefined) {
+        return reply.code(400).send({ error: 'companyName is required with expectedCompanyName' });
+      }
+      const companyName = body.companyName?.trim().slice(0, COMPANY_NAME_MAX_LENGTH) || null;
+      const result = await withDbTransaction(async (tx) => {
+        const record =
+          expected === undefined
+            ? await brandingRepo.setCompanyName(companyName, tx)
+            : await brandingRepo.compareAndSetCompanyName(companyName, expected, tx);
+        if (!record) {
+          // An identical retry can acknowledge the current value without repeating side effects.
+          const current = await brandingRepo.get(tx);
+          return (current?.companyName ?? null) === companyName
+            ? { record: current, changed: false }
+            : undefined;
+        }
+        const ownCompanyClient = await clientsRepo.ensureOwnCompanyClient(companyName, tx);
         await entriesRepo.reassignInternalProjectClients(ownCompanyClient, tx);
-        return record;
+        return { record, changed: true };
       });
-      await logAudit({ request, action: 'branding.updated', entityType: 'app_branding' });
-      return toResponse(updated);
+      if (!result)
+        return reply.code(409).send({ error: 'Company name changed. Reload before saving.' });
+      if (result.changed)
+        await logAudit({ request, action: 'branding.updated', entityType: 'app_branding' });
+      return toResponse(result.record);
     },
   );
 
