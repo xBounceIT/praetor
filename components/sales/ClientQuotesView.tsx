@@ -1281,15 +1281,17 @@ const useClientQuotesController = ({
           const remap = (items: QuoteItem[]) =>
             items.map((item) => {
               const line = savedLines.get(item.id);
-              return line
-                ? {
-                    ...item,
-                    id: line.id,
-                    quoteId: saved.id,
-                    candidateId: line.candidateId,
-                    copiedFromItemId: undefined,
-                  }
-                : item;
+              if (!line) {
+                const source = item.copiedFromItemId && savedLines.get(item.copiedFromItemId);
+                return source ? { ...item, copiedFromItemId: source.id } : item;
+              }
+              return {
+                ...item,
+                id: line.id,
+                quoteId: saved.id,
+                candidateId: line.candidateId,
+                copiedFromItemId: undefined,
+              };
             });
           const nextId = (id: string | null) => (id ? (savedByDraftId.get(id)?.id ?? id) : null);
           setCandidateDrafts(

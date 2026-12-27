@@ -1308,6 +1308,35 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
       },
     );
   }
+  test('keeps the saved source line for a variant duplicated during an update', async () => {
+    const user = userEvent.setup();
+    const quote = withSingleCandidate(quotes[0], 'candidate-original');
+    const pending = Promise.withResolvers<Quote>();
+    const update = mock((_id: string, _changes: QuoteMutation) => pending.promise);
+    render(<ClientQuotesView quotes={[quote]} {...draftProps} onUpdateQuote={update} />);
+    fireEvent.click(screen.getByText(quote.id));
+    const save = await screen.findByRole('button', { name: 'sales:clientQuotes.updateQuote' });
+    fireEvent.click(save);
+    expect(update).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'sales:clientQuotes.candidates.addMenu' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'sales:clientQuotes.candidates.duplicate' }),
+    );
+    const saved = withSingleCandidate(
+      {
+        ...quote,
+        updatedAt: quote.updatedAt + 1,
+        items: [{ ...quote.items[0], id: 'line-saved' }],
+      },
+      'candidate-original',
+    );
+    await act(async () => pending.resolve(saved));
+    fireEvent.click(save);
+    const candidates = update.mock.calls[1][1].candidates;
+    expect(candidates?.[0].items[0].id).toBe('line-saved');
+    expect(candidates?.[1].items[0].copiedFromItemId).toBe('line-saved');
+  });
+
   for (const revert of [false, true])
     test(
       revert
