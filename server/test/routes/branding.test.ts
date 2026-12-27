@@ -119,6 +119,7 @@ afterAll(() => {
 });
 
 const allMocks = [
+  withDbTransactionMock,
   findAuthUserByIdMock,
   userHasRoleMock,
   getRolePermissionsMock,
@@ -357,6 +358,23 @@ describe('PUT /api/branding', () => {
     expect(ensureOwnCompanyClientMock).toHaveBeenCalledTimes(1);
     expect(reassignInternalProjectClientsMock).toHaveBeenCalledTimes(1);
     expect(logAuditMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('a guarded name save propagates a failed entry sync out of the transaction', async () => {
+    const failure = new Error('Entry sync failed');
+    compareNameMock.mockResolvedValue({ companyName: 'New' });
+    reassignInternalProjectClientsMock.mockRejectedValueOnce(failure);
+    const response = await putName('New', 'Old');
+    expect(response.statusCode).toBe(500);
+    expect(withDbTransactionMock).toHaveBeenCalledTimes(1);
+    await expect(withDbTransactionMock.mock.results[0].value).rejects.toBe(failure);
+    expect(compareNameMock).toHaveBeenCalledWith('New', 'Old', TX_SENTINEL);
+    expect(ensureOwnCompanyClientMock).toHaveBeenCalledWith('New', TX_SENTINEL);
+    expect(reassignInternalProjectClientsMock).toHaveBeenCalledWith(
+      { id: 'c-own', name: 'PRAETOR' },
+      TX_SENTINEL,
+    );
+    expect(logAuditMock).not.toHaveBeenCalled();
   });
 
   test('a guarded name clear retains the logo and synchronizes the default client', async () => {
