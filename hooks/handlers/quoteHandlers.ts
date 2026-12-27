@@ -156,6 +156,7 @@ export const makeQuoteHandlers = (deps: QuoteHandlersDeps) => {
       if (sourcesSupplierQuote(quote)) {
         await refreshLinkedSupplierQuotes();
       }
+      return quote;
     } catch (err) {
       console.error('Failed to add quote:', err);
       throw err;

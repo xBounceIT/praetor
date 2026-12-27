@@ -334,3 +334,33 @@ test('supplier quote restore requires confirmation and stays disabled until the 
   expect(screen.getByText('Quote is read-only')).toBeInTheDocument();
   expect(button).toBeEnabled();
 });
+
+test('keeps the confirmed quote version when an older preview resolves late', async () => {
+  const late = Promise.withResolvers<QuoteVersion>();
+  const preview = mock(() => {});
+  listVersionsMock.mockResolvedValue([VERSION_ROW_UPDATE, VERSION_ROW_RESTORE]);
+  getVersionMock.mockReturnValue(late.promise);
+  restoreVersionMock.mockResolvedValue(RESTORED_QUOTE);
+  const props = { ...baseProps, onPreview: preview, selectedVersionId: VERSION_ROW_RESTORE.id };
+  const { rerender } = render(<QuoteVersionsPanel {...props} />);
+  fireEvent.click(await screen.findByText('formatted-1700000000000'));
+  expect(getVersionMock).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText('clientQuotes.versionHistory.restoreButton'));
+  await act(async () => late.resolve(FULL_VERSION));
+  expect(preview).not.toHaveBeenCalled();
+  rerender(
+    <QuoteVersionsPanel
+      {...props}
+      updatedAt={baseProps.updatedAt + 1}
+      selectedVersionId={VERSION_ROW_UPDATE.id}
+    />,
+  );
+  fireEvent.click(screen.getByText('confirm-yes'));
+  await waitFor(() =>
+    expect(restoreVersionMock).toHaveBeenCalledWith(
+      baseProps.quoteId,
+      VERSION_ROW_RESTORE.id,
+      expect.objectContaining({ version: String(baseProps.updatedAt) }),
+    ),
+  );
+});

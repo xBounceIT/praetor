@@ -283,7 +283,8 @@ describe('makeQuoteHandlers', () => {
       refreshSupplierQuoteFlow: () => Promise.resolve(),
     });
 
-    await handlers.addQuote({ status: 'draft' });
+    const created = await handlers.addQuote({ status: 'draft' });
+    expect(created.id).toBe('q-new');
     const ids = setter.get().map((q) => q.id);
     expect(ids[0]).toBe('q-new');
     expect(ids).toContain('q1');

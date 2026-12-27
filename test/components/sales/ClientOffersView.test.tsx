@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, mock } from 'bun:test';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, mock, spyOn } from 'bun:test';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Client, ClientOffer, Product, SupplierQuote } from '../../../types';
 import { installI18nMock } from '../../helpers/i18n';
@@ -1402,4 +1402,103 @@ describe('<ClientOffersView /> localized line amounts', () => {
     ).toBe(true);
     expect(screen.getAllByText('2.000,00 EUR').length).toBeGreaterThan(0);
   });
+});
+
+describe('offer draft ownership', () => {
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'common:buttons.update' }));
+  const notes = () => document.getElementById('client-offer-notes') as HTMLTextAreaElement;
+  test('keeps edits during save and resubmits with the returned version', async () => {
+    const pending = Promise.withResolvers<ClientOffer>();
+    const update = mock((_id: string, _data: Partial<ClientOffer>) => pending.promise);
+    render(<ClientOffersView {...baseProps} onUpdateOffer={update} />);
+    fireEvent.click(screen.getByText(acmeDraft.id));
+    save();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(notes()).toBeEnabled();
+    fireEvent.change(notes(), { target: { value: 'still editing' } });
+    await act(async () => pending.resolve({ ...acmeDraft, updatedAt: acmeDraft.updatedAt + 1 }));
+    expect(notes()).toHaveValue('still editing');
+    save();
+    expect(update.mock.calls[1][1]).toMatchObject({
+      updatedAt: acmeDraft.updatedAt + 1,
+      notes: 'still editing',
+    });
+  });
+  for (const action of ['save', 'return to draft']) {
+    test('ignores a late ' + action + ' after switching offers', async () => {
+      const pending = Promise.withResolvers<ClientOffer>();
+      const first = action === 'save' ? acmeDraft : globexSent;
+      const other = buildOffer({ id: 'O-OTHER' });
+      const update = mock(() => pending.promise);
+      render(<ClientOffersView {...baseProps} offers={[first, other]} onUpdateOffer={update} />);
+      fireEvent.click(screen.getByText(first.id));
+      if (action === 'save') save();
+      else fireEvent.click(screen.getByTestId('client-offer-modal-restore-draft'));
+      expect(update).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'common:buttons.cancel' }));
+      fireEvent.click(screen.getByText(other.id));
+      fireEvent.change(notes(), { target: { value: 'other draft' } });
+      await act(async () => pending.resolve({ ...first, status: 'draft' }));
+      expect(document.getElementById('client-offer-code')).toHaveValue(other.id);
+      expect(notes()).toHaveValue('other draft');
+    });
+  }
+});
+
+test('returns to the working draft after a read-only offer preview', async () => {
+  const source = acmeDraft;
+  const update = mock(async () => source);
+  const { clientOffersApi: api } = await import('../../../services/api/clientOffers');
+  const row = {
+    id: 'rev-a',
+    revisionCode: 'REV1',
+    revisionNumber: 1,
+    createdAt: 1,
+    title: null,
+    createdByUserId: null,
+    createdByUserName: null,
+  };
+  const list = spyOn(api, 'listRevisions').mockResolvedValue([
+    { ...row, id: 'rev-b', revisionCode: 'REV2', revisionNumber: 2 },
+    row,
+  ]);
+  const get = spyOn(api, 'getRevision').mockResolvedValue({
+    ...row,
+    snapshot: { schemaVersion: 1, offer: source, items: source.items },
+  });
+  try {
+    render(<ClientOffersView {...baseProps} offers={[source]} onUpdateOffer={update} />);
+    fireEvent.click(screen.getByText(source.id));
+    const notes = document.getElementById('client-offer-notes') as HTMLTextAreaElement;
+    fireEvent.change(notes, { target: { value: 'draft notes' } });
+    fireEvent.click(await screen.findByRole('radio', { name: 'REV1' }));
+    await waitFor(() => expect(notes).toBeDisabled());
+    fireEvent.click(screen.getByText('clientOffers.revisionHistory.backToCurrent'));
+    expect(notes).toBeEnabled();
+    expect(notes).toHaveValue('draft notes');
+  } finally {
+    list.mockRestore();
+    get.mockRestore();
+  }
+});
+
+test('retains a pending package switch on an offer', async () => {
+  const source = acmeDraft;
+  const items = source.items.map((item) => ({
+    ...item,
+    packageGroup: { instanceId: 'group-1', name: 'Workshop', collapsed: true },
+  }));
+  const grouped = { ...source, items };
+  const pending = Promise.withResolvers<ClientOffer>();
+  const update = mock((_id: string, _patch: Partial<ClientOffer>) => pending.promise);
+  render(<ClientOffersView {...baseProps} offers={[grouped]} onUpdateOffer={update} />);
+  fireEvent.click(screen.getByText(source.id));
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'common:buttons.update' }));
+  save();
+  expect(update).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('switch'));
+  await act(async () => pending.resolve({ ...grouped, updatedAt: source.updatedAt + 1 }));
+  expect(screen.queryByRole('dialog')).not.toBeNull();
+  save();
+  expect(update.mock.calls[1][1].items?.[0].packageGroup?.collapsed).toBe(false);
 });

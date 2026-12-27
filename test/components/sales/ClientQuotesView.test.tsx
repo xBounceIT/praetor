@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn } from 'bun:test';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../../../services/api/client';
@@ -1209,6 +1209,16 @@ describe('<ClientQuotesView />', () => {
   });
 });
 
+const draftProps = {
+  clients,
+  products: [],
+  supplierQuotes: [],
+  communicationChannels,
+  currency: 'EUR',
+  onAddQuote: () => {},
+  onDeleteQuote: () => {},
+};
+
 describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () => {
   const renderQuote = (quote: Quote) =>
     render(
@@ -1236,6 +1246,94 @@ describe('<ClientQuotesView /> row actions and edit gating (#812 round 13)', () 
     });
   };
 
+  for (const duplicate of [true, false]) {
+    test(
+      'retains pending ' +
+        (duplicate ? 'duplicate' : 'edit') +
+        ' changes with the saved quote and line IDs',
+      async () => {
+        const quote = withSingleCandidate(quotes[0], 'candidate-original');
+        const pending = Promise.withResolvers<Quote>();
+        const create = mock(() => pending.promise);
+        const update = mock((_id: string, _changes: QuoteMutation) => pending.promise);
+        render(
+          <ClientQuotesView
+            quotes={[quote]}
+            {...draftProps}
+            onAddQuote={create}
+            onUpdateQuote={update}
+          />,
+        );
+        if (duplicate) {
+          const user = userEvent.setup();
+          await openRowActions(user);
+          await user.click(
+            await screen.findByRole('menuitem', { name: 'sales:clientQuotes.duplicateQuote' }),
+          );
+        } else fireEvent.click(screen.getByText(quote.id));
+        fireEvent.click(
+          await screen.findByRole('button', {
+            name: duplicate ? 'sales:clientQuotes.createQuote' : 'sales:clientQuotes.updateQuote',
+          }),
+        );
+        expect(duplicate ? create : update).toHaveBeenCalledTimes(1);
+        const notes = document.getElementById('client-quote-notes') as HTMLTextAreaElement;
+        expect(notes).toBeEnabled();
+        fireEvent.change(notes, { target: { value: 'later' } });
+        const discount = screen.getAllByRole('textbox', { name: 'common:labels.discount' })[0];
+        fireEvent.change(discount, { target: { value: '17' } });
+        const saved = withSingleCandidate(
+          {
+            ...quote,
+            id: duplicate ? 'Q-NEW' : quote.id,
+            updatedAt: quote.updatedAt + 1,
+            items: [{ ...quote.items[0], id: 'line-saved' }],
+          },
+          duplicate ? 'candidate-new' : 'candidate-original',
+        );
+        await act(async () => pending.resolve(saved));
+        expect(document.getElementById('client-quote-code')).toHaveValue(saved.id);
+        expect(notes).toHaveValue('later');
+        fireEvent.click(screen.getByRole('button', { name: 'sales:clientQuotes.updateQuote' }));
+        expect(create).toHaveBeenCalledTimes(duplicate ? 1 : 0);
+        const [target, payload] = update.mock.calls[duplicate ? 0 : 1];
+        expect(target).toBe(saved.id);
+        expect(payload).toMatchObject({
+          updatedAt: saved.updatedAt,
+          notes: 'later',
+          candidates: [
+            { id: saved.candidates?.[0].id, items: [{ id: 'line-saved', discount: 17 }] },
+          ],
+        });
+      },
+    );
+  }
+  for (const revert of [false, true])
+    test(
+      revert
+        ? 'late quote revert cannot replace a different draft'
+        : 'late quote save cannot close a different draft',
+      async () => {
+        const pending = Promise.withResolvers<Quote>();
+        const update = mock(() => pending.promise);
+        render(
+          <ClientQuotesView
+            quotes={revert ? [{ ...quotes[0], status: 'sent' }, quotes[1]] : quotes}
+            {...draftProps}
+            onUpdateQuote={update}
+          />,
+        );
+        fireEvent.click(screen.getByText(quotes[0].id));
+        if (revert) fireEvent.click(screen.getByTestId('client-quote-modal-restore-draft'));
+        else
+          fireEvent.click(screen.getByRole('button', { name: 'sales:clientQuotes.updateQuote' }));
+        expect(update).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByRole('button', { name: 'common:buttons.cancel' }));
+        fireEvent.click(screen.getByText(quotes[1].id));
+        await act(async () => pending.resolve(quotes[0]));
+        expect(document.getElementById('client-quote-code')).toHaveValue(quotes[1].id);
+      },
+    );
   test('opens a clean create draft from Duplicate and saves every reactivated variant', async () => {
     const user = userEvent.setup();
     const onAddQuote = mock((_data: QuoteMutation) => Promise.resolve());
@@ -2552,4 +2650,72 @@ describe('<ClientQuotesView /> appended item visibility', () => {
       expect(quantityInputs[0]).toHaveValue('');
     });
   });
+});
+
+test('returns to the working draft after a read-only quote preview', async () => {
+  const source = withSingleCandidate(quotes[0], 'candidate-1');
+  const update = mock(async () => source);
+  const { clientQuotesApi: api } = await import('../../../services/api/clientQuotes');
+  const row = {
+    id: 'rev-a',
+    revisionCode: 'REV1',
+    revisionNumber: 1,
+    createdAt: 1,
+    title: null,
+    createdByUserId: null,
+    createdByUserName: null,
+  };
+  const list = spyOn(api, 'listRevisions').mockResolvedValue([
+    { ...row, id: 'rev-b', revisionCode: 'REV2', revisionNumber: 2 },
+    row,
+  ]);
+  const get = spyOn(api, 'getRevision').mockResolvedValue({
+    ...row,
+    snapshot: {
+      schemaVersion: 2,
+      quote: source,
+      items: source.items,
+      candidates: source.candidates ?? [],
+    },
+  });
+  try {
+    render(<ClientQuotesView quotes={[source]} {...draftProps} onUpdateQuote={update} />);
+    fireEvent.click(screen.getByText(source.id));
+    const notes = document.getElementById('client-quote-notes') as HTMLTextAreaElement;
+    fireEvent.change(notes, { target: { value: 'draft notes' } });
+    fireEvent.click(await screen.findByRole('radio', { name: 'REV1' }));
+    await waitFor(() => expect(notes).toBeDisabled());
+    fireEvent.click(screen.getByText('clientQuotes.revisionHistory.backToCurrent'));
+    expect(notes).toBeEnabled();
+    expect(notes).toHaveValue('draft notes');
+  } finally {
+    list.mockRestore();
+    get.mockRestore();
+  }
+});
+
+test('retains a pending package switch on a quote', async () => {
+  const source = withSingleCandidate(quotes[0], 'candidate-1');
+  const items = source.items.map((item) => ({
+    ...item,
+    packageGroup: { instanceId: 'group-1', name: 'Workshop', collapsed: true },
+  }));
+  const grouped = {
+    ...source,
+    items,
+    candidates: source.candidates?.map((c) => ({ ...c, items })),
+  };
+  const pending = Promise.withResolvers<Quote>();
+  const update = mock((_id: string, _patch: QuoteMutation) => pending.promise);
+  render(<ClientQuotesView quotes={[grouped]} {...draftProps} onUpdateQuote={update} />);
+  fireEvent.click(screen.getByText(source.id));
+  const save = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'sales:clientQuotes.updateQuote' }));
+  save();
+  expect(update).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('switch'));
+  await act(async () => pending.resolve({ ...grouped, updatedAt: source.updatedAt + 1 }));
+  expect(screen.queryByRole('dialog')).not.toBeNull();
+  save();
+  expect(update.mock.calls[1][1].items?.[0].packageGroup?.collapsed).toBe(false);
 });

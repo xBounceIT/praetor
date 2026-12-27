@@ -57,6 +57,8 @@ Nelle offerte clienti, anche una modifica alla sola descrizione crea una nuova r
 
 Nei preventivi clienti il ripristino di una revisione recupera anche la descrizione salvata, se presente nella revisione. Nelle offerte, **Corrente** mostra il documento in lavorazione. Per consultare l’ultimo invio seleziona il suo codice di revisione. La conferma di **Ripristina revisione** riguarda la revisione in anteprima quando apri la finestra. Per sceglierne un’altra, annulla e seleziona il nuovo codice. Anche quando crei manualmente un ordine dall’offerta, l’ordine ne eredita la descrizione.
 
+Nei preventivi e nelle offerte cliente, **Corrente** riporta alla bozza con le modifiche locali. La conferma di ripristino applica la versione selezionata quando hai aperto la conferma. Se modifichi la bozza durante il salvataggio, la finestra resta aperta. Salva di nuovo per registrare le ultime modifiche.
+
 Se la risposta si interrompe durante il salvataggio o la duplicazione di un preventivo, riprova nello stesso modulo senza cambiare i dati. Aprire una nuova copia avvia una creazione distinta. Per le offerte, se dopo un ritorno in bozza qualcuno registra una nuova decisione, ricarica il documento prima di procedere.
 
 Prima di eliminare una bozza di preventivo o offerta cliente, verifica le modifiche più recenti. Se la bozza è cambiata dopo l’apertura della conferma, ricarica la lista e riapri la conferma.
