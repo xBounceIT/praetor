@@ -14,6 +14,7 @@ export const makeInvoiceHandlers = (deps: InvoiceHandlersDeps) => {
     try {
       const invoice = await api.invoices.create(invoiceData, intent);
       setInvoices((prev) => (prev.some((i) => i.id === invoice.id) ? prev : [...prev, invoice]));
+      return invoice;
     } catch (err) {
       if (intent) throw err;
       console.error('Failed to add invoice:', err);
@@ -28,6 +29,7 @@ export const makeInvoiceHandlers = (deps: InvoiceHandlersDeps) => {
           i.id === id && (!intent?.version || intent.version === i.version) ? updated : i,
         ),
       );
+      return updated;
     } catch (err) {
       if (intent) throw err;
       console.error('Failed to update invoice:', err);

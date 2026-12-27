@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type {
   Client,
@@ -535,7 +535,9 @@ describe('<ClientsOrdersView /> draft-from-offer editability', () => {
 
   const openModal = async (
     order: ClientsOrder,
-    onUpdate = mock((_id: string, _updates: Partial<ClientsOrder>) => Promise.resolve()),
+    onUpdate = mock((_id: string, _updates: Partial<ClientsOrder>): Promise<ClientsOrder | void> =>
+      Promise.resolve(),
+    ),
     productList: Product[] = [],
   ) => {
     render(
@@ -741,6 +743,38 @@ describe('<ClientsOrdersView /> draft-from-offer editability', () => {
     );
     await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
     expect(onUpdate.mock.calls[0][1].items?.[0].discount).toBe(25);
+  });
+
+  test('a newer order draft uses the version and replacement line IDs from its own save', async () => {
+    let finish!: (saved: ClientsOrder) => void;
+    const pending = new Promise<ClientsOrder>((resolve) => {
+      finish = resolve;
+    });
+    const order = { ...draftLinkedOrder, version: 'first' };
+    const { dialog, onUpdate } = await openModal(
+      order,
+      mock((_id: string, _updates: Partial<ClientsOrder>) => pending),
+    );
+    const form = dialog.querySelector('form') as HTMLFormElement;
+    fireEvent.submit(form);
+    fireEvent.change(dialog.querySelector('#client-order-notes') as HTMLElement, {
+      target: { value: 'new notes' },
+    });
+    fireEvent.submit(form);
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish({ ...order, version: 'second', items: [{ ...order.items[0], id: 'replaced' }] });
+      await pending;
+    });
+    fireEvent.submit(form);
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      order.id,
+      expect.objectContaining({
+        notes: 'new notes',
+        items: [expect.objectContaining({ id: 'replaced' })],
+      }),
+      expect.objectContaining({ version: 'second' }),
+    );
   });
 
   test('submitting an edited draft-from-offer order calls onUpdateClientsOrder', async () => {

@@ -60,18 +60,22 @@ import SelectControl from '../shared/SelectControl';
 import StandardTable, { type Column } from '../shared/StandardTable';
 import StatusBadge, { type StatusType } from '../shared/StatusBadge';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
+import { mergeSavedLines } from './mergeSavedLines';
 import { renderInvoiceActions } from './renderInvoiceActions';
 
 export interface ClientsInvoicesViewProps {
   invoices: Invoice[];
   clients: Client[];
   products: Product[];
-  onAddInvoice: (invoiceData: Partial<Invoice>, intent?: CustomerIntent) => void | Promise<void>;
+  onAddInvoice: (
+    invoiceData: Partial<Invoice>,
+    intent?: CustomerIntent,
+  ) => void | Promise<Invoice | void>;
   onUpdateInvoice: (
     id: string,
     updates: Partial<Invoice>,
     intent?: CustomerIntent,
-  ) => void | Promise<void>;
+  ) => void | Promise<Invoice | void>;
   onDeleteInvoice: (id: string, intent?: CustomerIntent) => void | Promise<void>;
   currency: string;
   canViewInternalListing?: boolean;
@@ -119,6 +123,7 @@ const buildDefaultInvoice = (): Partial<Invoice> => {
 };
 
 type ClientsInvoicesState = {
+  saving?: Partial<Invoice>;
   isModalOpen: boolean;
   editingInvoice: Invoice | null;
   isDeleteConfirmOpen: boolean;
@@ -133,7 +138,10 @@ type StateUpdate<T> = T | ((prev: T) => T);
 type ClientsInvoicesAction =
   | { type: 'openAdd'; formData: Partial<Invoice> }
   | { type: 'openEdit'; invoice: Invoice; formData: Partial<Invoice> }
-  | { type: 'closeModal'; saved?: Partial<Invoice> }
+  | { type: 'closeModal' }
+  | { type: 'saving'; draft: Partial<Invoice> }
+  | { type: 'saveFailed'; draft: Partial<Invoice> }
+  | { type: 'saved'; draft: Partial<Invoice>; invoice: Invoice | void }
   | { type: 'requestDelete'; invoice: Invoice }
   | { type: 'closeDeleteConfirm'; deleted?: Invoice }
   | { type: 'setProductRowToDelete'; update: StateUpdate<number | null> }
@@ -152,6 +160,7 @@ const clientsInvoicesReducer = (
       return {
         ...state,
         isModalOpen: true,
+        saving: undefined,
         editingInvoice: null,
         formData: action.formData,
         errors: {},
@@ -160,13 +169,46 @@ const clientsInvoicesReducer = (
       return {
         ...state,
         isModalOpen: true,
+        saving: undefined,
         editingInvoice: action.invoice,
         formData: action.formData,
         errors: {},
       };
+    case 'saving':
+      return { ...state, saving: action.draft };
+    case 'saveFailed':
+      return state.saving === action.draft ? { ...state, saving: undefined } : state;
+    case 'saved': {
+      if (state.saving !== action.draft) return state;
+      if (state.formData === action.draft)
+        return { ...state, saving: undefined, isModalOpen: false, productRowToDelete: null };
+      const saved = action.invoice;
+      if (!saved) return { ...state, saving: undefined };
+      return {
+        ...state,
+        saving: undefined,
+        editingInvoice: saved,
+        formData: {
+          ...state.formData,
+          id: state.formData.id === action.draft.id ? saved.id : state.formData.id,
+          version: saved.version,
+          items: mergeSavedLines(
+            action.draft.items ?? [],
+            state.formData.items ?? [],
+            saved.items,
+            (item, stored) => ({
+              ...item,
+              id: stored.id,
+              pricingSemanticsVersion: stored.pricingSemanticsVersion,
+              invoiceId: stored.invoiceId,
+              taxRate: getInvoiceItemTaxRate(item),
+            }),
+          ),
+        },
+      };
+    }
     case 'closeModal':
-      if (action.saved && action.saved !== state.formData) return state;
-      return { ...state, isModalOpen: false, productRowToDelete: null };
+      return { ...state, saving: undefined, isModalOpen: false, productRowToDelete: null };
     case 'requestDelete':
       return { ...state, isDeleteConfirmOpen: true, invoiceToDelete: action.invoice };
     case 'closeDeleteConfirm':
@@ -446,9 +488,10 @@ const useClientsInvoicesController = ({
     setFormData((prev) => ({ ...prev, items: nextItems }));
   };
 
-  const submit = useMemo(customerActions, []);
+  const submit = useMemo(customerActions<Invoice>, []);
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (invoiceState.saving) return;
 
     const nextErrors: Record<string, string> = {};
     if (!formData.clientId) nextErrors.clientId = t('accounting:clientsInvoices.clientRequired');
@@ -486,10 +529,11 @@ const useClientsInvoicesController = ({
       total,
     };
 
+    dispatchInvoiceState({ type: 'saving', draft: formData });
     try {
-      await submit(formData, 'save', editingInvoice?.version, async (intent) => {
+      const invoice = await submit(formData, 'save', editingInvoice?.version, (intent) => {
         if (editingInvoice) {
-          await onUpdateInvoice(
+          return onUpdateInvoice(
             editingInvoice.id,
             {
               ...payload,
@@ -497,12 +541,12 @@ const useClientsInvoicesController = ({
             },
             intent,
           );
-        } else {
-          await onAddInvoice(payload, intent);
         }
+        return onAddInvoice(payload, intent);
       });
-      dispatchInvoiceState({ type: 'closeModal', saved: formData });
+      dispatchInvoiceState({ type: 'saved', draft: formData, invoice });
     } catch (error) {
+      dispatchInvoiceState({ type: 'saveFailed', draft: formData });
       toastError((error as Error).message);
     }
   };
@@ -679,6 +723,7 @@ const useClientsInvoicesController = ({
 
   return {
     activeClients,
+    saving: Boolean(invoiceState.saving),
     activeProducts,
     addItemRow,
     allProductIds,
@@ -791,7 +836,9 @@ const ClientsInvoiceModal: React.FC<{ controller: ClientsInvoicesController }> =
           <Button type="button" variant="outline" onClick={controller.closeModal}>
             {controller.t('common:buttons.cancel')}
           </Button>
-          <Button type="submit">{controller.t('common:buttons.save')}</Button>
+          <Button type="submit" disabled={controller.saving}>
+            {controller.t('common:buttons.save')}
+          </Button>
         </ModalFooter>
       </form>
     </ModalContent>

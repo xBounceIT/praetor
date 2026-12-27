@@ -94,6 +94,7 @@ import { TableActionTooltip } from '../shared/TableActionTooltip';
 import { TABLE_ROW_ACTION_BUTTON_CLASSNAME } from '../shared/tableControlStyles';
 import UnitTypeSelector from '../shared/UnitTypeSelector';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
+import { mergeSavedLines } from './mergeSavedLines';
 import OrderVersionsPanel from './OrderVersionsPanel';
 
 export interface ClientsOrdersViewProps {
@@ -107,7 +108,7 @@ export interface ClientsOrdersViewProps {
     id: string,
     updates: Partial<ClientsOrder>,
     intent?: CustomerIntent,
-  ) => Promise<void>;
+  ) => Promise<ClientsOrder | void>;
   onDeleteClientsOrder: (id: string, intent?: CustomerIntent) => Promise<void>;
   onOrderRestored?: (order: ClientsOrder) => void;
   onViewOffer?: (offerId: string) => void;
@@ -133,6 +134,7 @@ const getOrderStatusLabel = (status: ClientsOrder['status'], t: (key: string) =>
 const isDeniedRow = (status: ClientsOrder['status']) => status === 'denied';
 
 type ClientsOrdersViewState = {
+  saving?: Partial<ClientsOrder>;
   isModalOpen: boolean;
   editingOrder: ClientsOrder | null;
   isDeleteConfirmOpen: boolean;
@@ -144,7 +146,9 @@ type ClientsOrdersViewState = {
 };
 
 type ClientsOrdersViewAction =
-  | { type: 'saved'; draft: Partial<ClientsOrder> }
+  | { type: 'saving'; draft: Partial<ClientsOrder> }
+  | { type: 'saveFailed'; draft: Partial<ClientsOrder> }
+  | { type: 'saved'; draft: Partial<ClientsOrder>; order: ClientsOrder | void }
   | { type: 'deleted'; order: ClientsOrder }
   | {
       type: 'restored';
@@ -190,9 +194,42 @@ const clientsOrdersViewReducer = (
   action: ClientsOrdersViewAction,
 ): ClientsOrdersViewState => {
   switch (action.type) {
-    case 'saved':
-      if (state.formData !== action.draft) return state;
-      return { ...state, isModalOpen: false, previewVersion: null, productRowToDelete: null };
+    case 'saving':
+      return { ...state, saving: action.draft };
+    case 'saveFailed':
+      return state.saving === action.draft ? { ...state, saving: undefined } : state;
+    case 'saved': {
+      if (state.saving !== action.draft) return state;
+      if (state.formData === action.draft)
+        return {
+          ...state,
+          saving: undefined,
+          isModalOpen: false,
+          previewVersion: null,
+          productRowToDelete: null,
+        };
+      const saved = action.order;
+      if (!saved) return { ...state, saving: undefined };
+      return {
+        ...state,
+        saving: undefined,
+        editingOrder: saved,
+        formData: {
+          ...state.formData,
+          items: mergeSavedLines(
+            action.draft.items ?? [],
+            state.formData.items ?? [],
+            saved.items,
+            (item, stored) => ({
+              ...item,
+              id: stored.id,
+              pricingSemanticsVersion: stored.pricingSemanticsVersion,
+              orderId: stored.orderId,
+            }),
+          ),
+        },
+      };
+    }
     case 'deleted':
       if (state.orderToDelete !== action.order) return state;
       return { ...state, isDeleteConfirmOpen: false, orderToDelete: null };
@@ -200,13 +237,18 @@ const clientsOrdersViewReducer = (
       if (state.formData !== action.draft) return state;
       return {
         ...state,
+        saving: undefined,
         editingOrder: action.order,
         formData: action.form,
         previewVersion: null,
         errors: {},
       };
     case 'setIsModalOpen':
-      return { ...state, isModalOpen: resolveStateAction(action.value, state.isModalOpen) };
+      return {
+        ...state,
+        saving: undefined,
+        isModalOpen: resolveStateAction(action.value, state.isModalOpen),
+      };
     case 'setEditingOrder':
       return { ...state, editingOrder: resolveStateAction(action.value, state.editingOrder) };
     case 'setIsDeleteConfirmOpen':
@@ -399,10 +441,10 @@ const useClientsOrdersController = ({
     [formData, onOrderRestored, orderToFormData],
   );
 
-  const submit = useMemo(customerActions, []);
+  const submit = useMemo(customerActions<ClientsOrder>, []);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingOrder || previewVersion) return;
+    if (!editingOrder || previewVersion || viewState.saving) return;
 
     const newErrors: Record<string, string> = {};
 
@@ -443,12 +485,14 @@ const useClientsOrdersController = ({
       items: itemsWithSnapshots,
     };
 
+    dispatchViewState({ type: 'saving', draft: formData });
     try {
-      await submit(formData, 'save', editingOrder.version, (intent) =>
+      const order = await submit(formData, 'save', editingOrder.version, (intent) =>
         onUpdateClientsOrder(editingOrder.id, payload, intent),
       );
-      dispatchViewState({ type: 'saved', draft: formData });
+      dispatchViewState({ type: 'saved', draft: formData, order });
     } catch (err) {
+      dispatchViewState({ type: 'saveFailed', draft: formData });
       toastError((err as Error).message || t('accounting:clientsOrders.failedToSave'));
     }
   };
@@ -991,6 +1035,7 @@ const useClientsOrdersController = ({
 
   return {
     activeClients,
+    saving: Boolean(viewState.saving),
     addProductRow,
     productsById,
     allSupplierOrderIds,
@@ -1155,7 +1200,7 @@ const ClientsOrderModal: React.FC<{ controller: ClientsOrdersController }> = ({ 
             {controller.t('common:buttons.cancel')}
           </Button>
           {!controller.previewVersion && (
-            <Button type="submit" disabled={controller.isReadOnly}>
+            <Button type="submit" disabled={controller.isReadOnly || controller.saving}>
               {controller.t('accounting:clientsOrders.updateOrder')}
             </Button>
           )}
