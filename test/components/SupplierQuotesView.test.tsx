@@ -1058,12 +1058,14 @@ describe('<SupplierQuotesView /> paginated item validation', () => {
         onUpdateQuote={onUpdateQuote}
       />,
     );
-    fireEvent.click(screen.getByText(quoteId));
+    await openQuote(quoteId);
 
-    await waitFor(() => expect(screen.getByText('1 / 2')).toBeInTheDocument());
+    expect(await screen.findByText('1 / 2')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'common:buttons.update' }));
 
+    expect(
+      await screen.findByText('common:validation.positiveQuantityRequired'),
+    ).toBeInTheDocument();
     expect(onUpdateQuote).not.toHaveBeenCalled();
-    expect(screen.getByText('common:validation.positiveQuantityRequired')).toBeInTheDocument();
   });
 });

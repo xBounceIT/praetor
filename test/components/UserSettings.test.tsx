@@ -359,10 +359,8 @@ describe('<UserSettings /> Security tab', () => {
 
     fireEvent.click(screen.getByText('security.title'));
 
-    await waitFor(() => {
-      expect(getToken).toHaveBeenCalledTimes(1);
-    });
-    expect(screen.getByDisplayValue('praetor_pat_abc12345-secret')).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('praetor_pat_abc12345-secret')).toBeInTheDocument();
+    expect(getToken).toHaveBeenCalledTimes(1);
     expect(screen.getByText('security.personalAccessToken.visibleOnce')).toBeInTheDocument();
   });
 
