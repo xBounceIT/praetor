@@ -23,13 +23,19 @@ import { useTranslation } from 'react-i18next';
 import { useIsMobile } from '@/hooks/use-mobile';
 import {
   inventoryApi,
+  terms,
   type Asset,
   type AssetDirectory,
   type CatalogOption,
   type InventoryPage,
   type Subscription,
 } from '@/services/api/inventory';
-import { formatDateOnlyForLocale } from '@/utils/date';
+import { RESALE_BILLING_FREQUENCIES } from '@/types';
+import {
+  dateOnlyStringToLocalDate,
+  formatDateOnlyForLocale,
+  getLocalDateString,
+} from '@/utils/date';
 import { assetMetrics, expiryBucket, subscriptionCosts, newItem } from '@/utils/inventory';
 import { formatDecimal } from '@/utils/numbers';
 import { hasPermission, hasViewAccess } from '@/utils/permissions';
@@ -68,6 +74,32 @@ const costIcons = {
   annual: CalendarSync,
 };
 
+const activeSubscriptions = { status: ['active'] };
+
+function useInventoryDay() {
+  const [today, setToday] = useState(() => getLocalDateString());
+  useEffect(() => {
+    let timer: number;
+    const sync = () => {
+      window.clearTimeout(timer);
+      const now = new Date();
+      setToday(getLocalDateString(now));
+      const midnight = new Date(now);
+      midnight.setHours(24, 0, 0, 0);
+      timer = window.setTimeout(sync, midnight.getTime() - now.getTime());
+    };
+    sync();
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, []);
+  return today;
+}
+
 export default function InventoryView(props: Props) {
   if (!hasViewAccess(props.permissions, props.view)) return null;
   if (
@@ -99,11 +131,28 @@ function InventoryRegister({ view, permissions, currency }: Props) {
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const activeLabel = t('active');
-  const initialFilterState = useMemo(
-    () => (services ? { status: [activeLabel] } : undefined),
-    [services, activeLabel],
-  );
+  const today = useInventoryDay();
+  const translatedFilter = (keys: readonly string[]) => ({
+    filterKeys: new Map(keys.map((key) => [t(key), key])),
+    restoreFilterValue: (value: string) =>
+      keys.find((key) => t(key, { lng: 'it' }) === value || t(key, { lng: 'en' }) === value) ??
+      value,
+  });
+  const expiryKeys = useMemo(() => {
+    if (!services) return;
+    const keys = new Map<string, string>();
+    const dates = new Set(subscriptions.map((row) => row.expiresOn));
+    // Older views stored formatted dates without their locale. Prefer the current
+    // locale when two different dates share the same translated label.
+    const locales = new Set([i18n.language, 'it', 'en']);
+    for (const locale of Array.from(locales).reverse()) {
+      const format = new Intl.DateTimeFormat(locale);
+      for (const value of dates) {
+        if (value) keys.set(format.format(dateOnlyStringToLocalDate(value)), value);
+      }
+    }
+    return keys;
+  }, [services, subscriptions, i18n.language]);
   const [dialog, setDialog] = useState<Dialog>();
   const close = () => setDialog(undefined);
   const refresh = () => setRevision((r) => r + 1);
@@ -143,8 +192,11 @@ function InventoryRegister({ view, permissions, currency }: Props) {
     }),
   );
   const assets = directory.assets.filter((row) => (row.placement === 'personal') === personal);
-  // oxlint-disable-next-line react-hooks/exhaustive-deps -- TanStack caches translated values by data reference.
-  const subscriptionRows = useMemo(() => subscriptions.slice(), [subscriptions, i18n.language]);
+  const subscriptionRows = useMemo(
+    () => subscriptions.slice(),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- TanStack caches localized, day-dependent values by data reference.
+    [subscriptions, i18n.language, today],
+  );
   const rows: Item[] = services ? subscriptionRows : assets;
 
   const money = (amount: number | null) =>
@@ -157,7 +209,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
     'userId' in row && row.userId ? people.get(row.userId) : undefined;
   const flagName = (flag: CatalogOption) =>
     flag.active ? flag.name : flag.name + ' · ' + t('inactiveOption');
-  const alerts = (row: Item) => t(expiryBucket(dueDate(row)));
+  const alerts = (row: Item) => t(expiryBucket(dueDate(row), today));
   const edit = (item: Item) => setDialog({ kind: 'edit', item });
   const actions = (row: Item) => (
     <div className="flex items-center gap-1">
@@ -197,6 +249,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
   });
   const status: Column<Item> = {
     id: 'status',
+    ...(services && translatedFilter(['active', 'inactive'])),
     header: t('status'),
     accessorFn: (row) =>
       'active' in row
@@ -277,9 +330,12 @@ function InventoryRegister({ view, permissions, currency }: Props) {
       ? [
           textColumn('supplier', 'supplier', (row) => row.supplier),
           amount,
-          textColumn('frequency', 'billingFrequency', (row) =>
-            'billingFrequency' in row ? t(row.billingFrequency) : null,
-          ),
+          {
+            ...textColumn('frequency', 'billingFrequency', (row) =>
+              'billingFrequency' in row ? t(row.billingFrequency) : null,
+            ),
+            ...translatedFilter(RESALE_BILLING_FREQUENCIES),
+          },
         ]
       : [
           textColumn('type', 'type', typeName),
@@ -302,6 +358,8 @@ function InventoryRegister({ view, permissions, currency }: Props) {
         ]),
     {
       id: 'expiry',
+      filterKeys: expiryKeys,
+      restoreFilterValue: expiryKeys ? (value) => expiryKeys.get(value) ?? value : undefined,
       header: t(services ? 'expiresOn' : 'warranty'),
       accessorFn: dueDate,
       filterFormat: (value) => (value ? date(String(value)) : t('none')),
@@ -309,10 +367,11 @@ function InventoryRegister({ view, permissions, currency }: Props) {
     },
     {
       id: 'alerts',
+      ...(services && translatedFilter(['expired', 'soon', 'later', 'none'])),
       header: t('alerts'),
       accessorFn: alerts,
       cell: ({ row, value }) => {
-        const bucket = expiryBucket(dueDate(row));
+        const bucket = expiryBucket(dueDate(row), today);
         if (bucket === 'expired')
           return (
             <Badge data-standard-table-preserve-style="" variant="destructive">
@@ -338,7 +397,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
       },
     },
     ...(services
-      ? [status, textColumn('type', 'type', typeName)]
+      ? [status, { ...textColumn('type', 'type', typeName), ...translatedFilter(terms) }]
       : [
           amount,
           textColumn('model', 'model', (row) => ('model' in row ? row.model : null)),
@@ -364,7 +423,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
     },
   ];
 
-  const counts = services ? null : assetMetrics(assets, personal);
+  const counts = services ? null : assetMetrics(assets, personal, today);
   const metrics = !counts
     ? Object.entries(subscriptionCosts(subscriptions)).map(([key, value]) => ({
         key,
@@ -491,7 +550,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
             title={tableLabel}
             data={rows}
             columns={columns}
-            localFallbackFilterState={initialFilterState}
+            localFallbackFilterState={services ? activeSubscriptions : undefined}
             getRowId={(row) => row.id}
             emptyState={t('empty')}
           />

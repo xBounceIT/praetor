@@ -746,6 +746,8 @@ export type Column<T> = {
   filterParents?: readonly string[];
   /** Persist stable keys when filter labels can be renamed. CSV uses the label. */
   filterKeys?: ReadonlyMap<string, string>;
+  /** Convert labels from older saved views to stable filter keys on read. */
+  restoreFilterValue?: (value: string) => string;
   filterFormat?: (value: ColumnValue<T>) => string;
   align?: 'left' | 'center' | 'right';
   hidden?: boolean;
@@ -837,6 +839,12 @@ const getViewApplicationForColumns = <T,>(view: CustomView, columns: Column<T>[]
     },
     reorderableIds,
   );
+  for (const column of columns ?? []) {
+    if (!column.restoreFilterValue) continue;
+    const id = getColumnId(column);
+    const values = application.filterState[id];
+    if (values) application.filterState[id] = [...new Set(values.map(column.restoreFilterValue))];
+  }
   // Saved layouts include every known reorderable column, including hidden ones.
   // New optional columns should start hidden in layouts saved before they existed.
   const savedColumnIds = new Set(view.columnOrder);
