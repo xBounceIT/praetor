@@ -4,6 +4,7 @@ export type RilWeekday = 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'frid
 export type RilWeekdayTransferDefaults = Partial<Record<RilWeekday, string>>;
 
 export type SettingsUpdate = Partial<Settings> & {
+  expectedRilWeekdayTransferDefaults?: RilWeekdayTransferDefaults;
   expectedProfile?: Partial<Pick<Settings, 'fullName' | 'email'>>;
 };
 

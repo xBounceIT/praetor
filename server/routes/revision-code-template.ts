@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requirePermission } from '../middleware/auth.ts';
 import * as revisionCodeTemplateRepo from '../repositories/revisionCodeTemplateRepo.ts';
+import { expectedCodeTemplateSchema } from '../schemas/codeTemplate.ts';
 import { standardErrorResponses, standardRateLimitedErrorResponses } from '../schemas/common.ts';
 import { logAudit } from '../utils/audit.ts';
 import { STANDARD_ROUTE_RATE_LIMIT } from '../utils/rate-limit.ts';
@@ -57,6 +58,7 @@ export default async function (fastify: FastifyInstance) {
         body: {
           type: 'object',
           properties: {
+            expected: expectedCodeTemplateSchema,
             prefix: { type: 'string' },
             template: { type: 'string' },
             sequencePadding: { type: 'integer' },
@@ -70,7 +72,14 @@ export default async function (fastify: FastifyInstance) {
     async (request, reply) => {
       const parsed = validateRevisionCodeTemplate(request.body);
       if (!parsed.ok) return badRequest(reply, parsed.message);
-      const updated = await revisionCodeTemplateRepo.upsert(parsed.value);
+      const { expected } = request.body as { expected?: unknown };
+      const original = expected === undefined ? undefined : validateRevisionCodeTemplate(expected);
+      if (original && !original.ok) return badRequest(reply, original.message);
+      const updated = original
+        ? await revisionCodeTemplateRepo.updateExpected(parsed.value, original.value)
+        : await revisionCodeTemplateRepo.upsert(parsed.value);
+      if (!updated)
+        return reply.code(409).send({ error: 'Revision template changed. Reload before saving.' });
       await logAudit({
         request,
         action: 'settings.revision_code.updated',

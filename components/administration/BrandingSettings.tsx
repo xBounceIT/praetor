@@ -93,10 +93,14 @@ const BrandingSettings: React.FC<BrandingSettingsProps> = ({
   // Keep the local field in sync when branding is (re)loaded or changed elsewhere. React supports
   // adjusting state during render when a prop snapshot changes, avoiding a stale effect render.
   const brandingName = branding.companyName ?? '';
+  const [submittedName, setSubmittedName] = useState<string | null>(null);
   const [lastSyncedName, setLastSyncedName] = useState(brandingName);
   if (lastSyncedName !== brandingName) {
     setLastSyncedName(brandingName);
-    dispatch({ type: 'setCompanyName', value: brandingName });
+    setSubmittedName(null);
+    if (companyName === (submittedName ?? lastSyncedName) || companyName.trim() === brandingName) {
+      dispatch({ type: 'setCompanyName', value: brandingName });
+    }
   }
 
   const nameChanged = companyName.trim() !== (branding.companyName ?? '');
@@ -107,6 +111,7 @@ const BrandingSettings: React.FC<BrandingSettingsProps> = ({
     try {
       const trimmed = companyName.trim();
       const updated = await api.branding.updateName(trimmed.length > 0 ? trimmed : null);
+      setSubmittedName(companyName);
       onChange(updated);
       toastSuccess(t('branding.nameSaved'));
     } catch (err) {

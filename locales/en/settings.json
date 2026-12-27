@@ -145,6 +145,7 @@
     }
   },
   "ril": {
+    "conflict": "This weekday changed elsewhere. Reload the page before trying again.",
     "title": "RIL",
     "description": "Choose a default Trasferta (location) to pre-fill for each weekday on your RIL sheet.",
     "noDefault": "No default",
@@ -184,6 +185,7 @@
       "branding": "Branding"
     },
     "documentCodes": {
+      "conflict": "The code settings changed elsewhere. Copy your edits and reload before trying again.",
       "title": "Document Codes",
       "description": "Configure the prefixes, templates, and yearly counters used for new commercial and accounting documents.",
       "loading": "Loading document code templates...",

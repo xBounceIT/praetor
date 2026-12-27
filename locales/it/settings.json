@@ -145,6 +145,7 @@
     }
   },
   "ril": {
+    "conflict": "Questo giorno è stato modificato altrove. Ricarica la pagina prima di riprovare.",
     "title": "RIL",
     "description": "Scegli una Trasferta predefinita da precompilare per ogni giorno della settimana nel tuo prospetto RIL.",
     "noDefault": "Nessuna predefinita",
@@ -184,6 +185,7 @@
       "branding": "Personalizzazione"
     },
     "documentCodes": {
+      "conflict": "Le impostazioni dei codici sono cambiate altrove. Copia le modifiche e ricarica la pagina prima di riprovare.",
       "title": "Codici Documenti",
       "description": "Configura prefissi, modelli e contatori annuali usati per i nuovi documenti commerciali e contabili.",
       "loading": "Caricamento modelli codice documento...",

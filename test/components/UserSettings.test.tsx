@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, mock } from 'bun:test';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { UserSettingsProps } from '../../components/UserSettings';
-import type { PersonalAccessToken, Settings } from '../../services/api';
+import type { PersonalAccessToken, Settings, SettingsUpdate } from '../../services/api';
 import { ApiError } from '../../services/api/client';
 import type { UserAuthMethod } from '../../types';
 import { installI18nMock } from '../helpers/i18n';
@@ -656,11 +656,16 @@ describe('reopened preferences', () => {
   const start = (selectedTab: 'language' | 'ril') => {
     let saved = settings;
     const pending: Array<ReturnType<typeof Promise.withResolvers<void>>> = [];
-    const update = mock(async (fields: Partial<Settings>) => {
+    const update = mock(async (fields: SettingsUpdate) => {
       const request = Promise.withResolvers<void>();
       pending.push(request);
       await request.promise;
-      saved = { ...saved, ...fields };
+      saved = {
+        ...saved,
+        ...(fields.language
+          ? { language: fields.language }
+          : { rilWeekdayTransferDefaults: fields.rilWeekdayTransferDefaults }),
+      };
     });
     const dialog = (open: boolean) => (
       <UserSettingsDialog
@@ -713,7 +718,10 @@ describe('reopened preferences', () => {
     expect(update).toHaveBeenCalledTimes(1);
     await settle();
     const expected = { monday: 'Remote working', tuesday: 'In office' };
-    expect(update.mock.calls[1][0]).toEqual({ rilWeekdayTransferDefaults: expected });
+    expect(update.mock.calls[1][0]).toEqual({
+      rilWeekdayTransferDefaults: expected,
+      expectedRilWeekdayTransferDefaults: { monday: 'Remote working' },
+    });
     expect((await settle()).rilWeekdayTransferDefaults).toEqual(expected);
     reopen();
     expect(document.getElementById('ril-transfer-monday')).toHaveTextContent('Remote working');
@@ -743,11 +751,13 @@ describe('reopened preferences', () => {
     expect(update).toHaveBeenCalledTimes(1);
     await settle(false);
     expect(update.mock.calls[1][0]).toEqual({
+      expectedRilWeekdayTransferDefaults: {},
       rilWeekdayTransferDefaults: { monday: 'In office' },
     });
     expect(document.getElementById('ril-transfer-monday')).toHaveTextContent('In office');
     await settle(false);
     expect(update.mock.calls[2][0]).toEqual({
+      expectedRilWeekdayTransferDefaults: {},
       rilWeekdayTransferDefaults: { tuesday: 'Remote working' },
     });
     expect((await settle()).rilWeekdayTransferDefaults).toEqual({ tuesday: 'Remote working' });
@@ -890,6 +900,7 @@ describe('<UserSettings /> RIL preferences tab', () => {
 
     await waitFor(() =>
       expect(onUpdate).toHaveBeenCalledWith({
+        expectedRilWeekdayTransferDefaults: { monday: 'In office' },
         rilWeekdayTransferDefaults: { monday: 'Remote working' },
       }),
     );
@@ -904,7 +915,12 @@ describe('<UserSettings /> RIL preferences tab', () => {
     fireEvent.click(screen.getByRole('option', { name: 'ril.noDefault' }));
 
     // The sentinel maps to "remove the key", so the resulting object has no monday entry.
-    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ rilWeekdayTransferDefaults: {} }));
+    await waitFor(() =>
+      expect(onUpdate).toHaveBeenCalledWith({
+        rilWeekdayTransferDefaults: {},
+        expectedRilWeekdayTransferDefaults: { monday: 'In office' },
+      }),
+    );
   });
 
   test('serializes weekday saves and rolls back only the failed day', async () => {

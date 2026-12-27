@@ -3356,10 +3356,13 @@ const useAppContentController = () => {
       await updateUserSettings(updates);
     } catch (err) {
       console.error('Failed to update user settings:', err);
+      const conflict = err instanceof ApiError && err.status === 409;
       toastError(
-        updates.expectedProfile && err instanceof ApiError && err.status === 409
+        conflict && updates.expectedProfile
           ? tApp('settings:userProfile.conflict')
-          : 'Failed to update settings',
+          : conflict && updates.expectedRilWeekdayTransferDefaults
+            ? tApp('settings:ril.conflict')
+            : 'Failed to update settings',
       );
       throw err;
     }

@@ -18,6 +18,7 @@ import {
 import { cn } from '@/lib/utils';
 import type { Translate } from '../../i18n';
 import api from '../../services/api';
+import { ApiError } from '../../services/api/client';
 import type { DocumentCodeModuleId, DocumentCodeTemplate, RevisionCodeTemplate } from '../../types';
 
 type EditableTemplate = DocumentCodeTemplate;
@@ -108,13 +109,30 @@ const validateTemplates = (rows: EditableTemplate[], t: Translate): TemplateErro
   return errors;
 };
 
-const normalizeRowsForSave = (rows: EditableTemplate[]) =>
-  rows.map(({ moduleId, prefix, template, sequencePadding }) => ({
-    moduleId,
-    prefix: prefix.trim(),
-    template: template.trim(),
-    sequencePadding,
-  }));
+const saveErrorMessage = (error: unknown, t: Translate) =>
+  error instanceof ApiError && error.status === 409
+    ? t('general.documentCodes.conflict')
+    : error instanceof Error
+      ? error.message
+      : String(error);
+
+const codeFields = ({ prefix, template, sequencePadding }: RevisionCodeTemplate) => ({
+  prefix,
+  template,
+  sequencePadding,
+});
+
+// Only edits made after submission stay local. Other fields follow the server,
+// including changes merged from another tab.
+const preserveDraft = <T extends RevisionCodeTemplate>(saved: T, submitted: T, current: T): T => ({
+  ...saved,
+  prefix: current.prefix === submitted.prefix ? saved.prefix : current.prefix,
+  template: current.template === submitted.template ? saved.template : current.template,
+  sequencePadding:
+    current.sequencePadding === submitted.sequencePadding
+      ? saved.sequencePadding
+      : current.sequencePadding,
+});
 
 const parseTemplateFieldValue = (field: 'prefix' | 'template' | 'sequencePadding', value: string) =>
   field === 'sequencePadding' ? Number.parseInt(value, 10) : value;
@@ -149,7 +167,7 @@ type DocumentCodeSettingsAction =
     }
   | { type: 'resetChanges' }
   | { type: 'saveStarted' }
-  | { type: 'saveSucceeded'; rows: EditableTemplate[] }
+  | { type: 'saveSucceeded'; rows: EditableTemplate[]; submitted: EditableTemplate[] }
   | { type: 'saveFailed'; message: string }
   | { type: 'clearSaved' };
 
@@ -195,14 +213,22 @@ const documentCodeSettingsReducer = (
       return { ...state, templates: state.savedTemplates, saveError: null, isSaved: false };
     case 'saveStarted':
       return { ...state, isSaving: true, saveError: null };
-    case 'saveSucceeded':
+    case 'saveSucceeded': {
+      const templates = action.rows.map((row) => {
+        const submitted = action.submitted.find((item) => item.moduleId === row.moduleId);
+        const current = state.templates.find((item) => item.moduleId === row.moduleId);
+        if (!submitted || !current || current === submitted) return row;
+        const draft = preserveDraft(row, submitted, current);
+        return { ...draft, preview: renderPreview(draft) };
+      });
       return {
         ...state,
-        templates: action.rows,
+        templates,
         savedTemplates: action.rows,
         isSaving: false,
-        isSaved: true,
+        isSaved: persistedShape(templates) === persistedShape(action.rows),
       };
+    }
     case 'saveFailed':
       return { ...state, isSaving: false, saveError: action.message };
     case 'clearSaved':
@@ -210,12 +236,7 @@ const documentCodeSettingsReducer = (
   }
 };
 
-const revisionPersistedShape = (value: RevisionCodeTemplate) =>
-  JSON.stringify({
-    prefix: value.prefix,
-    template: value.template,
-    sequencePadding: value.sequencePadding,
-  });
+const codeShape = (value: RevisionCodeTemplate) => JSON.stringify(codeFields(value));
 
 const renderRevisionPreview = (value: RevisionCodeTemplate) =>
   value.template
@@ -302,7 +323,7 @@ const RevisionCodeSettings = () => {
     );
   }
 
-  const hasChanges = revisionPersistedShape(value) !== revisionPersistedShape(savedValue);
+  const hasChanges = codeShape(value) !== codeShape(savedValue);
   const update = (patch: Partial<RevisionCodeTemplate>) => {
     setValue((current) =>
       current
@@ -321,12 +342,15 @@ const RevisionCodeSettings = () => {
     setIsSaving(true);
     setSaveError(null);
     try {
-      const updated = await api.revisionCodeTemplate.update(value);
-      setValue(updated);
+      const updated = await api.revisionCodeTemplate.update({
+        ...codeFields(value),
+        expected: codeFields(savedValue),
+      });
+      setValue((current) => (current ? preserveDraft(updated, value, current) : updated));
       setSavedValue(updated);
       setIsSaved(true);
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : String(error));
+      setSaveError(saveErrorMessage(error, t));
     } finally {
       setIsSaving(false);
     }
@@ -408,14 +432,14 @@ const RevisionCodeSettings = () => {
         >
           {isSaving ? (
             <Loader2 aria-hidden="true" className="animate-spin" />
-          ) : isSaved ? (
+          ) : isSaved && !hasChanges ? (
             <Check aria-hidden="true" />
           ) : (
             <Save aria-hidden="true" />
           )}
           {isSaving
             ? t('general.saving')
-            : isSaved
+            : isSaved && !hasChanges
               ? t('general.changesSaved')
               : t('general.saveConfiguration')}
         </Button>
@@ -480,12 +504,25 @@ const DocumentCodeSettings: React.FC<DocumentCodeSettingsProps> = ({ animationCl
     if (hasErrors || isSaving || !hasChanges) return;
     dispatchSettings({ type: 'saveStarted' });
     try {
-      const updated = await api.documentCodeTemplates.update(normalizeRowsForSave(templates));
-      dispatchSettings({ type: 'saveSucceeded', rows: updated });
+      const changes = templates.flatMap((row, index) => {
+        const saved = savedTemplates[index];
+        if (codeShape(row) === codeShape(saved)) return [];
+        return [
+          {
+            moduleId: row.moduleId,
+            prefix: row.prefix.trim(),
+            template: row.template.trim(),
+            sequencePadding: row.sequencePadding,
+            expected: codeFields(saved),
+          },
+        ];
+      });
+      const updated = await api.documentCodeTemplates.update(changes);
+      dispatchSettings({ type: 'saveSucceeded', rows: updated, submitted: templates });
     } catch (error) {
       dispatchSettings({
         type: 'saveFailed',
-        message: error instanceof Error ? error.message : String(error),
+        message: saveErrorMessage(error, t),
       });
     }
   };

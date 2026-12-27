@@ -83,6 +83,8 @@ Scegli **Impostazioni** per aprire la finestra sopra la pagina corrente. Usa **C
 
 Se chiudi e riapri le impostazioni durante il salvataggio, ritrovi la lingua e le preferenze RIL appena selezionate. Puoi modificarle di nuovo. Praetor salva le modifiche a ciascuna preferenza in ordine di selezione.
 
+Le modifiche da altre schede a giorni RIL diversi vengono conservate. Se è cambiato lo stesso giorno, ricarica la pagina prima di riprovare.
+
 Se ricevi un avviso di inattività, scegli **Rimani connesso** per riprendere il lavoro. Quando la sessione si avvicina alla durata massima, non puoi prolungarla. Scegli **Continua** per lavorare fino alla scadenza oppure esci e accedi di nuovo.
 
 Se il logout dal server non può essere confermato, Praetor cancella comunque la sessione locale e mostra un avviso perché le altre sessioni Praetor e quella presso il provider di identità, se usato, potrebbero essere ancora attive. Prima di accedere di nuovo, chiudi il browser o esci direttamente dal provider, soprattutto su un dispositivo condiviso.

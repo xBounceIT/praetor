@@ -352,7 +352,7 @@ const userSettingsReducer = (
 // so reopening still resets profile drafts and other transient form state.
 function useQueuedPreference<T>(
   saved: T,
-  save: (value: T) => void | Promise<void>,
+  save: (value: T, previous: T) => void | Promise<void>,
   onRollback?: (value: T) => void,
 ) {
   type Edit = (previous: T) => T;
@@ -377,7 +377,7 @@ function useQueuedPreference<T>(
     while (edits.length) {
       const next = edits[0](confirmed);
       try {
-        await save(next);
+        await save(next, confirmed);
         confirmed = next;
       } catch {
         // App reports the failure. Rebase only the remaining edits on the saved value.
@@ -401,7 +401,8 @@ function useDialogPreferences({ settings, onUpdate }: UserSettingsProps) {
   );
   const [rilWeekdayTransferDefaults, saveWeekday] = useQueuedPreference<RilWeekdayTransferDefaults>(
     settings.rilWeekdayTransferDefaults ?? {},
-    (rilWeekdayTransferDefaults) => onUpdate({ rilWeekdayTransferDefaults }),
+    (rilWeekdayTransferDefaults, expectedRilWeekdayTransferDefaults) =>
+      onUpdate({ rilWeekdayTransferDefaults, expectedRilWeekdayTransferDefaults }),
   );
   const handleLanguageChange = (lang: LanguagePreference) => {
     if (lang === language) return;

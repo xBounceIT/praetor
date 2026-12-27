@@ -1,10 +1,10 @@
 import type { DocumentCodeModuleId, DocumentCodePreview, DocumentCodeTemplate } from '../../types';
 import { fetchApi } from './client';
 
-export type DocumentCodeTemplateUpdate = Pick<
-  DocumentCodeTemplate,
-  'moduleId' | 'prefix' | 'template' | 'sequencePadding'
->;
+import type { RevisionCodeTemplateUpdate } from './revisionCodeTemplate';
+export type DocumentCodeTemplateUpdate = RevisionCodeTemplateUpdate & {
+  moduleId: DocumentCodeModuleId;
+};
 
 export const documentCodeTemplatesApi = {
   list: (): Promise<DocumentCodeTemplate[]> =>

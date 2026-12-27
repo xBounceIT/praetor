@@ -22,6 +22,7 @@ const findAuthUserByIdMock = mock();
 const userHasRoleMock = mock();
 const getRolePermissionsMock = mock();
 const listMock = mock();
+const guardedSaveMock = mock();
 const upsertManyMock = mock();
 const findByModuleIdMock = mock();
 const getNextSequenceMock = mock();
@@ -65,6 +66,7 @@ beforeAll(async () => {
   mock.module('../../repositories/documentCodeTemplatesRepo.ts', () => ({
     ...repoSnap,
     list: listMock,
+    updateExpected: guardedSaveMock,
     upsertMany: upsertManyMock,
     findByModuleId: findByModuleIdMock,
     getNextSequence: getNextSequenceMock,
@@ -251,6 +253,29 @@ describe('GET /api/document-code-templates/preview', () => {
 });
 
 describe('PUT /api/document-code-templates', () => {
+  test('409 preserves concurrent settings when the original field is stale', async () => {
+    guardedSaveMock.mockResolvedValueOnce(undefined);
+    const response = await testApp.inject({
+      method: 'PUT',
+      url: '/api/document-code-templates',
+      headers: authHeader(),
+      payload: {
+        templates: [
+          {
+            moduleId: 'client_invoice',
+            prefix: 'NEW',
+            template: '{PREFIX}-{YYYY}-{SEQ}',
+            sequencePadding: 4,
+            expected: { prefix: 'OLD', template: '{PREFIX}-{YYYY}-{SEQ}', sequencePadding: 4 },
+          },
+        ],
+      },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(guardedSaveMock).toHaveBeenCalledTimes(1);
+    expect(upsertManyMock).not.toHaveBeenCalled();
+  });
+
   test('200 validates and upserts templates', async () => {
     const res = await testApp.inject({
       method: 'PUT',

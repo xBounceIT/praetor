@@ -67,6 +67,24 @@ describe('<BrandingSettings />', () => {
     toastErrorMock.mockClear();
   });
 
+  test('keeps company name edits made while saving', async () => {
+    const request = Promise.withResolvers<AppBranding>();
+    updateNameMock.mockReturnValueOnce(request.promise);
+    const onChange = mock((_b: AppBranding) => {});
+    const dialog = (companyName: string) => (
+      <BrandingSettings branding={{ companyName, logoUrl: null }} onChange={onChange} />
+    );
+    const { rerender } = render(dialog('Initial'));
+    const input = screen.getByLabelText('branding.companyNameLabel');
+    fireEvent.change(input, { target: { value: 'First' } });
+    fireEvent.click(screen.getByRole('button', { name: /branding.save/ }));
+    fireEvent.change(input, { target: { value: 'Second' } });
+    request.resolve({ companyName: 'First', logoUrl: null });
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    rerender(dialog('First'));
+    expect(input).toHaveValue('Second');
+    expect(screen.getByRole('button', { name: /branding.save/ })).toBeEnabled();
+  });
   test('Save is disabled until the company name changes, then persists the trimmed value', async () => {
     const onChange = mock((_b: AppBranding) => {});
     render(<BrandingSettings branding={{ companyName: '', logoUrl: null }} onChange={onChange} />);

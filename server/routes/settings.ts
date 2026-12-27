@@ -99,6 +99,11 @@ const settingsSchema = {
 const settingsUpdateBodySchema = {
   type: 'object',
   properties: {
+    expectedRilWeekdayTransferDefaults: {
+      ...rilWeekdayTransferDefaultsSchema,
+      description:
+        'For RIL-only edits, send the original defaults. Only changed weekdays are applied. A conflicting weekday returns 409.',
+    },
     expectedProfile: {
       type: 'object',
       description:
@@ -239,6 +244,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       if (!assertAuthenticated(request, reply)) return;
 
       const {
+        expectedRilWeekdayTransferDefaults,
         expectedProfile,
         fullName,
         email,
@@ -246,6 +252,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         rilWeekdayTransferDefaults,
         defaultTableRowsPerPage,
       } = request.body as {
+        expectedRilWeekdayTransferDefaults?: unknown;
         expectedProfile?: settingsRepo.ProfileFields;
         fullName?: string;
         email?: string;
@@ -264,6 +271,30 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
 
       const weekdayTransferResult = parseRilWeekdayTransferDefaults(rilWeekdayTransferDefaults);
       if (!weekdayTransferResult.ok) return badRequest(reply, weekdayTransferResult.message);
+
+      if (expectedRilWeekdayTransferDefaults !== undefined) {
+        const expected = parseRilWeekdayTransferDefaults(expectedRilWeekdayTransferDefaults);
+        if (
+          !expected.ok ||
+          !expected.value ||
+          !weekdayTransferResult.value ||
+          expectedProfile !== undefined ||
+          fullName !== undefined ||
+          email !== undefined ||
+          language !== undefined ||
+          defaultTableRowsPerPage !== undefined
+        ) {
+          return badRequest(reply, 'Expected defaults require an RIL-only update');
+        }
+        const updated = await settingsRepo.updateRilDefaults(
+          request.user.id,
+          weekdayTransferResult.value,
+          expected.value,
+        );
+        if (!updated)
+          return reply.code(409).send({ error: 'Weekday changed. Reload before saving.' });
+        return updated;
+      }
 
       // Identity fields (name, email) are mastered by the upstream IdP for
       // non-local users; their UI preferences stay editable.
