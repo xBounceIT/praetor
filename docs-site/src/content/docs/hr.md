@@ -15,6 +15,8 @@ Gli utenti applicativi con accesso a Praetor compaiono tra i dipendenti interni 
 
 La scheda invia solo i campi modificati. Salvare le note lascia invariati telefono e tariffe. Se qualcuno ha già modificato un campo che hai cambiato o lo stesso calendario delle tariffe, la scheda mantiene la bozza. Copia le modifiche e riapri la scheda per confrontarle prima di salvare di nuovo.
 
+Durante il salvataggio non puoi modificare o chiudere la scheda del dipendente. Se il salvataggio fallisce, la scheda resta aperta con la bozza.
+
 Usa **Dipendenti Interni** per personale aziendale e utenti applicativi. Usa **Dipendenti Esterni** per collaboratori, consulenti, fornitori o altre risorse esterne che devono essere tracciate nei processi HR e di progetto ma non hanno un account applicativo.
 
 Le tabelle HR espongono i dati principali per lavorare rapidamente: codice dipendente, email e telefono aziendale in colonne separate, ruolo, dipartimento, responsabile e stato HR. Apri una riga per aggiornare il profilo quando hai il permesso di modifica corrispondente.
@@ -73,5 +75,7 @@ Seleziona un Competence Center dal menu in alto a sinistra. A destra trovi le az
 A sinistra trovi i **Manager**, a destra i **Membri**. Ogni colonna mostra una persona per riga e indica il totale accanto al titolo. Digita un nome per cercare in tutte le pagine della colonna. Il contatore mostra quanti nomi corrispondono sul totale. Se ci sono più di sette risultati, scorri le pagine con le frecce in basso. La ricerca e la pagina dell’altra colonna restano invariate. Cambiando centro, entrambe le colonne tornano alla prima pagina senza filtri.
 
 In **Gestisci Manager**, cerca gli utenti e spostali tra le due colonne con un doppio clic o con i pulsanti di selezione. Conferma con **Salva Manager**. I responsabili compaiono nello stesso ordine nella pagina e nella finestra di gestione. Per aggiungere o rimuovere membri, usa **Gestisci Membri** e conferma con **Salva Assegnazioni**. Questa azione richiede anche il permesso di assegnare i membri. Se la directory utenti non si carica, puoi comunque vedere e rimuovere i membri già presenti nel centro.
+
+Se **Salva Assegnazioni** fallisce, la finestra resta aperta. Se invece un avviso conferma il salvataggio ma segnala che i dati HR non sono stati aggiornati, la finestra si chiude e potresti vedere ancora i dati precedenti. Ricarica la pagina per verificare le modifiche senza inviarle di nuovo.
 
 Quando nomini un nuovo manager, viene aggiunto anche ai membri. Se lo rimuovi dai membri, resta manager e i successivi salvataggi dei manager non lo reinseriscono. Rimuovere il ruolo di manager lascia invariata l’appartenenza al centro.

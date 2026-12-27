@@ -15,6 +15,8 @@ Application users with Praetor access appear among internal employees when you h
 
 The editor sends only changed fields. Saving notes leaves phone numbers and hourly rates untouched. If someone else has already changed a field you edited or the same rate calendar, the form keeps your draft. Copy your edits and reopen the record to compare before saving again.
 
+While Praetor saves the employee profile, you cannot edit or close the form. If the save fails, the form stays open with your draft.
+
 Use **Internal Employees** for company personnel and application users. Use **External Employees** for contractors, consultants, suppliers, or other outside resources that need to be tracked in HR and project workflows but do not have an application account.
 
 The HR tables expose the fields needed for quick review: employee code, email and company phone in separate columns, role, department, responsible user, and HR status. Open a row to update the profile when you have the matching update permission.
@@ -73,5 +75,7 @@ Choose a competence center from the selector at the top left. The actions availa
 The **Managers** column is on the left and **Members** is on the right. Each column shows one person per row and the total beside its heading. Type a name to search all pages in that column. The counter shows the number of matches alongside the total. If more than seven people match, use the arrows at the bottom to change pages. Searching or changing pages in one column leaves the other unchanged. Switching centers clears both searches and returns both lists to the first page.
 
 In **Manage Managers**, search for users and move them between columns by double-clicking or using the selection buttons. Confirm with **Save Managers**. They appear in the same order on the page and in the dialog. To add or remove members, choose **Manage Members** and confirm with **Save Assignments**. This action also requires permission to assign members. If the user directory fails to load, you can still see and remove existing members of the center.
+
+If **Save Assignments** fails, the dialog stays open. If a warning confirms that assignments were saved but HR data could not be refreshed, the dialog closes and you may still see the previous data. Reload the page to verify your changes without submitting them again.
 
 New managers are also added as members. If you remove a manager from the members list, they remain a manager and saving the manager list again leaves them off the members list. Removing the manager role leaves membership unchanged.
