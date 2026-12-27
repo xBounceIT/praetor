@@ -97,6 +97,18 @@ export const getDocumentDiscountAmount = (
     : subtotal * (Math.min(nonNegativeDiscount, 100) / 100);
 };
 
+// Use the same unrounded line subtotal and document discount as the supplier order.
+export const getSupplierInvoiceTotal = (
+  items: ItemMath[],
+  orderDiscount = 0,
+  orderDiscountType: 'percentage' | 'currency' = 'percentage',
+) => {
+  const subtotal = items.reduce((sum, item) => sum + getDiscountedLineTotal(item), 0);
+  return roundCurrency(
+    subtotal - getDocumentDiscountAmount(subtotal, orderDiscount, orderDiscountType),
+  );
+};
+
 export const getCustomerDocumentAmounts = (
   subtotal: number,
   discount: number,

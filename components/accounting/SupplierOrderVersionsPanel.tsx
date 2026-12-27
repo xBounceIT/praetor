@@ -112,6 +112,7 @@ const SupplierOrderVersionsPanel: React.FC<SupplierOrderVersionsPanelProps> = ({
         layout={layout}
         className={className}
         separateCurrent
+        onReselectCurrent={invalidatePreview}
         rows={historyState.rows}
         selectedVersionId={selectedVersionId}
         isLoading={historyState.isLoading}

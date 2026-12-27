@@ -14,6 +14,7 @@ import {
   normalizeDurationUnit,
 } from '../server/utils/duration-unit.ts';
 import {
+  getSupplierInvoiceTotal,
   customerDiscountFactor,
   getCustomerDocumentAmounts,
   getDiscountedLineTotal,
@@ -188,8 +189,7 @@ export const getDiscountedUnitPrice = (unitPrice?: number, discount?: number): n
   return roundCurrency((Number(unitPrice) || 0) * (1 - percentage / 100));
 };
 
-export const getDiscountedDocumentTotal = (items: PricingItem[]): number =>
-  roundCurrency(items.reduce((sum, item) => sum + getDiscountedLineTotal(item), 0));
+export const getDiscountedDocumentTotal = getSupplierInvoiceTotal;
 
 // Convert a value entered in `unit` into canonical whole months ≥ 1. Years are multiplied by 12;
 // the result is rounded so the integer `duration_months` column never sees a fractional value.

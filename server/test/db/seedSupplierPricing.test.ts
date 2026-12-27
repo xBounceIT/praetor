@@ -67,6 +67,6 @@ describe('demo supplier document pricing', () => {
 
     expect(seedSql.match(/legacy_discount_rounding/g)?.length).toBeGreaterThanOrEqual(4);
     expect(seedSql).toMatch(/v\.discount,\r?\n\s+false,\r?\n\s+v\.note/);
-    expect(seedSql).toContain('960.00, 0.00, false, 2)');
+    expect(seedSql).toContain('960.00, 0.00, false, 2, 0)');
   });
 });

@@ -578,6 +578,16 @@ describe('demoSeedManifest assignment coverage', () => {
         DEMO_INVOICES[4]?.id,
       ],
     );
+    expect(
+      parseInsertValuesBlocks(SEED_SQL, 'supplier_invoices').every(
+        (row) => row.order_discount === '0' && row.order_discount_type === 'percentage',
+      ),
+    ).toBe(true);
+    expect(
+      parseInsertValuesBlocks(SEED_SQL, 'supplier_invoice_items').map((row) =>
+        Number(row.position),
+      ),
+    ).toEqual([0, 0, 0, 1, 0, 0]);
     expect(parseInsertValuesBlocks(SEED_SQL, 'supplier_invoices').map((row) => row.id)).toEqual(
       DEMO_SUPPLIER_INVOICES.map((row) => row.id),
     );

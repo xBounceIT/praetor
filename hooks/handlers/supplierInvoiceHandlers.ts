@@ -51,7 +51,10 @@ export const makeSupplierInvoiceHandlers = (deps: SupplierInvoiceHandlersDeps) =
 
   const createFromOrder = async (order: SupplierSaleOrder) => {
     try {
-      const paymentDays = Number.parseInt(order.paymentTerms?.replace(/\D/g, '') || '30', 10) || 30;
+      const paymentDays =
+        order.paymentTerms === 'immediate'
+          ? 0
+          : Number.parseInt(order.paymentTerms?.replace(/\D/g, '') || '30', 10) || 30;
       const issueDate = getLocalDateString();
       const dueDate = addDaysToDateOnly(issueDate, paymentDays);
       const items = order.items.map((item) => ({
@@ -71,7 +74,7 @@ export const makeSupplierInvoiceHandlers = (deps: SupplierInvoiceHandlersDeps) =
         durationUnit: item.durationUnit ?? 'months',
         pricingSemanticsVersion: item.pricingSemanticsVersion,
       }));
-      const subtotal = getDiscountedDocumentTotal(items);
+      const subtotal = getDiscountedDocumentTotal(items, order.discount, order.discountType);
       const body: Partial<SupplierInvoice> & { expectedOrderUpdatedAt: number } = {
         expectedOrderUpdatedAt: order.updatedAt,
         linkedSaleId: order.id,

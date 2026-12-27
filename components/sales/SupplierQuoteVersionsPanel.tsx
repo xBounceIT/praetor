@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useCallback, useEffect, useReducer, useState } from 'react';
+import { useCallback, useEffect, useReducer, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLatestRef } from '../../hooks/useLatestRef';
 import { useSupplierIntent } from '../../hooks/useSupplierIntent';
@@ -41,6 +41,10 @@ const SupplierQuoteVersionsPanel: React.FC<SupplierQuoteVersionsPanelProps> = ({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [restoreInFlight, setRestoreInFlight] = useState(false);
 
+  const previewRequest = useRef(0);
+  const invalidatePreview = useCallback(() => {
+    previewRequest.current++;
+  }, []);
   const reload = useCallback(async () => {
     dispatchHistory({ type: 'loading' });
     try {
@@ -56,20 +60,24 @@ const SupplierQuoteVersionsPanel: React.FC<SupplierQuoteVersionsPanelProps> = ({
 
   useEffect(() => {
     reload();
-  }, [reload]);
+    return invalidatePreview;
+  }, [reload, invalidatePreview]);
 
   const handleSelect = useCallback(
     async (row: SupplierQuoteVersionRow) => {
-      if (row.id === selectedVersionId) return;
+      if (row.id === selectedVersionId || restoreInFlight) return;
+      const request = ++previewRequest.current;
       try {
         const version = await supplierQuotesApi.getVersion(quoteId, row.id);
+        if (request !== previewRequest.current) return;
         dispatchHistory({ type: 'setError', error: null });
         onPreview(version);
       } catch {
+        if (request !== previewRequest.current) return;
         dispatchHistory({ type: 'setError', error: t('supplierQuotes.versionHistory.loadFailed') });
       }
     },
-    [quoteId, onPreview, selectedVersionId, t],
+    [quoteId, onPreview, selectedVersionId, t, restoreInFlight],
   );
 
   const intent = useSupplierIntent();
@@ -103,6 +111,8 @@ const SupplierQuoteVersionsPanel: React.FC<SupplierQuoteVersionsPanelProps> = ({
     <>
       <VersionHistoryPanel
         layout={layout}
+        separateCurrent
+        onReselectCurrent={invalidatePreview}
         className={className}
         rows={historyState.rows}
         selectedVersionId={selectedVersionId}
@@ -126,14 +136,22 @@ const SupplierQuoteVersionsPanel: React.FC<SupplierQuoteVersionsPanelProps> = ({
           infoTooltip: t('supplierQuotes.versionHistory.infoTooltip'),
         }}
         onSelect={handleSelect}
-        onClearPreview={onClearPreview}
-        onRestore={() => setConfirmOpen(true)}
+        onClearPreview={() => {
+          invalidatePreview();
+          onClearPreview();
+        }}
+        onRestore={() => {
+          invalidatePreview();
+          setConfirmOpen(true);
+        }}
       />
       <DeleteConfirmModal
         isOpen={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         onConfirm={handleRestoreConfirmed}
         zIndex={70}
+        restoreLabel={t('supplierQuotes.versionHistory.restoreButton')}
+        isDeleting={restoreInFlight}
         title={t('supplierQuotes.versionHistory.restoreConfirmTitle')}
         description={t('supplierQuotes.versionHistory.restoreConfirmDescription')}
       />

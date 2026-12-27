@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useCallback, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LinkedRecordHeaderButton } from '@/components/shared/LinkedRecordHeaderButton';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -191,19 +191,9 @@ const supplierOrdersReducer = (
     case 'closeModal':
       return { ...state, isModalOpen: false, previewVersion: null };
     case 'previewVersion':
-      return {
-        ...state,
-        previewVersion: action.version,
-        formData: supplierOrderVersionToFormData(action.version),
-      };
+      return { ...state, previewVersion: action.version };
     case 'clearPreview':
-      return state.editingOrder
-        ? {
-            ...state,
-            formData: supplierOrderToFormData(state.editingOrder),
-            previewVersion: null,
-          }
-        : { ...state, previewVersion: null };
+      return { ...state, previewVersion: null };
     case 'versionRestored':
       return {
         ...state,
@@ -317,8 +307,12 @@ const useSupplierOrdersController = ({
     isModalOpen,
     isDeleteConfirmOpen,
     previewVersion,
-    formData,
+    formData: draft,
   } = state;
+  const formData = useMemo(
+    () => (previewVersion ? supplierOrderVersionToFormData(previewVersion) : draft),
+    [draft, previewVersion],
+  );
 
   const baseReadOnly = Boolean(editingOrder && editingOrder.status !== 'draft');
   const isReadOnly = baseReadOnly || previewVersion !== null;
@@ -331,6 +325,7 @@ const useSupplierOrdersController = ({
     dispatch({ type: 'deleteSuccess' });
   }, []);
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const editIntent = useRef<{ payload: string; key: string } | null>(null);
   const deleteIntent = useRef('');
   const sendKeys = useRef(new WeakMap<SupplierSaleOrder, string>());
@@ -440,7 +435,7 @@ const useSupplierOrdersController = ({
   const handleSubmit = useCallback(
     async (event: React.FormEvent) => {
       event.preventDefault();
-      if (!editingOrder) return;
+      if (!editingOrder || isSubmitting || isReadOnly) return;
 
       const items = formData.items || [];
       if (items.some((item) => !isPositiveFiniteNumber(item.quantity))) {
@@ -469,13 +464,20 @@ const useSupplierOrdersController = ({
       if (editIntent.current?.payload !== payload)
         editIntent.current = { payload, key: createBrowserUuid() };
       const key = editIntent.current.key;
-      await onUpdateOrder(editingOrder.id, body, {
-        key,
-        expectedUpdatedAt: editingOrder.updatedAt,
-      });
-      if (key === editIntent.current?.key) dispatch({ type: 'submitSuccess' });
+      setIsSubmitting(true);
+      try {
+        await onUpdateOrder(editingOrder.id, body, {
+          key,
+          expectedUpdatedAt: editingOrder.updatedAt,
+        });
+        if (key === editIntent.current?.key) dispatch({ type: 'submitSuccess' });
+      } catch (error) {
+        toastError(error instanceof Error ? error.message : t('common:messages.errorOccurred'));
+      } finally {
+        setIsSubmitting(false);
+      }
     },
-    [editingOrder, formData, onUpdateOrder, t],
+    [editingOrder, formData, onUpdateOrder, t, isReadOnly, isSubmitting],
   );
 
   const totals = useMemo(
@@ -801,6 +803,7 @@ const useSupplierOrdersController = ({
     handleDurationValueChange,
     handleUnitTypeChange,
     handleSubmit,
+    isSubmitting,
     handleVersionPreview,
     handleVersionRestored,
     i18n,
@@ -897,35 +900,39 @@ const SupplierOrderModal: React.FC<{ controller: SupplierOrdersController }> = (
             </div>
           </div>
         </ModalHeader>
-        <ModalBody className="flex-1 space-y-5">
-          {controller.mayHistory && controller.editingOrder?.id ? (
-            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(28rem,40rem)]">
-              <div className="min-w-0 space-y-5">
-                <SupplierOrderDetailsSection controller={controller} />
+        <fieldset disabled={controller.isSubmitting} className="contents">
+          <ModalBody className="flex-1 space-y-5">
+            {controller.mayHistory && controller.editingOrder?.id ? (
+              <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(28rem,40rem)]">
+                <div className="min-w-0 space-y-5">
+                  <SupplierOrderDetailsSection controller={controller} />
+                </div>
+                <SupplierOrderVersionsPanel
+                  className="min-w-0 lg:justify-self-stretch"
+                  orderId={controller.editingOrder.id}
+                  expectedUpdatedAt={controller.editingOrder.updatedAt}
+                  selectedVersionId={controller.previewVersion?.id ?? null}
+                  onPreview={controller.handleVersionPreview}
+                  onClearPreview={controller.handleClearPreview}
+                  onRestored={controller.handleVersionRestored}
+                  disabled={!controller.mayRestore || controller.baseReadOnly}
+                />
               </div>
-              <SupplierOrderVersionsPanel
-                className="min-w-0 lg:justify-self-stretch"
-                orderId={controller.editingOrder.id}
-                expectedUpdatedAt={controller.editingOrder.updatedAt}
-                selectedVersionId={controller.previewVersion?.id ?? null}
-                onPreview={controller.handleVersionPreview}
-                onClearPreview={controller.handleClearPreview}
-                onRestored={controller.handleVersionRestored}
-                disabled={!controller.mayRestore || controller.baseReadOnly}
-              />
-            </div>
-          ) : (
-            <SupplierOrderDetailsSection controller={controller} />
-          )}
-          <SupplierOrderItemsSection controller={controller} />
-          <SupplierOrderNotesSummarySection controller={controller} />
-        </ModalBody>
+            ) : (
+              <SupplierOrderDetailsSection controller={controller} />
+            )}
+            <SupplierOrderItemsSection controller={controller} />
+            <SupplierOrderNotesSummarySection controller={controller} />
+          </ModalBody>
+        </fieldset>
         <ModalFooter>
           <Button type="button" variant="outline" onClick={controller.closeEditModal}>
             {controller.t('common:buttons.cancel')}
           </Button>
           {!controller.isReadOnly && (
-            <Button type="submit">{controller.t('common:buttons.update')}</Button>
+            <Button type="submit" disabled={controller.isSubmitting}>
+              {controller.t('common:buttons.update')}
+            </Button>
           )}
         </ModalFooter>
       </form>

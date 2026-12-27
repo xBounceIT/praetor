@@ -37,6 +37,7 @@ interface VersionHistoryPanelLabels {
 interface VersionHistoryPanelProps<Row extends VersionHistoryPanelRow> {
   rows: Row[];
   separateCurrent?: boolean;
+  onReselectCurrent?: () => void;
   selectedVersionId: string | null;
   isLoading: boolean;
   error: string | null;
@@ -189,6 +190,7 @@ function getHistoryListState(
 export function VersionHistoryPanel<Row extends VersionHistoryPanelRow>({
   rows,
   separateCurrent = false,
+  onReselectCurrent,
   selectedVersionId,
   isLoading,
   error,
@@ -312,7 +314,11 @@ export function VersionHistoryPanel<Row extends VersionHistoryPanelRow>({
                 <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-emerald-700 uppercase dark:text-emerald-400">
                   {labels.currentBadge}
                 </span>
-                <RadioGroupItem value={currentRowId} aria-label={labels.currentBadge} />
+                <RadioGroupItem
+                  value={currentRowId}
+                  aria-label={labels.currentBadge}
+                  onClick={!selectedVersionId ? onReselectCurrent : undefined}
+                />
               </label>
             )}
             {filteredRows.map((row) => {

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock } from 'bun:test';
+import { afterEach, describe, expect, mock, spyOn } from 'bun:test';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Product, Supplier, SupplierSaleOrder } from '../../types';
 import { installI18nMock } from '../helpers/i18n';
@@ -12,6 +12,7 @@ const render = renderWithActions(
 
 installI18nMock();
 
+const { supplierOrdersApi } = await import('../../services/api/supplierOrders');
 const SupplierOrdersView = (await import('../../components/accounting/SupplierOrdersView')).default;
 
 const supplier: Supplier = { id: 's-1', name: 'Acme Supplies' };
@@ -136,4 +137,47 @@ describe('<SupplierOrdersView /> paginated item validation', () => {
 
     expect(onUpdateOrder).not.toHaveBeenCalled();
   });
+});
+
+test('a pending order save locks notes and prevents repeat submissions', async () => {
+  const order = buildOrder({ notes: 'draft' });
+  const pending = Promise.withResolvers<void>();
+  const update = mock(() => pending.promise);
+  render(<SupplierOrdersView {...baseProps} orders={[order]} onUpdateOrder={update} />);
+  fireEvent.click(screen.getByText(order.id));
+  const submit = screen.getByText('common:buttons.update');
+  fireEvent.click(submit);
+  expect(screen.getByDisplayValue('draft')).toBeDisabled();
+  fireEvent.click(submit);
+  expect(update).toHaveBeenCalledTimes(1);
+  await act(async () => pending.resolve());
+  expect(screen.queryByDisplayValue('draft')).not.toBeInTheDocument();
+});
+
+test('a supplier order preview keeps local changes when returning to current', async () => {
+  const order = buildOrder({ notes: 'saved' });
+  const row = {
+    id: 'sv1',
+    orderId: order.id,
+    reason: 'update' as const,
+    createdByUserId: null,
+    createdAt: 1700000000000,
+  };
+  const list = spyOn(supplierOrdersApi, 'listVersions').mockResolvedValue([row]);
+  const get = spyOn(supplierOrdersApi, 'getVersion').mockResolvedValue({
+    ...row,
+    snapshot: { schemaVersion: 1, order: { ...order, notes: 'snapshot' }, items: order.items },
+  });
+  try {
+    render(<SupplierOrdersView {...baseProps} orders={[order]} />);
+    fireEvent.click(screen.getByText(order.id));
+    fireEvent.change(screen.getByDisplayValue('saved'), { target: { value: 'draft edits' } });
+    fireEvent.click(await screen.findByText('supplierOrders.versionHistory.reasonUpdate'));
+    expect(await screen.findByDisplayValue('snapshot')).toBeDisabled();
+    fireEvent.click(screen.getByText('supplierOrders.versionHistory.backToCurrent'));
+    expect(screen.getByDisplayValue('draft edits')).toBeEnabled();
+  } finally {
+    get.mockRestore();
+    list.mockRestore();
+  }
 });

@@ -155,12 +155,12 @@ describe('findItemsForInvoice', () => {
     expect(result[0].id).toBe('sinv-item-1');
   });
 
-  test('orders rows deterministically by created_at then id', async () => {
+  test('orders rows by saved position, then legacy created_at and id', async () => {
     exec.enqueue({ rows: [] });
     await supplierInvoicesRepo.findItemsForInvoice('SINV-2026-0001', testDb);
     const sql = exec.calls[0].sql.toLowerCase();
     expect(sql).toContain('order by');
-    expect(sql).toMatch(/"created_at".*,.*"id"/);
+    expect(sql).toMatch(/order by.*"position".*,.*"created_at".*,.*"id"/);
   });
 });
 
@@ -210,6 +210,8 @@ describe('lockExistingById', () => {
           null,
           null,
           '120.60',
+          '15.50',
+          'currency',
         ],
       ],
     });
@@ -226,6 +228,8 @@ describe('lockExistingById', () => {
       linkedSaleId: null,
       updatedAt: 0,
       subtotal: 120.6,
+      orderDiscount: 15.5,
+      orderDiscountType: 'currency',
     });
     expect(exec.calls[0].sql.toLowerCase()).toContain('for update');
   });

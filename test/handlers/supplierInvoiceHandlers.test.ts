@@ -345,4 +345,45 @@ describe('makeSupplierInvoiceHandlers', () => {
       restore();
     }
   });
+  test('immediate supplier conversion retains line and document discounts', async () => {
+    const create = apiMocks.supplierInvoicesCreate;
+    create.mockImplementation((data: unknown) =>
+      Promise.resolve({ id: 'invoice', ...(data as object) }),
+    );
+    const handlers = makeSupplierInvoiceHandlers({
+      setSupplierInvoices: makeStubSetter([]).setter,
+      setActiveView: mock(() => {}),
+    });
+    for (const [discountType, discount, total] of [
+      ['percentage', 10, 162],
+      ['currency', 10, 170],
+    ] as const) {
+      await handlers.createFromOrder({
+        id: 'order',
+        paymentTerms: 'immediate',
+        discountType,
+        discount,
+        supplierId: 's1',
+        supplierName: 'Supplier',
+        createdAt: 1,
+        updatedAt: 2,
+        status: 'sent',
+        items: [
+          {
+            id: 'row',
+            orderId: 'order',
+            productId: 'product',
+            productName: 'Item',
+            quantity: 2,
+            unitPrice: 100,
+            discount: 10,
+          },
+        ],
+      });
+      const body = create.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+      expect(body.dueDate).toBe(body.issueDate);
+      expect(body.total).toBe(total);
+      expect(body.subtotal).toBe(total);
+    }
+  });
 });
