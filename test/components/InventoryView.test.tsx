@@ -903,12 +903,16 @@ test('disabling another recipient preserves the current rename draft', async () 
   }
 });
 
-for (const [view, header, option] of [
-  ['inventory/personal', 'assignee', 'available'],
-  ['inventory/personal', 'alerts', 'expired'],
-  ['inventory/internal', 'status', 'internalUse'],
+for (const [view, header, italian, english] of [
+  ['inventory/personal', 'assignee', it.available, en.available],
+  ['inventory/personal', 'alerts', it.expired, en.expired],
+  ['inventory/internal', 'status', it.internalUse, en.internalUse],
+  ['inventory/personal', 'warranty', '29/03/2000', '3/29/2000'],
+  ['inventory/personal', 'effectiveOn', '17/03/2000', '3/17/2000'],
+  ['inventory/internal', 'warranty', '29/03/2000', '3/29/2000'],
+  ['inventory/internal', 'effectiveOn', '17/03/2000', '3/17/2000'],
 ] as const) {
-  test('changing language keeps the asset filter for ' + header, async () => {
+  test(`changing language keeps the ${view} filter for ${header}`, async () => {
     const directory: AssetDirectory = {
       assets: [],
       catalog: [],
@@ -916,7 +920,7 @@ for (const [view, header, option] of [
     };
     const asset = newItem(view, directory) as Asset;
     directory.assets = [
-      { ...asset, id: '1', code: 'Match', warrantyUntil: '2000-03-29' },
+      { ...asset, id: '1', code: 'Match', warrantyUntil: '2000-03-29', effectiveOn: '2000-03-17' },
       {
         ...asset,
         id: '2',
@@ -938,19 +942,68 @@ for (const [view, header, option] of [
       const { rerender } = render(renderView());
       const user = userEvent.setup();
       await user.click(await screen.findByRole('button', { name: 'table.filters ' + it[header] }));
-      fireEvent.click(screen.getByRole('menuitemcheckbox', { name: it[option] }));
+      fireEvent.click(screen.getByRole('menuitemcheckbox', { name: italian }));
       await user.keyboard('{Escape}');
       expect(screen.queryByRole('row', { name: /Other/ })).toBeNull();
       language('en');
       rerender(renderView());
-      expect(screen.getByRole('row', { name: /Match/ })).toHaveTextContent(en[option]);
+      expect(screen.getByRole('row', { name: /Match/ })).toHaveTextContent(english);
       expect(screen.queryByRole('row', { name: /Other/ })).toBeNull();
+      expect(load).toHaveBeenCalledTimes(1);
     } finally {
       load.mockRestore();
       installI18nMock();
     }
   });
 }
+
+test('an English asset register restores both date filters from a saved Italian view', async () => {
+  const directory: AssetDirectory = { assets: [], catalog: [], people: [] };
+  const asset = newItem('inventory/personal', directory) as Asset;
+  const match = {
+    ...asset,
+    id: '1',
+    code: 'Match',
+    warrantyUntil: '2026-03-19',
+    effectiveOn: '2026-03-17',
+  };
+  directory.assets = [
+    match,
+    { ...match, id: '2', code: 'Other warranty', warrantyUntil: null },
+    { ...match, id: '3', code: 'Other movement', effectiveOn: '2026-03-18' },
+  ];
+  const load = spyOn(inventoryApi, 'assets').mockResolvedValue(directory);
+  const scope = 'inventory%2Fpersonal:qa:';
+  localStorage.setItem('praetor_table_defaultview_' + scope, 'legacy');
+  localStorage.setItem(
+    'praetor_table_customviews_' + scope,
+    JSON.stringify([
+      {
+        id: 'legacy',
+        name: 'Legacy',
+        hiddenColIds: [],
+        columnOrder: [],
+        sortState: null,
+        filterState: { expiry: ['19/03/2026'], effective: ['17/03/2026'] },
+      },
+    ]),
+  );
+  try {
+    render(
+      <CurrentUserIdProvider userId="qa">
+        <InventoryView
+          view="inventory/personal"
+          permissions={['inventory.assets.view']}
+          currency="EUR"
+        />
+      </CurrentUserIdProvider>,
+    );
+    await screen.findByRole('row', { name: /Match/ });
+    expect(screen.queryByRole('row', { name: /Other/ })).toBeNull();
+  } finally {
+    load.mockRestore();
+  }
+});
 
 test('a failed refresh from a previous save keeps the next subscription draft', async () => {
   const refresh = Promise.withResolvers<Subscription[]>();

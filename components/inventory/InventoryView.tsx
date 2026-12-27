@@ -76,6 +76,21 @@ const costIcons = {
 
 const activeSubscriptions = { status: ['active'] };
 
+function dateFilter(values: (string | null)[], language: string) {
+  const filterKeys = new Map<string, string>();
+  const dates = new Set(values);
+  // Older views stored formatted dates without their locale. Prefer the current
+  // locale when two different dates share the same translated label.
+  const locales = new Set([language, 'it', 'en']);
+  for (const locale of Array.from(locales).reverse()) {
+    const format = new Intl.DateTimeFormat(locale);
+    for (const value of dates) {
+      if (value) filterKeys.set(format.format(dateOnlyStringToLocalDate(value)), value);
+    }
+  }
+  return { filterKeys, restoreFilterValue: (value: string) => filterKeys.get(value) ?? value };
+}
+
 function useInventoryDay() {
   const [today, setToday] = useState(() => getLocalDateString());
   useEffect(() => {
@@ -138,21 +153,18 @@ function InventoryRegister({ view, permissions, currency }: Props) {
       keys.find((key) => t(key, { lng: 'it' }) === value || t(key, { lng: 'en' }) === value) ??
       value,
   });
-  const expiryKeys = useMemo(() => {
-    if (!services) return;
-    const keys = new Map<string, string>();
-    const dates = new Set(subscriptions.map((row) => row.expiresOn));
-    // Older views stored formatted dates without their locale. Prefer the current
-    // locale when two different dates share the same translated label.
-    const locales = new Set([i18n.language, 'it', 'en']);
-    for (const locale of Array.from(locales).reverse()) {
-      const format = new Intl.DateTimeFormat(locale);
-      for (const value of dates) {
-        if (value) keys.set(format.format(dateOnlyStringToLocalDate(value)), value);
-      }
-    }
-    return keys;
-  }, [services, subscriptions, i18n.language]);
+  const expiryFilter = useMemo(
+    () => dateFilter((services ? subscriptions : directory.assets).map(dueDate), i18n.language),
+    [services, subscriptions, directory.assets, i18n.language],
+  );
+  const effectiveFilter = useMemo(
+    () =>
+      dateFilter(
+        directory.assets.map((row) => row.effectiveOn),
+        i18n.language,
+      ),
+    [directory.assets, i18n.language],
+  );
   const [dialog, setDialog] = useState<Dialog>();
   const close = () => setDialog(undefined);
   const refresh = () => setRevision((r) => r + 1);
@@ -360,8 +372,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
         ]),
     {
       id: 'expiry',
-      filterKeys: expiryKeys,
-      restoreFilterValue: expiryKeys ? (value) => expiryKeys.get(value) ?? value : undefined,
+      ...expiryFilter,
       header: t(services ? 'expiresOn' : 'warranty'),
       accessorFn: dueDate,
       filterFormat: (value) => (value ? date(String(value)) : t('none')),
@@ -407,6 +418,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
           textColumn('serial', 'serial', (row) => ('serial' in row ? row.serial : null)),
           {
             id: 'effective',
+            ...effectiveFilter,
             header: t('effectiveOn'),
             accessorFn: (row: Item) => ('effectiveOn' in row ? row.effectiveOn : null),
             cell: ({ value }) => date(String(value)),
