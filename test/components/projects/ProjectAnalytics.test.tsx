@@ -1,4 +1,4 @@
-import { beforeEach, expect, spyOn, test } from 'bun:test';
+import { beforeEach, expect, spyOn, test, setSystemTime } from 'bun:test';
 import { act, fireEvent, screen } from '@testing-library/react';
 import ProjectDetailView, {
   type ProjectDetailViewProps,
@@ -135,5 +135,25 @@ test('the project dashboard loads scoped entries and mounts all four charts', as
   } finally {
     page.mockRestore();
     globalThis.ResizeObserver = observer;
+  }
+});
+
+test('timeline follows the local date when returning after midnight', async () => {
+  try {
+    setSystemTime(new Date(2026, 11, 27, 23, 59));
+    await act(async () => {
+      render(
+        <ProjectDetailView
+          {...props}
+          project={{ ...props.project, startDate: '2026-12-27', endDate: '2026-12-27' }}
+        />,
+      );
+    });
+    expect(screen.getByText('projects:detail.timeline.phase.inProgress')).toBeInTheDocument();
+    setSystemTime(new Date(2026, 11, 28, 0, 1));
+    fireEvent.focus(window);
+    expect(screen.queryByText('projects:detail.timeline.phase.completed')).toBeInTheDocument();
+  } finally {
+    setSystemTime();
   }
 });

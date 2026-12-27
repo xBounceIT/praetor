@@ -225,7 +225,7 @@ const projectCreateBodySchema = {
       description:
         'Required for Active/Passive projects unless status is perpetuo; optional for Internal and perpetuo projects.',
     },
-    revenue: { type: ['number', 'null'] },
+    revenue: { type: ['number', 'null'], maximum: 9_999_999_999_999.99 },
     billingType: { type: 'string', enum: STORED_BILLING_TYPES },
     billingFrequency: { type: 'string', enum: BILLING_FREQUENCIES },
     status: { type: 'string', enum: PROJECT_STATUSES },
@@ -247,7 +247,7 @@ const projectUpdateBodySchema = {
     offerId: { type: ['string', 'null'] },
     startDate: { type: ['string', 'null'] },
     endDate: { type: ['string', 'null'] },
-    revenue: { type: ['number', 'null'] },
+    revenue: { type: ['number', 'null'], maximum: 9_999_999_999_999.99 },
     billingType: { type: 'string', enum: STORED_BILLING_TYPES },
     billingFrequency: { type: 'string', enum: BILLING_FREQUENCIES },
     status: { type: 'string', enum: PROJECT_STATUSES },

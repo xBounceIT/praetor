@@ -109,3 +109,56 @@ describe('<TaskFormModal /> project lock (deepsec logic-bug-9a7143142c)', () => 
     expect(document.getElementById('task-project')).not.toBeDisabled();
   });
 });
+
+test('editing a task clears optional values using the same defaults as the preview', async () => {
+  const update = mock(async (_id: string, _patch: Partial<ProjectTask>) => {});
+  render(
+    <TaskFormModal
+      isOpen
+      mode="edit"
+      editingTask={{ ...editingTask, monthlyEffort: 100, duration: 2, revenue: 20, notes: 'memo' }}
+      projects={projects}
+      clients={clients}
+      currency="€"
+      permissions={{ ...permissions, canEditRevenue: true, canReadRevenue: true }}
+      onClose={() => {}}
+      onAdd={async () => editingTask}
+      onUpdate={update}
+    />,
+  );
+  for (const label of ['taskNotes', 'monthlyEffort', 'duration', 'taskRevenue']) {
+    fireEvent.change(screen.getByLabelText('projects:projects.' + label, { exact: false }), {
+      target: { value: '' },
+    });
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'projects.saveChanges' }));
+  await waitFor(() =>
+    expect(update.mock.calls[0]?.[1]).toMatchObject({
+      monthlyEffort: 0,
+      duration: 1,
+      revenue: 0,
+      notes: '',
+    }),
+  );
+});
+
+test('preview multiplies effort by the duration at stored precision', () => {
+  render(
+    <TaskFormModal
+      isOpen
+      mode="edit"
+      editingTask={{ ...editingTask, monthlyEffort: 100, duration: 1 }}
+      projects={projects}
+      clients={clients}
+      currency="€"
+      permissions={permissions}
+      onClose={() => {}}
+      onAdd={async () => editingTask}
+      onUpdate={() => {}}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText('projects:projects.duration'), {
+    target: { value: '1,005' },
+  });
+  expect(document.getElementById('task-expected-effort')).toHaveTextContent('101h');
+});

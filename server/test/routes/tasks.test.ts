@@ -549,6 +549,18 @@ describe('POST /api/tasks', () => {
     expect(createMock).not.toHaveBeenCalled();
   });
 
+  test('400: POST rejects revenue beyond numeric storage', async () => {
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/tasks',
+      headers: authHeader(),
+      payload: { name: 'X', projectId: 'p-1', revenue: 10_000_000_000_000 },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('Bad Request');
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
   test('400: recurrenceDuration above 24 hours does not create task', async () => {
     const res = await testApp.inject({
       method: 'POST',
@@ -1049,6 +1061,18 @@ describe('PUT /api/tasks/:id', () => {
 
     expect(res.statusCode).toBe(400);
     expect(JSON.parse(res.body).error).toMatch(/duration must be zero or positive/);
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  test('400: PUT rejects revenue beyond numeric storage', async () => {
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/tasks/t-1',
+      headers: authHeader(),
+      payload: { revenue: 10_000_000_000_000 },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('Bad Request');
     expect(updateMock).not.toHaveBeenCalled();
   });
 

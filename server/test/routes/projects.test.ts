@@ -1421,6 +1421,18 @@ describe('POST /api/projects', () => {
     expect(JSON.parse(res.body).error).toMatch(/startDate must be in YYYY-MM-DD format/);
   });
 
+  test('400: POST rejects revenue beyond numeric storage', async () => {
+    const res = await testApp.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: authHeader(),
+      payload: { ...VALID_CREATE_PAYLOAD, revenue: 10_000_000_000_000 },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('Bad Request');
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
   test('400: negative revenue', async () => {
     const res = await testApp.inject({
       method: 'POST',
@@ -2471,6 +2483,18 @@ describe('PUT /api/projects/:id', () => {
     expect(res.statusCode).toBe(400);
     expect(updateMock).not.toHaveBeenCalled();
   });
+  test('400: PUT rejects revenue beyond numeric storage', async () => {
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/projects/p-1',
+      headers: authHeader(),
+      payload: { revenue: 10_000_000_000_000 },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('Bad Request');
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
   test('200: clearing revenue with null is forwarded', async () => {
     lockClientIdByIdMock.mockResolvedValue('c-1');
     updateMock.mockResolvedValue({ ...SAMPLE_PROJECT, revenue: null });

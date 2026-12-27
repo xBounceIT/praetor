@@ -22,9 +22,6 @@ describe('ProjectDetailView wiring', () => {
       "onValueChange={(value) => setTaskFieldValue(row, 'duration', value)}",
     );
     expect(source).not.toContain("commitTaskField(row, 'expectedEffort'");
-    expect(source).toContain(
-      "parseTaskNumber(row, 'monthlyEffort', 0) * parseTaskNumber(row, 'duration', 1)",
-    );
     expect(source).toContain('projects:projects.taskTotalRevenue');
     expect(source).toContain('<output className="flex h-8');
   });

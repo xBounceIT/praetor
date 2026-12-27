@@ -24,6 +24,7 @@ import {
   toStoredBillingType,
 } from '@/utils/billing';
 import { canEditEconomics, canReadEconomics } from '../../server/utils/actionCatalog';
+import { computeDurationAmount } from '../../server/utils/billing';
 import { projectsApi } from '../../services/api/projects';
 import { tasksApi } from '../../services/api/tasks';
 import type {
@@ -125,6 +126,9 @@ const parseDraftNumber = (value: string, fallback = 0) => {
   const parsed = Number.parseFloat(value);
   return Number.isFinite(parsed) ? parsed : fallback;
 };
+
+const draftEffort = (row: DraftTask) =>
+  computeDurationAmount(parseDraftNumber(row.duration, 1), parseDraftNumber(row.monthlyEffort));
 
 const formatDraftNumber = (value: number, minimumFractionDigits = 0) =>
   formatNumber(value, {
@@ -504,6 +508,7 @@ const useProjectsController = ({
 
   const deleteKey = useRef('');
   const creationDraft = useRef(Symbol());
+  const [isCreating, setIsCreating] = useState(false);
   const closeModal = () => {
     creationDraft.current = Symbol();
     deleteKey.current = '';
@@ -521,6 +526,7 @@ const useProjectsController = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCreating) return;
     dispatch({ type: 'setErrors', value: {} });
 
     if (!canCreateProjects) return;
@@ -547,7 +553,13 @@ const useProjectsController = ({
     const taskInputs: DraftTaskInput[] = [];
     for (const task of draftTasks) {
       const taskName = task.name.trim();
-      if (!taskName) continue;
+      if (!taskName) {
+        dispatch({
+          type: 'setErrors',
+          value: { taskName: t('common:validation.taskNameRequired') },
+        });
+        return;
+      }
       taskInputs.push({
         name: taskName,
         billingType: task.billingType,
@@ -561,6 +573,7 @@ const useProjectsController = ({
       });
     }
     const draft = creationDraft.current;
+    setIsCreating(true);
     const result = await onAddProject({
       draft,
       name,
@@ -577,7 +590,7 @@ const useProjectsController = ({
       // Guaranteed non-empty by the `!tipo` validation guard above.
       tipo: tipo as ProjectTipo,
       status,
-    });
+    }).finally(() => setIsCreating(false));
     if (!result || creationDraft.current !== draft) return;
     closeModal();
     if (onNavigateToProject) {
@@ -810,10 +823,10 @@ const useProjectsController = ({
     {
       header: t('projects:projects.expectedEffort'),
       id: 'expectedEffort',
-      accessorFn: (row) => parseDraftNumber(row.monthlyEffort) * parseDraftNumber(row.duration, 1),
+      accessorFn: draftEffort,
       disableFiltering: true,
       cell: ({ row }) => {
-        const totalEffort = parseDraftNumber(row.monthlyEffort) * parseDraftNumber(row.duration, 1);
+        const totalEffort = draftEffort(row);
         return (
           <output className="flex h-8 min-w-[90px] items-center rounded-md border border-input bg-muted/40 px-3 text-xs text-muted-foreground tabular-nums">
             {formatDraftNumber(totalEffort)}h
@@ -1237,6 +1250,7 @@ const useProjectsController = ({
     handleDelete,
     handleSubmit,
     handleTabChange,
+    isCreating,
     isDeleteConfirmOpen,
     isModalOpen,
     isInternalProject,
@@ -1295,10 +1309,19 @@ const ProjectsLayout: React.FC<{ controller: ProjectsController }> = ({ controll
 );
 
 const CreateProjectModal: React.FC<{ controller: ProjectsController }> = ({ controller }) => (
-  <Modal isOpen={controller.isModalOpen} onClose={controller.closeModal}>
+  <Modal
+    isOpen={controller.isModalOpen}
+    onClose={() => {
+      if (!controller.isCreating) controller.closeModal();
+    }}
+  >
     {() => (
       <ModalContent size="2xl">
-        <form onSubmit={controller.handleSubmit} className="flex min-h-0 flex-col">
+        <form
+          inert={controller.isCreating}
+          onSubmit={controller.handleSubmit}
+          className="flex min-h-0 flex-col"
+        >
           <ModalHeader>
             <ModalTitle className="gap-3">
               <span className="flex size-10 items-center justify-center rounded-md bg-muted text-primary">
@@ -1315,7 +1338,7 @@ const CreateProjectModal: React.FC<{ controller: ProjectsController }> = ({ cont
             <Button type="button" variant="outline" onClick={controller.closeModal}>
               {controller.t('common:buttons.cancel')}
             </Button>
-            <Button type="submit" disabled={!controller.canCreateProjects}>
+            <Button type="submit" disabled={controller.isCreating || !controller.canCreateProjects}>
               {controller.t('projects:projects.addProject')}
             </Button>
           </ModalFooter>
@@ -1646,6 +1669,9 @@ const ProjectBillingFields: React.FC<{ controller: ProjectsController }> = ({ co
 
 const ProjectDraftTasksTable: React.FC<{ controller: ProjectsController }> = ({ controller }) => (
   <div className="space-y-2">
+    {controller.draftTasks.some((task) => !task.name.trim()) && (
+      <FieldError>{controller.errors.taskName}</FieldError>
+    )}
     <StandardTable<DraftTask>
       localDefaultScope="projects.draftTasks"
       title={controller.t('projects:projects.projectTasks')}

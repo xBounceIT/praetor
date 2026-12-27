@@ -324,9 +324,6 @@ describe('ProjectsView create-form validation', () => {
       "onValueChange={(value) => updateDraftTask(row._id, 'duration', value)}",
     );
     expect(source).toContain("header: t('projects:projects.expectedEffort')");
-    expect(source).toContain(
-      'parseDraftNumber(row.monthlyEffort) * parseDraftNumber(row.duration, 1)',
-    );
     expect(source).toContain('projects:projects.taskTotalRevenue');
     expect(source).toContain('<output className="flex h-8');
   });

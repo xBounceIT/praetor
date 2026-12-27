@@ -9090,6 +9090,7 @@
                   },
                   "revenue": {
                     "type": "number",
+                    "maximum": 9999999999999.99,
                     "nullable": true
                   },
                   "billingType": {
@@ -10285,6 +10286,7 @@
                   },
                   "revenue": {
                     "type": "number",
+                    "maximum": 9999999999999.99,
                     "nullable": true
                   },
                   "billingType": {
@@ -20925,7 +20927,8 @@
                     "type": "number"
                   },
                   "revenue": {
-                    "type": "number"
+                    "type": "number",
+                    "maximum": 9999999999999.99
                   },
                   "notes": {
                     "type": "string"
@@ -21566,7 +21569,8 @@
                     "type": "number"
                   },
                   "revenue": {
-                    "type": "number"
+                    "type": "number",
+                    "maximum": 9999999999999.99
                   },
                   "notes": {
                     "type": "string"
