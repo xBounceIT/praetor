@@ -23,12 +23,13 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useCurrentUserId } from '../contexts/useCurrentUserId';
+import type { WorkUnitRefreshOptions } from '../hooks/handlers/userHandlers';
 import { ApiError } from '../services/api/client';
 import { workUnitsApi } from '../services/api/workUnits';
 import type { User, WorkUnit, WorkUnitMutationPayload } from '../types';
 import { createBrowserUuid } from '../utils/browserUuid';
 import { hasPermission, hasScopedActionPermission } from '../utils/permissions';
-import { toastError } from '../utils/toast';
+import { toastError, toastWarning } from '../utils/toast';
 import WorkUnitPeopleColumn from './HR/WorkUnitPeopleColumn';
 import HeaderAddButton from './shared/HeaderAddButton';
 import Modal from './shared/Modal';
@@ -57,7 +58,7 @@ export interface WorkUnitsViewProps {
   onAddWorkUnit: (data: WorkUnitPayload, key: string) => Promise<string | void>;
   onUpdateWorkUnit: (id: string, updates: WorkUnitMutationPayload, key: string) => Promise<void>;
   onDeleteWorkUnit: (id: string, version: string | undefined, key: string) => Promise<void>;
-  refreshWorkUnits: () => Promise<WorkUnit[] | void>;
+  refreshWorkUnits: (options?: WorkUnitRefreshOptions) => Promise<WorkUnit[] | void>;
 }
 
 type WorkUnitsState = {
@@ -508,7 +509,7 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
     let members = unit.members?.filter((member) => missing.has(member.id)) ?? [];
     if (members.length !== missing.size) {
       // A concurrent edit may have introduced members absent from both local lists.
-      const current = (await refreshWorkUnits())?.find((item) => item.id === unit.id);
+      const current = (await refreshWorkUnits({ signal }))?.find((item) => item.id === unit.id);
       if (signal?.aborted) return [];
       members = current?.members?.filter((member) => missing.has(member.id)) ?? [];
       if (members.length !== missing.size) throw new Error('Work unit members unavailable');
@@ -525,7 +526,14 @@ const WorkUnitsView: React.FC<WorkUnitsViewProps> = ({
       expectedUserIds,
       intentKey({ userIds, expectedUserIds }),
     );
-    await refreshWorkUnits();
+    const removed = new Set(expectedUserIds);
+    for (const id of userIds) removed.delete(id);
+    const removedUserIds = users
+      .filter((user) => user.department && removed.has(user.id))
+      .map((user) => user.id);
+    if (!(await refreshWorkUnits({ removedUserIds }))) {
+      toastWarning(t('hr:competenceCenters.assignmentsRefreshFailed'));
+    }
   };
 
   const assignmentOptions = useMemo(() => {

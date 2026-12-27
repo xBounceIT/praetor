@@ -13,6 +13,11 @@ import { getErrorMessage } from '../../utils/errors';
 import { TOP_MANAGER_ROLE_ID } from '../../utils/permissions';
 import { toastError } from '../../utils/toast';
 
+export type WorkUnitRefreshOptions = {
+  signal?: AbortSignal;
+  removedUserIds?: string[];
+};
+
 export type UserHandlersDeps = {
   currentUser: User | null;
   viewingUserId: string;
@@ -233,13 +238,37 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
     }
   };
 
-  const fetchWorkUnits = async () => {
+  const fetchWorkUnits = async ({ signal, removedUserIds }: WorkUnitRefreshOptions = {}) => {
     try {
-      const wu = await api.workUnits.list();
+      const wu = await api.workUnits.list(signal);
+      if (signal?.aborted) return;
       setWorkUnits(wu);
+
+      // The directory caches a derived department. After the last membership is
+      // removed only the server can distinguish a legacy value from an empty one.
+      if (removedUserIds?.length) {
+        const removed = new Set(removedUserIds);
+        for (const unit of wu) {
+          if (!unit.isDisabled) {
+            for (const member of unit.members ?? []) removed.delete(member.id);
+          }
+        }
+        if (!removed.size) return wu;
+        const directory = await api.users.list();
+        const departments = new Map(
+          directory
+            .filter((user) => removed.has(user.id))
+            .map((user) => [user.id, user.department]),
+        );
+        setUsers((prev) =>
+          prev.map((user) =>
+            departments.has(user.id) ? { ...user, department: departments.get(user.id) } : user,
+          ),
+        );
+      }
       return wu;
     } catch (err) {
-      console.error('Failed to refresh work units', err);
+      if (!signal?.aborted) console.error('Failed to refresh work units', err);
     }
   };
 

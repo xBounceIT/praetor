@@ -76,7 +76,12 @@ const EmployeeEditorModal: React.FC<EmployeeEditorModalProps> = ({
     (access.editCosts && (hourlyCostStatus.loading || Boolean(hourlyCostStatus.error)));
 
   return (
-    <Modal isOpen={isOpen} onClose={actions.close}>
+    <Modal
+      isOpen={isOpen}
+      onClose={actions.close}
+      closeOnEsc={!isSubmitting}
+      closeOnBackdrop={!isSubmitting}
+    >
       <ModalContent size="2xl">
         <form onSubmit={actions.submit} className="flex min-h-0 flex-1 flex-col" noValidate>
           <ModalHeader>
@@ -89,7 +94,7 @@ const EmployeeEditorModal: React.FC<EmployeeEditorModalProps> = ({
               </span>
               {copy.title}
             </ModalTitle>
-            <ModalCloseButton onClick={actions.close} />
+            <ModalCloseButton onClick={actions.close} disabled={isSubmitting} />
           </ModalHeader>
 
           <ModalBody className="space-y-6">
@@ -99,30 +104,32 @@ const EmployeeEditorModal: React.FC<EmployeeEditorModalProps> = ({
               </div>
             )}
 
-            <EmployeeHrFields
-              prefix={prefix}
-              formData={formData}
-              errors={errors}
-              setFormData={actions.setFormData}
-              currency={currency}
-              hourlyCostPeriods={hourlyCostPeriods}
-              setHourlyCostPeriods={actions.setHourlyCostPeriods}
-              hourlyCostStatus={hourlyCostStatus}
-              access={{
-                viewCosts: access.viewCosts,
-                updateCosts: access.updateCosts,
-                identityReadOnly: access.identityReadOnly,
-                editHrDetails: access.editHrDetails,
-                editFullName: access.editFullName,
-              }}
-              departmentValue={departmentValue}
-              responsibleUserOptions={responsibleUserOptions}
-              currentEmployeeId={editingEmployee?.id ?? null}
-            />
+            <fieldset disabled={isSubmitting} inert={isSubmitting} className="min-w-0">
+              <EmployeeHrFields
+                prefix={prefix}
+                formData={formData}
+                errors={errors}
+                setFormData={actions.setFormData}
+                currency={currency}
+                hourlyCostPeriods={hourlyCostPeriods}
+                setHourlyCostPeriods={actions.setHourlyCostPeriods}
+                hourlyCostStatus={hourlyCostStatus}
+                access={{
+                  viewCosts: access.viewCosts,
+                  updateCosts: access.updateCosts,
+                  identityReadOnly: access.identityReadOnly,
+                  editHrDetails: access.editHrDetails,
+                  editFullName: access.editFullName,
+                }}
+                departmentValue={departmentValue}
+                responsibleUserOptions={responsibleUserOptions}
+                currentEmployeeId={editingEmployee?.id ?? null}
+              />
+            </fieldset>
           </ModalBody>
 
           <ModalFooter>
-            <Button type="button" variant="outline" onClick={actions.close}>
+            <Button type="button" variant="outline" onClick={actions.close} disabled={isSubmitting}>
               {copy.cancel}
             </Button>
             {access.showSave && (

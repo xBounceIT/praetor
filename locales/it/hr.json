@@ -155,6 +155,7 @@
     "changed": "Il centro è cambiato o è stato eliminato. Chiudi la finestra e verifica i dati aggiornati prima di riprovare.",
     "intentExpired": "Il salvataggio è scaduto. Ricarica e verifica il centro prima di riprovare.",
     "failedToSave": "Impossibile salvare il centro di competenza.",
+    "assignmentsRefreshFailed": "Assegnazioni salvate. Impossibile aggiornare i dati HR. Ricarica la pagina per verificare le modifiche.",
     "assignmentConflict": "Assegnazioni cambiate. Elenco aggiornato con le tue modifiche. Verifica e salva di nuovo.",
     "failedToSaveManagers": "Impossibile salvare i manager",
     "failedToSaveAssignments": "Impossibile salvare le assegnazioni",

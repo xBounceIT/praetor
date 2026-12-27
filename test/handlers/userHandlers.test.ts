@@ -4,6 +4,7 @@ import { clearSpyStateAfterAll } from '../helpers/mockCleanup.ts';
 import { toastMock } from '../helpers/toastMock';
 
 const apiMocks = {
+  usersList: mock((): Promise<unknown[]> => Promise.resolve([])),
   usersCreate: mock(
     (
       name: string,
@@ -57,6 +58,7 @@ mock.module('../../utils/toast', () =>
 mock.module('../../services/api', () => ({
   default: {
     users: {
+      list: () => apiMocks.usersList(),
       create: (name: string, username: string, password: string, role: string, email?: string) =>
         apiMocks.usersCreate(name, username, password, role, email),
       update: (id: string, updates: unknown) => apiMocks.usersUpdate(id, updates),
@@ -93,6 +95,7 @@ clearSpyStateAfterAll();
 const { makeUserHandlers } = await import('../../hooks/handlers/userHandlers');
 
 type UserLike = {
+  department?: string;
   id: string;
   name?: string;
   role?: string;
@@ -568,6 +571,53 @@ describe('makeUserHandlers - work units', () => {
     } finally {
       restore();
     }
+  });
+
+  test('a cancelled roster lookup cannot overwrite a newer list', async () => {
+    const pending = Promise.withResolvers<unknown[]>();
+    apiMocks.workUnitsList
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce([{ id: 'fresh' }]);
+    const ctx = buildHandlers();
+    const controller = new AbortController();
+    const old = ctx.handlers.fetchWorkUnits({ signal: controller.signal });
+    controller.abort();
+    await ctx.handlers.fetchWorkUnits();
+    pending.resolve([{ id: 'old' }]);
+    await old;
+    expect(ctx.workUnits.get()).toEqual([{ id: 'fresh' }]);
+  });
+
+  test('refreshes only the department of removed members, including legacy fallback', async () => {
+    const ctx = buildHandlers({
+      users: [
+        { id: 'a', name: 'Local', department: 'Beta' },
+        { id: 'b', department: 'Beta' },
+        { id: 'c', department: 'Gamma' },
+      ],
+    });
+    apiMocks.workUnitsList.mockResolvedValueOnce([
+      { id: 'beta', members: [] },
+      { id: 'inactive', isDisabled: true, members: [{ id: 'a' }] },
+    ]);
+    apiMocks.usersList.mockResolvedValueOnce([
+      { id: 'a', name: 'Old' },
+      { id: 'b', department: 'Legacy' },
+      { id: 'c' },
+    ]);
+    await ctx.handlers.fetchWorkUnits({ removedUserIds: ['a', 'b'] });
+    expect(ctx.users.get()).toEqual([
+      { id: 'a', name: 'Local', department: undefined },
+      { id: 'b', department: 'Legacy' },
+      { id: 'c', department: 'Gamma' },
+    ]);
+  });
+
+  test('skips the directory refresh when another active center still supplies the department', async () => {
+    const ctx = buildHandlers();
+    apiMocks.workUnitsList.mockResolvedValueOnce([{ id: 'gamma', members: [{ id: 'a' }] }]);
+    await ctx.handlers.fetchWorkUnits({ removedUserIds: ['a'] });
+    expect(apiMocks.usersList).not.toHaveBeenCalled();
   });
 
   test('fetchWorkUnits replaces work units list', async () => {
