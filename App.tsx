@@ -3114,6 +3114,7 @@ const useAppContentController = () => {
       taskUpdateQueueState.generation++;
       taskUpdateQueueState.queuedTaskUpdates.clear();
       taskUpdateQueueState.latestTaskUpdateSeqByField.clear();
+      taskUpdateQueueState.activeRules.clear();
       taskUpdateQueueState.ruleKeys.clear();
       taskUpdateQueueState.pendingRefresh.clear();
       taskUpdateQueueState.pending.clear();

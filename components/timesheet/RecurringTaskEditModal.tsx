@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import type { ProjectTask } from '../../types';
 import { getLocalDateString } from '../../utils/date';
-import { formatRecurrencePattern } from '../../utils/recurrence';
+import { formatRecurrencePattern, normalizeRecurringHours } from '../../utils/recurrence';
 import CustomRepeatModal from '../shared/CustomRepeatModal';
 import DateField from '../shared/DateField';
 import Modal from '../shared/Modal';
@@ -100,7 +100,9 @@ const RecurringTaskEditModal: React.FC<RecurringTaskEditModalProps> = ({
   const dateError =
     endDate && startDate && endDate < startDate ? t('recurring.endDateBeforeStart') : '';
   const [saving, setSaving] = useState(false);
-  const canSave = !saving && pattern.length > 0 && !!startDate && !dateError;
+  const parsedDuration = duration === '' ? undefined : normalizeRecurringHours(Number(duration));
+  const canSave =
+    parsedDuration !== null && !saving && pattern.length > 0 && !!startDate && !dateError;
 
   const handlePatternChange = (val: string) => {
     if (val === 'custom') {
@@ -112,15 +114,9 @@ const RecurringTaskEditModal: React.FC<RecurringTaskEditModalProps> = ({
 
   const handleSubmit = async () => {
     if (!canSave) return;
-    const parsedDuration = duration === '' ? undefined : Number(duration);
     setSaving(true);
     try {
-      await onSave(
-        pattern,
-        startDate,
-        endDate || undefined,
-        Number.isFinite(parsedDuration) ? parsedDuration : undefined,
-      );
+      await onSave(pattern, startDate, endDate || undefined, parsedDuration);
     } finally {
       setSaving(false);
     }
@@ -204,12 +200,16 @@ const RecurringTaskEditModal: React.FC<RecurringTaskEditModalProps> = ({
                 <FieldLabel htmlFor="recurring-duration">{t('recurring.duration')}</FieldLabel>
                 <ValidatedNumberInput
                   id="recurring-duration"
-                  value={duration}
+                  value={parsedDuration ?? duration}
+                  aria-invalid={parsedDuration === null}
                   onValueChange={(nextDuration) =>
                     dispatch({ type: 'setDuration', duration: nextDuration })
                   }
                   placeholder="0,0"
                 />
+                {parsedDuration === null && (
+                  <FieldError>{t('recurring.invalidDuration')}</FieldError>
+                )}
               </Field>
             </ModalBody>
 

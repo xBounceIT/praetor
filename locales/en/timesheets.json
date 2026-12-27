@@ -236,6 +236,7 @@
     }
   },
   "recurring": {
+    "invalidDuration": "Enter a duration between 0 and 24 hours.",
     "title": "Recurring Tasks",
     "subtitle": "Manage automated time entry generation",
     "noRecurringTasks": "No recurring tasks configured",
