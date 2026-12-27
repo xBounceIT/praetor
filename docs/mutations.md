@@ -84,7 +84,7 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | POST | `/api/clients/` | Intent |
 | POST | `/api/clients/bulk` | Batch |
 | DELETE | `/api/clients/{id}` | CAS |
-| PUT | `/api/clients/{id}` | CAS |
+| PUT | `/api/clients/{id}` | Client form sends changed fields and their original values in `expected`, including primary aliases for contact changes. A stale or incomplete comparison returns 409. Legacy callers may omit `expected`. No receipt replay. See `ClientsView.test.tsx` and `clientEdits.postgres.test.ts`. |
 | POST | `/api/clients/profile-options/{category}` | Intent |
 | DELETE | `/api/clients/profile-options/{category}/{id}` | CAS |
 | PUT | `/api/clients/profile-options/{category}/{id}` | CAS |

@@ -16,6 +16,7 @@ import { Field, FieldError, FieldLabel, RequiredMark } from '@/components/ui/fie
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { addressFields, buildAddress, editAddressFields } from '@/server/utils/client-address';
 import { CLIENT_LIMITS, CLIENT_CONTACT_LIMITS } from '@/server/utils/clientLimits';
 import api from '../../services/api';
 import type {
@@ -121,53 +122,32 @@ type ContactTableRow = ClientContact & {
 const getPrimaryTaxId = (client: Pick<Client, 'fiscalCode' | 'vatNumber' | 'taxCode'>) =>
   client.fiscalCode || client.vatNumber || client.taxCode || '';
 
-const buildAddress = (formData: Partial<Client>) => {
-  const street = [formData.addressLine?.trim(), formData.addressCivicNumber?.trim()]
-    .filter(Boolean)
-    .join(' ')
-    .trim();
-  const locality = [formData.addressCap?.trim(), formData.addressState?.trim()]
-    .filter(Boolean)
-    .join(' ')
-    .trim();
-  const province = formData.addressProvince?.trim();
-  const country = formData.addressCountry?.trim();
-  return [
-    street,
-    [locality, province ? `(${province})` : ''].filter(Boolean).join(' ').trim(),
-    country,
-  ]
-    .filter((part): part is string => typeof part === 'string' && part.length > 0)
-    .join(', ');
-};
-
-const addressFields = (formData: Partial<Client>) => ({
-  addressCountry: formData.addressCountry?.trim() || '',
-  addressState: formData.addressState?.trim() || '',
-  addressCap: formData.addressCap?.trim() || '',
-  addressProvince: formData.addressProvince?.trim() || '',
-  addressCivicNumber: formData.addressCivicNumber?.trim() || '',
-  addressLine: formData.addressLine?.trim() || '',
-});
-
-// Legacy records can mix free text with structured fields. Remove only matching
-// trailing components, keeping the rest of the address as the editable street.
-const editAddressFields = (client: Client) => {
-  const fields = addressFields(client);
-  if (fields.addressLine || !client.address) return fields;
-  const { addressCountry, addressProvince, addressState, addressCap, addressCivicNumber } = fields;
-  let street = client.address.trim();
-  const stripSuffix = (part: string, separator: string) => {
-    const suffix = separator + part;
-    if (!part || (street !== part && !street.endsWith(suffix))) return false;
-    street = street === part ? '' : street.slice(0, -suffix.length).trim();
-    return true;
+const clientChanges = (client: Client, payload: Partial<Client>) => {
+  const initial = {
+    ...client,
+    ...editAddressFields(client),
+    type: client.type ?? 'company',
+    fiscalCode: getPrimaryTaxId(client),
   };
-  stripSuffix(addressCountry, ', ');
-  const locality = buildAddress({ addressProvince, addressState, addressCap });
-  if (!stripSuffix(locality, ', ')) stripSuffix(addressState, ', ');
-  stripSuffix(addressCivicNumber, ' ');
-  return { ...fields, addressLine: street };
+  const changes: Partial<Client> = {};
+  const expected: Record<string, unknown> = {};
+  for (const key of Object.keys(payload) as (keyof Client)[]) {
+    const value = payload[key];
+    const original = initial[key];
+    // Contact edits also replace the primary fields as a single unit.
+    const contactField = ['contacts', 'contactName', 'phone', 'email'].includes(key);
+    if (
+      !contactField &&
+      (value ?? '') === (typeof original === 'string' ? original.trim() : (original ?? ''))
+    )
+      continue;
+    Object.assign(changes, { [key]: value });
+    expected[key] =
+      key === 'addressLine'
+        ? initial.addressLine || null
+        : (client[key] ?? (key === 'contacts' ? [] : null));
+  }
+  return { ...changes, expected };
 };
 
 const normalizeContact = (contact?: ClientContact | null): ClientContact => ({
@@ -674,8 +654,10 @@ const useClientsController = ({
     [editingContactIndex, setContacts],
   );
 
+  const [savingEdit, setSavingEdit] = useState(false);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingEdit) return;
 
     if (editingClient && !canUpdateClients) return;
     if (!editingClient && !canCreateClients) return;
@@ -760,12 +742,6 @@ const useClientsController = ({
     // to NULL.
     const emptySentinel: null | undefined = editingClient ? null : undefined;
     const address = addressFields(formData);
-    const originalAddress = editingClient && editAddressFields(editingClient);
-    const addressChanged =
-      !originalAddress ||
-      (Object.keys(address) as Array<keyof typeof address>).some(
-        (key) => address[key] !== originalAddress[key],
-      );
     const payload: Partial<Client> = {
       ...(canClassify &&
         formData.classificationId !== editingClient?.classificationId && {
@@ -780,7 +756,8 @@ const useClientsController = ({
         email: primaryContact?.email || emptySentinel,
         phone: primaryContact?.phone || emptySentinel,
       }),
-      ...(addressChanged && { ...address, address: buildAddress(address) }),
+      ...address,
+      ...(!editingClient && { address: buildAddress(address) }),
       description: formData.description?.trim() || emptySentinel,
       atecoCode: formData.atecoCode?.trim() || emptySentinel,
       website: formData.website?.trim() || emptySentinel,
@@ -793,12 +770,20 @@ const useClientsController = ({
 
     try {
       if (editingClient) {
-        await onUpdateClient(editingClient.id, payload);
+        const changes = clientChanges(editingClient, payload);
+        if (Object.keys(changes.expected).length) {
+          setSavingEdit(true);
+          await onUpdateClient(editingClient.id, changes);
+        }
       } else {
         await onAddClient(payload);
       }
       dispatch({ type: 'setIsModalOpen', value: false });
     } catch (err) {
+      if ((err as { errorCode?: string })?.errorCode === 'client_fields_changed') {
+        dispatch({ type: 'setErrors', value: { general: t('crm:clients.editConflict') } });
+        return;
+      }
       const message = (err as Error).message;
       if (
         message.toLowerCase().includes('fiscal code') ||
@@ -816,6 +801,8 @@ const useClientsController = ({
       } else {
         dispatch({ type: 'setErrors', value: { general: t('common:messages.errorOccurred') } });
       }
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -833,10 +820,11 @@ const useClientsController = ({
   };
 
   const handleModalClose = () => {
+    if (savingEdit) return;
     dispatch({ type: 'closeModal' });
   };
 
-  const canSubmit = editingClient ? canUpdateClients : canCreateClients;
+  const canSubmit = editingClient ? canUpdateClients && !savingEdit : canCreateClients;
 
   const openManageProfileOptions = (category: ClientProfileOptionCategory) => {
     if (!canManageProfileOptions) return;
@@ -1329,6 +1317,7 @@ const useClientsController = ({
     configurationOpen,
     setConfigurationOpen,
     canSubmit,
+    savingEdit,
     canUpdateClients,
     clientToDelete,
     clients: directory,
@@ -1646,6 +1635,8 @@ const ClientFormModal: React.FC<{ controller: ClientsController }> = ({ controll
         <form
           ref={form}
           onSubmit={controller.handleSubmit}
+          inert={controller.savingEdit}
+          aria-busy={controller.savingEdit}
           className="flex min-h-0 flex-1 flex-col"
           noValidate
         >

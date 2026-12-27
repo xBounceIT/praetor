@@ -434,145 +434,30 @@ describe('create', () => {
 });
 
 describe('update', () => {
-  test('passes provided fields with CASE WHEN flags', async () => {
-    exec.enqueue({ rows: [baseRow] });
+  test('passes provided fields and omits untouched columns', async () => {
+    exec.enqueue({ rows: [makeRow(POSITIONAL_CLIENT_ROW)] });
     await clientsRepo.update(
       'c-1',
-      {
-        name: 'New',
-        isDisabled: null,
-        type: null,
-        contacts: null,
-        clientCode: null,
-        address: null,
-        addressCountry: null,
-        addressState: null,
-        addressCap: null,
-        addressProvince: null,
-        addressCivicNumber: null,
-        addressLine: null,
-        description: null,
-        atecoCode: null,
-        website: null,
-        fiscalCode: null,
-        vatNumber: 'IT99999',
-        vatNumberProvided: true,
-        taxCode: null,
-        taxCodeProvided: false,
-        contactName: 'X',
-        contactNameProvided: true,
-        email: null,
-        emailProvided: false,
-        phone: null,
-        phoneProvided: false,
-        sector: 'tech',
-        sectorProvided: true,
-        numberOfEmployees: null,
-        numberOfEmployeesProvided: false,
-        revenue: null,
-        revenueProvided: false,
-        officeCountRange: null,
-        officeCountRangeProvided: false,
-      },
+      { name: 'New', vatNumber: 'IT99999', contactName: 'X', sector: 'tech', website: null },
       testDb,
     );
-    expect(exec.calls[0].sql).toContain('CASE WHEN');
-    expect(exec.calls[0].sql).toContain('COALESCE');
-    expect(exec.calls[0].sql).toContain('vat_number');
-    expect(exec.calls[0].sql).toContain('tax_code');
-    expect(exec.calls[0].params).toContain('New'); // name
-    expect(exec.calls[0].params).toContain('c-1'); // where id
-    expect(exec.calls[0].params).toContain('X'); // contactName
-    expect(exec.calls[0].params).toContain('IT99999'); // vatNumber
-    expect(exec.calls[0].params).toContain(true); // contactNameProvided / sectorProvided / vatNumberProvided
-    expect(exec.calls[0].params).toContain('tech');
+    const call = exec.calls[0];
+    const assignments = call.sql.toLowerCase().split(' returning ')[0];
+    expect(assignments).toContain('vat_number');
+    expect(assignments).toContain('website');
+    expect(assignments).not.toContain('tax_code');
+    expect(call.params).toEqual(
+      expect.arrayContaining(['New', 'IT99999', 'X', 'tech', null, 'c-1']),
+    );
   });
-
-  test('JSON-stringifies contacts when present, passes null otherwise', async () => {
-    exec.enqueue({ rows: [baseRow] });
-    const baseUpdate: clientsRepo.ClientUpdate = {
-      name: null,
-      isDisabled: null,
-      type: null,
-      contacts: [{ fullName: 'A' }],
-      clientCode: null,
-      address: null,
-      addressCountry: null,
-      addressState: null,
-      addressCap: null,
-      addressProvince: null,
-      addressCivicNumber: null,
-      addressLine: null,
-      description: null,
-      atecoCode: null,
-      website: null,
-      fiscalCode: null,
-      vatNumber: null,
-      vatNumberProvided: false,
-      taxCode: null,
-      taxCodeProvided: false,
-      contactName: null,
-      contactNameProvided: false,
-      email: null,
-      emailProvided: false,
-      phone: null,
-      phoneProvided: false,
-      sector: null,
-      sectorProvided: false,
-      numberOfEmployees: null,
-      numberOfEmployeesProvided: false,
-      revenue: null,
-      revenueProvided: false,
-      officeCountRange: null,
-      officeCountRangeProvided: false,
-    };
-    await clientsRepo.update('c-1', baseUpdate, testDb);
+  test('JSON-stringifies contacts when present', async () => {
+    exec.enqueue({ rows: [makeRow(POSITIONAL_CLIENT_ROW)] });
+    await clientsRepo.update('c-1', { contacts: [{ fullName: 'A' }] }, testDb);
     expect(exec.calls[0].params).toContain('[{"fullName":"A"}]');
   });
-
   test('returns null when no row was updated', async () => {
     exec.enqueue({ rows: [] });
-    const result = await clientsRepo.update(
-      'c-x',
-      {
-        name: null,
-        isDisabled: null,
-        type: null,
-        contacts: null,
-        clientCode: null,
-        address: null,
-        addressCountry: null,
-        addressState: null,
-        addressCap: null,
-        addressProvince: null,
-        addressCivicNumber: null,
-        addressLine: null,
-        description: null,
-        atecoCode: null,
-        website: null,
-        fiscalCode: null,
-        vatNumber: null,
-        vatNumberProvided: false,
-        taxCode: null,
-        taxCodeProvided: false,
-        contactName: null,
-        contactNameProvided: false,
-        email: null,
-        emailProvided: false,
-        phone: null,
-        phoneProvided: false,
-        sector: null,
-        sectorProvided: false,
-        numberOfEmployees: null,
-        numberOfEmployeesProvided: false,
-        revenue: null,
-        revenueProvided: false,
-        officeCountRange: null,
-        officeCountRangeProvided: false,
-      },
-      testDb,
-    );
-    expect(result).toBeNull();
+    expect(await clientsRepo.update('c-x', { name: 'New' }, testDb)).toBeNull();
   });
 });
 

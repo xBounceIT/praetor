@@ -314,6 +314,13 @@ const bulkClientResponseSchema = {
 const clientUpdateBodySchema = {
   type: 'object',
   properties: {
+    expected: {
+      type: 'object',
+      properties: clientSchema.properties,
+      additionalProperties: false,
+      description:
+        'Original values for every changed field, including primary aliases when replacing contacts. A mismatch rejects the entire edit with 409. Omit for legacy unconditional updates.',
+    },
     classificationId: classificationIdSchema,
     name: { type: ['string', 'null'] },
     isDisabled: { type: 'boolean' },
@@ -923,84 +930,32 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
       );
       if (lengthErrors.length) return badRequest(reply, lengthErrors[0].message);
 
-      const [fiscalCodeConflict, current] = await Promise.all([
-        resolvedFiscalCode
-          ? clientsRepo.findByFiscalCode(resolvedFiscalCode, idResult.value)
-          : Promise.resolve(false),
-        clientsRepo.findContactsForUpdate(idResult.value),
-      ]);
-      if (fiscalCodeConflict) {
+      if (
+        resolvedFiscalCode &&
+        (await clientsRepo.findByFiscalCode(resolvedFiscalCode, idResult.value))
+      ) {
         return badRequest(reply, 'Fiscal code already exists');
       }
-      if (!current) {
-        return replyError(request, reply, {
-          statusCode: 404,
-          message: 'Client not found',
-          action: 'client.update.not_found',
-          entityType: 'client',
-          entityId: idResult.value,
-        });
-      }
-
-      const effectiveContacts = hasContacts ? contactsResult.value : current.contacts;
-      const primaryFromContacts = buildPrimaryFieldsFromContacts(effectiveContacts);
-
-      const finalContactName = hasContactName
-        ? (opt.contactName ?? null)
-        : hasContacts
-          ? primaryFromContacts.contactName
-          : null;
-      const finalEmail = hasEmail
-        ? emailResult.value
-        : hasContacts
-          ? primaryFromContacts.email
-          : null;
-      const finalPhone = hasPhone
-        ? (opt.phone ?? null)
-        : hasContacts
-          ? primaryFromContacts.phone
-          : null;
-      const shouldUpdateContactName = hasContactName || hasContacts;
-      const shouldUpdateEmail = hasEmail || hasContacts;
-      const shouldUpdatePhone = hasPhone || hasContacts;
+      const primary = hasContacts
+        ? buildPrimaryFieldsFromContacts(contactsResult.value)
+        : undefined;
 
       try {
         const client = await clientsRepo.update(idResult.value, {
+          expected: body.expected as clientsRepo.ClientUpdate['expected'],
           classificationId: body.classificationId as string | undefined,
-          name: hasName ? nameValue : null,
-          isDisabled: hasIsDisabled ? (body.isDisabled as boolean | null) : null,
-          type: hasType ? (body.type as string | null) : null,
-          contacts: hasContacts ? effectiveContacts : null,
-          clientCode: hasClientCode ? clientCodeValue : null,
-          address: opt.address ?? null,
-          addressCountry: opt.addressCountry ?? null,
-          addressState: opt.addressState ?? null,
-          addressCap: opt.addressCap ?? null,
-          addressProvince: opt.addressProvince ?? null,
-          addressCivicNumber: opt.addressCivicNumber ?? null,
-          addressLine: opt.addressLine ?? null,
-          description: opt.description ?? null,
-          atecoCode: opt.atecoCode ?? null,
-          website: opt.website ?? null,
-          fiscalCode: hasPrimaryIdentifierUpdate ? resolvedFiscalCode : null,
-          vatNumber: vatNumberValue,
-          vatNumberProvided: hasVatNumber,
-          taxCode: taxCodeValue,
-          taxCodeProvided: hasTaxCode,
-          contactName: finalContactName,
-          contactNameProvided: shouldUpdateContactName,
-          email: finalEmail,
-          emailProvided: shouldUpdateEmail,
-          phone: finalPhone,
-          phoneProvided: shouldUpdatePhone,
-          sector: opt.sector ?? null,
-          sectorProvided: hasSector,
-          numberOfEmployees: opt.numberOfEmployees ?? null,
-          numberOfEmployeesProvided: hasNumberOfEmployees,
-          revenue: opt.revenue ?? null,
-          revenueProvided: hasRevenue,
-          officeCountRange: opt.officeCountRange ?? null,
-          officeCountRangeProvided: hasOfficeCountRange,
+          name: nameValue ?? undefined,
+          isDisabled: body.isDisabled as boolean | undefined,
+          type: (body.type as string | null) ?? undefined,
+          contacts: hasContacts ? contactsResult.value : undefined,
+          clientCode: clientCodeValue ?? undefined,
+          ...opt,
+          fiscalCode: resolvedFiscalCode ?? undefined,
+          vatNumber: hasVatNumber ? vatNumberValue : undefined,
+          taxCode: hasTaxCode ? taxCodeValue : undefined,
+          contactName: hasContactName ? opt.contactName : primary?.contactName,
+          email: hasEmail ? emailResult.value : primary?.email,
+          phone: hasPhone ? opt.phone : primary?.phone,
         });
 
         if (!client) {
@@ -1058,6 +1013,16 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         });
         return client;
       } catch (err) {
+        if (err instanceof clientsRepo.ClientEditConflict) {
+          return replyError(request, reply, {
+            statusCode: 409,
+            message: 'Client changed',
+            errorCode: 'client_fields_changed',
+            action: 'client.update.conflict',
+            entityType: 'client',
+            entityId: idResult.value,
+          });
+        }
         if (handleClientWriteViolation(err, reply)) return reply;
         throw err;
       }
