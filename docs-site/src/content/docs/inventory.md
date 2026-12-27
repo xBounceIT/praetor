@@ -54,6 +54,8 @@ Scegli **Aggiungi** per scrivere il nome in una nuova riga in cima alla prima pa
 
 ## Sottoscrizioni
 
+I filtri selezionati restano attivi quando cambi lingua. A mezzanotte, secondo l’ora locale del dispositivo, la tabella aggiorna le scadenze e le righe che corrispondono ai filtri. Quando ricarichi la pagina si applica la vista predefinita, oppure il filtro sulle sottoscrizioni attive se non hai impostato una vista.
+
 Inserisci prodotto, fornitore e cadenza. Una licenza **Perpetua** ha un costo una tantum e nessuna scadenza. Per **A scadenza** indica una data. Per **Rinnovo automatico** puoi indicare la prossima data nota. Gli estremi di acquisto e l’importo sono facoltativi. Aggiorna manualmente la data dopo un rinnovo o disattiva il servizio cessato.
 
 La vista mostra inizialmente le sottoscrizioni attive. I totali includono gli importi registrati per tutte le voci attive, separati per cadenza e indipendenti dai filtri. Un trattino indica un valore non registrato. Una data passata non disattiva un servizio. Le scadenze precedenti a oggi sono scadute, quelle da oggi a 30 giorni inclusi sono in arrivo. Questi filtri valgono anche per le garanzie. Non vengono generati movimenti contabili o notifiche.

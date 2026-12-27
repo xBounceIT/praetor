@@ -1,6 +1,9 @@
-import { afterEach, expect, mock, spyOn } from 'bun:test';
+import { afterEach, expect, mock, setSystemTime, spyOn } from 'bun:test';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { CurrentUserIdProvider } from '../../contexts/CurrentUserContext';
+import en from '../../locales/en/inventory.json';
+import it from '../../locales/it/inventory.json';
 import type { AssetDirectory, Asset, Subscription } from '../../services/api/inventory';
 import { getLocalDateString } from '../../utils/date';
 import { installI18nMock } from '../helpers/i18n';
@@ -69,6 +72,48 @@ test('the standard type filter reaches later pages and flags and alerts have sep
   }
 });
 
+test('subscription alerts and the selected filter roll over together on return after midnight', async () => {
+  const sub = newItem('inventory/subscriptions', {
+    catalog: [],
+    people: [],
+    assets: [],
+  }) as Subscription;
+  const request = spyOn(inventoryApi, 'subscriptions').mockResolvedValue([
+    { ...sub, id: '1', product: 'Yesterday', expiresOn: '2026-03-28' },
+    { ...sub, id: '2', product: 'Today', expiresOn: '2026-03-29' },
+    { ...sub, id: '3', product: 'Tomorrow', expiresOn: '2026-03-30' },
+  ]);
+  try {
+    setSystemTime(new Date(2026, 2, 29, 23, 55));
+    render(
+      <InventoryView
+        view="inventory/subscriptions"
+        permissions={['inventory.subscriptions.view']}
+        currency="EUR"
+      />,
+    );
+    const table = within(await screen.findByRole('table'));
+    expect(
+      within(await table.findByRole('row', { name: /Today/ })).getByText('soon'),
+    ).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'table.filters alerts' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'expired' }));
+    await user.keyboard('{Escape}');
+    expect(table.queryByText('Today')).toBeNull();
+    setSystemTime(new Date(2026, 2, 30, 0, 1));
+    fireEvent.focus(window);
+    expect(
+      within(await table.findByRole('row', { name: /Today/ })).getByText('expired'),
+    ).toBeInTheDocument();
+    expect(table.queryByText('Tomorrow')).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+  } finally {
+    setSystemTime();
+    request.mockRestore();
+  }
+});
+
 test('subscription cells follow the language change without reloading the data', async () => {
   const sub = newItem('inventory/subscriptions', {
     catalog: [],
@@ -77,6 +122,7 @@ test('subscription cells follow the language change without reloading the data',
   }) as Subscription;
   const request = spyOn(inventoryApi, 'subscriptions').mockResolvedValue([
     { ...sub, id: 'one', product: 'Cloud' },
+    { ...sub, id: 'two', product: 'Other' },
   ]);
   const view = () => (
     <InventoryView
@@ -91,13 +137,79 @@ test('subscription cells follow the language change without reloading the data',
     const keys = ['monthly', 'none', 'active', 'ongoing'];
     for (const key of keys) expect(within(row).getByText(key)).toBeInTheDocument();
 
+    const user = userEvent.setup();
+    for (const [header, label] of [
+      ['product', 'Cloud'],
+      ['billingFrequency', 'monthly'],
+      ['type', 'ongoing'],
+      ['alerts', 'none'],
+    ]) {
+      await user.click(screen.getByRole('button', { name: 'table.filters ' + header }));
+      fireEvent.click(screen.getByRole('menuitemcheckbox', { name: label }));
+      await user.keyboard('{Escape}');
+    }
+    expect(screen.queryByRole('row', { name: /Other/ })).toBeNull();
     const t = (key: string) => 'it-' + key;
     const i18n = { language: 'it' };
     mock.module('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
     rerender(view());
     const translated = await screen.findByRole('row', { name: /Cloud/ });
+    expect(screen.queryByRole('row', { name: /Other/ })).toBeNull();
     for (const key of keys) expect(within(translated).getByText('it-' + key)).toBeInTheDocument();
     expect(request).toHaveBeenCalledTimes(1);
+  } finally {
+    installI18nMock();
+    request.mockRestore();
+  }
+});
+
+test('a saved subscription view with Italian labels still opens in English', async () => {
+  const sub = newItem('inventory/subscriptions', {
+    catalog: [],
+    people: [],
+    assets: [],
+  }) as Subscription;
+  const request = spyOn(inventoryApi, 'subscriptions').mockResolvedValue([
+    { ...sub, id: '1', product: 'Current' },
+    { ...sub, id: '2', product: 'Old', active: false, expiresOn: '2000-03-29' },
+  ]);
+  const scope = 'inventory%2Fsubscriptions:qa:';
+  localStorage.setItem('praetor_table_defaultview_' + scope, 'legacy');
+  localStorage.setItem(
+    'praetor_table_customviews_' + scope,
+    JSON.stringify([
+      {
+        id: 'legacy',
+        name: 'Legacy',
+        hiddenColIds: [],
+        columnOrder: [],
+        sortState: null,
+        filterState: {
+          status: [it.inactive],
+          frequency: [it.monthly],
+          type: [it.ongoing],
+          alerts: [it.expired],
+          expiry: ['29/03/2000'],
+        },
+      },
+    ]),
+  );
+  const t = (key: keyof typeof en, options?: { lng?: string }) =>
+    (options?.lng === 'it' ? it : en)[key] ?? key;
+  const i18n = { language: 'en' };
+  mock.module('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
+  try {
+    render(
+      <CurrentUserIdProvider userId="qa">
+        <InventoryView
+          view="inventory/subscriptions"
+          permissions={['inventory.subscriptions.view']}
+          currency="EUR"
+        />
+      </CurrentUserIdProvider>,
+    );
+    await screen.findByRole('row', { name: /Old/ });
+    expect(screen.queryByRole('row', { name: /Current/ })).toBeNull();
   } finally {
     installI18nMock();
     request.mockRestore();

@@ -54,6 +54,8 @@ Select **Add** to enter a name in a new row at the top of the first page. The se
 
 ## Subscriptions
 
+Changing the language preserves your filters. At midnight in your device’s local time, the table updates expiry labels and the rows matching your filters. Reloading the page applies your default view or, if you have no default view, the active subscriptions filter.
+
 Enter the product, supplier and billing frequency. **Perpetual** licenses have a one-time cost and no expiry date. **Fixed term** requires an end date. **Auto-renewing** lets you enter the next renewal date when known. Purchase references and amounts are optional. Update dates manually after renewal or deactivate a discontinued service.
 
 The initial list shows active subscriptions. Totals include known costs for all active entries, grouped by frequency regardless of list filters. A dash means no amount was recorded. Passing the renewal date does not automatically deactivate a service. Dates before today are expired. The next 30 days include today and day 30. The same filters apply to warranties. No accounting entries or notifications are generated.
