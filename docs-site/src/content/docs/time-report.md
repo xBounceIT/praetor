@@ -29,7 +29,7 @@ Il ruolo amministratore non può usare questa pagina. I ruoli personalizzati pos
 
 ## Raggruppamenti e totali
 
-Nei risultati senza raggruppamenti, il filtro Cliente della tabella restringe le opzioni del filtro Progetto. Cliente e Progetto restringono le Attività disponibili. Il CSV usa la configurazione del report effettivamente generato.
+Nei risultati senza raggruppamenti, il filtro Cliente della tabella restringe le opzioni del filtro Progetto. Cliente e Progetto restringono le Attività disponibili. Quando generi un report raggruppato, i filtri di colonna della tabella vengono sospesi. Tornano attivi quando generi di nuovo il report senza raggruppamenti. Il CSV usa la configurazione del report effettivamente generato.
 
 Puoi impostare fino a tre raggruppamenti distinti e ordinati fra data, utente, cliente, progetto e attività. Il risultato mostra i dettagli, i subtotali gerarchici e il totale generale. **Solo totali** rimuove le righe di dettaglio ed è disponibile solo quando esiste almeno un raggruppamento.
 

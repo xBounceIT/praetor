@@ -29,7 +29,7 @@ The administrator role cannot use this page. Custom roles can be granted either 
 
 ## Grouping and totals
 
-In ungrouped results, the Client column filter narrows the Project filter. Client and Project filters narrow the available tasks. CSV export uses the generated report definition.
+In ungrouped results, the Client column filter narrows the Project filter. Client and Project filters narrow the available tasks. Generating a grouped report pauses the table’s column filters. They apply again when you generate an ungrouped report. CSV export uses the generated report definition.
 
 Select up to three distinct, ordered grouping levels from date, user, client, project, and task. Results include details, hierarchical subtotals, and a grand total. **Totals only** removes detail rows and is enabled only when at least one grouping exists.
 

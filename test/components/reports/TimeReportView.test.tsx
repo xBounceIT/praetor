@@ -204,6 +204,53 @@ describe('TimeReportView', () => {
     );
   });
 
+  test('suspends table filters only while the generated report is grouped', async () => {
+    const user = userEvent.setup();
+    const details = [
+      { kind: 'detail', clientName: 'Acme', duration: 1, notes: 'First entry' },
+      { kind: 'detail', clientName: 'Beta', duration: 2, notes: 'Second entry' },
+    ];
+    const report = {
+      rows: details,
+      matchedEntryCount: 2,
+      outputRowCount: 2,
+      truncated: false,
+      totals: { duration: 3, cost: null },
+    };
+    generateMock
+      .mockResolvedValueOnce(report)
+      .mockResolvedValueOnce({
+        ...report,
+        rows: [...details, { kind: 'subtotal', label: 'Day total', duration: 3 }],
+        outputRowCount: 3,
+      })
+      .mockResolvedValue(report);
+    renderView(['reports.time_report.view']);
+    const generate = await screen.findByText('timeReport.actions.generate');
+    await user.click(generate);
+    await user.click(await screen.findByLabelText('table.filters timeReport.columns.client'));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Acme' }));
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'table.clearFilters' })).toBeInTheDocument();
+    const group = screen.getAllByRole('combobox', { name: 'timeReport.groups.level' })[0];
+    await user.click(group);
+    await user.click(screen.getByRole('option', { name: 'timeReport.columns.date' }));
+    expect(screen.queryByText('Second entry')).toBeNull();
+
+    await user.click(generate);
+    expect(await screen.findByText('Day total')).toBeInTheDocument();
+    expect(screen.getByText('First entry')).toBeInTheDocument();
+    expect(screen.getByText('Second entry')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'table.clearFilters' })).toBeNull();
+
+    await user.click(group);
+    await user.click(screen.getByRole('option', { name: 'timeReport.groups.none' }));
+    await user.click(generate);
+    expect(screen.queryByText('Day total')).toBeNull();
+    expect(screen.getByText('First entry')).toBeInTheDocument();
+    expect(screen.queryByText('Second entry')).toBeNull();
+  });
+
   test('keeps report-wide totals beside pagination even for partial results', async () => {
     generateMock.mockResolvedValue({
       rows: [{ kind: 'subtotal', label: 'Acme', duration: 2, cost: 130 }],
