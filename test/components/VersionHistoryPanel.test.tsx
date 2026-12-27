@@ -186,6 +186,22 @@ describe('<VersionHistoryPanel />', () => {
     expect(screen.queryByText(labels.noResults)).not.toBeInTheDocument();
   });
 
+  test('keeps the filtered radio in place until the click selects its revision', async () => {
+    const user = userEvent.setup();
+    const onSelect = mock(() => {});
+    render(
+      <VersionHistoryPanel {...baseProps} separateCurrent rows={versionRows} onSelect={onSelect} />,
+    );
+    await user.click(screen.getByRole('button', { name: labels.searchAriaLabel }));
+    await user.type(screen.getByPlaceholderText(labels.searchPlaceholder), 'Bob');
+    const target = screen.getByRole('radio', { name: 'REV 2' });
+    await user.pointer({ target, keys: '[MouseLeft>]' });
+    expect(screen.queryByRole('radio', { name: 'REV 3' })).not.toBeInTheDocument();
+    await user.pointer({ target, keys: '[/MouseLeft]' });
+    expect(onSelect).toHaveBeenCalledWith(versionRows[1]);
+    expect(screen.getByRole('radio', { name: 'REV 3' })).toBeInTheDocument();
+  });
+
   test('disables restore when search filters out the selected snapshot', async () => {
     const user = userEvent.setup();
     render(
