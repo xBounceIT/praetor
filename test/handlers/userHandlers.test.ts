@@ -224,6 +224,32 @@ describe('makeUserHandlers - users', () => {
     expect(users.get()).toEqual([renamed]);
   });
 
+  test.each(['first', 'second'])(
+    'two overlapping email saves with the %s reply first',
+    async (order) => {
+      const original = { id: 'u5', name: 'Elena Rossi', email: 'old@example.test' };
+      const first = { ...original, email: 'first@example.test' };
+      const second = { ...original, email: 'second@example.test' };
+      const a = Promise.withResolvers<typeof first>();
+      const b = Promise.withResolvers<typeof second>();
+      apiMocks.usersUpdate.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise);
+      const { handlers, users } = buildHandlers({ users: [original] });
+      const saveA = handlers.updateUser(original.id, { email: first.email });
+      const saveB = handlers.updateUser(original.id, { email: second.email });
+      if (order === 'first') {
+        a.resolve(first);
+        await saveA;
+        b.resolve(second);
+      } else {
+        b.resolve(second);
+        await saveB;
+        a.resolve(first);
+      }
+      expect(await Promise.all([saveA, saveB])).toEqual([true, true]);
+      expect(users.get()).toEqual([second]);
+    },
+  );
+
   test.each([
     ['old@example.test', 'saved@example.test'],
     ['newer@example.test', 'newer@example.test'],

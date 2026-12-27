@@ -30,6 +30,18 @@ export type UserHandlersDeps = {
 
 type EmployeeCreatePayload = Partial<User> & { name: string; costPerHour?: number };
 
+// Saves started from the same displayed row can settle in either order.
+const emailSaves = new WeakMap<User, { submitted: number; applied: number; email?: string }>();
+
+function beginEmailSave(original: User) {
+  let saves = emailSaves.get(original);
+  if (!saves) {
+    saves = { submitted: 0, applied: 0, email: original.email };
+    emailSaves.set(original, saves);
+  }
+  return { saves, order: ++saves.submitted };
+}
+
 export const makeUserHandlers = (deps: UserHandlersDeps) => {
   const { currentUser, setUsers, setRoles, setWorkUnits, setViewingUserId } = deps;
 
@@ -57,14 +69,22 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
         updates.email !== undefined && Object.keys(updates).length === 1
           ? deps.users.find((u) => u.id === id)
           : undefined;
+      const save = original && beginEmailSave(original);
       const updated = await api.users.update(id, updates);
+      const previousEmail = save?.saves.email;
+      if (save) {
+        const { saves, order } = save;
+        if (order < saves.applied) return true;
+        saves.applied = order;
+        saves.email = updated.email;
+      }
       setUsers((prev) =>
         prev.map((u) => {
           if (u.id !== id) return u;
           if (updates.expectedName !== undefined && u.name !== updates.expectedName) return u;
           // An email-only save may finish after another edit has replaced the row.
           if (original && u !== original) {
-            return u.email === original.email ? { ...u, email: updated.email } : u;
+            return u.email === previousEmail ? { ...u, email: updated.email } : u;
           }
           return updated;
         }),
