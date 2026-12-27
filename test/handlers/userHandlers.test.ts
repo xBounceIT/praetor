@@ -96,6 +96,7 @@ const { makeUserHandlers } = await import('../../hooks/handlers/userHandlers');
 
 type UserLike = {
   department?: string;
+  email?: string;
   id: string;
   name?: string;
   role?: string;
@@ -130,15 +131,19 @@ const buildHandlers = (overrides: Record<string, unknown> = {}) => {
   const viewingUserId = makeStubScalar<string>(
     (overrides.viewingUserId as string | undefined) ?? '',
   );
-  const handlers = makeUserHandlers({
-    currentUser: (overrides.currentUser as never) ?? null,
-    viewingUserId: viewingUserId.get(),
-    setUsers: users.setter as never,
-    setRoles: roles.setter as never,
-    setWorkUnits: workUnits.setter as never,
-    setViewingUserId: viewingUserId.setter as never,
-  });
-  return { handlers, users, roles, workUnits, viewingUserId };
+  const emailSaves = new Map();
+  const render = () =>
+    makeUserHandlers({
+      currentUser: (overrides.currentUser as never) ?? null,
+      viewingUserId: viewingUserId.get(),
+      users: users.get() as never,
+      emailSaves,
+      setUsers: users.setter as never,
+      setRoles: roles.setter as never,
+      setWorkUnits: workUnits.setter as never,
+      setViewingUserId: viewingUserId.setter as never,
+    });
+  return { handlers: render(), render, users, roles, workUnits, viewingUserId };
 };
 
 const silenceConsole = () => {
@@ -200,6 +205,74 @@ describe('makeUserHandlers - users', () => {
     pending.resolve({ id: 'u1', name: 'Dario Verdi' });
     expect(await save).toBe(true);
     expect(ctx.users.get()[0].name).toBe('Diego Verdi');
+  });
+
+  test('a late email save cannot undo a subsequent rename', async () => {
+    const original = {
+      id: 'u5',
+      name: 'Elena Rossi',
+      avatarInitials: 'ER',
+      email: 'old@example.test',
+    };
+    const contact = { ...original, email: 'contact@example.test' };
+    const renamed = { ...contact, name: 'Ada Rossi', avatarInitials: 'AR' };
+    const pending = Promise.withResolvers<typeof contact>();
+    apiMocks.usersUpdate.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(renamed);
+    const { handlers, users } = buildHandlers({ users: [original] });
+    const save = handlers.updateUser(original.id, { email: contact.email });
+    await handlers.updateUser(original.id, { name: renamed.name, expectedName: original.name });
+    expect(users.get()).toEqual([renamed]);
+    pending.resolve(contact);
+    expect(await save).toBe(true);
+    expect(users.get()).toEqual([renamed]);
+  });
+
+  test.each([
+    ['first', false],
+    ['second', false],
+    ['first', true],
+    ['second', true],
+  ] as const)(
+    'two overlapping email saves with the %s reply first and row replacement = %s',
+    async (order, replaceRow) => {
+      const original = { id: 'u5', name: 'Elena Rossi', email: 'old@example.test' };
+      const first = { ...original, email: 'first@example.test' };
+      const second = { ...original, email: 'second@example.test' };
+      const a = Promise.withResolvers<typeof first>();
+      const b = Promise.withResolvers<typeof second>();
+      apiMocks.usersUpdate.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise);
+      const { handlers, users, render } = buildHandlers({ users: [original] });
+      const saveA = handlers.updateUser(original.id, { email: first.email });
+      const current = replaceRow ? { ...original, department: 'Sales' } : original;
+      users.setter([current]);
+      const saveB = render().updateUser(original.id, { email: second.email });
+      if (order === 'first') {
+        a.resolve(first);
+        await saveA;
+        b.resolve(second);
+      } else {
+        b.resolve(second);
+        await saveB;
+        a.resolve(first);
+      }
+      expect(await Promise.all([saveA, saveB])).toEqual([true, true]);
+      expect(users.get()).toEqual([{ ...current, email: second.email }]);
+    },
+  );
+
+  test.each([
+    ['old@example.test', 'saved@example.test'],
+    ['newer@example.test', 'newer@example.test'],
+  ])('a delayed email save reconciles with the current contact %s', async (email, expected) => {
+    const original = { id: 'u5', name: 'Elena Rossi', email: 'old@example.test' };
+    const current = { ...original, name: 'Ada Rossi', email, department: 'Sales' };
+    const { handlers, users } = buildHandlers({ users: [original] });
+    const saved = { ...original, email: 'saved@example.test' };
+    apiMocks.usersUpdate.mockResolvedValueOnce(saved);
+    const save = handlers.updateUser(original.id, { email: saved.email });
+    users.setter([current]);
+    expect(await save).toBe(true);
+    expect(users.get()).toEqual([{ ...current, email: expected }]);
   });
 
   test('updateUser surfaces error via toast and swallows', async () => {

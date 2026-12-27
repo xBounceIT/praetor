@@ -89,7 +89,7 @@ import {
   makeTaskHandlers,
   type TaskUpdateQueueState,
 } from './hooks/handlers/taskHandlers';
-import { makeUserHandlers } from './hooks/handlers/userHandlers';
+import { makeUserHandlers, type UserHandlersDeps } from './hooks/handlers/userHandlers';
 import { useAuth } from './hooks/useAuth';
 import { useInbox } from './hooks/useInbox';
 import { useLatestRef } from './hooks/useLatestRef';
@@ -2019,17 +2019,29 @@ const useAppContentController = () => {
     [setActiveView, setSupplierInvoices],
   );
 
+  const [emailSaves] = useState<UserHandlersDeps['emailSaves']>(() => new Map());
   const userHandlers = useMemo(
     () =>
       makeUserHandlers({
         currentUser,
         viewingUserId,
+        users,
+        emailSaves,
         setUsers,
         setRoles,
         setWorkUnits,
         setViewingUserId,
       }),
-    [currentUser, viewingUserId, setUsers, setRoles, setWorkUnits, setViewingUserId],
+    [
+      currentUser,
+      viewingUserId,
+      users,
+      emailSaves,
+      setUsers,
+      setRoles,
+      setWorkUnits,
+      setViewingUserId,
+    ],
   );
 
   const quoteIdsWithOffers = useMemo(() => {

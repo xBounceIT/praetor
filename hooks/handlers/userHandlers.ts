@@ -21,6 +21,8 @@ export type WorkUnitRefreshOptions = {
 export type UserHandlersDeps = {
   currentUser: User | null;
   viewingUserId: string;
+  users: User[];
+  emailSaves: Map<string, { pending: number; submitted: number; applied: number; email?: string }>;
   setUsers: React.Dispatch<React.SetStateAction<User[]>>;
   setRoles: React.Dispatch<React.SetStateAction<Role[]>>;
   setWorkUnits: React.Dispatch<React.SetStateAction<WorkUnit[]>>;
@@ -28,6 +30,17 @@ export type UserHandlersDeps = {
 };
 
 type EmployeeCreatePayload = Partial<User> & { name: string; costPerHour?: number };
+
+// Keep the order of overlapping saves even if the displayed row is replaced.
+function beginEmailSave(emailSaves: UserHandlersDeps['emailSaves'], original: User) {
+  let saves = emailSaves.get(original.id);
+  if (!saves) {
+    saves = { pending: 0, submitted: 0, applied: 0, email: original.email };
+    emailSaves.set(original.id, saves);
+  }
+  saves.pending++;
+  return { saves, order: ++saves.submitted };
+}
 
 export const makeUserHandlers = (deps: UserHandlersDeps) => {
   const { currentUser, setUsers, setRoles, setWorkUnits, setViewingUserId } = deps;
@@ -51,21 +64,36 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
   };
 
   const updateUser = async (id: string, updates: UserUpdate) => {
+    const original =
+      updates.email !== undefined && Object.keys(updates).length === 1
+        ? deps.users.find((u) => u.id === id)
+        : undefined;
+    const save = original && beginEmailSave(deps.emailSaves, original);
     try {
       const updated = await api.users.update(id, updates);
-      // A newer name may already be visible when an older save finally returns.
+      const previousEmail = save?.saves.email;
+      if (save) {
+        const { saves, order } = save;
+        if (order < saves.applied) return true;
+        saves.applied = order;
+        saves.email = updated.email;
+      }
       setUsers((prev) =>
-        prev.map((u) =>
-          u.id === id && (updates.expectedName === undefined || u.name === updates.expectedName)
-            ? updated
-            : u,
-        ),
+        prev.map((u) => {
+          if (u.id !== id) return u;
+          if (updates.expectedName !== undefined && u.name !== updates.expectedName) return u;
+          if (!original) return updated;
+          if (u.email !== original.email && u.email !== previousEmail) return u;
+          return { ...u, email: updated.email };
+        }),
       );
       return true;
     } catch (err) {
       console.error('Failed to update user:', err);
       toastError(`Failed to update user: ${getErrorMessage(err)}`);
       return false;
+    } finally {
+      if (save && --save.saves.pending === 0) deps.emailSaves.delete(id);
     }
   };
 
