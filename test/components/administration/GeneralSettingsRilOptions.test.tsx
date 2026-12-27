@@ -34,6 +34,38 @@ describe('<GeneralSettings /> RIL option settings', () => {
     cleanup();
   });
 
+  test.each([
+    ['general.rilDefaultStartTimeLabel', 'rilDefaultStartTime', '08:24'],
+    ['general.rilDefaultExitTimeLabel', 'rilDefaultExitTime', '17:49'],
+  ])('does not confirm a cleared %s as saved', async (label, field, time) => {
+    const onUpdate = mock(() => undefined);
+    render(
+      <GeneralSettings
+        settings={settings}
+        onUpdate={onUpdate}
+        branding={{ companyName: null, logoUrl: null }}
+        onBrandingChange={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByText('general.tabs.tracking'));
+    fireEvent.change(screen.getByLabelText(label), { target: { value: '' } });
+    const save = screen.getByRole('button', { name: 'general.saveConfiguration' });
+    fireEvent.click(save);
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(screen.getByText('general.rilTimesRequired')).toBeVisible();
+    expect(screen.queryByText('general.changesSaved')).toBeNull();
+
+    fireEvent.click(screen.getByText('general.tabs.localization'));
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByText('general.tabs.tracking'));
+    fireEvent.change(screen.getByLabelText(label), { target: { value: time } });
+    expect(screen.queryByText('general.rilTimesRequired')).toBeNull();
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    expect(onUpdate).toHaveBeenCalledWith({ [field]: time });
+  });
+
   test('a tracking save omits unrelated settings and preserves edits during the request', async () => {
     const pending = Promise.withResolvers<void>();
     const onUpdate = mock((_changes: Partial<IGeneralSettings>) => pending.promise);

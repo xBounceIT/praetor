@@ -298,6 +298,7 @@
     "rilCompanyNameLabel": "Company Name",
     "rilCompanyNameDescription": "Printed in the RIL workbook header.",
     "rilDefaultStartTimeLabel": "Default Start Time",
+    "rilTimesRequired": "Enter both default RIL times in Tracking Preferences before saving.",
     "rilDefaultStartTimeDescription": "Default entrance for valid RIL days.",
     "rilDefaultExitTimeLabel": "Default Exit Time",
     "rilDefaultExitTimeDescription": "Default exit for valid RIL days.",

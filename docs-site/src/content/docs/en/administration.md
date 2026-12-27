@@ -92,7 +92,7 @@ Set the inactivity timeout under **Authentication**. The backend applies a chang
 
 General settings control cross-cutting features such as AI reporting and application preferences. Email settings are used for sending messages and notifications.
 
-In **Tracking Preferences**, saving updates only the tracking fields you changed. If you keep editing while the save is in progress, save again to apply your latest changes.
+In **Tracking Preferences**, saving updates only the tracking fields you changed. If you clear the default RIL start or exit time, enter a time before saving. If you keep editing while the save is in progress, save again to apply your latest changes.
 
 In the **AI Capabilities** tab, enable AI reporting and choose **Gemini**, **OpenRouter**, **Anthropic**, **OpenAI**, or **Local (OpenAI-compatible)**. Each provider keeps separate credentials and a model ID, so switching providers does not overwrite the previous configuration. Provider keys are encrypted at rest and are write-only: after saving, the field shows a mask and neither administrators nor API clients can retrieve the original value. Leave the mask unchanged to retain the stored key, or replace it to rotate the credential. For Anthropic, create the key in Anthropic Console and enter the exact ID of a Claude model available to the account. For OpenAI, Praetor uses the Responses API and does not require an assistant ID or a preconfigured platform conversation. Use **Check** before saving. AI reporting requests are sent by the server directly to the selected provider.
 

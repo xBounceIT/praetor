@@ -298,6 +298,7 @@
     "rilCompanyNameLabel": "Nome Azienda",
     "rilCompanyNameDescription": "Stampato nell'intestazione del file RIL.",
     "rilDefaultStartTimeLabel": "Orario Entrata Predefinito",
+    "rilTimesRequired": "Inserisci entrambi gli orari predefiniti del RIL in Preferenze di Tracciamento prima di salvare.",
     "rilDefaultStartTimeDescription": "Entrata predefinita per i giorni RIL validi.",
     "rilDefaultExitTimeLabel": "Orario Uscita Predefinito",
     "rilDefaultExitTimeDescription": "Uscita predefinita per i giorni RIL validi.",
