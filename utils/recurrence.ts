@@ -1,4 +1,9 @@
 import type { TFunction } from 'i18next';
+import { roundToDecimalPlaces } from './numbers';
+
+// Match tasks.recurrence_duration NUMERIC(10,2). Validate before rounding.
+export const normalizeRecurringHours = (hours: number) =>
+  Number.isFinite(hours) && hours >= 0 && hours <= 24 ? roundToDecimalPlaces(hours, 2) : null;
 
 const WEEKDAY_TRANSLATION_KEYS = [
   'sunday',

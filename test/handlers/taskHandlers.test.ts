@@ -631,6 +631,7 @@ test('unchanged recurring rules preserve existing manual corrections without ref
     taskUpdateQueueState: createTaskUpdateQueueState(),
   });
   expect(await handlers.makeRecurring('t1', 'daily', '2026-10-07', undefined, 2)).toBe(true);
+  expect(await handlers.makeRecurring('t1', 'daily', '2026-10-07')).toBe(true);
   expect(apiMocks.tasksUpdate).not.toHaveBeenCalled();
   expect(generate).not.toHaveBeenCalled();
 });
@@ -685,4 +686,74 @@ test('retries the same recurring update with the modal revision and initial key'
   expect(first[1]).toMatchObject({ version: 'v1' });
   expect(first[2]).toBeTruthy();
   expect(retry).toEqual(first);
+});
+
+describe('recurring hours use the stored decimal scale', () => {
+  for (const [input, stored] of [
+    [0, 0],
+    [24, 24],
+    [1.125, 1.13],
+    [1.235, 1.24],
+    [1.005, 1.01],
+    [0.004, 0],
+    [23.999, 24],
+  ]) {
+    test(`saves ${input} as ${stored} and refreshes once across equivalent submissions`, async () => {
+      const task = {
+        id: 't1',
+        projectId: 'p1',
+        name: 'Dev',
+        isRecurring: true,
+        version: 'v1',
+        recurrenceDuration: 2,
+      };
+      const tasks = makeStubSetter([task]);
+      const state = createTaskUpdateQueueState();
+      const generate = mock(async () => true);
+      apiMocks.tasksUpdate.mockImplementation(async (_id, patch) => ({
+        ...task,
+        ...(patch as object),
+        recurrenceDuration: stored,
+        version: 'v2',
+      }));
+      const save = (hours: number) =>
+        makeTaskHandlers({
+          projectTasks: tasks.get() as never,
+          setProjectTasks: tasks.setter,
+          setEntries: makeStubSetter<EntryLike>([]).setter,
+          taskUpdateQueueState: state,
+          generateRecurringEntries: generate,
+        }).makeRecurring('t1', 'daily', '2026-03-29', '2026-10-25', hours);
+      expect(await save(input)).toBe(true);
+      expect(await save(input)).toBe(true);
+      expect(apiMocks.tasksUpdate).toHaveBeenCalledTimes(1);
+      expect(apiMocks.tasksUpdate.mock.calls[0][1]).toMatchObject({ recurrenceDuration: stored });
+      expect(tasks.get()[0].recurrenceDuration).toBe(stored);
+      expect(generate).toHaveBeenCalledTimes(1);
+      expect(generate).toHaveBeenCalledWith('t1', expect.any(Number));
+    });
+  }
+});
+
+test('overlapping equivalent saves share the committed refresh and reject a conflicting edit', async () => {
+  const task = { id: 't1', projectId: 'p1', name: 'Dev', isRecurring: true, version: 'v1' };
+  const generate = mock(async () => true);
+  const handlers = makeTaskHandlers({
+    projectTasks: [task] as never,
+    setProjectTasks: makeStubSetter([task]).setter,
+    setEntries: makeStubSetter<EntryLike>([]).setter,
+    taskUpdateQueueState: createTaskUpdateQueueState(),
+    generateRecurringEntries: generate,
+  });
+  apiMocks.tasksUpdate.mockImplementation(async (_id, patch) => ({
+    ...task,
+    ...(patch as object),
+    version: 'v2',
+  }));
+  const save = (duration: number) =>
+    handlers.makeRecurring('t1', 'daily', '2026-03-29', undefined, duration);
+  for (const invalid of [-0.001, 24.001, Infinity, NaN]) expect(await save(invalid)).toBe(false);
+  expect(await Promise.all([save(1.125), save(1.13), save(1.235)])).toEqual([true, true, false]);
+  expect(apiMocks.tasksUpdate).toHaveBeenCalledTimes(1);
+  expect(generate).toHaveBeenCalledTimes(1);
 });

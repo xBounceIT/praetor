@@ -5,6 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { type ConfirmStop, useRecurringStop } from '../../hooks/useRecurringStop';
 import type { Client, Project, ProjectTask } from '../../types';
 import { formatDateOnlyForLocale } from '../../utils/date';
+import { formatNumber } from '../../utils/numbers';
 import { formatRecurrencePattern } from '../../utils/recurrence';
 import { toastError } from '../../utils/toast';
 import DeleteConfirmModal from '../shared/DeleteConfirmModal';
@@ -117,7 +118,7 @@ const RecurringManager: React.FC<RecurringManagerProps> = ({
         cell: ({ row: task }) =>
           task.recurrenceDuration ? (
             <span className="font-bold text-zinc-700">
-              {task.recurrenceDuration}
+              {formatNumber(task.recurrenceDuration)}
               {t('recurring.hoursSuffix')}
             </span>
           ) : (

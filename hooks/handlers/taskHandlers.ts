@@ -4,6 +4,7 @@ import api, { ApiError } from '../../services/api';
 import type { ProjectTask, TimeEntry } from '../../types';
 import { createBrowserUuid } from '../../utils/browserUuid';
 import { getLocalDateString } from '../../utils/date';
+import { normalizeRecurringHours } from '../../utils/recurrence';
 import { toastError } from '../../utils/toast';
 
 export type TaskHandlersDeps = {
@@ -29,6 +30,7 @@ export type TaskUpdateQueueState = {
   queuedTaskUpdates: Map<string, Promise<TaskWrite>>;
   latestTaskUpdateSeqByField: Map<string, number>;
   nextTaskUpdateSeq: number;
+  activeRules: Map<string, { signature: string; result: Promise<boolean> }>;
   ruleKeys: Map<string, { key: string; signature: string }>;
   pendingRefresh: Map<string, { taskId?: string; change: number }>;
 };
@@ -43,6 +45,7 @@ export const createTaskUpdateQueueState = (): TaskUpdateQueueState => ({
   queuedTaskUpdates: new Map(),
   latestTaskUpdateSeqByField: new Map(),
   nextTaskUpdateSeq: 0,
+  activeRules: new Map(),
   ruleKeys: new Map(),
   pendingRefresh: new Map(),
 });
@@ -191,37 +194,27 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
       console.error('Failed to refresh task deletion version:', err);
     }
   };
-  const makeRecurring = async (
+
+  const saveRule = async (
     taskId: string,
-    pattern: 'daily' | 'weekly' | 'monthly' | string,
-    startDate?: string,
-    endDate?: string,
-    duration?: number,
-    editingVersion?: string,
+    previous: ProjectTask | undefined,
+    version: string | undefined,
+    patch: Parameters<typeof api.tasks.update>[1],
+    signature: string,
   ) => {
     try {
       const { generation } = taskUpdateQueueState;
-      const previous = projectTasks.find((task) => task.id === taskId);
       if (
         previous?.isRecurring &&
-        previous.recurrencePattern === pattern &&
-        (previous.recurrenceStart || getLocalDateString()) ===
-          (startDate || getLocalDateString()) &&
-        (previous.recurrenceEnd || null) === (endDate || null) &&
-        (previous.recurrenceDuration ?? 0) === (duration ?? 0)
+        previous.recurrencePattern === patch.recurrencePattern &&
+        (previous.recurrenceStart || getLocalDateString()) === patch.recurrenceStart &&
+        (previous.recurrenceEnd || null) === (patch.recurrenceEnd || null) &&
+        (patch.recurrenceDuration === undefined ||
+          (previous.recurrenceDuration ?? 0) === patch.recurrenceDuration)
       ) {
         const pending = taskUpdateQueueState.pendingRefresh.get(taskId);
         return pending ? await refresh(taskId, pending) : true;
       }
-      const version = editingVersion ?? previous?.version;
-      const patch = {
-        isRecurring: true,
-        recurrencePattern: pattern,
-        recurrenceStart: startDate || getLocalDateString(),
-        recurrenceEnd: endDate ?? (previous?.recurrenceEnd ? null : undefined),
-        recurrenceDuration: duration,
-      };
-      const signature = JSON.stringify([version, patch]);
       const last = taskUpdateQueueState.ruleKeys.get(taskId);
       const key = last?.signature === signature ? last.key : createBrowserUuid();
       taskUpdateQueueState.ruleKeys.set(taskId, { signature, key });
@@ -234,10 +227,11 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
       if (
         version &&
         (!updated.isRecurring ||
-          updated.recurrencePattern !== pattern ||
+          updated.recurrencePattern !== patch.recurrencePattern ||
           updated.recurrenceStart !== patch.recurrenceStart ||
-          (updated.recurrenceEnd || null) !== (endDate || null) ||
-          (duration !== undefined && updated.recurrenceDuration !== duration))
+          (updated.recurrenceEnd || null) !== (patch.recurrenceEnd || null) ||
+          (patch.recurrenceDuration !== undefined &&
+            updated.recurrenceDuration !== patch.recurrenceDuration))
       ) {
         deps.reconcileLegacyEntries?.();
         return false;
@@ -265,6 +259,39 @@ export const makeTaskHandlers = (deps: TaskHandlersDeps) => {
     } catch (err) {
       console.error('Failed to make task recurring:', err);
       return false;
+    }
+  };
+
+  const makeRecurring = async (
+    taskId: string,
+    pattern: string,
+    startDate?: string,
+    endDate?: string,
+    hours?: number,
+    editingVersion?: string,
+  ) => {
+    const duration = hours === undefined ? undefined : normalizeRecurringHours(hours);
+    if (duration === null) return false;
+    const previous = projectTasks.find((task) => task.id === taskId);
+    const version = editingVersion ?? previous?.version;
+    const patch = {
+      isRecurring: true,
+      recurrencePattern: pattern,
+      recurrenceStart: startDate || getLocalDateString(),
+      recurrenceEnd: endDate ?? (previous?.recurrenceEnd ? null : undefined),
+      recurrenceDuration: duration,
+    };
+    const signature = JSON.stringify([version, patch]);
+    // Keep ownership through regeneration. A second intent must not displace a successful PUT.
+    const { activeRules } = taskUpdateQueueState;
+    const active = activeRules.get(taskId);
+    if (active) return active.signature === signature ? active.result : false;
+    const result = saveRule(taskId, previous, version, patch, signature);
+    activeRules.set(taskId, { signature, result });
+    try {
+      return await result;
+    } finally {
+      if (activeRules.get(taskId)?.result === result) activeRules.delete(taskId);
     }
   };
 

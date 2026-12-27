@@ -236,6 +236,7 @@
     }
   },
   "recurring": {
+    "invalidDuration": "Inserisci una durata tra 0 e 24 ore.",
     "title": "Attività Ricorrenti",
     "subtitle": "Gestisci la generazione automatica di voci timesheet",
     "noRecurringTasks": "Nessuna attività ricorrente configurata",
