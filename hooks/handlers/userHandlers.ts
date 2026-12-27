@@ -21,6 +21,7 @@ export type WorkUnitRefreshOptions = {
 export type UserHandlersDeps = {
   currentUser: User | null;
   viewingUserId: string;
+  users: User[];
   setUsers: React.Dispatch<React.SetStateAction<User[]>>;
   setRoles: React.Dispatch<React.SetStateAction<Role[]>>;
   setWorkUnits: React.Dispatch<React.SetStateAction<WorkUnit[]>>;
@@ -52,14 +53,21 @@ export const makeUserHandlers = (deps: UserHandlersDeps) => {
 
   const updateUser = async (id: string, updates: UserUpdate) => {
     try {
+      const original =
+        updates.email !== undefined && Object.keys(updates).length === 1
+          ? deps.users.find((u) => u.id === id)
+          : undefined;
       const updated = await api.users.update(id, updates);
-      // A newer name may already be visible when an older save finally returns.
       setUsers((prev) =>
-        prev.map((u) =>
-          u.id === id && (updates.expectedName === undefined || u.name === updates.expectedName)
-            ? updated
-            : u,
-        ),
+        prev.map((u) => {
+          if (u.id !== id) return u;
+          if (updates.expectedName !== undefined && u.name !== updates.expectedName) return u;
+          // An email-only save may finish after another edit has replaced the row.
+          if (original && u !== original) {
+            return u.email === original.email ? { ...u, email: updated.email } : u;
+          }
+          return updated;
+        }),
       );
       return true;
     } catch (err) {

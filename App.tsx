@@ -2024,12 +2024,13 @@ const useAppContentController = () => {
       makeUserHandlers({
         currentUser,
         viewingUserId,
+        users,
         setUsers,
         setRoles,
         setWorkUnits,
         setViewingUserId,
       }),
-    [currentUser, viewingUserId, setUsers, setRoles, setWorkUnits, setViewingUserId],
+    [currentUser, viewingUserId, users, setUsers, setRoles, setWorkUnits, setViewingUserId],
   );
 
   const quoteIdsWithOffers = useMemo(() => {
