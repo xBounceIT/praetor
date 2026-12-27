@@ -460,7 +460,13 @@ describe('<SuppliersView /> pending saves', () => {
     const notes = await screen.findByDisplayValue('old');
     fireEvent.change(notes, { target: { value: 'first' } });
     const submit = screen.getByRole('button', { name: 'common:buttons.update' });
-    return { pending, update, props, view, user, notes, submit };
+    const contactAction = async (name: string, action: 'edit' | 'delete') => {
+      const row = (await within(screen.getByRole('dialog')).findByText(name)).closest('tr');
+      if (!row) throw new Error('Missing contact row');
+      await user.click(within(row).getByRole('button', { name: 'table.rowActions' }));
+      await user.click(await screen.findByRole('menuitem', { name: `common:buttons.${action}` }));
+    };
+    return { pending, update, props, view, user, notes, submit, contactAction };
   };
 
   test('a double click and repeated form submission send one pending update', async () => {
@@ -557,13 +563,46 @@ describe('<SuppliersView /> pending saves', () => {
     );
   });
 
+  for (const [edited, removed] of [
+    ['Andrea Monti', 'Laura Bianchi'],
+    ['Laura Bianchi', 'Andrea Monti'],
+  ]) {
+    test(`keeps the draft for ${edited} when removing ${removed} during a save`, async () => {
+      const { user, submit, pending, update, contactAction } = await startEdit();
+      await contactAction(edited, 'edit');
+      const name = await screen.findByDisplayValue(edited);
+      fireEvent.change(name, { target: { value: 'Submitted' } });
+      await user.click(submit);
+      fireEvent.change(name, { target: { value: 'Later draft' } });
+      await contactAction(removed, 'delete');
+      const contacts = original.contacts?.map((contact) =>
+        contact.fullName === edited ? { ...contact, fullName: 'Submitted' } : contact,
+      );
+      await act(async () =>
+        pending.resolve({
+          ...original,
+          contacts,
+          contactName: contacts?.[0].fullName,
+          notes: 'first',
+        }),
+      );
+      expect(screen.getByDisplayValue('Later draft')).toBeInTheDocument();
+      await user.click(submit);
+      expect(update).toHaveBeenLastCalledWith(
+        original.id,
+        expect.objectContaining({
+          contacts: [expect.objectContaining({ fullName: 'Later draft' })],
+          contactName: 'Later draft',
+          expected: expect.objectContaining({ contacts }),
+        }),
+      );
+    });
+  }
+
   test('keeps the submitted primary contact when editing another during the save', async () => {
-    const { user, submit, pending, update } = await startEdit();
+    const { user, submit, pending, update, contactAction } = await startEdit();
     const editContact = async (name: string, replacement: string) => {
-      const row = (await within(screen.getByRole('dialog')).findByText(name)).closest('tr');
-      if (!row) throw new Error('Missing contact row');
-      await user.click(within(row).getByRole('button', { name: 'table.rowActions' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'common:buttons.edit' }));
+      await contactAction(name, 'edit');
       fireEvent.change(await screen.findByDisplayValue(name), { target: { value: replacement } });
     };
     await editContact('Andrea Monti', 'Primary updated');

@@ -289,8 +289,8 @@ const suppliersViewReducer = (
         formData: { ...state.formData, contacts: action.original.formData.contacts },
         editingContactIndex: action.original.editingContactIndex,
       };
-    case 'removeContact':
-      return {
+    case 'removeContact': {
+      const next = {
         ...state,
         formData: {
           ...state.formData,
@@ -298,10 +298,16 @@ const suppliersViewReducer = (
             (_, index) => index !== action.index,
           ),
         },
-        contactDraft: null,
-        editingContactIndex: null,
-        contactDraftError: null,
       };
+      if (next.editingContactIndex === action.index) {
+        next.contactDraft = null;
+        next.editingContactIndex = null;
+        next.contactDraftError = null;
+      } else if (next.editingContactIndex !== null && next.editingContactIndex > action.index) {
+        next.editingContactIndex -= 1;
+      }
+      return next;
+    }
     case 'clearError':
       if (!state.errors[action.field]) return state;
       return { ...state, errors: { ...state.errors, [action.field]: '' } };
