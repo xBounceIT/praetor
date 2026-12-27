@@ -21,10 +21,13 @@ export const brandingApi = {
   // Unauthenticated — used by the login screen and on app boot before a user exists.
   getPublic: (): Promise<AppBranding> => fetchApi<BrandingResponse>('/branding').then(toBranding),
 
-  updateName: (companyName: string | null): Promise<AppBranding> =>
+  updateName: (
+    companyName: string | null,
+    expectedCompanyName?: string | null,
+  ): Promise<AppBranding> =>
     fetchApi<BrandingResponse>('/branding', {
       method: 'PUT',
-      body: JSON.stringify({ companyName }),
+      body: JSON.stringify({ companyName, expectedCompanyName }),
     }).then(toBranding),
 
   uploadLogo: async (file: File): Promise<AppBranding> => {

@@ -70,7 +70,7 @@ Route evidence is the generated OpenAPI method and path, registered in `server/a
 | PUT | `/api/general-settings/` | CAS |
 | PUT | `/api/document-code-templates/` | CAS |
 | PUT | `/api/revision-code-template/` | CAS |
-| PUT | `/api/branding/` | CAS |
+| PUT | `/api/branding/` | CAS on `expectedCompanyName` (nullable). The desktop form sends its original name. Identical retries acknowledge current state without a receipt. See `branding.test.ts` and `brandingRepo.test.ts`. |
 | DELETE | `/api/branding/logo` | External |
 | POST | `/api/branding/logo` | External |
 

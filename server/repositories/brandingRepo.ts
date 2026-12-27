@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { type DbExecutor, db, executeRows } from '../db/drizzle.ts';
 import { appBranding } from '../db/schema/appBranding.ts';
 
@@ -63,6 +63,34 @@ export const setCompanyName = async (
     })
     .returning(BRANDING_PROJECTION);
   return mapRow(result[0]);
+};
+
+// With an initially empty name the singleton might not exist yet. Serialize
+// competing first writes on its unique key and check the name on conflict.
+export const compareAndSetCompanyName = async (
+  companyName: string | null,
+  expected: string | null,
+  exec: DbExecutor = db,
+): Promise<AppBrandingRecord | undefined> => {
+  if (companyName === expected) return undefined;
+  const changes = { companyName, updatedAt: sql`CURRENT_TIMESTAMP` };
+  const [row] =
+    expected === null
+      ? await exec
+          .insert(appBranding)
+          .values({ id: 1, companyName })
+          .onConflictDoUpdate({
+            target: appBranding.id,
+            set: changes,
+            setWhere: isNull(appBranding.companyName),
+          })
+          .returning(BRANDING_PROJECTION)
+      : await exec
+          .update(appBranding)
+          .set(changes)
+          .where(and(eq(appBranding.id, 1), eq(appBranding.companyName, expected)))
+          .returning(BRANDING_PROJECTION);
+  return row ? mapRow(row) : undefined;
 };
 
 export const setLogo = async (

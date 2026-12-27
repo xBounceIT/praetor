@@ -333,6 +333,7 @@
     "removeButton": "Remove",
     "uploadHint": "PNG, JPEG, WEBP or SVG, up to 2 MB.",
     "currentLogoAlt": "Current company logo",
+    "nameConflict": "The company name changed elsewhere. Copy your draft and reload before saving again.",
     "nameSaved": "Company name saved",
     "logoUploaded": "Logo uploaded",
     "logoRemoved": "Logo removed",

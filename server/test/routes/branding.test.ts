@@ -38,6 +38,7 @@ const userHasRoleMock = mock();
 const getRolePermissionsMock = mock();
 const getMock = mock();
 const setCompanyNameMock = mock();
+const compareNameMock = mock();
 const setLogoMock = mock();
 const clearLogoMock = mock();
 const clearLogoWithPreviousMock = mock();
@@ -71,6 +72,7 @@ beforeAll(async () => {
     ...brandingRepoSnap,
     get: getMock,
     setCompanyName: setCompanyNameMock,
+    compareAndSetCompanyName: compareNameMock,
     setLogo: setLogoMock,
     clearLogo: clearLogoMock,
     clearLogoWithPrevious: clearLogoWithPreviousMock,
@@ -122,6 +124,7 @@ const allMocks = [
   getRolePermissionsMock,
   getMock,
   setCompanyNameMock,
+  compareNameMock,
   ensureOwnCompanyClientMock,
   reassignInternalProjectClientsMock,
   setLogoMock,
@@ -299,6 +302,86 @@ describe('PUT /api/branding', () => {
 
     expect(res.statusCode).toBe(403);
     expect(setCompanyNameMock).not.toHaveBeenCalled();
+  });
+
+  const putName = (companyName: string | null, expectedCompanyName: string | null) =>
+    testApp.inject({
+      method: 'PUT',
+      url: '/api/branding',
+      headers: authHeader(),
+      payload: { companyName, expectedCompanyName },
+    });
+
+  test('two competing guarded name updates admit one winner and preserve an unrelated logo', async () => {
+    let current = { companyName: 'Initial', logoStoredName: 'other-tab.png' };
+    compareNameMock.mockImplementation(async (name: string, expected: string) => {
+      if (expected !== current.companyName) return undefined;
+      current = { ...current, companyName: name };
+      return current;
+    });
+    getMock.mockImplementation(async () => current);
+    const responses = await Promise.all([putName('A', 'Initial'), putName('B', 'Initial')]);
+    expect(responses.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    const winner = responses.find((r) => r.statusCode === 200);
+    expect(winner?.json()).toMatchObject({ companyName: current.companyName, hasLogo: true });
+    expect(ensureOwnCompanyClientMock).toHaveBeenCalledTimes(1);
+    expect(ensureOwnCompanyClientMock).toHaveBeenCalledWith(current.companyName, TX_SENTINEL);
+    expect(reassignInternalProjectClientsMock).toHaveBeenCalledTimes(1);
+    expect(logAuditMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('a stale name cannot overwrite the winning tab or synchronize internal clients', async () => {
+    const winner = { companyName: 'Winner', logoStoredName: 'logo.png' };
+    setCompanyNameMock.mockResolvedValue({ companyName: 'Later' });
+    compareNameMock.mockResolvedValue(undefined);
+    getMock.mockResolvedValue(winner);
+    const response = await putName('Later', 'Original');
+    expect(response.statusCode).toBe(409);
+    expect(compareNameMock).toHaveBeenCalledWith('Later', 'Original', TX_SENTINEL);
+    expect(setCompanyNameMock).not.toHaveBeenCalled();
+    expect(ensureOwnCompanyClientMock).not.toHaveBeenCalled();
+    expect(reassignInternalProjectClientsMock).not.toHaveBeenCalled();
+    expect(logAuditMock).not.toHaveBeenCalled();
+  });
+
+  test('a repeated name save returns the current logo without repeating effects', async () => {
+    const saved = { companyName: 'First', logoStoredName: null };
+    setCompanyNameMock.mockResolvedValue(saved);
+    compareNameMock.mockResolvedValueOnce(saved).mockResolvedValueOnce(undefined);
+    getMock.mockResolvedValue({ ...saved, logoStoredName: 'new.png' });
+    expect((await putName(' First ', null)).statusCode).toBe(200);
+    const repeated = await putName('First', null);
+    expect(repeated.statusCode).toBe(200);
+    expect(repeated.json()).toMatchObject({ companyName: 'First', hasLogo: true });
+    expect(compareNameMock).toHaveBeenCalledWith('First', null, TX_SENTINEL);
+    expect(ensureOwnCompanyClientMock).toHaveBeenCalledTimes(1);
+    expect(reassignInternalProjectClientsMock).toHaveBeenCalledTimes(1);
+    expect(logAuditMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('a guarded name clear retains the logo and synchronizes the default client', async () => {
+    compareNameMock.mockResolvedValue({ companyName: null, logoStoredName: 'current.png' });
+    const response = await putName('  ', 'Old');
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ companyName: null, hasLogo: true });
+    expect(compareNameMock).toHaveBeenCalledWith(null, 'Old', TX_SENTINEL);
+    expect(ensureOwnCompanyClientMock).toHaveBeenCalledWith(null, TX_SENTINEL);
+    expect(reassignInternalProjectClientsMock).toHaveBeenCalledWith(
+      { id: 'c-own', name: 'PRAETOR' },
+      TX_SENTINEL,
+    );
+  });
+
+  test('a guarded name update cannot implicitly clear an omitted field', async () => {
+    const response = await testApp.inject({
+      method: 'PUT',
+      url: '/api/branding',
+      headers: authHeader(),
+      payload: { expectedCompanyName: 'Old' },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(compareNameMock).not.toHaveBeenCalled();
+    expect(ensureOwnCompanyClientMock).not.toHaveBeenCalled();
   });
 
   test('200 trims the name, emits an audit log', async () => {

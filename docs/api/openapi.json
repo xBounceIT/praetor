@@ -29006,6 +29006,12 @@
                     "type": "string",
                     "maxLength": 120,
                     "nullable": true
+                  },
+                  "expectedCompanyName": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "description": "Original display name, or null if unset. A conflicting change returns 409. Omit for legacy unconditional updates.",
+                    "nullable": true
                   }
                 }
               }

@@ -333,6 +333,7 @@
     "removeButton": "Rimuovi",
     "uploadHint": "PNG, JPEG, WEBP o SVG, fino a 2 MB.",
     "currentLogoAlt": "Logo aziendale attuale",
+    "nameConflict": "Il nome azienda è cambiato altrove. Copia la bozza e ricarica la pagina prima di salvare di nuovo.",
     "nameSaved": "Nome azienda salvato",
     "logoUploaded": "Logo caricato",
     "logoRemoved": "Logo rimosso",

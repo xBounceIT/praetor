@@ -9,10 +9,12 @@ import { toastMock } from '../../helpers/toastMock';
 
 installI18nMock();
 
-const updateNameMock = mock(async (_name: string | null): Promise<AppBranding> => ({
-  companyName: 'Acme',
-  logoUrl: null,
-}));
+const updateNameMock = mock(
+  async (_name: string | null, _expected: string | null): Promise<AppBranding> => ({
+    companyName: 'Acme',
+    logoUrl: null,
+  }),
+);
 const uploadLogoMock = mock(async (_file: File): Promise<AppBranding> => ({
   companyName: null,
   logoUrl: '/x?v=2',
@@ -27,7 +29,7 @@ const validateModelMock = mock(async (_data?: unknown) => ({ ok: true }));
 mock.module('../../../services/api', () => ({
   default: {
     branding: {
-      updateName: (name: string | null) => updateNameMock(name),
+      updateName: updateNameMock,
       uploadLogo: (file: File) => uploadLogoMock(file),
       deleteLogo: () => deleteLogoMock(),
     },
@@ -106,7 +108,10 @@ describe('<GeneralSettings /> branding tab', () => {
   });
 
   test('saving the company name persists via the branding API without submitting the form', async () => {
-    const { onUpdate, onBrandingChange } = renderSettings({ companyName: '', logoUrl: null });
+    const { onUpdate, onBrandingChange } = renderSettings({
+      companyName: 'Original',
+      logoUrl: null,
+    });
 
     openBrandingTab();
     fireEvent.change(screen.getByLabelText('branding.companyNameLabel'), {
@@ -114,7 +119,7 @@ describe('<GeneralSettings /> branding tab', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /branding\.save/ }));
 
-    await waitFor(() => expect(updateNameMock).toHaveBeenCalledWith('Acme'));
+    await waitFor(() => expect(updateNameMock).toHaveBeenCalledWith('Acme', 'Original'));
     await waitFor(() => expect(onBrandingChange).toHaveBeenCalled());
     // Because BrandingSettings renders outside the <form> and its buttons are type="button",
     // the branding action must NOT trigger the general-settings submit handler.
