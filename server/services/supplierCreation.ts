@@ -124,6 +124,13 @@ export const validateBulkSupplierCreateInput = (
   >) {
     const value = lengthValues[field];
     if (value && value.length > maxLength) {
+      // Supplier names use PostgreSQL varchar(255), which counts Unicode code points.
+      if (
+        field === 'name' &&
+        value.length <= 2 * maxLength &&
+        Array.from(value).length <= maxLength
+      )
+        continue;
       push({
         field,
         code: 'too_long',
