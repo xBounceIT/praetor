@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { usePageTab } from '@/contexts/PageHeaderOutletContext';
 import { cn } from '@/lib/utils';
@@ -664,6 +664,7 @@ const TrackingSettingsPanel: React.FC<{
               <Input
                 id="general-ril-default-start-time"
                 type="time"
+                aria-invalid={!state.rilDefaultStartTime}
                 value={state.rilDefaultStartTime}
                 onChange={(event) =>
                   dispatch({ type: 'merge', patch: { rilDefaultStartTime: event.target.value } })
@@ -679,6 +680,7 @@ const TrackingSettingsPanel: React.FC<{
               <Input
                 id="general-ril-default-exit-time"
                 type="time"
+                aria-invalid={!state.rilDefaultExitTime}
                 value={state.rilDefaultExitTime}
                 onChange={(event) =>
                   dispatch({ type: 'merge', patch: { rilDefaultExitTime: event.target.value } })
@@ -1186,7 +1188,8 @@ const GeneralSettings: React.FC<GeneralSettingsProps> = ({
 
   const changes = createGeneralSettingsUpdate(state, saved);
   const hasChanges = Object.keys(changes).length > 0;
-  const submitDisabled = isSaving || invalid || !hasChanges;
+  const missingRilTime = !rilDefaultStartTime || !rilDefaultExitTime;
+  const submitDisabled = isSaving || invalid || missingRilTime || !hasChanges;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1270,11 +1273,14 @@ const GeneralSettings: React.FC<GeneralSettingsProps> = ({
         )}
 
         {(activeTab === 'localization' || activeTab === 'tracking' || activeTab === 'ai') && (
-          <GeneralSettingsSubmit
-            disabled={submitDisabled}
-            isSaving={isSaving}
-            isSaved={isSaved && !hasChanges}
-          />
+          <>
+            {missingRilTime && <FieldError>{t('general.rilTimesRequired')}</FieldError>}
+            <GeneralSettingsSubmit
+              disabled={submitDisabled}
+              isSaving={isSaving}
+              isSaved={isSaved && !hasChanges}
+            />
+          </>
         )}
       </form>
 

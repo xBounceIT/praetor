@@ -92,7 +92,7 @@ Imposta il timeout di inattività in **Autenticazione**. Il backend applica il n
 
 Le impostazioni generali controllano funzioni trasversali come AI reporting e preferenze applicative. Le impostazioni email servono per invii e notifiche.
 
-In **Preferenze di Tracciamento**, quando salvi vengono aggiornati solo i campi di tracciamento che hai modificato. Se continui a scrivere durante il salvataggio, salva di nuovo per applicare anche le ultime modifiche.
+In **Preferenze di Tracciamento**, quando salvi vengono aggiornati solo i campi di tracciamento che hai modificato. Se svuoti l'orario di entrata o di uscita predefinito del RIL, inserisci un orario prima di salvare. Se continui a scrivere durante il salvataggio, salva di nuovo per applicare anche le ultime modifiche.
 
 Nella scheda **Capacità AI**, abilita AI reporting e scegli **Gemini**, **OpenRouter**, **Anthropic**, **OpenAI** oppure **Locale (OpenAI-compatible)**. Ogni provider conserva credenziali e ID modello separati, così il passaggio da un provider all'altro non sovrascrive la configurazione precedente. Le chiavi dei provider sono cifrate a riposo e sono di sola scrittura: dopo il salvataggio il campo mostra una maschera e né gli amministratori né i client API possono recuperare il valore originale. Lascia invariata la maschera per conservare la chiave salvata oppure sostituiscila per ruotare la credenziale. Per Anthropic, crea la chiave nella Anthropic Console e inserisci l'ID esatto di un modello Claude disponibile per l'account. Per OpenAI, Praetor usa la Responses API e non richiede un ID assistente o una conversazione configurata sulla piattaforma. Usa **Verifica** prima di salvare. Le richieste AI reporting vengono inviate dal server direttamente al provider selezionato.
 
