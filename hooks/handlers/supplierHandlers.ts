@@ -38,38 +38,34 @@ export const makeSupplierHandlers = (deps: SupplierHandlersDeps) => {
     }
   };
 
-  let sequence = 0;
-  const pendingUpdates = new Set<{
-    id: string;
-    order: number;
-    updates: Partial<Supplier>;
-    acknowledged: Partial<Supplier>;
-  }>();
+  // PUT returns a full row without a revision. Order writes for the same
+  // supplier in this app so an older response cannot replace a newer snapshot.
+  let pending = new Map<string, Promise<Supplier>>();
+  const resetUpdates = () => {
+    pending = new Map();
+  };
 
   const update = async (id: string, updates: Partial<Supplier>) => {
-    const request = { id, order: ++sequence, updates, acknowledged: {} };
-    pendingUpdates.add(request);
-    try {
+    const queue = pending;
+    const previous = queue.get(id);
+    const save = async () => {
+      if (queue !== pending) throw new Error('Supplier update cancelled');
       const updated = await api.suppliers.update(id, updates);
-      // A delayed response can predate edits already confirmed in another
-      // editor. Carry those fields forward, including server normalization.
-      const current = { ...updated, ...request.acknowledged };
-      for (const other of pendingUpdates) {
-        if (other === request || other.id !== id) continue;
-        for (const field of Object.keys(updates)) {
-          if (field === 'expected' || Object.hasOwn(request.acknowledged, field)) continue;
-          // A newer request that writes this field must use its own result.
-          if (other.order > request.order && Object.hasOwn(other.updates, field)) continue;
-          Object.assign(other.acknowledged, { [field]: current[field as keyof Supplier] });
-        }
+      if (queue === pending) {
+        setSuppliers((prev) => prev.map((s) => (s.id === id ? updated : s)));
       }
-      setSuppliers((prev) => prev.map((s) => (s.id === id ? current : s)));
-      return current;
+      return updated;
+    };
+    // Each intent retains its own expected values, even if the prior save failed.
+    const request = previous ? previous.then(save, save) : save();
+    queue.set(id, request);
+    try {
+      return await request;
     } catch (err) {
-      console.error('Failed to update supplier:', err);
+      if (queue === pending) console.error('Failed to update supplier:', err);
       throw err;
     } finally {
-      pendingUpdates.delete(request);
+      if (queue.get(id) === request) queue.delete(id);
     }
   };
 
@@ -83,5 +79,5 @@ export const makeSupplierHandlers = (deps: SupplierHandlersDeps) => {
     }
   };
 
-  return { add, addBulk, update, delete: remove };
+  return { add, addBulk, update, resetUpdates, delete: remove };
 };
