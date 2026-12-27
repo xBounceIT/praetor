@@ -319,6 +319,68 @@ describe('ResalesView wiring', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  type UpdateActivity = React.ComponentProps<typeof ResalesView>['onUpdateActivity'];
+  const openAmountEditor = async (field: 'cost' | 'revenue', update: UpdateActivity) => {
+    const user = userEvent.setup();
+    renderResalesView([resale], activityPermissions, { onUpdateActivity: update });
+    await user.click(screen.getByText('CO-1'));
+    const dialog = await editActivity(user);
+    const input = dialog.getByLabelText(new RegExp(`resales.columns.${field}`));
+    const save = dialog.getByRole('button', { name: 'common:buttons.save' });
+    return { user, dialog, input, save };
+  };
+
+  test.each([
+    ['cost', 1.235, 1.24],
+    ['revenue', 1.235, 1.24],
+    ['cost', 1.23, 1.23],
+    ['revenue', 1.005, 1.01],
+    ['cost', 0.004, 0],
+    ['revenue', 9_999_999_999_999.984, 9_999_999_999_999.98],
+    ['cost', 1.4649999999999999, 1.46],
+  ] as const)('keeps pending %s edits when %s is stored as %s', async (field, amount, stored) => {
+    const pending = Promise.withResolvers<Resale>();
+    const update = mock<UpdateActivity>()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue(null);
+    const { user, input, save } = await openAmountEditor(field, update);
+    fireEvent.change(input, { target: { value: String(amount).replace('.', ',') } });
+    await user.click(save);
+    expect(update.mock.calls[0][2][field]).toBe(amount);
+    fireEvent.change(input, { target: { value: '2,25' } });
+    const saved = { ...resale.activities[0], [field]: stored, updatedAt: resale.updatedAt + 1 };
+    await act(async () => pending.resolve({ ...resale, activities: [saved] }));
+    expect(input).toHaveValue('2,25');
+    expect(save).toBeEnabled();
+    await user.click(save);
+    expect(update.mock.calls[1][2][field]).toBe(2.25);
+    expect(update.mock.calls[1][3].expectedUpdatedAt).toBe(saved.updatedAt);
+    expect(update.mock.calls[1][3].key).not.toBe(update.mock.calls[0][3].key);
+  });
+
+  test.each(['cost', 'revenue'] as const)(
+    'blocks a pending %s edit when a replay differs by one cent',
+    async (field) => {
+      const retry = Promise.withResolvers<Resale>();
+      const update = mock<UpdateActivity>()
+        .mockResolvedValueOnce(null)
+        .mockReturnValueOnce(retry.promise);
+      const { user, dialog, input, save } = await openAmountEditor(field, update);
+      fireEvent.change(input, { target: { value: '1,235' } });
+      await user.click(save);
+      await user.click(save);
+      expect(update.mock.calls[1]).toEqual(update.mock.calls[0]);
+      fireEvent.change(input, { target: { value: '2,25' } });
+      const other = { ...resale.activities[0], [field]: 1.23, updatedAt: resale.updatedAt + 2 };
+      await act(async () => retry.resolve({ ...resale, activities: [other] }));
+      expect(input).toHaveValue('2,25');
+      expect(dialog.getByText('resales.validation.activitySaveConflict')).toBeVisible();
+      expect(save).toBeDisabled();
+      await user.click(save);
+      expect(update).toHaveBeenCalledTimes(2);
+    },
+  );
+
   test('does not overwrite intervening server changes on an uncertain retry', async () => {
     const user = userEvent.setup();
     const retry = Promise.withResolvers<Resale | null>();
