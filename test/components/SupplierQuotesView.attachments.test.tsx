@@ -1,33 +1,18 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
-import type { Client, Product, Supplier, SupplierQuote } from '../../types';
+import type {
+  Client,
+  Product,
+  Supplier,
+  SupplierQuote,
+  SupplierQuoteAttachment,
+} from '../../types';
 import { installI18nMock } from '../helpers/i18n';
 import { render } from '../helpers/render';
 
 installI18nMock();
 
-const uploadAttachmentMock = mock<(id: string, file: File) => Promise<unknown>>(() =>
-  Promise.resolve({ id: 'sqa-1' }),
-);
-
-// The create flow calls supplierQuotesApi.uploadAttachment after the quote is saved. Mock the whole
-// module so nothing hits the network; the other methods are stubbed for any child that mounts.
-mock.module('../../services/api/supplierQuotes', () => ({
-  supplierQuotesApi: {
-    list: () => Promise.resolve([]),
-    create: () => Promise.resolve({}),
-    update: () => Promise.resolve({}),
-    delete: () => Promise.resolve(),
-    listVersions: () => Promise.resolve([]),
-    getVersion: () => Promise.resolve({}),
-    restoreVersion: () => Promise.resolve({}),
-    listAttachments: () => Promise.resolve([]),
-    uploadAttachment: (id: string, file: File) => uploadAttachmentMock(id, file),
-    downloadAttachment: () => Promise.resolve(new Blob()),
-    deleteAttachment: () => Promise.resolve(),
-  },
-}));
-
+const { supplierQuotesApi } = await import('../../services/api/supplierQuotes');
 const SupplierQuotesView = (await import('../../components/sales/SupplierQuotesView')).default;
 
 const supplier: Supplier = { id: 'sup-1', name: 'Acme Supplies' };
@@ -62,13 +47,21 @@ const baseProps = {
   currency: 'EUR',
 };
 
-const xlsx = (name = 'offer.xlsx'): File =>
-  new File(['data'], name, {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  });
+const file = new File(['data'], 'offer.xlsx', {
+  type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+});
+
+const attachment: SupplierQuoteAttachment = {
+  id: 'sqa-1',
+  quoteId: createdQuote.id,
+  fileName: file.name,
+  mimeType: file.type,
+  fileSize: file.size,
+  uploadedByUserId: null,
+  createdAt: createdQuote.updatedAt,
+};
 
 beforeEach(() => {
-  uploadAttachmentMock.mockClear();
   onAddQuote.mockClear();
 });
 
@@ -77,6 +70,13 @@ afterEach(() => {
 });
 
 describe('<SupplierQuotesView /> create with staged attachments (issue #781)', () => {
+  test('keeps the shared attachment list connected to the quote API', async () => {
+    const client = await import('../../services/api/client');
+    using request = spyOn(client, 'fetchApi').mockResolvedValue([attachment]);
+    expect(await supplierQuotesApi.listAttachments(createdQuote.id)).toEqual([attachment]);
+    expect(request).toHaveBeenCalledWith('/sales/supplier-quotes/SQ-SERVER-ID/attachments');
+  });
+
   test('uploads files staged during creation to the new quote once it is saved', async () => {
     render(<SupplierQuotesView {...baseProps} />);
 
@@ -107,18 +107,23 @@ describe('<SupplierQuotesView /> create with staged attachments (issue #781)', (
     );
 
     // Stage a file before the quote exists.
-    const file = xlsx();
     fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, {
       target: { files: [file] },
     });
 
-    // Save.
+    // Scope the spy to this save. Module replacements leak into other Bun test files.
+    using uploadAttachmentMock = spyOn(supplierQuotesApi, 'uploadAttachment').mockResolvedValue(
+      attachment,
+    );
     fireEvent.click(screen.getByText('common:buttons.save'));
 
     await waitFor(() => expect(onAddQuote).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(uploadAttachmentMock).toHaveBeenCalledTimes(1));
     // The staged file is uploaded against the id returned by onAddQuote, not the typed code.
-    expect(uploadAttachmentMock.mock.calls[0][0]).toBe('SQ-SERVER-ID');
     expect(uploadAttachmentMock.mock.calls[0][1]).toBe(file);
+    expect(uploadAttachmentMock).toHaveBeenCalledWith('SQ-SERVER-ID', file, {
+      key: expect.any(String),
+      expectedUpdatedAt: createdQuote.updatedAt,
+    });
   });
 });
