@@ -2100,7 +2100,9 @@ const useAppContentController = () => {
   const activeLoadModuleRef = useLatestRef(
     currentUser && isRouteAccessible ? getModuleFromView(activeView) : null,
   );
+  // Recurrence changes can invalidate the open module without changing the view or user.
   const isTimesheetViewLoadCurrent =
+    loadedModules.has('timesheets') &&
     loadedTimesheetsViewRef.current === activeView &&
     (activeView !== 'timesheets/tracker' || loadedTrackerUserIdRef.current === viewingUserId);
 
