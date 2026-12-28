@@ -1568,10 +1568,7 @@ const ClientProfileOptionsTable: React.FC<{ controller: ClientsController }> = (
         id: 'actions',
         disableSorting: true,
         disableFiltering: true,
-        inlineActions: true,
-        cell: ({ row: option }) => (
-          <ClientProfileOptionActions controller={controller} option={option} />
-        ),
+        cell: ({ row }) => renderClientProfileOptionActions(controller, row),
       },
     ],
     [controller],
@@ -1603,56 +1600,41 @@ const ClientProfileOptionsTable: React.FC<{ controller: ClientsController }> = (
   );
 };
 
-const ClientProfileOptionActions: React.FC<{
-  controller: ClientsController;
-  option: ClientProfileOption;
-}> = ({ controller, option }) => {
+const renderClientProfileOptionActions = (
+  controller: ClientsController,
+  option: ClientProfileOption,
+) => {
   const isDeleteBlocked = option.usageCount > 0;
+  const deleteLabel = controller.t('common:buttons.delete');
   return (
-    <div className="flex items-center gap-1">
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span className="inline-flex">
-            <button
-              type="button"
-              disabled={controller.isSavingProfileOption}
-              onClick={() => controller.handleEditProfileOption(option)}
-              aria-label={controller.t('common:buttons.edit')}
-              className="p-1.5 text-zinc-400 hover:text-praetor hover:bg-zinc-100 rounded-lg transition-colors"
-            >
-              <i className="fa-solid fa-pen"></i>
-            </button>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent>{controller.t('common:buttons.edit')}</TooltipContent>
-      </Tooltip>
-      <Tooltip disabled={!isDeleteBlocked}>
-        <TooltipTrigger asChild>
-          <span className="inline-flex">
-            <button
-              type="button"
-              onClick={() => void controller.handleDeleteProfileOption(option)}
-              disabled={isDeleteBlocked || controller.isSavingProfileOption}
-              aria-label={controller.t('common:buttons.delete')}
-              className={`p-1.5 rounded-lg transition-colors ${
-                isDeleteBlocked
-                  ? 'text-zinc-300 cursor-not-allowed'
-                  : 'text-red-600 hover:text-red-600 hover:bg-red-50'
-              }`}
-            >
-              <i className="fa-solid fa-trash"></i>
-            </button>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent>
-          {isDeleteBlocked
-            ? controller.t('crm:clients.deleteProfileOptionBlocked', {
-                count: option.usageCount,
-              })
-            : ''}
-        </TooltipContent>
-      </Tooltip>
-    </div>
+    <>
+      <Button
+        type="button"
+        disabled={controller.isSavingProfileOption}
+        onClick={() => controller.handleEditProfileOption(option)}
+        aria-label={controller.t('common:buttons.edit')}
+      >
+        <i className="fa-solid fa-pen" aria-hidden="true" />
+      </Button>
+      <TableActionTooltip
+        label={
+          isDeleteBlocked
+            ? controller.t('crm:clients.deleteProfileOptionBlocked', { count: option.usageCount })
+            : deleteLabel
+        }
+      >
+        {() => (
+          <Button
+            type="button"
+            onClick={() => void controller.handleDeleteProfileOption(option)}
+            disabled={isDeleteBlocked || controller.isSavingProfileOption}
+            aria-label={deleteLabel}
+          >
+            <i className="fa-solid fa-trash" aria-hidden="true" />
+          </Button>
+        )}
+      </TableActionTooltip>
+    </>
   );
 };
 
