@@ -20,7 +20,6 @@ import ValidatedNumberInput from '../shared/ValidatedNumberInput';
 import { Button } from '../ui/button';
 import { Field, FieldError, FieldLabel, RequiredMark } from '../ui/field';
 import { Input } from '../ui/input';
-import { Separator } from '../ui/separator';
 import EntryCatalogSelector from './EntryCatalogSelector';
 import { CUSTOM_TASK_SENTINEL, useCatalogSelection } from './useCatalogSelection';
 
@@ -152,7 +151,7 @@ const DailyEntryHeader: React.FC<{
   const { t } = useTranslation('timesheets');
 
   return (
-    <div className="flex justify-between items-center gap-4 mb-4">
+    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
       <div className="flex items-center gap-3 shrink-0">
         <div className="flex flex-col">
           <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground leading-none mb-1">
@@ -174,7 +173,7 @@ const DailyEntryHeader: React.FC<{
       </div>
       {isExceedingGoal && (
         <div className="min-w-0 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 animate-in fade-in slide-in-from-right-4">
-          <p className="text-[10px] font-bold text-amber-700 uppercase tracking-wider leading-none truncate">
+          <p className="text-[10px] font-bold text-amber-700 uppercase tracking-wider leading-tight">
             {t('entry.warningExceedGoal', { goal: dailyGoal })}
           </p>
         </div>
@@ -220,7 +219,6 @@ const DailyRepeatControls: React.FC<{
 
         {makeRecurring && (
           <div className="flex flex-wrap items-center gap-2 animate-in fade-in slide-in-from-left-2 animation-duration-200">
-            <Separator orientation="vertical" className="hidden sm:block h-4 mx-1" />
             <SelectControl
               options={[
                 { id: 'daily', name: t('entry.recurrencePatterns.daily') },
@@ -443,11 +441,11 @@ const DailyView: React.FC<DailyViewProps> = ({
   );
 
   return (
-    <div className="rounded-lg border border-border bg-background shadow-sm p-5">
+    <div className="rounded-lg border border-border bg-background shadow-sm p-4">
       <DailyEntryHeader date={date} isExceedingGoal={isExceedingGoal} dailyGoal={dailyGoal} />
 
       <form onSubmit={handleSubmit} noValidate>
-        <fieldset className="space-y-4 min-w-0" disabled={submitting}>
+        <fieldset className="space-y-3 min-w-0" disabled={submitting}>
           <EntryCatalogSelector
             clients={selectableCatalogs.clients}
             filteredProjects={selection.filteredProjects}
@@ -475,11 +473,11 @@ const DailyView: React.FC<DailyViewProps> = ({
             onLocationChange={selection.setLocation}
             allowCustomTask={allowCustomTask}
             errors={errors}
-            className="xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1fr)_50px]"
-            extraTrailing={durationField}
+            className="gap-3 md:grid-cols-1 xl:grid-cols-1 [&_[data-slot=field]]:grid [&_[data-slot=field]]:grid-cols-[5rem_minmax(0,1fr)] [&_[data-slot=field]]:items-center"
           />
 
-          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_180px] gap-4 items-end">
+          <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-start gap-2">
+            {durationField}
             <Field className="min-w-0" data-invalid={Boolean(errors.notes)}>
               <FieldLabel htmlFor="daily-entry-notes">
                 {t('entry.notesDescription')} <RequiredMark />
@@ -493,7 +491,7 @@ const DailyView: React.FC<DailyViewProps> = ({
                   dispatchForm({ type: 'clearError', field: 'notes' });
                 }}
                 placeholder={t('entry.notesPlaceholder')}
-                className="h-10 rounded-lg"
+                className="h-9 rounded-lg"
                 required
                 aria-invalid={Boolean(errors.notes)}
                 // Kept in sync with server MAX_NOTES_LENGTH (server/services/timeEntries.ts).
@@ -501,14 +499,12 @@ const DailyView: React.FC<DailyViewProps> = ({
               />
               <FieldError className="text-xs">{errors.notes}</FieldError>
             </Field>
-
-            <div className="min-w-0 flex items-end">
-              <Button type="submit" disabled={!canSubmit} className="h-10 w-full rounded-lg">
-                <Save className="size-4" aria-hidden="true" />
-                {t('entry.logTime')}
-              </Button>
-            </div>
           </div>
+
+          <Button type="submit" disabled={!canSubmit} className="h-10 w-full rounded-lg">
+            <Save className="size-4" aria-hidden="true" />
+            {t('entry.logTime')}
+          </Button>
 
           {canRepeat && selection.taskId && (
             <DailyRepeatControls
