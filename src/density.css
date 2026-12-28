@@ -1,14 +1,23 @@
 /* Only the signed-in shell opts in. Keep rem, the spacing scale used for icons,
    navigation geometry and native zoom independent of the density preference. */
 body[data-density="compact"] {
-  --text-sm: 0.8125rem;
-  --text-sm--line-height: calc(18 / 13);
-  --density-control: 2rem;
-  --density-large: 2.25rem;
-  --density-gap: 0.625rem;
-  --density-inset: 0.75rem;
-  --density-section: 1rem;
-  --density-cell: 0.3125rem;
+  --text-sm: 0.75rem;
+  --text-sm--line-height: calc(16 / 12);
+  --density-control: 1.875rem;
+  --density-large: 2rem;
+  --density-gap: 0.5rem;
+  --density-inset: 0.625rem;
+  --density-section: 0.875rem;
+  --density-cell: 0.1875rem;
+  --density-cell-tight: 0.125rem;
+  --density-control-small: 1.75rem;
+  --density-target: 1.5rem;
+
+  /* Text-only triggers otherwise inherit a hit area as short as one line. */
+  button[data-size="default"].h-auto.p-0 {
+    min-width: var(--density-target);
+    min-height: var(--density-target);
+  }
 
   /* Match default controls only. Keep icon buttons, autosizing actions,
      small RIL editors and explicitly sized controls at their intended sizes. */
@@ -93,19 +102,28 @@ body[data-density="compact"] {
     }
 
     textarea {
-      height: 4.25rem;
+      height: 4rem;
     }
   }
 
-  /* Include AutoFit samples as well as the visible page. Preserve the explicit
-     smaller and larger table sizes and keep status labels at their usual size. */
+  /* Include AutoFit samples. Keep the explicit smaller step below the 12px
+     default without shrinking action targets or status labels. */
+  tr[data-standard-table-font-size="xs"] {
+    --text-xs: 0.71875rem;
+    --text-xs--line-height: calc(16 / 11.5);
+    --standard-table-control-height: var(--density-control-small);
+    --standard-table-icon-xs-size: var(--density-target);
+    --standard-table-cell-padding-y: var(--density-cell-tight);
+  }
+
   tr[data-standard-table-font-size="sm"] {
     --standard-table-control-height: var(--density-control);
     --standard-table-cell-padding-y: var(--density-cell);
+  }
 
+  tr:is([data-standard-table-font-size="xs"], [data-standard-table-font-size="sm"])
     [data-status-badge] {
-      font-size: 0.625rem;
-    }
+    font-size: 0.625rem;
   }
 
   [data-slot="table-head"].h-10,
@@ -120,11 +138,11 @@ body[data-density="compact"] {
   /* Preserve smaller cell padding. The shadcn default size selector would
      otherwise override h-7 on the inline pickers in compact grids. */
   [data-slot="table-cell"].py-1 {
-    padding-block: 0.1875rem;
+    padding-block: var(--density-cell-tight);
   }
 
   [data-slot="table-cell"] [data-slot="select-trigger"].h-7 {
-    height: 1.75rem;
+    height: var(--density-control-small);
     padding-block: 0.25rem;
   }
 }
