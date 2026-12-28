@@ -24,6 +24,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useAction } from '@/contexts/actionContext';
+import { usePagePending } from '@/contexts/PagePendingContext';
 import { cn } from '@/lib/utils';
 import api from '../../services/api';
 import type { GeneralSettings, RilProjectReference, TimeEntry, User } from '../../types';
@@ -342,6 +343,7 @@ const useRilController = ({
   // A selected user or month can change before the loading effect starts. Treat rows as pending
   // until the reducer confirms they belong to the exact context currently shown in the controls.
   const isLoading = isLoadInFlight || loadedContext !== loadContext;
+  const pagePending = usePagePending(isLoading, loadContext);
   const locale = getLocale(i18n.language);
   const defaultStartTime = settings.rilDefaultStartTime || DEFAULT_RIL_START_TIME;
   const defaultExitTime = settings.rilDefaultExitTime || DEFAULT_RIL_EXIT_TIME;
@@ -834,6 +836,7 @@ const useRilController = ({
     },
     isExporting,
     isLoading,
+    pagePending,
     monthOptions,
     noteOptions,
     onViewUserChange,
@@ -862,7 +865,11 @@ const RilViewLayout: React.FC<{ controller: RilController }> = ({ controller }) 
   <div className="space-y-6">
     <RilHeader controller={controller} />
     {controller.error && <RilErrorMessage message={controller.error} />}
-    {controller.isLoading ? (
+    {controller.pagePending ? (
+      <div role="status" aria-label={controller.t('ril.loading')}>
+        {controller.pagePending}
+      </div>
+    ) : controller.isLoading ? (
       <RilLoadingState controller={controller} />
     ) : (
       <fieldset disabled={!controller.canSave || controller.resetting} className="min-w-0">

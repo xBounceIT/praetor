@@ -18,6 +18,29 @@ afterEach(() => {
   localStorage.clear();
 });
 
+for (const [view, permission, method] of [
+  ['inventory/personal', 'inventory.assets.view', 'assets'],
+  ['inventory/internal', 'inventory.assets.view', 'assets'],
+  ['inventory/subscriptions', 'inventory.subscriptions.view', 'subscriptions'],
+  ['inventory/personal', 'inventory.own_assets.view', 'ownAssets'],
+] as const) {
+  test(`${view} (${method}) shows the module spinner until the initial request fails`, async () => {
+    const pending = Promise.withResolvers<never>();
+    const request = spyOn(inventoryApi, method).mockReturnValue(pending.promise);
+    try {
+      render(<InventoryView view={view} permissions={[permission]} currency="EUR" />);
+      const label = screen.getByText('common:states.loading');
+      expect(document.querySelector('.fa-circle-notch.fa-spin')).toBeInTheDocument();
+      await act(async () => pending.reject(new Error('unavailable')));
+      expect(label).not.toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('loadError');
+      expect(screen.getByRole('button', { name: 'retry' })).toBeEnabled();
+    } finally {
+      request.mockRestore();
+    }
+  });
+}
+
 test('the standard type filter reaches later pages and flags and alerts have separate cells', async () => {
   const directory: AssetDirectory = {
     assets: [],
@@ -345,6 +368,8 @@ test('personal access loads just current assignments and selected flags, even wi
     expect(register).not.toHaveBeenCalled();
     request.mockResolvedValue({ assets: [], flags: [{ id: 'f', name: 'Access', active: true }] });
     fireEvent.focus(window);
+    expect(screen.getByText('common:states.loading')).toBeInTheDocument();
+    expect(document.querySelector('.fa-circle-notch.fa-spin')).toBeNull();
     await screen.findByText('Access');
     expect(screen.queryByText('MY-PC')).toBeNull();
     expect(screen.queryByText(/Archive/)).toBeNull();

@@ -1,6 +1,7 @@
 import { Tags } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { usePagePending } from '@/contexts/PagePendingContext';
 import { inventoryApi, type OwnAsset, type OwnInventory } from '@/services/api/inventory';
 import { formatDateOnlyForLocale } from '@/utils/date';
 import { PageHeader } from '../shared/PageHeader';
@@ -15,6 +16,7 @@ export default function OwnAssetsView() {
   const [inventory, setInventory] = useState<OwnInventory>();
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
+  const pagePending = usePagePending(!inventory && !failed, revision);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -73,7 +75,7 @@ export default function OwnAssetsView() {
           </Button>
         </div>
       ) : !inventory ? (
-        <p>{t('common:states.loading')}</p>
+        (pagePending ?? <p>{t('common:states.loading')}</p>)
       ) : (
         <>
           <Card className="min-w-0 gap-3 p-4">

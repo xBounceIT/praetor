@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { usePagePending } from '@/contexts/PagePendingContext';
 import { useIsMobile } from '@/hooks/use-mobile';
 import {
   inventoryApi,
@@ -146,6 +147,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const pagePending = usePagePending(loading);
   const today = useInventoryDay();
   const translatedFilter = (keys: readonly string[]) => ({
     filterKeys: new Map(keys.map((key) => [t(key), key])),
@@ -535,7 +537,7 @@ function InventoryRegister({ view, permissions, currency }: Props) {
           </Button>
         </div>
       ) : loading ? (
-        <p>{t('common:states.loading')}</p>
+        (pagePending ?? <p>{t('common:states.loading')}</p>)
       ) : (
         <>
           <div

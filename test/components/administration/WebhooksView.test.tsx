@@ -83,6 +83,17 @@ beforeEach(() => {
 });
 
 describe('<WebhooksView />', () => {
+  test('uses the module spinner on entry and the local loading state on retry', async () => {
+    listMock.mockRejectedValueOnce(new Error('unavailable'));
+    render(<WebhooksView permissions={FULL_PERMS} />);
+    expect(document.querySelector('.fa-circle-notch.fa-spin')).toBeInTheDocument();
+    const retry = await screen.findByText('administration:webhooks.actions.retry');
+    fireEvent.click(retry);
+    expect(screen.getByText('administration:webhooks.loading')).toBeInTheDocument();
+    expect(document.querySelector('.fa-circle-notch.fa-spin')).toBeNull();
+    expect(await screen.findByText('administration:webhooks.empty.title')).toBeInTheDocument();
+  });
+
   test('renders fetched webhooks in the table', async () => {
     listMock.mockResolvedValue([SAMPLE]);
     render(<WebhooksView permissions={FULL_PERMS} />);

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { usePageTab } from '@/contexts/PageHeaderOutletContext';
+import { usePagePending } from '@/contexts/PagePendingContext';
 import { logsApi } from '../../services/api/logs';
 import type { AuditLogEntry } from '../../types';
 import DatePickerButton from '../shared/DatePickerButton';
@@ -271,6 +272,7 @@ const LogsView: React.FC<LogsViewProps> = ({
   const latestAuditRequestIdRef = useRef(0);
   const { rows, loading, error, isRefreshing, selectedPreset, startDate, endDate } = state;
 
+  const pagePending = usePagePending(loading);
   const timeRangeOptions = useMemo(
     () => [
       { id: 'today', name: t('logs.timeRanges.today') },
@@ -474,10 +476,12 @@ const LogsView: React.FC<LogsViewProps> = ({
           {error && <div className="text-sm font-medium text-red-600">{error}</div>}
 
           {loading ? (
-            <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-8 text-center text-zinc-500">
-              <i className="fa-solid fa-circle-notch fa-spin mr-2" />
-              {t('logs.loading')}
-            </div>
+            (pagePending ?? (
+              <div className="bg-white rounded-2xl border border-zinc-200 shadow-sm p-8 text-center text-zinc-500">
+                <i className="fa-solid fa-circle-notch fa-spin mr-2" />
+                {t('logs.loading')}
+              </div>
+            ))
           ) : (
             <StandardTable<AuditLogEntry>
               title={t('logs.tabs.audit')}
