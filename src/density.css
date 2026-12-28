@@ -12,6 +12,55 @@ body[data-density="compact"] {
   --density-cell-tight: 0.125rem;
   --density-control-small: 1.75rem;
   --density-target: 1.5rem;
+  --density-icon-inset: 0.0625rem;
+  --density-icon-small: 0.6875rem;
+
+  /* Inset the Lucide viewport inside its existing slot. Keep the button,
+     text alignment and AutoFit measurements independent of the drawing. */
+  :is(
+      button,
+      [data-sidebar="menu-button"],
+      [data-sidebar="menu-sub-button"],
+      [data-slot="breadcrumb-separator"],
+      [data-slot="input-group-addon"],
+      [data-slot="command-input-wrapper"],
+      [data-slot="command-item"],
+      [data-slot="dialog-title"],
+      [data-slot="card"],
+      [role="menuitem"]
+    )
+    > svg.lucide:not(.animate-spin):is(
+      .size-3,
+      .size-3\.5,
+      .size-4,
+      .size-5,
+      :not([class*="size-"])
+    ),
+  :is([data-slot="select-item-indicator"], [data-slot="dropdown-menu-checkbox-indicator"])
+    svg.lucide {
+    padding: var(--density-icon-inset);
+
+    &:is(.size-3, .lucide-ellipsis) {
+      padding: calc(var(--density-icon-inset) / 2);
+    }
+  }
+
+  /* Font Awesome actions use intrinsic glyph widths. Keep the space around
+     standalone glyphs and leave status badges and brand icons alone. */
+  [role="menuitem"] > i:is(.fa-solid, .fa-regular):not(.fa-spin),
+  [role="menuitem"] > span.w-3\.5 > i:is(.fa-solid, .fa-regular):not(.fa-spin) {
+    font-size: var(--density-icon-small);
+  }
+
+  button > i:is(.fa-solid, .fa-regular).text-xs:not(.fa-spin) {
+    font-size: var(--density-icon-small);
+    padding-inline: calc(var(--density-icon-inset) / 2);
+  }
+
+  button > i:is(.fa-solid, .fa-regular).text-lg:not(.fa-spin) {
+    font-size: 1rem;
+    padding-inline: var(--density-icon-inset);
+  }
 
   /* Text-only triggers otherwise inherit a hit area as short as one line. */
   button[data-size="default"].h-auto.p-0 {
