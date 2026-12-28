@@ -465,8 +465,9 @@ const DailyView: React.FC<DailyViewProps> = ({
               <TooltipContent>{t('entry.repeatTask')}</TooltipContent>
             </Tooltip>
             <PopoverContent
-              align="end"
-              sideOffset={8}
+              side="right"
+              align="start"
+              sideOffset={24}
               collisionPadding={8}
               className="z-40 grid w-88 gap-4"
               aria-labelledby="daily-repeat-title"
