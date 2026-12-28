@@ -1,5 +1,5 @@
 {
-  "id": "dcde53e5-7a6a-43cf-a3eb-4c59b24aa8e9",
+  "id": "68cf5390-8039-49be-8feb-03da3b9a6672",
   "prevId": "76b31aa9-3044-4ee8-9d47-5197eba80fc7",
   "version": "7",
   "dialect": "postgresql",
@@ -7915,7 +7915,7 @@
           "type": "varchar(8)",
           "primaryKey": false,
           "notNull": true,
-          "default": "'standard'"
+          "default": "'auto'"
         },
         "default_table_rows_per_page": {
           "name": "default_table_rows_per_page",
@@ -7948,7 +7948,7 @@
       "checkConstraints": {
         "settings_density_check": {
           "name": "settings_density_check",
-          "value": "\"settings\".\"density\" IN ('standard', 'compact')"
+          "value": "\"settings\".\"density\" IN ('auto', 'standard', 'compact')"
         },
         "settings_language_check": {
           "name": "settings_language_check",

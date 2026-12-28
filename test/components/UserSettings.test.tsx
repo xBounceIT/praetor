@@ -764,7 +764,7 @@ describe('reopened preferences', () => {
       fireEvent.click(selection());
       fireEvent.click(screen.getByRole('option', { name }));
     };
-    expect(selection()).toHaveTextContent('preferences.standard');
+    expect(selection()).toHaveTextContent('preferences.auto');
     choose('preferences.compact');
     expect(update.mock.calls[0][0]).toEqual({ density: 'compact' });
     reopen();
@@ -777,6 +777,9 @@ describe('reopened preferences', () => {
     expect(selection()).toHaveTextContent('preferences.compact');
     choose('preferences.standard');
     expect((await settle()).density).toBe('standard');
+    choose('preferences.auto');
+    expect(update.mock.calls.at(-1)?.[0]).toEqual({ density: 'auto' });
+    expect((await settle()).density).toBe('auto');
   });
 
   test('serializes page size changes across reopenings including reset and rollback', async () => {

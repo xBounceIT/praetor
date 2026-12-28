@@ -9,8 +9,10 @@ Never clear the ledger. An unrelated migration history is rejected.
 
 Drain writers and verify a backup of the existing database, configuration and uploads.
 Start one updated backend with demo seeding disabled. Startup adds a constrained
-settings column with a constant standard default, taking an exclusive table lock
+settings column with a constant `auto` default, taking an exclusive table lock
 during the change. Existing settings including legacy compact_view remain intact.
+Only the preference (`auto`, `standard` or `compact`) is stored. Each signed-in
+window resolves Auto locally. Resizing never updates the account.
 Verify readiness through 0024, health, saved preferences and grants before adding
 replicas and serving the new UI. Old clients can omit density in partial updates.
 Older servers reject the new ledger. Before writes resume, restore the verified

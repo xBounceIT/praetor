@@ -35,7 +35,7 @@ describe('getOrCreateForUser', () => {
 
   test('inserts with the provided defaults when no row exists', async () => {
     exec.enqueue({ rows: [] });
-    exec.enqueue({ rows: [['Bob', 'b@x', 'auto', {}, null, 'standard']] });
+    exec.enqueue({ rows: [['Bob', 'b@x', 'auto', {}, null, 'auto']] });
     const result = await settingsRepo.getOrCreateForUser(
       'user-2',
       { fullName: 'Bob', email: 'b@x' },
@@ -47,7 +47,7 @@ describe('getOrCreateForUser', () => {
       language: 'auto',
       rilWeekdayTransferDefaults: {},
       defaultTableRowsPerPage: null,
-      density: 'standard',
+      density: 'auto',
     });
     expect(exec.calls).toHaveLength(2);
     const insertSql = exec.calls[1].sql.toLowerCase();

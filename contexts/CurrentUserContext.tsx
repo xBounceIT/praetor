@@ -1,7 +1,7 @@
 import { type FC, type ReactNode, useInsertionEffect } from 'react';
 import type { TablePageSize } from '../utils/tablePageSize';
 import { CurrentUserIdContext, ViewRoleContext } from './currentUserIdContext';
-import { type Density, DensityContext } from './densityContext';
+import { type Density, DensityContext, useResolvedDensity } from './densityContext';
 import { TablePageSizeContext } from './tablePageSizeContext';
 
 // Carries the authenticated user's id so components deep in the tree (StandardTable, the project
@@ -13,7 +13,8 @@ export const CurrentUserIdProvider: FC<{
   defaultTableRowsPerPage?: TablePageSize | null;
   density?: Density;
   children: ReactNode;
-}> = ({ userId, role, defaultTableRowsPerPage = null, density = 'standard', children }) => {
+}> = ({ userId, role, defaultTableRowsPerPage = null, density: preference = 'auto', children }) => {
+  const density = useResolvedDensity(userId ? preference : 'standard');
   // Portaled menus and dialogs live outside the app root. Apply tokens before
   // descendant layout effects measure headers, even on the first authenticated render.
   useInsertionEffect(() => {

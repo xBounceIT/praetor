@@ -25712,6 +25712,7 @@
                     "density": {
                       "type": "string",
                       "enum": [
+                        "auto",
                         "standard",
                         "compact"
                       ]
@@ -25987,6 +25988,7 @@
                   "density": {
                     "type": "string",
                     "enum": [
+                      "auto",
                       "standard",
                       "compact"
                     ]
@@ -26059,6 +26061,7 @@
                     "density": {
                       "type": "string",
                       "enum": [
+                        "auto",
                         "standard",
                         "compact"
                       ]

@@ -257,7 +257,7 @@ describe('GET /api/settings', () => {
 });
 
 describe('PUT /api/settings', () => {
-  test.each(['standard', 'compact'])(
+  test.each(['auto', 'standard', 'compact'])(
     'saves %s density only for the signed-in user',
     async (density) => {
       upsertForUserMock.mockResolvedValue({ ...HAPPY_SETTINGS, density });

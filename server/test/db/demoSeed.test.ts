@@ -635,10 +635,10 @@ describe('demoSeedManifest assignment coverage', () => {
     }
   });
 
-  test('new demo accounts start at standard density in both seed paths', () => {
+  test('new demo accounts start at automatic density in both seed paths', () => {
     const settings = parseInsertValuesBlocks(SEED_SQL, 'settings');
     expect(settings.length).toBeGreaterThan(0);
-    expect(DEMO_DENSITY).toBe('standard');
+    expect(DEMO_DENSITY).toBe('auto');
     for (const row of settings) expect(row.density).toBe(DEMO_DENSITY);
   });
 

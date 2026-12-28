@@ -94,7 +94,7 @@ for (const [version, previous, encoding] of releaseServers) {
             INSERT INTO inventory_options(id,kind,name) VALUES ('legacy-flag','flag','Existing');
             INSERT INTO inventory_user_flags(user_id,flag_id) VALUES ('u1','legacy-flag');
           `);
-          // The obsolete compact_view toggle must never opt an existing account in.
+          // The obsolete compact_view toggle must not force a manual override.
           await client.query(`UPDATE settings SET language='it', compact_view=true,
             ril_weekday_transfer_defaults='{"monday":"Office"}', default_table_rows_per_page=20
             WHERE user_id='u1'`);
@@ -102,7 +102,7 @@ for (const [version, previous, encoding] of releaseServers) {
           expect(previousSettings).toHaveLength(1);
           const checkPreferencesAndFlag = async () => {
             expect(await rows("SELECT * FROM settings WHERE user_id='u1'")).toEqual([
-              { ...previousSettings[0], density: 'standard' },
+              { ...previousSettings[0], density: 'auto' },
             ]);
             expect(
               await rows("SELECT user_id FROM inventory_user_flags WHERE flag_id='legacy-flag'"),

@@ -17,7 +17,7 @@ test.skipIf(skipPostgresTest('RUN_DENSITY_TEST'))(
       VALUES ('dens1','First','dens1','user','F'), ('dens2','Second','dens2','user','S')`);
       const profile = { fullName: null, email: null };
       const read = (id: string) => getOrCreateForUser(id, profile, exec);
-      expect((await read('dens1')).density).toBe('standard');
+      expect((await read('dens1')).density).toBe('auto');
       const compact = () =>
         upsertForUser('dens1', { ...profile, language: null, density: 'compact' }, exec);
       await compact();
@@ -32,7 +32,13 @@ test.skipIf(skipPostgresTest('RUN_DENSITY_TEST'))(
         defaultTableRowsPerPage: 20,
       });
       expect(await compact()).toEqual(await read('dens1'));
-      expect((await read('dens2')).density).toBe('standard');
+      expect((await read('dens2')).density).toBe('auto');
+      for (const density of ['standard', 'compact', 'auto'] as const) {
+        await upsertForUser('dens2', { ...profile, language: null, density }, exec);
+        await upsertForUser('dens2', { ...profile, language: 'en' }, exec);
+        expect((await read('dens2')).density).toBe(density);
+        expect((await read('dens1')).density).toBe('compact');
+      }
       await expect(
         client.query("UPDATE settings SET density='tiny' WHERE user_id='dens1'"),
       ).rejects.toMatchObject({ code: '23514' });

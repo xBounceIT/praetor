@@ -83,7 +83,11 @@ If you close and reopen settings while a save is in progress, you still see your
 
 Changes in other tabs to different RIL weekdays are preserved. If the same day has changed, reload before trying again.
 
-In **Settings → Preferences → Interface density**, choose **Standard** (the default) or **Compact**. Compact reduces text size and spacing in forms and tables. Your choice is saved to your account across roles and devices. Browser zoom and table text size controls remain independent.
+In **Settings → Preferences → Interface density**, **Auto** is the default. It uses **Standard** when the browser window is at least 1600 px wide and 1000 px tall. If either dimension is smaller, it uses **Compact** with smaller text and tighter spacing.
+
+Auto uses the logical window size, including browser toolbars. When you resize the window or move it to another display, Praetor uses the dimensions reported by the browser. If the dimensions are unavailable, Praetor uses **Standard**. Your account saves **Auto**, so each window can adapt independently.
+
+Choose **Standard** or **Compact** to keep density fixed. Praetor respects browser zoom. Some browsers may report a different window size when you change zoom.
 
 In **Settings → Preferences**, choose **Default rows per page** to apply 5, 10, 20, or 50 rows to tables where you have not selected a page size. The choice is saved to your account. A page size you choose in a table’s footer takes precedence for that table in the current browser. Select **Use each table’s default** to restore the original defaults for tables without an individual choice.
 

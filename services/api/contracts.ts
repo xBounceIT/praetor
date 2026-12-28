@@ -13,7 +13,7 @@ export interface Settings {
   email: string;
   language?: 'en' | 'it' | 'auto';
   rilWeekdayTransferDefaults?: RilWeekdayTransferDefaults;
-  density?: 'standard' | 'compact';
+  density?: 'auto' | 'standard' | 'compact';
   defaultTableRowsPerPage?: TablePageSize | null;
 }
 

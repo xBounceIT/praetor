@@ -64,6 +64,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAction } from '@/contexts/actionContext';
+import { STANDARD_WINDOW } from '@/contexts/densityContext';
 import { cn } from '@/lib/utils';
 import { ApiError } from '@/services/api/client';
 import praetorFaviconUrl from '../praetor-favicon.png';
@@ -400,7 +401,7 @@ function useDialogPreferences({ settings, onUpdate }: UserSettingsProps) {
     applyLanguagePreference,
   );
   const [density, saveDensity] = useQueuedPreference<NonNullable<Settings['density']>>(
-    settings.density ?? 'standard',
+    settings.density ?? 'auto',
     (density) => onUpdate({ density }),
   );
   const [defaultTableRowsPerPage, saveRowsPerPage] = useQueuedPreference(
@@ -1125,7 +1126,7 @@ const PreferencesSettingsPanel: React.FC<{ controller: UserSettingsController }>
         <Select
           value={controller.density}
           onValueChange={(value) => {
-            if (value === 'standard' || value === 'compact')
+            if (value === 'auto' || value === 'standard' || value === 'compact')
               void controller.saveDensity(() => value);
           }}
         >
@@ -1137,12 +1138,13 @@ const PreferencesSettingsPanel: React.FC<{ controller: UserSettingsController }>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
+            <SelectItem value="auto">{t('preferences.auto')}</SelectItem>
             <SelectItem value="standard">{t('preferences.standard')}</SelectItem>
             <SelectItem value="compact">{t('preferences.compact')}</SelectItem>
           </SelectContent>
         </Select>
         <FieldDescription id="density-description">
-          {t('preferences.densityDescription')}
+          {t('preferences.densityDescription', STANDARD_WINDOW)}
         </FieldDescription>
       </Field>
       <Field className="max-w-sm">

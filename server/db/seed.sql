@@ -136,10 +136,10 @@ INSERT INTO tasks (id, name, project_id, description) VALUES
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO settings (user_id, full_name, email, density) VALUES
-    ('u1', 'Admin User', '', 'standard'),
-    ('u2', 'Manager User', 'manager@example.com', 'standard'),
-    ('u3', 'Standard User', 'user@example.com', 'standard'),
-    ('u9', 'Top Manager', 'topmanager@example.com', 'standard')
+    ('u1', 'Admin User', '', 'auto'),
+    ('u2', 'Manager User', 'manager@example.com', 'auto'),
+    ('u3', 'Standard User', 'user@example.com', 'auto'),
+    ('u9', 'Top Manager', 'topmanager@example.com', 'auto')
 ON CONFLICT (user_id) DO NOTHING;
 
 -- Refreshable demo dataset.
