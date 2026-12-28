@@ -45,6 +45,8 @@ Quando apri una tabella, **Adatta colonne al contenuto** (↔) è già attivo ac
 
 Il calcolo include tutte le righe disponibili nella tabella, anche quelle nelle altre pagine locali o escluse dai filtri della tabella. Se il server invia solo una parte dei risultati, Praetor usa le righe ricevute e aggiorna le larghezze quando cambiano i dati. Per tornare alle larghezze manuali e riprendere a trascinare i bordi, premi il pulsante. Anche **Ripristina colonne** disattiva l’adattamento. La scelta è temporanea e non modifica le viste salvate.
 
+In modalità manuale puoi restringere una colonna fino a lasciare spazio al titolo e ai comandi dell’intestazione. Alcuni campi di modifica richiedono più spazio. Se un valore appare abbreviato, riattiva **Adatta colonne al contenuto** per leggerlo per intero.
+
 Nelle righe della tabella, un bordo indica i campi in cui puoi inserire testo o numeri. Premi **Tab** per passare al controllo successivo.
 
 Le tendine modificabili nelle righe hanno il bordo e la freccia dei campi dei moduli. Premi **Tab** per raggiungerle e vedere il contorno del focus. Premi **Invio** per aprire il menu, usa le frecce per spostarti tra le opzioni e premi **Invio** per confermare.

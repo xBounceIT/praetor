@@ -137,7 +137,6 @@ const useProjectTaskColumns = ({
         id: 'billingType',
         accessorKey: 'billingType',
         disableFiltering: true,
-        minWidth: 212,
         cell: ({ row }) => (
           <SelectControl
             options={translatedBillingTypeOptions}
@@ -167,7 +166,6 @@ const useProjectTaskColumns = ({
               })
             }
             disabled={!canUpdate}
-            className="min-w-[120px]"
             buttonClassName="h-8 px-2 text-xs"
             searchable={false}
           />

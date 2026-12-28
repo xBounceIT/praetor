@@ -1875,6 +1875,7 @@ const useStandardTableController = <T extends object>({
 
   const isRowActionColumn = useCallback(isTableActionColumn, []);
 
+  const [headerWidths, setHeaderWidths] = useState(() => new Map<string, number>());
   const getColumnMinWidth = useCallback(
     (col: Column<T>) => {
       const headerTextWidth = String(col.header).length * HEADER_TEXT_CHAR_WIDTH;
@@ -1885,6 +1886,9 @@ const useStandardTableController = <T extends object>({
           Math.ceil(headerTextWidth + HEADER_CELL_HORIZONTAL_PADDING),
         );
       }
+
+      const measured = headerWidths.get(getColId(col));
+      if (measured && col.header) return Math.max(measured, col.minWidth ?? 0);
 
       const filterWidth = col.disableFiltering
         ? 0
@@ -1903,7 +1907,7 @@ const useStandardTableController = <T extends object>({
         ),
       );
     },
-    [isRowActionColumn],
+    [getColId, headerWidths, isRowActionColumn],
   );
 
   const validColumnSizing = useMemo(() => {
@@ -1917,13 +1921,13 @@ const useStandardTableController = <T extends object>({
       const next = sanitizeColumnWidths(value, validIds);
       for (const col of columns ?? []) {
         const colId = getColId(col);
-        if (next[colId] != null) {
+        if (next[colId] != null && !col.hidden && !(allowColumnHiding && hiddenColIds.has(colId))) {
           next[colId] = Math.max(next[colId], getColumnMinWidth(col));
         }
       }
       return next;
     },
-    [columns, getColId, getColumnMinWidth],
+    [allowColumnHiding, columns, getColId, getColumnMinWidth, hiddenColIds],
   );
 
   const clampedColumnSizing = useMemo(
@@ -2024,17 +2028,15 @@ const useStandardTableController = <T extends object>({
 
   const fontSizeClass = FONT_SIZE_CLASSES[fontSize];
 
-  // Persist the clamped column widths whenever they change. The table renders from
-  // `clampedColumnSizing` (a memo derived from the raw sizing state), and `onColumnSizingChange`
-  // already clamps on every user resize, so there's no need to write the clamped value back into
-  // state from here — persisting the derived value directly avoids an extra render.
+  // Don't overwrite saved sizes with estimates when the manual headers aren't mounted.
+  const widthsToPersist = autoFit || !shouldRenderTable ? validColumnSizing : clampedColumnSizing;
   useEffect(() => {
     if (typeof window === 'undefined') return;
     localStorage.setItem(
       getStorageKey(storageIdentity, STORAGE_SUFFIX.colWidths),
-      JSON.stringify(clampedColumnSizing),
+      JSON.stringify(widthsToPersist),
     );
-  }, [clampedColumnSizing, storageIdentity]);
+  }, [widthsToPersist, storageIdentity]);
 
   const getValue = useCallback((row: T, col: Column<T>) => {
     if (col.accessorFn) return col.accessorFn(row);
@@ -2208,6 +2210,41 @@ const useStandardTableController = <T extends object>({
       ) as ColumnVisibilityState,
     [allowColumnHiding, columns, getColId, hiddenColIds, isRowActionColumn],
   );
+
+  useLayoutEffect(() => {
+    if (autoFit || !shouldRenderTable) return;
+    const headers = tableContainerRef.current?.querySelectorAll<HTMLElement>(
+      ':scope > table > thead [data-column-header-content]',
+    );
+    if (!headers?.length) return;
+
+    // The max-content group includes sort/filter controls and gaps. The absolute resize
+    // handle shares the right padding. Observe the group, not the column being dragged.
+    const measure = () => {
+      const widths = new Map<string, number>();
+      for (const group of headers) {
+        const cell = group.parentElement;
+        const id = group.dataset.columnHeaderContent;
+        const handle = cell?.querySelector<HTMLElement>('[data-column-resize-handle]');
+        if (!cell || !id || !handle) continue;
+        const width = parseFloat(getComputedStyle(group).width);
+        if (!width) continue;
+        const style = getComputedStyle(cell);
+        const left = parseFloat(style.paddingLeft) || 0;
+        const right = Math.max(parseFloat(style.paddingRight) || 0, handle.offsetWidth);
+        widths.set(id, Math.ceil(width + left + right));
+      }
+      setHeaderWidths((prev) =>
+        prev.size === widths.size && [...widths].every(([id, width]) => prev.get(id) === width)
+          ? prev
+          : widths,
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    headers.forEach((group) => observer.observe(group));
+    return () => observer.disconnect();
+  }, [autoFit, shouldRenderTable, columnVisibility, normalizedColumnOrder]);
 
   const onSortingChange = useCallback(
     (updater: Updater<SortingState>) => {
