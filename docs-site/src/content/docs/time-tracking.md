@@ -78,6 +78,8 @@ Il pulsante **Esporta Excel** crea un file `.xlsx` con un solo foglio, **Prospet
 
 ## Attività ricorrenti
 
+Nel tracker giornaliero, seleziona l’icona **Ripeti attività** in alto a destra nel modulo. Scegli la frequenza e, se vuoi, una data di fine. **Applica** conserva la scelta nel modulo e mette in evidenza l’icona. Per mantenere la scelta precedente, premi **Annulla**, usa **Esc** o fai clic fuori dal popup. Per togliere la ripetizione dalla bozza, riapri la finestra e scegli **Non ripetere**. La pianificazione viene salvata quando premi **Registra Tempo**.
+
 **Ripeti attività** richiede il permesso di modificare l'attività. Se la configurazione fallisce dopo il salvataggio delle ore, il tracker ti avvisa. Verifica la pianificazione senza registrare di nuovo le ore. Una modifica negata lascia intatti i segnaposto.
 
 Nell’archivio delle ricorrenze, il filtro Cliente restringe le commesse disponibili. Cliente e Commessa restringono le attività.

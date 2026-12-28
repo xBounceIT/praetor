@@ -1200,7 +1200,7 @@ const TrackerView: React.FC<{
       ) : (
         <div className="space-y-6">
           <div className="w-full xl:w-[calc(45%+300px+1.5rem)] xl:mx-auto space-y-6">
-            <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px] gap-6 items-start xl:items-stretch">
+            <div className="grid grid-cols-1 items-start justify-center gap-6 lg:grid-cols-[minmax(0,24rem)_300px]">
               <DailyView
                 clients={clients}
                 projects={projects}
@@ -1216,7 +1216,7 @@ const TrackerView: React.FC<{
                 currency={currency}
               />
 
-              <div className="w-full xl:max-w-[300px] xl:h-full">
+              <div className="w-full">
                 <Calendar
                   selectedDate={selectedDate}
                   onDateSelect={setSelectedDate}

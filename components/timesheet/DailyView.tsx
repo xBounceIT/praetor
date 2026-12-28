@@ -1,6 +1,6 @@
-import { Save } from 'lucide-react';
+import { Repeat, Save } from 'lucide-react';
 import type React from 'react';
-import { useMemo, useReducer, useState } from 'react';
+import { useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Client, Project, ProjectTask, TimeEntryDraft, TimeEntryLocation } from '../../types';
 import { formatDateOnlyForLocale, getLocalDateString } from '../../utils/date';
@@ -19,8 +19,16 @@ import SelectControl from '../shared/SelectControl';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
 import { Button } from '../ui/button';
 import { Field, FieldError, FieldLabel, RequiredMark } from '../ui/field';
-import { Input } from '../ui/input';
-import { Separator } from '../ui/separator';
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from '../ui/popover';
+import { Textarea } from '../ui/textarea';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import EntryCatalogSelector from './EntryCatalogSelector';
 import { CUSTOM_TASK_SENTINEL, useCatalogSelection } from './useCatalogSelection';
 
@@ -29,18 +37,28 @@ type DailyEntryErrors = {
   projectId?: string;
   task?: string;
   notes?: string;
-  recurrenceEndDate?: string;
 };
+
+type DailyRecurrence = {
+  makeRecurring: boolean;
+  recurrencePattern: string;
+  recurrenceEndDate: string;
+};
+
+const defaultRecurrence: DailyRecurrence = {
+  makeRecurring: false,
+  recurrencePattern: 'weekly',
+  recurrenceEndDate: '',
+};
+
+const invalidEndDate = (start: string, end: string) => Boolean(start && end && end < start);
 
 type DailyEntryFormState = {
   date: string;
   notes: string;
   duration: string;
   errors: DailyEntryErrors;
-  makeRecurring: boolean;
-  recurrencePattern: 'daily' | 'weekly' | 'monthly' | string;
-  recurrenceEndDate: string;
-  isCustomRepeatModalOpen: boolean;
+  recurrence: DailyRecurrence;
   isAddTaskModalOpen: boolean;
 };
 
@@ -50,12 +68,8 @@ type DailyEntryFormAction =
   | { type: 'setDuration'; duration: string }
   | { type: 'setErrors'; errors: DailyEntryErrors }
   | { type: 'clearError'; field: keyof DailyEntryErrors }
-  | { type: 'setMakeRecurring'; makeRecurring: boolean }
-  | { type: 'setRecurrencePattern'; recurrencePattern: DailyEntryFormState['recurrencePattern'] }
-  | { type: 'setRecurrenceEndDate'; recurrenceEndDate: string }
-  | { type: 'setCustomRepeatModalOpen'; isOpen: boolean }
+  | { type: 'setRecurrence'; recurrence: DailyRecurrence }
   | { type: 'setAddTaskModalOpen'; isOpen: boolean }
-  | { type: 'resetRecurrence' }
   | { type: 'resetAfterSubmit' };
 
 const initialDailyEntryFormState: DailyEntryFormState = {
@@ -63,10 +77,7 @@ const initialDailyEntryFormState: DailyEntryFormState = {
   notes: '',
   duration: '',
   errors: {},
-  makeRecurring: false,
-  recurrencePattern: 'weekly',
-  recurrenceEndDate: '',
-  isCustomRepeatModalOpen: false,
+  recurrence: defaultRecurrence,
   isAddTaskModalOpen: false,
 };
 
@@ -86,32 +97,17 @@ const dailyEntryFormReducer = (
     case 'clearError':
       if (!state.errors[action.field]) return state;
       return { ...state, errors: { ...state.errors, [action.field]: '' } };
-    case 'setMakeRecurring':
-      return { ...state, makeRecurring: action.makeRecurring };
-    case 'setRecurrencePattern':
-      return { ...state, recurrencePattern: action.recurrencePattern };
-    case 'setRecurrenceEndDate':
-      return { ...state, recurrenceEndDate: action.recurrenceEndDate };
-    case 'setCustomRepeatModalOpen':
-      return { ...state, isCustomRepeatModalOpen: action.isOpen };
+    case 'setRecurrence':
+      return { ...state, recurrence: action.recurrence };
     case 'setAddTaskModalOpen':
       return { ...state, isAddTaskModalOpen: action.isOpen };
-    case 'resetRecurrence':
-      return {
-        ...state,
-        makeRecurring: false,
-        recurrenceEndDate: '',
-        recurrencePattern: 'weekly',
-      };
     case 'resetAfterSubmit':
       return {
         ...state,
         notes: '',
         duration: '',
         errors: {},
-        makeRecurring: false,
-        recurrenceEndDate: '',
-        recurrencePattern: 'weekly',
+        recurrence: defaultRecurrence,
       };
   }
 };
@@ -148,11 +144,12 @@ const DailyEntryHeader: React.FC<{
   date: string;
   isExceedingGoal: boolean;
   dailyGoal: number;
-}> = ({ date, isExceedingGoal, dailyGoal }) => {
+  children: React.ReactNode;
+}> = ({ date, isExceedingGoal, dailyGoal, children }) => {
   const { t } = useTranslation('timesheets');
 
   return (
-    <div className="flex justify-between items-center gap-4 mb-4">
+    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
       <div className="flex items-center gap-3 shrink-0">
         <div className="flex flex-col">
           <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground leading-none mb-1">
@@ -172,9 +169,10 @@ const DailyEntryHeader: React.FC<{
           </div>
         </div>
       </div>
+      {children}
       {isExceedingGoal && (
         <div className="min-w-0 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 animate-in fade-in slide-in-from-right-4">
-          <p className="text-[10px] font-bold text-amber-700 uppercase tracking-wider leading-none truncate">
+          <p className="text-[10px] font-bold text-amber-700 uppercase tracking-wider leading-tight">
             {t('entry.warningExceedGoal', { goal: dailyGoal })}
           </p>
         </div>
@@ -184,77 +182,96 @@ const DailyEntryHeader: React.FC<{
 };
 
 const DailyRepeatControls: React.FC<{
-  makeRecurring: boolean;
-  recurrencePattern: string;
-  recurrenceEndDate: string;
-  recurrenceEndDateError?: string;
-  onToggleRecurring: () => void;
-  onRecurrenceChange: (value: string) => void;
-  onRecurrenceEndDateChange: (value: string) => void;
-}> = ({
-  makeRecurring,
-  recurrencePattern,
-  recurrenceEndDate,
-  recurrenceEndDateError,
-  onToggleRecurring,
-  onRecurrenceChange,
-  onRecurrenceEndDateChange,
-}) => {
+  date: string;
+  recurrence: DailyRecurrence;
+  onCancel: () => void;
+  onApply: (value: DailyRecurrence) => void;
+}> = ({ date, recurrence, onCancel, onApply }) => {
   const { t } = useTranslation('timesheets');
+  const [pattern, setPattern] = useState(recurrence.recurrencePattern);
+  const [endDate, setEndDate] = useState(recurrence.recurrenceEndDate);
+  const [customOpen, setCustomOpen] = useState(false);
+  const custom = pattern.startsWith('monthly:');
+  const invalid = invalidEndDate(date, endDate);
 
   return (
-    <div
-      className={`transition-colors duration-300 border rounded-xl px-2 py-1 ${makeRecurring ? 'bg-muted/40 border-border' : 'bg-transparent border-transparent'}`}
-    >
-      <div className="flex flex-wrap items-center gap-2">
+    <>
+      <PopoverHeader>
+        <PopoverTitle id="daily-repeat-title">{t('entry.repeatTask')}</PopoverTitle>
+        <PopoverDescription id="daily-repeat-description">
+          {t('entry.repeatDescription')}
+        </PopoverDescription>
+      </PopoverHeader>
+      <SelectControl
+        id="daily-repeat-pattern"
+        label={t('entry.repeatFrequency')}
+        options={[
+          { id: 'daily', name: t('entry.recurrencePatterns.daily') },
+          { id: 'weekly', name: t('entry.recurrencePatterns.weekly') },
+          { id: 'monthly', name: t('entry.recurrencePatterns.monthly') },
+          {
+            id: 'custom',
+            name: custom
+              ? formatRecurrencePattern(pattern, t)
+              : t('entry.recurrencePatterns.custom'),
+          },
+        ]}
+        value={custom ? 'custom' : pattern}
+        onChange={(value) => {
+          if (value === 'custom') setCustomOpen(true);
+          else setPattern(value as string);
+        }}
+      />
+      <Field data-invalid={invalid}>
+        <FieldLabel htmlFor="daily-repeat-end">{t('entry.until')}</FieldLabel>
+        <DateField
+          id="daily-repeat-end"
+          value={endDate}
+          onChange={setEndDate}
+          placeholder={t('recurring.noExpiration')}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? 'daily-repeat-error' : undefined}
+        />
+        <FieldError id="daily-repeat-error" role="alert">
+          {invalid && t('entry.endDateAfterStart')}
+        </FieldError>
+      </Field>
+      <div className="flex justify-end gap-2">
+        {recurrence.makeRecurring && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="mr-auto"
+            onClick={() => onApply({ ...recurrence, makeRecurring: false })}
+          >
+            {t('entry.noRepeat')}
+          </Button>
+        )}
+        <Button type="button" variant="outline" onClick={onCancel}>
+          {t('common:buttons.cancel')}
+        </Button>
         <Button
           type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onToggleRecurring}
-          className={`text-xs font-bold uppercase tracking-wide ${makeRecurring ? 'text-praetor hover:text-praetor' : 'text-muted-foreground'}`}
+          disabled={invalid}
+          onClick={() =>
+            onApply({ makeRecurring: true, recurrencePattern: pattern, recurrenceEndDate: endDate })
+          }
         >
-          <i className={`fa-solid fa-repeat ${makeRecurring ? 'fa-spin' : ''}`}></i>
-          {t('entry.repeatTask')}
+          {t('common:buttons.apply')}
         </Button>
-
-        {makeRecurring && (
-          <div className="flex flex-wrap items-center gap-2 animate-in fade-in slide-in-from-left-2 animation-duration-200">
-            <Separator orientation="vertical" className="hidden sm:block h-4 mx-1" />
-            <SelectControl
-              options={[
-                { id: 'daily', name: t('entry.recurrencePatterns.daily') },
-                { id: 'weekly', name: t('entry.recurrencePatterns.weekly') },
-                { id: 'monthly', name: t('entry.recurrencePatterns.monthly') },
-                {
-                  id: 'custom',
-                  name: recurrencePattern.startsWith('monthly:')
-                    ? formatRecurrencePattern(recurrencePattern, t)
-                    : t('entry.recurrencePatterns.custom'),
-                },
-              ]}
-              value={recurrencePattern.startsWith('monthly:') ? 'custom' : recurrencePattern}
-              onChange={(value) => onRecurrenceChange(value as string)}
-              className="text-xs min-w-[120px]"
-              placeholder="Pattern..."
-              buttonClassName="text-xs whitespace-nowrap"
-            />
-            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider whitespace-nowrap">
-              {t('entry.until')}
-            </span>
-            <DateField
-              value={recurrenceEndDate}
-              onChange={onRecurrenceEndDateChange}
-              aria-invalid={!!recurrenceEndDateError}
-              className="text-xs font-medium shrink-0 w-auto"
-            />
-            {recurrenceEndDateError && (
-              <p className="text-destructive text-[10px] font-bold">{recurrenceEndDateError}</p>
-            )}
-          </div>
-        )}
       </div>
-    </div>
+      {customOpen && (
+        <CustomRepeatModal
+          isOpen
+          initialPattern={pattern}
+          onClose={() => {
+            setCustomOpen(false);
+            requestAnimationFrame(() => document.getElementById('daily-repeat-pattern')?.focus());
+          }}
+          onSave={setPattern}
+        />
+      )}
+    </>
   );
 };
 
@@ -281,17 +298,9 @@ const DailyView: React.FC<DailyViewProps> = ({
 
   const [loadedSelectedDate, setLoadedSelectedDate] = useState<string | null>(null);
   const [form, dispatchForm] = useReducer(dailyEntryFormReducer, initialDailyEntryFormState);
-  const {
-    date,
-    notes,
-    duration,
-    errors,
-    makeRecurring,
-    recurrencePattern,
-    recurrenceEndDate,
-    isCustomRepeatModalOpen,
-    isAddTaskModalOpen,
-  } = form;
+  const { date, notes, duration, errors, recurrence, isAddTaskModalOpen } = form;
+  const { makeRecurring, recurrencePattern, recurrenceEndDate } = recurrence;
+  const [repeatOpen, setRepeatOpen] = useState(false);
 
   const selection = useCatalogSelection({
     clients: selectableCatalogs.clients,
@@ -303,6 +312,7 @@ const DailyView: React.FC<DailyViewProps> = ({
   const hasValidDuration = parseFloat(duration) > 0;
   const trimmedNotes = notes.trim();
   const [submitting, setSubmitting] = useState(false);
+  const submitButton = useRef<HTMLButtonElement>(null);
   const canRepeat =
     hasScopedActionPermission(permissions, 'projects.tasks', 'update') && !!onMakeRecurring;
   const canSubmit = !submitting && hasValidDuration && trimmedNotes.length > 0;
@@ -334,12 +344,10 @@ const DailyView: React.FC<DailyViewProps> = ({
     }
     if (!trimmedNotes) newErrors.notes = t('entry.notesRequired');
 
-    if (canRepeat && makeRecurring && recurrenceEndDate && date && recurrenceEndDate < date) {
-      newErrors.recurrenceEndDate = t('entry.endDateAfterStart');
-    }
-
-    if (Object.keys(newErrors).length > 0) {
+    const invalidRepeat = canRepeat && makeRecurring && invalidEndDate(date, recurrenceEndDate);
+    if (Object.keys(newErrors).length > 0 || invalidRepeat) {
       dispatchForm({ type: 'setErrors', errors: newErrors });
+      if (invalidRepeat) setRepeatOpen(true);
       return;
     }
 
@@ -381,14 +389,6 @@ const DailyView: React.FC<DailyViewProps> = ({
     }
   };
 
-  const handleRecurrenceChange = (val: string) => {
-    if (val === 'custom') {
-      dispatchForm({ type: 'setCustomRepeatModalOpen', isOpen: true });
-    } else {
-      dispatchForm({ type: 'setRecurrencePattern', recurrencePattern: val });
-    }
-  };
-
   const handleAddCustomTaskSubmit = async (
     taskName: string,
     taskProjectId: string,
@@ -410,7 +410,7 @@ const DailyView: React.FC<DailyViewProps> = ({
     // The fresh task may not be in `filteredTasks` yet (parent re-render hasn't flowed back),
     // so pass the name explicitly so the hook doesn't fall back to a stale lookup.
     selection.setTask(created.id, created.name);
-    dispatchForm({ type: 'resetRecurrence' });
+    dispatchForm({ type: 'setRecurrence', recurrence: defaultRecurrence });
     clearTaskError();
     return created;
   };
@@ -443,11 +443,52 @@ const DailyView: React.FC<DailyViewProps> = ({
   );
 
   return (
-    <div className="rounded-lg border border-border bg-background shadow-sm p-5">
-      <DailyEntryHeader date={date} isExceedingGoal={isExceedingGoal} dailyGoal={dailyGoal} />
+    <div className="rounded-lg border border-border bg-background shadow-sm p-4">
+      <DailyEntryHeader date={date} isExceedingGoal={isExceedingGoal} dailyGoal={dailyGoal}>
+        {canRepeat && selection.taskId && (
+          <Popover open={repeatOpen} onOpenChange={setRepeatOpen}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant={makeRecurring ? 'default' : 'outline'}
+                    size="icon"
+                    disabled={submitting}
+                    aria-label={t('entry.repeatTask')}
+                    aria-pressed={makeRecurring}
+                  >
+                    <Repeat aria-hidden="true" />
+                  </Button>
+                </PopoverTrigger>
+              </TooltipTrigger>
+              <TooltipContent>{t('entry.repeatTask')}</TooltipContent>
+            </Tooltip>
+            <PopoverContent
+              side="right"
+              align="start"
+              sideOffset={24}
+              collisionPadding={8}
+              className="z-40 grid w-88 gap-4"
+              aria-labelledby="daily-repeat-title"
+              aria-describedby="daily-repeat-description"
+            >
+              <DailyRepeatControls
+                date={date}
+                recurrence={recurrence}
+                onCancel={() => setRepeatOpen(false)}
+                onApply={(value) => {
+                  dispatchForm({ type: 'setRecurrence', recurrence: value });
+                  setRepeatOpen(false);
+                }}
+              />
+            </PopoverContent>
+          </Popover>
+        )}
+      </DailyEntryHeader>
 
       <form onSubmit={handleSubmit} noValidate>
-        <fieldset className="space-y-4 min-w-0" disabled={submitting}>
+        <fieldset className="space-y-3 min-w-0" disabled={submitting}>
           <EntryCatalogSelector
             clients={selectableCatalogs.clients}
             filteredProjects={selection.filteredProjects}
@@ -475,67 +516,48 @@ const DailyView: React.FC<DailyViewProps> = ({
             onLocationChange={selection.setLocation}
             allowCustomTask={allowCustomTask}
             errors={errors}
-            className="xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1fr)_50px]"
             extraTrailing={durationField}
+            className="gap-3 md:grid-cols-1 xl:grid-cols-1 [&_[data-slot=field]]:grid [&_[data-slot=field]]:grid-cols-[5rem_minmax(0,1fr)] [&_[data-slot=field]]:items-center"
           />
 
-          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_180px] gap-4 items-end">
-            <Field className="min-w-0" data-invalid={Boolean(errors.notes)}>
-              <FieldLabel htmlFor="daily-entry-notes">
-                {t('entry.notesDescription')} <RequiredMark />
-              </FieldLabel>
-              <Input
-                id="daily-entry-notes"
-                type="text"
-                value={notes}
-                onChange={(e) => {
-                  dispatchForm({ type: 'setNotes', notes: e.target.value });
-                  dispatchForm({ type: 'clearError', field: 'notes' });
-                }}
-                placeholder={t('entry.notesPlaceholder')}
-                className="h-10 rounded-lg"
-                required
-                aria-invalid={Boolean(errors.notes)}
-                // Kept in sync with server MAX_NOTES_LENGTH (server/services/timeEntries.ts).
-                maxLength={2000}
-              />
-              <FieldError className="text-xs">{errors.notes}</FieldError>
-            </Field>
-
-            <div className="min-w-0 flex items-end">
-              <Button type="submit" disabled={!canSubmit} className="h-10 w-full rounded-lg">
-                <Save className="size-4" aria-hidden="true" />
-                {t('entry.logTime')}
-              </Button>
-            </div>
-          </div>
-
-          {canRepeat && selection.taskId && (
-            <DailyRepeatControls
-              makeRecurring={makeRecurring}
-              recurrencePattern={recurrencePattern}
-              recurrenceEndDate={recurrenceEndDate}
-              recurrenceEndDateError={errors.recurrenceEndDate}
-              onToggleRecurring={() =>
-                dispatchForm({ type: 'setMakeRecurring', makeRecurring: !makeRecurring })
-              }
-              onRecurrenceChange={handleRecurrenceChange}
-              onRecurrenceEndDateChange={(value) => {
-                dispatchForm({ type: 'setRecurrenceEndDate', recurrenceEndDate: value });
-                dispatchForm({ type: 'clearError', field: 'recurrenceEndDate' });
+          <Field className="min-w-0" data-invalid={Boolean(errors.notes)}>
+            <FieldLabel htmlFor="daily-entry-notes">
+              {t('entry.notes')} <RequiredMark />
+            </FieldLabel>
+            <Textarea
+              id="daily-entry-notes"
+              value={notes}
+              // Wrap long notes visually while keeping the single-line input's Enter and paste behavior.
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                if (!e.altKey && !e.ctrlKey && !e.metaKey) submitButton.current?.click();
               }}
+              onChange={(e) => {
+                dispatchForm({ type: 'setNotes', notes: e.target.value.replace(/\n/g, ' ') });
+                dispatchForm({ type: 'clearError', field: 'notes' });
+              }}
+              placeholder={t('entry.notesPlaceholder')}
+              className="h-20 min-w-0 resize-none rounded-lg"
+              required
+              aria-invalid={Boolean(errors.notes)}
+              // Kept in sync with server MAX_NOTES_LENGTH (server/services/timeEntries.ts).
+              maxLength={2000}
             />
-          )}
+            <FieldError className="text-xs">{errors.notes}</FieldError>
+          </Field>
+
+          <Button
+            ref={submitButton}
+            type="submit"
+            disabled={!canSubmit}
+            className="h-10 w-full rounded-lg"
+          >
+            <Save className="size-4" aria-hidden="true" />
+            {t('entry.logTime')}
+          </Button>
         </fieldset>
       </form>
-      <CustomRepeatModal
-        isOpen={isCustomRepeatModalOpen}
-        onClose={() => dispatchForm({ type: 'setCustomRepeatModalOpen', isOpen: false })}
-        onSave={(pattern) => {
-          dispatchForm({ type: 'setRecurrencePattern', recurrencePattern: pattern });
-          dispatchForm({ type: 'setCustomRepeatModalOpen', isOpen: false });
-        }}
-      />
       <TaskFormModal
         isOpen={isAddTaskModalOpen}
         onClose={() => dispatchForm({ type: 'setAddTaskModalOpen', isOpen: false })}

@@ -343,6 +343,82 @@ describe('<DailyView /> RBAC catalog sync', () => {
     expect(submitButton).toBeDisabled();
   });
 
+  test('keeps notes single-line and submits with Enter only when enabled', async () => {
+    const onAdd = mock(() => {});
+    render(
+      <DailyView
+        {...alphaCatalog}
+        {...defaultModalProps}
+        onAdd={onAdd}
+        selectedDate="2026-05-11"
+        permissions={[]}
+        dailyGoal={8}
+        currentDayTotal={0}
+      />,
+    );
+
+    const notes = screen.getByPlaceholderText('entry.notesPlaceholder');
+    fireEvent.change(notes, { target: { value: 'API\nwork' } });
+    expect(notes).toHaveValue('API work');
+    fireEvent.keyDown(notes, { key: 'Enter' });
+    expect(onAdd).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByPlaceholderText('0,0'), { target: { value: '1,5' } });
+    fireEvent.keyDown(notes, { key: 'Enter', ctrlKey: true });
+    expect(onAdd).not.toHaveBeenCalled();
+    fireEvent.keyDown(notes, { key: 'Enter' });
+    await waitFor(() => expect(notes).toHaveValue(''));
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ notes: 'API work', duration: 1.5 }),
+      expect.any(String),
+    );
+  });
+
+  test('cancels or removes a draft recurrence without submitting or clearing hours', async () => {
+    const onAdd = mock(() => {});
+    const onMakeRecurring = mock(async () => true);
+    render(
+      <DailyView
+        {...alphaCatalog}
+        {...defaultModalProps}
+        onAdd={onAdd}
+        onMakeRecurring={onMakeRecurring}
+        selectedDate="2026-05-11"
+        permissions={['projects.tasks.update']}
+        dailyGoal={8}
+        currentDayTotal={0}
+      />,
+    );
+    const repeat = screen.getByRole('button', { name: 'entry.repeatTask' });
+    const hours = screen.getByPlaceholderText('0,0');
+    const notes = screen.getByPlaceholderText('entry.notesPlaceholder');
+    fireEvent.change(hours, { target: { value: '2' } });
+    fireEvent.change(notes, { target: { value: 'draft' } });
+
+    const edit = async (action: string) => {
+      fireEvent.click(repeat);
+      const popup = await screen.findByRole('dialog', { name: 'entry.repeatTask' });
+      expect(popup).toHaveAttribute('data-slot', 'popover-content');
+      expect(document.querySelector('[data-slot="dialog-overlay"]')).toBeNull();
+      if (action === 'Escape') fireEvent.keyDown(popup, { key: action });
+      else fireEvent.click(within(popup).getByRole('button', { name: action }));
+      await waitFor(() => expect(popup).not.toBeInTheDocument());
+    };
+    await edit('common:buttons.cancel');
+    expect(repeat).toHaveAttribute('aria-pressed', 'false');
+    await edit('common:buttons.apply');
+    await edit('Escape');
+    await edit('common:buttons.cancel');
+    expect(repeat).toHaveAttribute('aria-pressed', 'true');
+    await edit('entry.noRepeat');
+    expect(repeat).toHaveAttribute('aria-pressed', 'false');
+    expect(hours).toHaveValue('2');
+    expect(notes).toHaveValue('draft');
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(onMakeRecurring).not.toHaveBeenCalled();
+  });
+
   test('keeps rejected hours and skips repeat until the entry is saved', async () => {
     const onMakeRecurring = mock(async () => false);
     const onAdd = mock(async (_draft: unknown, _key?: string) => false);
@@ -356,9 +432,14 @@ describe('<DailyView /> RBAC catalog sync', () => {
       onMakeRecurring,
     };
     const { rerender } = render(<DailyView {...props} permissions={[]} />);
-    expect(screen.queryByText('entry.repeatTask')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'entry.repeatTask' })).toBeNull();
     rerender(<DailyView {...props} permissions={['projects.tasks.update']} />);
-    fireEvent.click(await screen.findByText('entry.repeatTask'));
+    const repeat = await screen.findByRole('button', { name: 'entry.repeatTask' });
+    fireEvent.click(repeat);
+    fireEvent.click(await screen.findByText('common:buttons.apply'));
+    await waitFor(() => expect(repeat).toHaveAttribute('aria-pressed', 'true'));
+    expect(onMakeRecurring).not.toHaveBeenCalled();
+    expect(onAdd).not.toHaveBeenCalled();
     const hours = screen.getByPlaceholderText('0,0');
     const notes = screen.getByPlaceholderText('entry.notesPlaceholder');
     fireEvent.change(hours, { target: { value: '2' } });
@@ -373,6 +454,14 @@ describe('<DailyView /> RBAC catalog sync', () => {
     onAdd.mockResolvedValueOnce(true);
     fireEvent.click(submit);
     await waitFor(() => expect(onMakeRecurring).toHaveBeenCalledTimes(1));
+    expect(onMakeRecurring).toHaveBeenCalledWith(
+      'task-alpha',
+      'weekly',
+      '2026-05-11',
+      undefined,
+      2,
+    );
+    expect(repeat).toHaveAttribute('aria-pressed', 'false');
     expect(onAdd.mock.calls[0][1]).toBeTruthy();
     expect(onAdd.mock.calls[1][1]).toBe(onAdd.mock.calls[0][1]);
     expect(notes).toHaveValue('');
