@@ -434,7 +434,7 @@ const DailyView: React.FC<DailyViewProps> = ({
           value={duration}
           onValueChange={(value) => dispatchForm({ type: 'setDuration', duration: value })}
           placeholder="0,0"
-          className="h-9 min-h-9 max-h-9 rounded-lg py-2"
+          className="h-9 min-h-9 max-h-9 w-20 rounded-lg py-2"
         />
       </Field>
     ),
@@ -474,38 +474,36 @@ const DailyView: React.FC<DailyViewProps> = ({
             onLocationChange={selection.setLocation}
             allowCustomTask={allowCustomTask}
             errors={errors}
+            extraTrailing={durationField}
             className="gap-3 md:grid-cols-1 xl:grid-cols-1 [&_[data-slot=field]]:grid [&_[data-slot=field]]:grid-cols-[5rem_minmax(0,1fr)] [&_[data-slot=field]]:items-center"
           />
 
-          <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-start gap-2">
-            {durationField}
-            <Field className="min-w-0" data-invalid={Boolean(errors.notes)}>
-              <FieldLabel htmlFor="daily-entry-notes">
-                {t('entry.notesDescription')} <RequiredMark />
-              </FieldLabel>
-              <Textarea
-                id="daily-entry-notes"
-                value={notes}
-                // Wrap long notes visually while keeping the single-line input's Enter and paste behavior.
-                onKeyDown={(e) => {
-                  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
-                  e.preventDefault();
-                  if (!e.altKey && !e.ctrlKey && !e.metaKey) submitButton.current?.click();
-                }}
-                onChange={(e) => {
-                  dispatchForm({ type: 'setNotes', notes: e.target.value.replace(/\n/g, ' ') });
-                  dispatchForm({ type: 'clearError', field: 'notes' });
-                }}
-                placeholder={t('entry.notesPlaceholder')}
-                className="h-20 min-w-0 resize-none rounded-lg"
-                required
-                aria-invalid={Boolean(errors.notes)}
-                // Kept in sync with server MAX_NOTES_LENGTH (server/services/timeEntries.ts).
-                maxLength={2000}
-              />
-              <FieldError className="text-xs">{errors.notes}</FieldError>
-            </Field>
-          </div>
+          <Field className="min-w-0" data-invalid={Boolean(errors.notes)}>
+            <FieldLabel htmlFor="daily-entry-notes">
+              {t('entry.notesDescription')} <RequiredMark />
+            </FieldLabel>
+            <Textarea
+              id="daily-entry-notes"
+              value={notes}
+              // Wrap long notes visually while keeping the single-line input's Enter and paste behavior.
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                if (!e.altKey && !e.ctrlKey && !e.metaKey) submitButton.current?.click();
+              }}
+              onChange={(e) => {
+                dispatchForm({ type: 'setNotes', notes: e.target.value.replace(/\n/g, ' ') });
+                dispatchForm({ type: 'clearError', field: 'notes' });
+              }}
+              placeholder={t('entry.notesPlaceholder')}
+              className="h-20 min-w-0 resize-none rounded-lg"
+              required
+              aria-invalid={Boolean(errors.notes)}
+              // Kept in sync with server MAX_NOTES_LENGTH (server/services/timeEntries.ts).
+              maxLength={2000}
+            />
+            <FieldError className="text-xs">{errors.notes}</FieldError>
+          </Field>
 
           <Button
             ref={submitButton}
