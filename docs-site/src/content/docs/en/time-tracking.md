@@ -78,7 +78,9 @@ The **Export Excel** button creates a one-sheet `.xlsx` workbook named **Prospet
 
 ## Recurring tasks
 
-**Repeat Task** requires permission to update the task. If setup fails after your hours are saved, the tracker warns you. Check the schedule without logging the hours again. A denied edit leaves placeholders intact.
+In the daily tracker, select the **Repeat task** icon at the top right of the form. Choose a frequency and an optional end date. **Apply** keeps your selection in the form and highlights the icon. **Cancel** closes the dialog and preserves your previous selection. To remove the schedule from the draft, reopen the dialog and choose **Don’t repeat**. The schedule is saved when you select **Log Time**.
+
+**Repeat task** requires permission to update the task. If setup fails after your hours are saved, the tracker warns you. Check the schedule without logging the hours again. A denied edit leaves placeholders intact.
 
 In the recurring-task archive, filtering by client narrows the available projects. The client and project filters narrow the available tasks.
 
