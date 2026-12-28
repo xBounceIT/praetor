@@ -126,6 +126,7 @@ const HAPPY_SETTINGS = {
   language: 'en',
   rilWeekdayTransferDefaults: {},
   defaultTableRowsPerPage: null,
+  density: 'standard',
 };
 
 const HAPPY_PERSONAL_ACCESS_TOKEN = {
@@ -256,6 +257,39 @@ describe('GET /api/settings', () => {
 });
 
 describe('PUT /api/settings', () => {
+  test.each(['auto', 'standard', 'compact'])(
+    'saves %s density only for the signed-in user',
+    async (density) => {
+      upsertForUserMock.mockResolvedValue({ ...HAPPY_SETTINGS, density });
+      const res = await testApp.inject({
+        method: 'PUT',
+        url: '/api/settings',
+        headers: authHeader(),
+        payload: { density },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().density).toBe(density);
+      expect(upsertForUserMock).toHaveBeenCalledWith('u1', expect.objectContaining({ density }));
+      expect(findCoreByIdMock).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    { density: 'tiny' },
+    { density: null },
+    { density: 'compact', expectedProfile: { fullName: 'Alice' }, fullName: 'New' },
+    { density: 'compact', expectedRilWeekdayTransferDefaults: {}, rilWeekdayTransferDefaults: {} },
+  ])('rejects invalid or mixed density patches %j', async (payload) => {
+    const res = await testApp.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      headers: authHeader(),
+      payload,
+    });
+    expect(res.statusCode).toBe(400);
+    expect(upsertForUserMock).not.toHaveBeenCalled();
+  });
+
   test.each([5, 10, 20, 50, null])('accepts rows per page %s for an SSO user', async (size) => {
     findCoreByIdMock.mockResolvedValue({ ...LOCAL_CORE_USER, authMethod: 'oidc' });
     upsertForUserMock.mockResolvedValue({ ...HAPPY_SETTINGS, defaultTableRowsPerPage: size });

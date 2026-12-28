@@ -705,11 +705,13 @@ describe('reopened preferences', () => {
       await request.promise;
       saved = {
         ...saved,
-        ...('defaultTableRowsPerPage' in fields
-          ? { defaultTableRowsPerPage: fields.defaultTableRowsPerPage }
-          : fields.language
-            ? { language: fields.language }
-            : { rilWeekdayTransferDefaults: fields.rilWeekdayTransferDefaults }),
+        ...(fields.density
+          ? { density: fields.density }
+          : 'defaultTableRowsPerPage' in fields
+            ? { defaultTableRowsPerPage: fields.defaultTableRowsPerPage }
+            : fields.language
+              ? { language: fields.language }
+              : { rilWeekdayTransferDefaults: fields.rilWeekdayTransferDefaults }),
       };
     });
     const dialog = (open: boolean) => (
@@ -754,6 +756,31 @@ describe('reopened preferences', () => {
     fireEvent.click(document.getElementById('ril-transfer-' + day) as HTMLButtonElement);
     fireEvent.click(screen.getByRole('option', { name: value }));
   };
+
+  test('serializes density changes across reopenings and rolls back a failed save', async () => {
+    const { update, reopen, settle } = start('preferences');
+    const selection = () => screen.getByRole('combobox', { name: 'preferences.density' });
+    const choose = (name: string) => {
+      fireEvent.click(selection());
+      fireEvent.click(screen.getByRole('option', { name }));
+    };
+    expect(selection()).toHaveTextContent('preferences.auto');
+    choose('preferences.compact');
+    expect(update.mock.calls[0][0]).toEqual({ density: 'compact' });
+    reopen();
+    expect(selection()).toHaveTextContent('preferences.compact');
+    choose('preferences.standard');
+    expect(update).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(update.mock.calls[1][0]).toEqual({ density: 'standard' });
+    await settle(false);
+    expect(selection()).toHaveTextContent('preferences.compact');
+    choose('preferences.standard');
+    expect((await settle()).density).toBe('standard');
+    choose('preferences.auto');
+    expect(update.mock.calls.at(-1)?.[0]).toEqual({ density: 'auto' });
+    expect((await settle()).density).toBe('auto');
+  });
 
   test('serializes page size changes across reopenings including reset and rollback', async () => {
     const { update, reopen, settle } = start('preferences');

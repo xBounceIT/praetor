@@ -73,6 +73,12 @@ Se la connessione si interrompe durante il salvataggio di una nuova vista o di u
 
 Quando salvi il profilo, Praetor aggiorna solo i campi modificati e rimuove gli spazi iniziali e finali dal nome. Se un’altra scheda ha modificato lo stesso campo, copia le modifiche e ricarica la pagina per controllare il valore aggiornato.
 
+In **Impostazioni → Preferenze → Densità interfaccia**, **Auto** è la scelta predefinita. Usa **Standard** se la finestra del browser è larga almeno 1600 px e alta almeno 1000 px. Se una delle due dimensioni è inferiore, usa **Compatta**, con testo e spazi più piccoli.
+
+Auto considera le dimensioni logiche della finestra, comprese le barre del browser. Se ridimensioni la finestra o la sposti su un altro schermo, Praetor ricalcola la densità in base alle dimensioni che il browser comunica. Se le dimensioni non sono disponibili, usa **Standard**. Il tuo account conserva **Auto**, così ogni finestra si adatta in modo indipendente.
+
+Per mantenere sempre la stessa densità, scegli **Standard** o **Compatta**. Praetor rispetta lo zoom del browser. Alcuni browser possono comunicare dimensioni diverse anche quando cambi zoom.
+
 In **Impostazioni → Preferenze**, scegli **Righe per pagina predefinite** per applicare 5, 10, 20 o 50 righe alle tabelle in cui non hai scelto il numero di righe per pagina. La scelta viene salvata nel tuo account. Il numero che scegli nel piè di pagina di una tabella ha la precedenza per quella tabella nel browser in uso. Seleziona **Usa il valore predefinito di ogni tabella** per ripristinare i valori originali delle tabelle senza una scelta individuale.
 
 All’aggiornamento, Praetor ripristina la paginazione delle tabelle per cui il browser aveva salvato una scelta senza associarla a un account. Le scelte già associate al tuo account vengono conservate.
@@ -83,7 +89,7 @@ Su desktop, usa il pulsante accanto al percorso, il bordo destro della barra o l
 
 Scegli **Impostazioni** per aprire la finestra sopra la pagina corrente. Usa **Cerca nelle impostazioni**, sopra l’elenco delle sezioni, per trovare una sezione o una preferenza come tema, lingua o righe per pagina. Seleziona un risultato per aprire la sezione. Premi **Chiudi impostazioni** o **Esc** per tornare alla pagina.
 
-Se chiudi e riapri le impostazioni durante il salvataggio, ritrovi le ultime scelte per lingua, righe per pagina e preferenze RIL. Puoi modificarle di nuovo. Praetor salva le modifiche a ciascuna preferenza in ordine di selezione.
+Se chiudi e riapri le impostazioni durante il salvataggio, ritrovi le ultime scelte per lingua, densità, righe per pagina e preferenze RIL. Puoi modificarle di nuovo. Praetor salva le modifiche a ciascuna preferenza in ordine di selezione.
 
 Le modifiche da altre schede a giorni RIL diversi vengono conservate. Se è cambiato lo stesso giorno, ricarica la pagina prima di riprovare.
 

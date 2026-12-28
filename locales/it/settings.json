@@ -11,7 +11,7 @@
       "profile": "nome email indirizzo account accesso identità",
       "appearance": "tema colore modalità chiaro scuro zebra automatico",
       "language": "inglese italiano browser localizzazione",
-      "preferences": "righe per pagina predefinite tabella dimensione paginazione",
+      "preferences": "densità interfaccia auto standard compatta righe per pagina predefinite tabella dimensione paginazione",
       "security": "password token di accesso personale PAT API credenziali",
       "mcp": "AI IA agente token URL server endpoint configurazione ambito sola lettura",
       "ril": "timesheet trasferta sede posizione giorni feriali valori predefiniti"
@@ -39,6 +39,11 @@
   },
   "preferences": {
     "title": "Preferenze",
+    "density": "Densità interfaccia",
+    "auto": "Auto",
+    "standard": "Standard",
+    "compact": "Compatta",
+    "densityDescription": "Auto usa Compatta se la finestra è larga meno di {{width}} px o alta meno di {{height}} px. Altrimenti usa Standard. La scelta viene salvata nel tuo account.",
     "defaultRowsPerPage": "Righe per pagina predefinite",
     "useTableDefault": "Usa il valore predefinito di ogni tabella",
     "defaultRowsPerPageDescription": "Si applica alle tabelle in cui non hai scelto il numero di righe per pagina."

@@ -47,7 +47,11 @@ export default function WorkUnitPeopleColumn({ unit, kind, onManage }: WorkUnitP
   const visible = matches.slice(start, start + PAGE_SIZE);
 
   return (
-    <section aria-label={`${title}: ${unit.name}`} className="min-w-0 text-sm">
+    <section
+      data-slot="people-list"
+      aria-label={`${title}: ${unit.name}`}
+      className="min-w-0 text-sm"
+    >
       <div className="space-y-3 pb-3">
         <div className="flex min-h-8 items-center gap-2">
           <Icon className="size-4 text-muted-foreground" aria-hidden="true" />

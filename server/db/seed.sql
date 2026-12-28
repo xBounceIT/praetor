@@ -135,11 +135,11 @@ INSERT INTO tasks (id, name, project_id, description) VALUES
     ('t5', 'Market Analysis', 'p3', 'Competitive landscape and pricing research.')
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO settings (user_id, full_name, email) VALUES
-    ('u1', 'Admin User', ''),
-    ('u2', 'Manager User', 'manager@example.com'),
-    ('u3', 'Standard User', 'user@example.com'),
-    ('u9', 'Top Manager', 'topmanager@example.com')
+INSERT INTO settings (user_id, full_name, email, density) VALUES
+    ('u1', 'Admin User', '', 'auto'),
+    ('u2', 'Manager User', 'manager@example.com', 'auto'),
+    ('u3', 'Standard User', 'user@example.com', 'auto'),
+    ('u9', 'Top Manager', 'topmanager@example.com', 'auto')
 ON CONFLICT (user_id) DO NOTHING;
 
 -- Refreshable demo dataset.

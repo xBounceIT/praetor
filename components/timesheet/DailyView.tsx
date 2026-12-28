@@ -443,7 +443,10 @@ const DailyView: React.FC<DailyViewProps> = ({
   );
 
   return (
-    <div className="rounded-lg border border-border bg-background shadow-sm p-4">
+    <div
+      data-slot="daily-entry"
+      className="rounded-lg border border-border bg-background shadow-sm p-4"
+    >
       <DailyEntryHeader date={date} isExceedingGoal={isExceedingGoal} dailyGoal={dailyGoal}>
         {canRepeat && selection.taskId && (
           <Popover open={repeatOpen} onOpenChange={setRepeatOpen}>

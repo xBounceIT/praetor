@@ -1,5 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { TABLE_PAGE_SIZES, type TablePageSize } from '../db/schema/settings.ts';
+import {
+  DENSITIES,
+  type Density,
+  TABLE_PAGE_SIZES,
+  type TablePageSize,
+} from '../db/schema/settings.ts';
 import { requireAction } from '../middleware/actionGuard.ts';
 import { authenticateToken, requireSessionAuth } from '../middleware/auth.ts';
 import * as mcpTokensRepo from '../repositories/mcpTokensRepo.ts';
@@ -86,6 +91,7 @@ const settingsSchema = {
     language: { type: 'string', enum: [...settingsRepo.LANGUAGES] },
     rilWeekdayTransferDefaults: rilWeekdayTransferDefaultsSchema,
     defaultTableRowsPerPage: defaultTableRowsPerPageSchema,
+    density: { type: 'string', enum: [...DENSITIES] },
   },
   required: [
     'fullName',
@@ -93,6 +99,7 @@ const settingsSchema = {
     'language',
     'rilWeekdayTransferDefaults',
     'defaultTableRowsPerPage',
+    'density',
   ],
 } as const;
 
@@ -117,6 +124,7 @@ const settingsUpdateBodySchema = {
     language: { type: 'string', enum: [...settingsRepo.LANGUAGES] },
     rilWeekdayTransferDefaults: rilWeekdayTransferDefaultsSchema,
     defaultTableRowsPerPage: defaultTableRowsPerPageSchema,
+    density: { type: 'string', enum: [...DENSITIES] },
   },
 } as const;
 
@@ -251,6 +259,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         language,
         rilWeekdayTransferDefaults,
         defaultTableRowsPerPage,
+        density,
       } = request.body as {
         expectedRilWeekdayTransferDefaults?: unknown;
         expectedProfile?: settingsRepo.ProfileFields;
@@ -258,6 +267,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         email?: string;
         language?: string;
         rilWeekdayTransferDefaults?: unknown;
+        density?: Density;
         defaultTableRowsPerPage?: TablePageSize | null;
       };
       const fullNameResult = optionalNonEmptyString(fullName, 'fullName');
@@ -285,6 +295,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
           fullName !== undefined ||
           email !== undefined ||
           language !== undefined ||
+          density !== undefined ||
           defaultTableRowsPerPage !== undefined
         ) {
           return badRequest(reply, 'Expected defaults require an RIL-only update');
@@ -312,6 +323,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         if (
           language !== undefined ||
           rilWeekdayTransferDefaults !== undefined ||
+          density !== undefined ||
           defaultTableRowsPerPage !== undefined ||
           (expectedProfile.fullName !== undefined) !== (fullNameResult.value !== null) ||
           (expectedProfile.email !== undefined) !== (emailResult.value !== null) ||
@@ -346,6 +358,7 @@ export default async function (fastify: FastifyInstance, _opts: unknown) {
         email: emailResult.value,
         language: languageResult.value,
         rilWeekdayTransferDefaults: weekdayTransferResult.value,
+        ...(density === undefined ? {} : { density }),
         ...(defaultTableRowsPerPage === undefined ? {} : { defaultTableRowsPerPage }),
       });
     },

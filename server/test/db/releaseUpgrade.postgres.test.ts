@@ -94,7 +94,16 @@ for (const [version, previous, encoding] of releaseServers) {
             INSERT INTO inventory_options(id,kind,name) VALUES ('legacy-flag','flag','Existing');
             INSERT INTO inventory_user_flags(user_id,flag_id) VALUES ('u1','legacy-flag');
           `);
-          const checkFlag = async () => {
+          // The obsolete compact_view toggle must not force a manual override.
+          await client.query(`UPDATE settings SET language='it', compact_view=true,
+            ril_weekday_transfer_defaults='{"monday":"Office"}', default_table_rows_per_page=20
+            WHERE user_id='u1'`);
+          const previousSettings = await rows("SELECT * FROM settings WHERE user_id='u1'");
+          expect(previousSettings).toHaveLength(1);
+          const checkPreferencesAndFlag = async () => {
+            expect(await rows("SELECT * FROM settings WHERE user_id='u1'")).toEqual([
+              { ...previousSettings[0], density: 'auto' },
+            ]);
             expect(
               await rows("SELECT user_id FROM inventory_user_flags WHERE flag_id='legacy-flag'"),
             ).toEqual([{ user_id: 'u1' }]);
@@ -195,6 +204,7 @@ for (const [version, previous, encoding] of releaseServers) {
               [21, 'time_entries'],
               [22, 'invoice_items'],
               [23, 'supplier_invoice_items'],
+              [24, 'settings'],
             ]).get(baseline.length);
             if (table) {
               await client.query(`BEGIN; LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
@@ -208,7 +218,7 @@ for (const [version, previous, encoding] of releaseServers) {
               await client.query(`INSERT INTO mutation_receipts(user_id,key,fingerprint,expires_at)
                 VALUES ('u1',gen_random_uuid(),'fixture',now()+interval '24 hours')`);
               start(candidate);
-              await checkFlag();
+              await checkPreferencesAndFlag();
               expect(await rows('SELECT fingerprint FROM mutation_receipts')).toEqual([
                 { fingerprint: 'fixture' },
               ]);
@@ -251,7 +261,7 @@ for (const [version, previous, encoding] of releaseServers) {
               expect(await rows('SELECT * FROM table_view_defaults')).toEqual([
                 { user_id: 'reader', scope_key: 'clients.directory', view_id: 'v' },
               ]);
-              await checkFlag();
+              await checkPreferencesAndFlag();
               expect(await views()).toEqual(saved);
               expect(await permissions()).toEqual(before);
               expect(await grants()).toEqual(effective);
@@ -440,7 +450,7 @@ for (const [version, previous, encoding] of releaseServers) {
             'crm.clients.view',
           ]);
           start(candidate);
-          await checkFlag();
+          await checkPreferencesAndFlag();
           expect(await assets()).toEqual(upgraded);
           expect(await history()).toEqual(movements);
           expect(await grants()).toEqual(expanded);

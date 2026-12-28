@@ -25708,6 +25708,14 @@
                         null
                       ],
                       "description": "Default rows per page for tables without an override; null uses the table default"
+                    },
+                    "density": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "standard",
+                        "compact"
+                      ]
                     }
                   },
                   "required": [
@@ -25715,7 +25723,8 @@
                     "email",
                     "language",
                     "rilWeekdayTransferDefaults",
-                    "defaultTableRowsPerPage"
+                    "defaultTableRowsPerPage",
+                    "density"
                   ]
                 }
               }
@@ -25975,6 +25984,14 @@
                       null
                     ],
                     "description": "Default rows per page for tables without an override; null uses the table default"
+                  },
+                  "density": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "standard",
+                      "compact"
+                    ]
                   }
                 }
               }
@@ -26040,6 +26057,14 @@
                         null
                       ],
                       "description": "Default rows per page for tables without an override; null uses the table default"
+                    },
+                    "density": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "standard",
+                        "compact"
+                      ]
                     }
                   },
                   "required": [
@@ -26047,7 +26072,8 @@
                     "email",
                     "language",
                     "rilWeekdayTransferDefaults",
-                    "defaultTableRowsPerPage"
+                    "defaultTableRowsPerPage",
+                    "density"
                   ]
                 }
               }

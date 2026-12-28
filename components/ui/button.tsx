@@ -53,6 +53,7 @@ function Button({
       data-slot="button"
       data-variant={variant}
       data-size={size}
+      data-icon-size={size === 'xs' || size === 'icon-xs' ? 'xs' : undefined}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />

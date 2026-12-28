@@ -5,6 +5,20 @@ The same path supports installations that already applied asset type scoping and
 classifications. Keep a verified backup of the database, uploads and secrets together.
 Never clear the ledger. An unrelated migration history is rejected.
 
+## Interface density (0024)
+
+Drain writers and verify a backup of the existing database, configuration and uploads.
+Start one updated backend with demo seeding disabled. Startup adds a constrained
+settings column with a constant `auto` default, taking an exclusive table lock
+during the change. Existing settings including legacy compact_view remain intact.
+Only the preference (`auto`, `standard` or `compact`) is stored. Each signed-in
+window resolves Auto locally. Resizing never updates the account.
+Verify readiness through 0024, health, saved preferences and grants before adding
+replicas and serving the new UI. Old clients can omit density in partial updates.
+Older servers reject the new ledger. Before writes resume, restore the verified
+backup with its matching image to roll back. After writes resume, roll forward.
+Never remove a ledger entry or reseed an installation.
+
 ## Personal table defaults (0017)
 
 Drain writers and take a consistent backup with the previous image, configuration,

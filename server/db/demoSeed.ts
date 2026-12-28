@@ -19,6 +19,7 @@ import {
   COMPATIBILITY_DEFAULTS,
   DEMO_CLIENTS,
   DEMO_EXPECTED_COUNTS,
+  DEMO_DENSITY,
   DEMO_FIRST_LOGIN_AT,
   DEMO_ITEM_IDS,
   DEMO_ASSET_SCOPES,
@@ -634,13 +635,13 @@ const insertDemoUsersAndSettings = async (
 
   const settingsValues: unknown[] = [];
   const settingsTuples = DEMO_USERS.map((user) => {
-    settingsValues.push(user.id, user.fullName, user.email);
-    const index = settingsValues.length - 2;
-    return `($${index}, $${index + 1}, $${index + 2})`;
+    settingsValues.push(user.id, user.fullName, user.email, DEMO_DENSITY);
+    const index = settingsValues.length - 3;
+    return `($${index}, $${index + 1}, $${index + 2}, $${index + 3})`;
   });
   const settingsResult = await executeStatement(
     client,
-    `INSERT INTO settings (user_id, full_name, email)
+    `INSERT INTO settings (user_id, full_name, email, density)
      VALUES ${settingsTuples.join(', ')}
      ON CONFLICT (user_id) DO UPDATE SET
        full_name = EXCLUDED.full_name,

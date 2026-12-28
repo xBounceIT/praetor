@@ -5,7 +5,8 @@ import { settleComponentTasks, reactTest as test } from '../helpers/reactTest';
 
 const { THEME_CHANGE_EVENT, THEME_STORAGE_KEY } = await import('../../utils/theme');
 const { default: Modal } = await import('../../components/shared/Modal');
-const { ModalContent } = await import('../../components/shared/ModalLayout');
+const { ModalContent, ModalHeader, ModalBody, ModalFooter } =
+  await import('../../components/shared/ModalLayout');
 const { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } =
   await import('../../components/ui/select');
 
@@ -21,6 +22,23 @@ describe('<Modal />', () => {
       </Modal>,
     );
     expect(screen.queryByTestId('modal-content')).toBeNull();
+  });
+
+  test('keeps density slots on modal sections inside a form', () => {
+    render(
+      <Modal isOpen onClose={() => {}}>
+        <ModalContent>
+          <form>
+            <ModalHeader>Title</ModalHeader>
+            <ModalBody>Fields</ModalBody>
+            <ModalFooter>Actions</ModalFooter>
+          </form>
+        </ModalContent>
+      </Modal>,
+    );
+    expect(screen.getByText('Title')).toHaveAttribute('data-slot', 'modal-header');
+    expect(screen.getByText('Fields')).toHaveAttribute('data-slot', 'modal-body');
+    expect(screen.getByText('Actions')).toHaveAttribute('data-slot', 'modal-footer');
   });
 
   test('does not evaluate lazy children while closed', () => {

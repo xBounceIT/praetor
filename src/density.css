@@ -1,0 +1,256 @@
+/* Only the signed-in shell opts in. Keep rem, the spacing scale used for icons,
+   navigation geometry and native zoom independent of the density preference. */
+body[data-density="compact"] {
+  --text-sm: 0.75rem;
+  --text-sm--line-height: calc(16 / 12);
+  --density-control: 1.875rem;
+  --density-large: 2rem;
+  --density-gap: 0.5rem;
+  --density-inset: 0.625rem;
+  --density-section: 0.875rem;
+  --density-cell: 0.1875rem;
+  --density-cell-tight: 0.125rem;
+  --density-control-small: 1.75rem;
+  --density-target: 1.5rem;
+  --density-icon-inset: 0.0625rem;
+  --density-icon-small: 0.6875rem;
+
+  /* Inset the Lucide viewport inside its existing slot. Keep the button,
+     text alignment and AutoFit measurements independent of the drawing. */
+  :is(
+      button,
+      a[data-slot="button"],
+      [data-slot="card-title"],
+      [data-slot="people-list"] .min-h-8,
+      [data-slot="select-value"] [data-slot="tooltip-trigger"],
+      [data-slot="select-item"],
+      [data-slot="select-scroll-up-button"],
+      [data-slot="select-scroll-down-button"],
+      :is([data-slot="modal-header"], [data-slot="dialog-title"]) span.size-10,
+      [data-sidebar="menu-button"],
+      [data-sidebar="menu-sub-button"],
+      [data-slot="breadcrumb-separator"],
+      [data-slot="input-group-addon"],
+      [data-slot="command-input-wrapper"],
+      [data-slot="command-item"],
+      [data-slot="dialog-title"],
+      [data-slot="card"],
+      [role="menuitem"]
+    )
+    > svg.lucide:not(.animate-spin):is(
+      .size-3,
+      .size-3\.5,
+      .size-4,
+      .size-5,
+      :not([class*="size-"])
+    ),
+  svg.lucide-search.absolute:has(+ input),
+  svg[data-slot="date-range-separator"],
+  :is([data-slot="select-item-indicator"], [data-slot="dropdown-menu-checkbox-indicator"])
+    svg.lucide {
+    padding: var(--density-icon-inset);
+
+    /* Extra-small buttons and RIL pickers can set 12px on the parent. */
+    &:is(
+      .size-3,
+      .lucide-ellipsis,
+      [data-slot="select-trigger"].h-7 > svg,
+      [data-icon-size="xs"] > svg:not([class*="size-"])
+    ) {
+      padding: calc(var(--density-icon-inset) / 2);
+    }
+  }
+
+  /* Font Awesome actions use intrinsic glyph widths. Keep the space around
+     standalone glyphs and leave status badges and brand icons alone. */
+  [role="menuitem"] > i:is(.fa-solid, .fa-regular):not(.fa-spin),
+  [role="menuitem"] > span.w-3\.5 > i:is(.fa-solid, .fa-regular):not(.fa-spin) {
+    font-size: var(--density-icon-small);
+  }
+
+  button > i:is(.fa-solid, .fa-regular).text-xs:not(.fa-spin) {
+    font-size: var(--density-icon-small);
+    padding-inline: calc(var(--density-icon-inset) / 2);
+  }
+
+  button > i:is(.fa-solid, .fa-regular).text-lg:not(.fa-spin) {
+    font-size: 1rem;
+    padding-inline: var(--density-icon-inset);
+  }
+
+  /* Keep text actions, help triggers and calendar navigation easy to hit. */
+  button[data-size="default"].h-auto.p-0,
+  button[data-slot="tooltip-trigger"]:is(.cursor-help, .size-4),
+  [data-slot="calendar"] button {
+    min-width: var(--density-target);
+    min-height: var(--density-target);
+  }
+
+  /* The small calendar has a 13px local default, larger than the regular
+     calendar once text-sm resolves to 12px. */
+  [data-slot="calendar"] .text-\[13px\] {
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+
+  [data-slot="people-list"] li.h-11 {
+    height: var(--density-large);
+    gap: var(--density-gap);
+  }
+
+  /* A small control must stay shorter than the 30px default. */
+  button[data-size="sm"].h-8,
+  [data-slot="select-trigger"][data-size="sm"] {
+    height: var(--density-control-small);
+    padding-block: 0.25rem;
+  }
+
+  /* Match default controls only. Keep icon buttons, autosizing actions,
+     small RIL editors and explicitly sized controls at their intended sizes. */
+  :is([data-slot="input"], [data-size="default"], [data-select-trigger]).h-9,
+  [role="combobox"].h-9,
+  [data-slot="select-trigger"][data-size="default"]:not(.h-7, .h-8, .h-auto) {
+    height: var(--density-control);
+    padding-block: 0.375rem;
+  }
+
+  /* Retain custom inline insets for inputs with leading or trailing icons. */
+  [data-select-trigger].h-9,
+  [data-slot="select-trigger"][data-size="default"].px-3 {
+    padding-inline: var(--density-gap);
+  }
+
+  [data-slot="input-group"].h-9:not(:has(textarea, [data-align^="block"])),
+  [data-slot="input-group-control"].h-9 {
+    height: var(--density-control);
+  }
+
+  :is([data-slot="input"], [data-select-trigger]).min-h-9 {
+    min-height: var(--density-control);
+  }
+
+  :is(
+    [data-slot="button"]:not([data-size^="icon"]),
+    [data-slot="toggle-group-item"],
+    [data-slot="input"]
+  ).h-10 {
+    height: var(--density-large);
+  }
+
+  [data-slot="textarea"] {
+    padding: 0.375rem var(--density-gap);
+  }
+
+  :is(
+    [data-slot="field-group"],
+    [data-slot="dialog-content"],
+    [data-slot="popover-content"]
+  ).gap-4 {
+    gap: var(--density-inset);
+  }
+
+  [data-slot="popover-content"].p-4 {
+    padding: var(--density-inset);
+  }
+
+  [data-slot="card"].gap-6 {
+    gap: var(--density-section);
+  }
+
+  [data-slot="card"].py-6 {
+    padding-block: var(--density-section);
+  }
+
+  :is([data-slot="card-header"], [data-slot="card-content"], [data-slot="card-footer"]).px-6 {
+    padding-inline: var(--density-section);
+  }
+
+  [data-slot="card-title"].gap-3 {
+    gap: var(--density-gap);
+  }
+
+  /* Some dialogs wrap the header, body and footer in a form. */
+  :is(
+    [data-slot="modal-content"] > *,
+    [data-slot="modal-header"],
+    [data-slot="modal-body"],
+    [data-slot="modal-footer"]
+  ) {
+    &.px-6 {
+      padding-inline: var(--density-section);
+    }
+    &.py-4 {
+      padding-block: var(--density-inset);
+    }
+    &.py-5 {
+      padding-block: var(--density-section);
+    }
+  }
+
+  /* The tracker uses fixed-height notes and a single stack of catalog fields. */
+  [data-slot="daily-entry"] {
+    container-type: inline-size;
+    padding: var(--density-inset);
+
+    fieldset > .grid {
+      gap: var(--density-gap);
+    }
+
+    fieldset > :not(:last-child) {
+      margin-block-end: var(--density-gap);
+    }
+
+    textarea {
+      height: 4rem;
+    }
+  }
+
+  /* Include AutoFit samples. Keep the explicit smaller step below the 12px
+     default without shrinking action targets or status labels. */
+  tr[data-standard-table-font-size="xs"] {
+    --text-xs: 0.71875rem;
+    --text-xs--line-height: calc(16 / 11.5);
+    --standard-table-control-height: var(--density-control-small);
+    --standard-table-icon-xs-size: var(--density-target);
+    --standard-table-cell-padding-y: var(--density-cell-tight);
+  }
+
+  tr[data-standard-table-font-size="sm"] {
+    --standard-table-control-height: var(--density-control);
+    --standard-table-cell-padding-y: var(--density-cell);
+  }
+
+  tr:is([data-standard-table-font-size="xs"], [data-standard-table-font-size="sm"])
+    [data-status-badge] {
+    font-size: 0.625rem;
+  }
+
+  [data-slot="table-head"].h-10,
+  tr[aria-hidden="true"] > [data-slot="table-cell"].h-11 {
+    height: var(--density-large);
+  }
+
+  :is([data-slot="table-head"], .standard-table-value-cell).px-3 {
+    padding-inline: var(--density-gap);
+  }
+
+  /* Weekly and permissions tables use multiline rows outside StandardTable. */
+  [data-slot="table-cell"].py-3 {
+    padding-block: var(--density-gap);
+  }
+
+  [data-slot="table-cell"].py-1 {
+    padding-block: var(--density-cell-tight);
+  }
+
+  [data-slot="table-cell"] [data-slot="select-trigger"].h-7 {
+    height: var(--density-control-small);
+    padding-block: 0.25rem;
+  }
+}
+
+@container (width < 18rem) {
+  body[data-density="compact"] [data-slot="daily-entry"] fieldset [data-slot="field"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

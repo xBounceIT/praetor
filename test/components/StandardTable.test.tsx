@@ -347,6 +347,75 @@ describe('<StandardTable />', () => {
     expect(localStorage.getItem('praetor_table_rows_people')).toBe('20');
   });
 
+  test('Auto responds to the logical window while manual choices ignore resizing', () => {
+    const original = Object.getOwnPropertyDescriptors(window);
+    const resize = (width: number, height: number) => {
+      Object.defineProperties(window, {
+        outerWidth: { value: width, configurable: true },
+        outerHeight: { value: height, configurable: true },
+      });
+      fireEvent(window, new Event('resize'));
+    };
+    const table = (density?: 'auto' | 'standard' | 'compact') => (
+      <CurrentUserIdProvider userId="alice" density={density}>
+        <StandardTable title="People" data={sampleRows} columns={sampleColumns} />
+      </CurrentUserIdProvider>
+    );
+    const active = () => document.body.dataset.density ?? 'standard';
+    try {
+      resize(1512, 982);
+      const { rerender, unmount } = render(table());
+      const grid = screen.getByRole('table');
+      expect(active()).toBe('compact');
+      resize(1600, 1000);
+      expect(active()).toBe('standard');
+      resize(1599, 1100);
+      expect(active()).toBe('compact');
+      resize(1920, 999);
+      expect(active()).toBe('compact');
+      rerender(table('standard'));
+      resize(1280, 800);
+      expect(active()).toBe('standard');
+      rerender(table('compact'));
+      resize(1920, 1080);
+      expect(active()).toBe('compact');
+      rerender(table('auto'));
+      expect(active()).toBe('standard');
+      resize(1470, 956);
+      expect(active()).toBe('compact');
+      resize(0, 0);
+      expect(active()).toBe('standard');
+      expect(screen.getByRole('table')).toBe(grid);
+      unmount();
+      resize(1280, 800);
+      expect(active()).toBe('standard');
+    } finally {
+      for (const key of ['outerWidth', 'outerHeight'] as const) {
+        if (original[key]) Object.defineProperty(window, key, original[key]);
+        else Reflect.deleteProperty(window, key);
+      }
+    }
+  });
+
+  test('changing density keeps the current table and clears the portal scope on switch or logout', () => {
+    const table = (userId: string, density?: 'standard' | 'compact') => (
+      <CurrentUserIdProvider userId={userId} density={density}>
+        <StandardTable title="People" data={sampleRows} columns={sampleColumns} />
+      </CurrentUserIdProvider>
+    );
+    const { rerender, unmount } = render(table('alice', 'standard'));
+    expect(document.body.dataset.density).toBeUndefined();
+    const grid = screen.getByRole('table');
+    rerender(table('alice', 'compact'));
+    expect(document.body.dataset.density).toBe('compact');
+    expect(screen.getByRole('table')).toBe(grid);
+    rerender(table('bob', 'standard'));
+    expect(document.body.dataset.density).toBeUndefined();
+    rerender(table('alice', 'compact'));
+    unmount();
+    expect(document.body.dataset.density).toBeUndefined();
+  });
+
   test('uses the account default across tables and keeps individual choices local to the account', async () => {
     const user = userEvent.setup();
     const tables = (userId: string, preference: TablePageSize | null) => (

@@ -416,6 +416,7 @@ const LogsView: React.FC<LogsViewProps> = ({
         treatSaturdayAsHoliday={treatSaturdayAsHoliday}
       />
       <ArrowRight
+        data-slot="date-range-separator"
         className="size-3.5 text-muted-foreground max-[380px]:hidden"
         aria-hidden="true"
       />

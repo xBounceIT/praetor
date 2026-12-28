@@ -11,7 +11,7 @@
       "profile": "name email address account sign in identity",
       "appearance": "theme color mode light dark zebra auto",
       "language": "English Italian browser locale",
-      "preferences": "default rows per page table size pagination",
+      "preferences": "interface density auto standard compact default rows per page table size pagination",
       "security": "password personal access token PAT API credentials",
       "mcp": "AI agent token server URL endpoint setup scope read only",
       "ril": "timesheet travel location trasferta weekday defaults"
@@ -39,6 +39,11 @@
   },
   "preferences": {
     "title": "Preferences",
+    "density": "Interface density",
+    "auto": "Auto",
+    "standard": "Standard",
+    "compact": "Compact",
+    "densityDescription": "Auto uses Compact when the window is less than {{width}} px wide or {{height}} px tall. Otherwise it uses Standard. Your choice is saved to your account.",
     "defaultRowsPerPage": "Default rows per page",
     "useTableDefault": "Use each table’s default",
     "defaultRowsPerPageDescription": "Applies to tables where you haven’t chosen a page size."

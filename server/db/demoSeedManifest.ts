@@ -29,6 +29,8 @@ const rangeDocumentCodes = (
 
 type DemoEmployeeType = 'app_user' | 'internal' | 'external';
 
+export const DEMO_DENSITY = 'auto' as const;
+
 // Fresh demo users have not signed in yet. The refresh upsert deliberately preserves a non-null
 // database value so rerunning the seed never re-enables first-login onboarding.
 export const DEMO_FIRST_LOGIN_AT = null;
