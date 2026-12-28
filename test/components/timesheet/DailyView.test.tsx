@@ -398,13 +398,17 @@ describe('<DailyView /> RBAC catalog sync', () => {
 
     const edit = async (action: string) => {
       fireEvent.click(repeat);
-      const dialog = await screen.findByRole('dialog', { name: 'entry.repeatTask' });
-      fireEvent.click(within(dialog).getByRole('button', { name: action }));
-      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      const popup = await screen.findByRole('dialog', { name: 'entry.repeatTask' });
+      expect(popup).toHaveAttribute('data-slot', 'popover-content');
+      expect(document.querySelector('[data-slot="dialog-overlay"]')).toBeNull();
+      if (action === 'Escape') fireEvent.keyDown(popup, { key: action });
+      else fireEvent.click(within(popup).getByRole('button', { name: action }));
+      await waitFor(() => expect(popup).not.toBeInTheDocument());
     };
     await edit('common:buttons.cancel');
     expect(repeat).toHaveAttribute('aria-pressed', 'false');
     await edit('common:buttons.apply');
+    await edit('Escape');
     await edit('common:buttons.cancel');
     expect(repeat).toHaveAttribute('aria-pressed', 'true');
     await edit('entry.noRepeat');

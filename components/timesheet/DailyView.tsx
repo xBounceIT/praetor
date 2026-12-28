@@ -18,17 +18,15 @@ import DateField from '../shared/DateField';
 import SelectControl from '../shared/SelectControl';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
 import { Button } from '../ui/button';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '../ui/dialog';
 import { Field, FieldError, FieldLabel, RequiredMark } from '../ui/field';
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from '../ui/popover';
 import { Textarea } from '../ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import EntryCatalogSelector from './EntryCatalogSelector';
@@ -186,8 +184,9 @@ const DailyEntryHeader: React.FC<{
 const DailyRepeatControls: React.FC<{
   date: string;
   recurrence: DailyRecurrence;
+  onCancel: () => void;
   onApply: (value: DailyRecurrence) => void;
-}> = ({ date, recurrence, onApply }) => {
+}> = ({ date, recurrence, onCancel, onApply }) => {
   const { t } = useTranslation('timesheets');
   const [pattern, setPattern] = useState(recurrence.recurrencePattern);
   const [endDate, setEndDate] = useState(recurrence.recurrenceEndDate);
@@ -197,10 +196,12 @@ const DailyRepeatControls: React.FC<{
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>{t('entry.repeatTask')}</DialogTitle>
-        <DialogDescription>{t('entry.repeatDescription')}</DialogDescription>
-      </DialogHeader>
+      <PopoverHeader>
+        <PopoverTitle id="daily-repeat-title">{t('entry.repeatTask')}</PopoverTitle>
+        <PopoverDescription id="daily-repeat-description">
+          {t('entry.repeatDescription')}
+        </PopoverDescription>
+      </PopoverHeader>
       <SelectControl
         id="daily-repeat-pattern"
         label={t('entry.repeatFrequency')}
@@ -235,7 +236,7 @@ const DailyRepeatControls: React.FC<{
           {invalid && t('entry.endDateAfterStart')}
         </FieldError>
       </Field>
-      <DialogFooter>
+      <div className="flex justify-end gap-2">
         {recurrence.makeRecurring && (
           <Button
             type="button"
@@ -246,11 +247,9 @@ const DailyRepeatControls: React.FC<{
             {t('entry.noRepeat')}
           </Button>
         )}
-        <DialogClose asChild>
-          <Button type="button" variant="outline">
-            {t('common:buttons.cancel')}
-          </Button>
-        </DialogClose>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          {t('common:buttons.cancel')}
+        </Button>
         <Button
           type="button"
           disabled={invalid}
@@ -260,7 +259,7 @@ const DailyRepeatControls: React.FC<{
         >
           {t('common:buttons.apply')}
         </Button>
-      </DialogFooter>
+      </div>
       {customOpen && (
         <CustomRepeatModal
           isOpen
@@ -447,10 +446,10 @@ const DailyView: React.FC<DailyViewProps> = ({
     <div className="rounded-lg border border-border bg-background shadow-sm p-4">
       <DailyEntryHeader date={date} isExceedingGoal={isExceedingGoal} dailyGoal={dailyGoal}>
         {canRepeat && selection.taskId && (
-          <Dialog open={repeatOpen} onOpenChange={setRepeatOpen}>
+          <Popover open={repeatOpen} onOpenChange={setRepeatOpen}>
             <Tooltip>
               <TooltipTrigger asChild>
-                <DialogTrigger asChild>
+                <PopoverTrigger asChild>
                   <Button
                     type="button"
                     variant={makeRecurring ? 'default' : 'outline'}
@@ -461,21 +460,29 @@ const DailyView: React.FC<DailyViewProps> = ({
                   >
                     <Repeat aria-hidden="true" />
                   </Button>
-                </DialogTrigger>
+                </PopoverTrigger>
               </TooltipTrigger>
               <TooltipContent>{t('entry.repeatTask')}</TooltipContent>
             </Tooltip>
-            <DialogContent className="sm:max-w-sm">
+            <PopoverContent
+              align="end"
+              sideOffset={8}
+              collisionPadding={8}
+              className="z-40 grid w-88 gap-4"
+              aria-labelledby="daily-repeat-title"
+              aria-describedby="daily-repeat-description"
+            >
               <DailyRepeatControls
                 date={date}
                 recurrence={recurrence}
+                onCancel={() => setRepeatOpen(false)}
                 onApply={(value) => {
                   dispatchForm({ type: 'setRecurrence', recurrence: value });
                   setRepeatOpen(false);
                 }}
               />
-            </DialogContent>
-          </Dialog>
+            </PopoverContent>
+          </Popover>
         )}
       </DailyEntryHeader>
 
