@@ -343,6 +343,38 @@ describe('<DailyView /> RBAC catalog sync', () => {
     expect(submitButton).toBeDisabled();
   });
 
+  test('keeps notes single-line and submits with Enter only when enabled', async () => {
+    const onAdd = mock(() => {});
+    render(
+      <DailyView
+        {...alphaCatalog}
+        {...defaultModalProps}
+        onAdd={onAdd}
+        selectedDate="2026-05-11"
+        permissions={[]}
+        dailyGoal={8}
+        currentDayTotal={0}
+      />,
+    );
+
+    const notes = screen.getByPlaceholderText('entry.notesPlaceholder');
+    fireEvent.change(notes, { target: { value: 'API\nwork' } });
+    expect(notes).toHaveValue('API work');
+    fireEvent.keyDown(notes, { key: 'Enter' });
+    expect(onAdd).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByPlaceholderText('0,0'), { target: { value: '1,5' } });
+    fireEvent.keyDown(notes, { key: 'Enter', ctrlKey: true });
+    expect(onAdd).not.toHaveBeenCalled();
+    fireEvent.keyDown(notes, { key: 'Enter' });
+    await waitFor(() => expect(notes).toHaveValue(''));
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ notes: 'API work', duration: 1.5 }),
+      expect.any(String),
+    );
+  });
+
   test('keeps rejected hours and skips repeat until the entry is saved', async () => {
     const onMakeRecurring = mock(async () => false);
     const onAdd = mock(async (_draft: unknown, _key?: string) => false);

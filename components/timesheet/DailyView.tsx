@@ -1,6 +1,6 @@
 import { Save } from 'lucide-react';
 import type React from 'react';
-import { useMemo, useReducer, useState } from 'react';
+import { useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Client, Project, ProjectTask, TimeEntryDraft, TimeEntryLocation } from '../../types';
 import { formatDateOnlyForLocale, getLocalDateString } from '../../utils/date';
@@ -19,7 +19,7 @@ import SelectControl from '../shared/SelectControl';
 import ValidatedNumberInput from '../shared/ValidatedNumberInput';
 import { Button } from '../ui/button';
 import { Field, FieldError, FieldLabel, RequiredMark } from '../ui/field';
-import { Input } from '../ui/input';
+import { Textarea } from '../ui/textarea';
 import EntryCatalogSelector from './EntryCatalogSelector';
 import { CUSTOM_TASK_SENTINEL, useCatalogSelection } from './useCatalogSelection';
 
@@ -301,6 +301,7 @@ const DailyView: React.FC<DailyViewProps> = ({
   const hasValidDuration = parseFloat(duration) > 0;
   const trimmedNotes = notes.trim();
   const [submitting, setSubmitting] = useState(false);
+  const submitButton = useRef<HTMLButtonElement>(null);
   const canRepeat =
     hasScopedActionPermission(permissions, 'projects.tasks', 'update') && !!onMakeRecurring;
   const canSubmit = !submitting && hasValidDuration && trimmedNotes.length > 0;
@@ -482,16 +483,21 @@ const DailyView: React.FC<DailyViewProps> = ({
               <FieldLabel htmlFor="daily-entry-notes">
                 {t('entry.notesDescription')} <RequiredMark />
               </FieldLabel>
-              <Input
+              <Textarea
                 id="daily-entry-notes"
-                type="text"
                 value={notes}
+                // Wrap long notes visually while keeping the single-line input's Enter and paste behavior.
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  if (!e.altKey && !e.ctrlKey && !e.metaKey) submitButton.current?.click();
+                }}
                 onChange={(e) => {
-                  dispatchForm({ type: 'setNotes', notes: e.target.value });
+                  dispatchForm({ type: 'setNotes', notes: e.target.value.replace(/\n/g, ' ') });
                   dispatchForm({ type: 'clearError', field: 'notes' });
                 }}
                 placeholder={t('entry.notesPlaceholder')}
-                className="h-9 rounded-lg"
+                className="h-20 min-w-0 resize-none rounded-lg"
                 required
                 aria-invalid={Boolean(errors.notes)}
                 // Kept in sync with server MAX_NOTES_LENGTH (server/services/timeEntries.ts).
@@ -501,7 +507,12 @@ const DailyView: React.FC<DailyViewProps> = ({
             </Field>
           </div>
 
-          <Button type="submit" disabled={!canSubmit} className="h-10 w-full rounded-lg">
+          <Button
+            ref={submitButton}
+            type="submit"
+            disabled={!canSubmit}
+            className="h-10 w-full rounded-lg"
+          >
             <Save className="size-4" aria-hidden="true" />
             {t('entry.logTime')}
           </Button>
