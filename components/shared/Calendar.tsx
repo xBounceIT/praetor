@@ -514,6 +514,7 @@ const Calendar: React.FC<CalendarProps> = ({
 
   return (
     <div
+      data-slot="calendar"
       className={`w-full relative ${
         bare
           ? `p-0 ${isCompact ? 'h-full flex flex-col' : ''}`

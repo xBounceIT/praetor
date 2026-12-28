@@ -19,6 +19,14 @@ body[data-density="compact"] {
      text alignment and AutoFit measurements independent of the drawing. */
   :is(
       button,
+      a[data-slot="button"],
+      [data-slot="card-title"],
+      [data-slot="people-list"] .min-h-8,
+      [data-slot="select-value"] [data-slot="tooltip-trigger"],
+      [data-slot="select-item"],
+      [data-slot="select-scroll-up-button"],
+      [data-slot="select-scroll-down-button"],
+      :is([data-slot="modal-header"], [data-slot="dialog-title"]) span.size-10,
       [data-sidebar="menu-button"],
       [data-sidebar="menu-sub-button"],
       [data-slot="breadcrumb-separator"],
@@ -36,11 +44,19 @@ body[data-density="compact"] {
       .size-5,
       :not([class*="size-"])
     ),
+  svg.lucide-search.absolute:has(+ input),
+  svg[data-slot="date-range-separator"],
   :is([data-slot="select-item-indicator"], [data-slot="dropdown-menu-checkbox-indicator"])
     svg.lucide {
     padding: var(--density-icon-inset);
 
-    &:is(.size-3, .lucide-ellipsis) {
+    /* Extra-small buttons and RIL pickers can set 12px on the parent. */
+    &:is(
+      .size-3,
+      .lucide-ellipsis,
+      [data-slot="select-trigger"].h-7 > svg,
+      [data-icon-size="xs"] > svg:not([class*="size-"])
+    ) {
       padding: calc(var(--density-icon-inset) / 2);
     }
   }
@@ -62,10 +78,31 @@ body[data-density="compact"] {
     padding-inline: var(--density-icon-inset);
   }
 
-  /* Text-only triggers otherwise inherit a hit area as short as one line. */
-  button[data-size="default"].h-auto.p-0 {
+  /* Keep text actions, help triggers and calendar navigation easy to hit. */
+  button[data-size="default"].h-auto.p-0,
+  button[data-slot="tooltip-trigger"]:is(.cursor-help, .size-4),
+  [data-slot="calendar"] button {
     min-width: var(--density-target);
     min-height: var(--density-target);
+  }
+
+  /* The small calendar has a 13px local default, larger than the regular
+     calendar once text-sm resolves to 12px. */
+  [data-slot="calendar"] .text-\[13px\] {
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+
+  [data-slot="people-list"] li.h-11 {
+    height: var(--density-large);
+    gap: var(--density-gap);
+  }
+
+  /* A small control must stay shorter than the 30px default. */
+  button[data-size="sm"].h-8,
+  [data-slot="select-trigger"][data-size="sm"] {
+    height: var(--density-control-small);
+    padding-block: 0.25rem;
   }
 
   /* Match default controls only. Keep icon buttons, autosizing actions,
@@ -92,7 +129,11 @@ body[data-density="compact"] {
     min-height: var(--density-control);
   }
 
-  :is([data-slot="button"]:not([data-size^="icon"]), [data-slot="input"]).h-10 {
+  :is(
+    [data-slot="button"]:not([data-size^="icon"]),
+    [data-slot="toggle-group-item"],
+    [data-slot="input"]
+  ).h-10 {
     height: var(--density-large);
   }
 
@@ -120,21 +161,30 @@ body[data-density="compact"] {
     padding-block: var(--density-section);
   }
 
-  :is(
-    [data-slot="card-header"],
-    [data-slot="card-content"],
-    [data-slot="card-footer"],
-    [data-slot="modal-content"] > *
-  ).px-6 {
+  :is([data-slot="card-header"], [data-slot="card-content"], [data-slot="card-footer"]).px-6 {
     padding-inline: var(--density-section);
   }
 
-  [data-slot="modal-content"] > .py-4 {
-    padding-block: var(--density-inset);
+  [data-slot="card-title"].gap-3 {
+    gap: var(--density-gap);
   }
 
-  [data-slot="modal-content"] > .py-5 {
-    padding-block: var(--density-section);
+  /* Some dialogs wrap the header, body and footer in a form. */
+  :is(
+    [data-slot="modal-content"] > *,
+    [data-slot="modal-header"],
+    [data-slot="modal-body"],
+    [data-slot="modal-footer"]
+  ) {
+    &.px-6 {
+      padding-inline: var(--density-section);
+    }
+    &.py-4 {
+      padding-block: var(--density-inset);
+    }
+    &.py-5 {
+      padding-block: var(--density-section);
+    }
   }
 
   /* The tracker uses fixed-height notes and a single stack of catalog fields. */
@@ -184,8 +234,11 @@ body[data-density="compact"] {
     padding-inline: var(--density-gap);
   }
 
-  /* Preserve smaller cell padding. The shadcn default size selector would
-     otherwise override h-7 on the inline pickers in compact grids. */
+  /* Weekly and permissions tables use multiline rows outside StandardTable. */
+  [data-slot="table-cell"].py-3 {
+    padding-block: var(--density-gap);
+  }
+
   [data-slot="table-cell"].py-1 {
     padding-block: var(--density-cell-tight);
   }

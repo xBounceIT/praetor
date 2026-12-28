@@ -80,6 +80,7 @@ export function ModalHeader({
 }) {
   return (
     <div
+      data-slot="modal-header"
       className={cn(
         'flex items-start justify-between gap-4 border-b border-border bg-muted/30 px-6 py-4',
         className,
@@ -149,7 +150,11 @@ export function ModalBody({
   children: React.ReactNode;
   className?: string;
 }) {
-  return <div className={cn('overflow-y-auto px-6 py-5', className)}>{children}</div>;
+  return (
+    <div data-slot="modal-body" className={cn('overflow-y-auto px-6 py-5', className)}>
+      {children}
+    </div>
+  );
 }
 
 export function ModalFooter({
@@ -161,6 +166,7 @@ export function ModalFooter({
 }) {
   return (
     <div
+      data-slot="modal-footer"
       className={cn(
         'flex flex-col-reverse gap-2 border-t border-border bg-muted/30 px-6 py-4 sm:flex-row sm:justify-end',
         className,
