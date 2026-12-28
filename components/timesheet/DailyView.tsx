@@ -434,7 +434,7 @@ const DailyView: React.FC<DailyViewProps> = ({
           value={duration}
           onValueChange={(value) => dispatchForm({ type: 'setDuration', duration: value })}
           placeholder="0,0"
-          className="h-9 min-h-9 max-h-9 w-20 rounded-lg py-2"
+          className="h-9 min-h-9 max-h-9 rounded-lg py-2"
         />
       </Field>
     ),
@@ -480,7 +480,7 @@ const DailyView: React.FC<DailyViewProps> = ({
 
           <Field className="min-w-0" data-invalid={Boolean(errors.notes)}>
             <FieldLabel htmlFor="daily-entry-notes">
-              {t('entry.notesDescription')} <RequiredMark />
+              {t('entry.notes')} <RequiredMark />
             </FieldLabel>
             <Textarea
               id="daily-entry-notes"
