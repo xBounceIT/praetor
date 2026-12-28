@@ -170,6 +170,8 @@ describe('<LogsView />', () => {
     render(<LogsView />);
 
     await waitFor(() => expect(logsApiMock.listAudit).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('common:states.loading')).toBeInTheDocument();
+    expect(screen.queryByText('logs.loading')).toBeNull();
 
     await act(async () => {
       auditRequests[0].resolve([makeAuditLog('initial', 'Initial User')]);
@@ -179,6 +181,8 @@ describe('<LogsView />', () => {
 
     selectTimeRange('logs.timeRanges.last7Days', 'logs.timeRanges.last30Days');
     await waitFor(() => expect(logsApiMock.listAudit).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('common:states.loading')).toBeNull();
+    expect(screen.getByText('Initial User')).toBeInTheDocument();
 
     selectTimeRange('logs.timeRanges.last30Days', 'logs.timeRanges.last90Days');
     await waitFor(() => expect(logsApiMock.listAudit).toHaveBeenCalledTimes(3));

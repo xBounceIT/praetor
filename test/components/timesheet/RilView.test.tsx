@@ -170,7 +170,9 @@ describe('<RilView />', () => {
 
     renderRilView();
 
-    expect(screen.getByRole('status', { name: 'ril.loading' })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'ril.loading' })).toHaveTextContent(
+      'common:states.loading',
+    );
     expect(screen.queryByText('ril.columns.day')).toBeNull();
     expect(screen.queryByLabelText('ril.summary.title')).toBeNull();
 
@@ -197,6 +199,8 @@ describe('<RilView />', () => {
 
     fireEvent.click(screen.getByLabelText('ril.month'));
     fireEvent.click(screen.getByRole('option', { name: 'June' }));
+    expect(screen.getByRole('status', { name: 'ril.loading' })).toHaveTextContent('ril.loading');
+    expect(screen.queryByText('common:states.loading')).toBeNull();
 
     await waitFor(() =>
       expect(api.entries.listPage).toHaveBeenCalledWith(

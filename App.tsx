@@ -60,6 +60,8 @@ import SessionTimeoutHandler from './components/SessionTimeoutHandler';
 import Calendar from './components/shared/Calendar';
 import Modal from './components/shared/Modal';
 import { ModalTitle } from './components/shared/ModalLayout';
+import ModulePendingScreen from './components/shared/ModulePendingScreen';
+import PageLoadBoundary from './components/shared/PageLoadBoundary';
 import SelectControl from './components/shared/SelectControl';
 import StandardTable, { type Column } from './components/shared/StandardTable';
 import StatusBadge from './components/shared/StatusBadge';
@@ -3816,10 +3818,9 @@ const AuthenticatedRouteContent: React.FC<{
   } = controller;
 
   if (!isRouteAccessible) return <NotFound onReturn={handleNotFoundReturn} />;
-  if (isActiveModulePending) return <ModulePendingScreen />;
 
   return (
-    <>
+    <PageLoadBoundary pending={isActiveModulePending}>
       <ModuleFailureBanner failures={activeModuleLoadFailures} />
       {activeView === 'docs' && <DocsHubView />}
       <TimesheetRoutes controller={controller} />
@@ -3845,20 +3846,7 @@ const AuthenticatedRouteContent: React.FC<{
       <ProjectRoutes controller={controller} />
       <AdministrationRoutes controller={controller} />
       <ReportsRoutes controller={controller} />
-    </>
-  );
-};
-
-const ModulePendingScreen: React.FC = () => {
-  const { t } = useTranslation('common');
-
-  return (
-    <div className="flex h-[calc(100vh-180px)] min-h-[420px] items-center justify-center rounded-lg border border-border bg-card text-card-foreground shadow-sm">
-      <div className="text-center">
-        <i className="fa-solid fa-circle-notch fa-spin text-3xl text-primary mb-3" />
-        <p className="text-sm font-medium text-muted-foreground">{t('common:states.loading')}</p>
-      </div>
-    </div>
+    </PageLoadBoundary>
   );
 };
 

@@ -97,6 +97,16 @@ const renderView = (permissions: string[]) =>
   );
 
 describe('TimeReportView', () => {
+  test('waits for favorites with the module spinner before showing the filters', async () => {
+    const favorites = Promise.withResolvers<[]>();
+    listViewsMock.mockReturnValueOnce(favorites.promise);
+    renderView(['reports.time_report.view']);
+    expect(document.querySelector('.fa-circle-notch.fa-spin')).toBeInTheDocument();
+    await act(async () => favorites.resolve([]));
+    expect(screen.getByText('timeReport.filters.title')).toBeInTheDocument();
+    expect(document.querySelector('.fa-circle-notch.fa-spin')).toBeNull();
+  });
+
   for (const [lng, reports, labels] of [
     ['it', itReports, ['0 registrazioni', '1 registrazione', '2 registrazioni']],
     ['en', enReports, ['0 entries', '1 entry', '2 entries']],

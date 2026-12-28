@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { usePagePending } from '@/contexts/PagePendingContext';
 import { webhooksApi } from '../../services/api/webhooks';
 import {
   WEBHOOK_AUTH_TYPES,
@@ -653,6 +654,7 @@ const WebhooksView: React.FC<WebhooksViewProps> = ({ permissions }) => {
   const { t } = useTranslation(['common', 'administration']);
   const [webhooks, setWebhooks] = useState<Webhook[]>([]);
   const [status, setStatus] = useState<LoadStatus>('loading');
+  const pagePending = usePagePending(status === 'loading');
   const [form, dispatch] = useReducer(formReducer, emptyForm);
   const [deleteTarget, setDeleteTarget] = useState<Webhook | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -834,11 +836,12 @@ const WebhooksView: React.FC<WebhooksViewProps> = ({ permissions }) => {
         }
       />
 
-      {status === 'loading' && (
-        <div className="flex items-center justify-center rounded-lg border border-dashed border-border py-16 text-sm text-muted-foreground">
-          {t('administration:webhooks.loading')}
-        </div>
-      )}
+      {status === 'loading' &&
+        (pagePending ?? (
+          <div className="flex items-center justify-center rounded-lg border border-dashed border-border py-16 text-sm text-muted-foreground">
+            {t('administration:webhooks.loading')}
+          </div>
+        ))}
 
       {status === 'error' && (
         <Empty className="border border-dashed border-destructive/40 bg-card">

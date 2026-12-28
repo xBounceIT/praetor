@@ -17,6 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { usePagePending } from '@/contexts/PagePendingContext';
 import { toastError, toastSuccess, toastWarning } from '@/utils/toast';
 import { timeReportsApi } from '../../services/api/timeReports';
 import { usersApi } from '../../services/api/users';
@@ -197,6 +198,7 @@ const TimeReportView = ({
     userCatalogsApi,
   );
   const [isLoadingOptions, setIsLoadingOptions] = useState(true);
+  const pagePending = usePagePending(isLoadingOptions);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isSavingFavorite, setIsSavingFavorite] = useState(false);
@@ -568,6 +570,7 @@ const TimeReportView = ({
     if (generatedDefinition) await generate(generatedDefinition);
   };
 
+  if (pagePending) return pagePending;
   if (isLoadingOptions) {
     return (
       <div className="flex min-h-64 items-center justify-center text-muted-foreground">
