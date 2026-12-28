@@ -72,6 +72,39 @@ test('the standard type filter reaches later pages and flags and alerts have sep
   }
 });
 
+test('Flag uses the same AutoFit and manual minimums as the equally short Tipo header', async () => {
+  const load = spyOn(inventoryApi, 'assets').mockResolvedValue({
+    assets: [],
+    people: [],
+    catalog: [],
+  });
+  const t = (key: keyof typeof it) => it[key] ?? key;
+  const i18n = { language: 'it' };
+  mock.module('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
+  try {
+    render(
+      <InventoryView
+        view="inventory/personal"
+        permissions={['inventory.assets.view']}
+        currency="EUR"
+      />,
+    );
+    const table = await screen.findByRole('table');
+    const flags = within(table).getByText(it.flagColumn).closest('th');
+    const type = within(table).getByText(it.type).closest('th');
+    if (!flags || !type) throw new Error('Missing asset column headers');
+    const columns = table.querySelectorAll('col');
+    expect(columns[flags.cellIndex].style.width).toBe(columns[type.cellIndex].style.width);
+
+    await userEvent.setup().click(screen.getByLabelText('table.autoFitColumns'));
+    expect(flags.style.minWidth).not.toBe('');
+    expect(flags.style.minWidth).toBe(type.style.minWidth);
+  } finally {
+    load.mockRestore();
+    installI18nMock();
+  }
+});
+
 test('subscription alerts and the selected filter roll over together on return after midnight', async () => {
   const sub = newItem('inventory/subscriptions', {
     catalog: [],

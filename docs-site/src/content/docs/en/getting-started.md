@@ -45,6 +45,8 @@ Most lists in Praetor (projects, tasks, customers, suppliers, accounting documen
 
 The calculation includes every row available to the table, even on other local pages or excluded by table filters. If the server sends only part of the results, Praetor uses the rows received and updates the widths when the data changes. Press the button to restore your manual widths and resume dragging column edges. **Reset columns** also turns off automatic sizing. This setting is temporary and leaves saved views unchanged.
 
+In manual mode, you can narrow a column until just its title and header controls fit. Some editors need more space. If a value is cut off, turn **Fit columns to content** back on to read it in full.
+
 In table rows, a border marks fields where you can enter text or numbers. Press **Tab** to move to the next control.
 
 Editable dropdowns in table rows use the same border and arrow as form fields. Press **Tab** to move to a dropdown and see its focus outline. Press **Enter** to open the menu, use the arrow keys to move through options, and press **Enter** to confirm.

@@ -1067,6 +1067,39 @@ describe('<StandardTable />', () => {
     });
   });
 
+  test('manual sizing uses the rendered header controls and padding, preserving wider saved sizes', () => {
+    const key = 'praetor_table_colwidths_measured_headers';
+    const saved = { name: 108, age: 80, hidden: 96 };
+    localStorage.setItem(key, JSON.stringify(saved));
+    render(
+      <StandardTable<Row>
+        title="Measured Headers"
+        data={sampleRows}
+        columns={[...sampleColumns, { id: 'hidden', header: 'Hidden', defaultHidden: true }]}
+      />,
+    );
+
+    // Happy DOM has no layout engine. Supply the intrinsic widths of the header groups.
+    const setupHeader = (id: string, width: string) => {
+      const content = document.querySelector<HTMLElement>(`[data-column-header-content="${id}"]`);
+      const cell = content?.closest('th');
+      if (!cell || !content) throw new Error('Missing table header');
+      content.style.width = width;
+      cell.style.paddingLeft = '12px';
+      cell.style.paddingRight = '12px';
+      return cell;
+    };
+    const name = setupHeader('name', '81.5px');
+    const age = setupHeader('age', '99.25px');
+    expect(JSON.parse(localStorage.getItem(key) ?? '{}')).toEqual(saved);
+    switchToManualWidths();
+    expect(name.style.minWidth).toBe('106px');
+    expect(name.style.width).toBe('108px');
+    expect(age.style.minWidth).toBe('124px');
+    expect(age.style.width).toBe('124px');
+    expect(JSON.parse(localStorage.getItem(key) ?? '{}')).toEqual({ ...saved, age: 124 });
+  });
+
   test('fixed table fallback widths use deterministic full header text', () => {
     localStorage.setItem(
       'praetor_table_colwidths_deterministic_headers',

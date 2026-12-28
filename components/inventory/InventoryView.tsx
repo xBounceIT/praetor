@@ -303,7 +303,6 @@ function InventoryRegister({ view, permissions, currency }: Props) {
     {
       id: 'flags',
       header: t('flagColumn'),
-      minWidth: 252,
       accessorFn: (row) => assignee(row)?.flags.map(flagName).join(', ') ?? '',
       cell: ({ row, value }) => {
         const user = assignee(row);
