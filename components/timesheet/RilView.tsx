@@ -2,6 +2,7 @@ import { Check, CircleAlert, Download, Loader2, RotateCcw } from 'lucide-react';
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageActionRow } from '@/components/shared/PageActionRow';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
@@ -864,12 +865,9 @@ const RilViewLayout: React.FC<{ controller: RilController }> = ({ controller }) 
     {controller.isLoading ? (
       <RilLoadingState controller={controller} />
     ) : (
-      <section className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_15rem]">
-        <fieldset disabled={!controller.canSave || controller.resetting} className="min-w-0">
-          <RilDataTable controller={controller} />
-        </fieldset>
-        <RilSummary controller={controller} />
-      </section>
+      <fieldset disabled={!controller.canSave || controller.resetting} className="min-w-0">
+        <RilDataTable controller={controller} />
+      </fieldset>
     )}
   </div>
 );
@@ -889,9 +887,9 @@ const RilLoadingState: React.FC<{ controller: RilController }> = ({ controller }
 
 const RilHeader: React.FC<{ controller: RilController }> = ({ controller }) => (
   <>
-    <PageHeader
-      title={controller.t('ril.title')}
-      primaryAction={
+    <PageHeader title={controller.t('ril.title')} />
+    <PageActionRow
+      action={
         controller.canExport && (
           <Button
             type="button"
@@ -907,7 +905,9 @@ const RilHeader: React.FC<{ controller: RilController }> = ({ controller }) => (
           </Button>
         )
       }
-    />
+    >
+      {!controller.isLoading && <RilSummary controller={controller} />}
+    </PageActionRow>
     <div className="flex flex-col gap-4 border-b border-border pb-5 lg:flex-row lg:items-end lg:justify-between">
       <RilHeaderControls controller={controller} />
       <output aria-live="polite" className="block min-h-4 text-xs">
@@ -1124,24 +1124,21 @@ const RilDataRow: React.FC<{ controller: RilController; row: RilRow }> = ({ cont
 );
 
 const RilSummary: React.FC<{ controller: RilController }> = ({ controller }) => (
-  <aside
+  <dl
     aria-label={controller.t('ril.summary.title')}
-    className="rounded-lg border border-border bg-card/95 p-3 shadow-sm xl:sticky xl:top-24"
+    className="flex min-w-0 flex-wrap gap-x-6 gap-y-1"
   >
-    <dl className="space-y-2">
-      {controller.summaryRows.map((row) => (
-        <div
-          key={row.label}
-          className="grid grid-cols-[1fr_auto] items-center gap-3 rounded-md border border-border bg-muted/35 px-3 py-2 text-xs leading-tight"
-        >
-          <dt className="whitespace-nowrap text-muted-foreground">{row.label}</dt>
-          <dd className="whitespace-nowrap text-right font-semibold text-foreground tabular-nums">
-            <output aria-label={row.label}>{row.value}</output>
-          </dd>
-        </div>
-      ))}
-    </dl>
-  </aside>
+    {controller.summaryRows.map((row) => (
+      <div key={row.label} className="whitespace-nowrap">
+        <dt className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+          {row.label}
+        </dt>
+        <dd className="text-lg font-black text-praetor tabular-nums">
+          <output aria-label={row.label}>{row.value}</output>
+        </dd>
+      </div>
+    ))}
+  </dl>
 );
 
 export default RilView;

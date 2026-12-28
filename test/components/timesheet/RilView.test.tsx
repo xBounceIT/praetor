@@ -58,8 +58,8 @@ const entry = (overrides: Partial<TimeEntry>): TimeEntry => ({
   ...overrides,
 });
 
-const renderRilView = (settingsOverrides: Partial<GeneralSettings> = {}) =>
-  render(
+const renderRilView = (settingsOverrides: Partial<GeneralSettings> = {}, renderView = render) =>
+  renderView(
     <RilView
       currentUser={currentUser}
       availableUsers={[currentUser]}
@@ -146,16 +146,19 @@ describe('<RilView />', () => {
     expect(screen.getByLabelText('ril.summary.extraHours')).toHaveTextContent('0,0');
     expect(screen.getByLabelText('ril.summary.totalHours')).toHaveTextContent('160,0');
     expect(screen.getByLabelText('ril.summary.totalPicap')).toHaveTextContent('160,00');
-    expect(screen.getByLabelText('ril.summary.title')).toHaveClass('xl:sticky', 'xl:top-24');
-    expect(screen.getByLabelText('ril.summary.title').closest('section')?.className).toContain(
-      'xl:grid-cols-[minmax(0,1fr)_15rem]',
-    );
-    const summaryItem = screen.getByLabelText('ril.summary.workedDays').closest('div');
-    expect(summaryItem?.className).toContain('bg-muted/35');
-    expect(summaryItem?.className).not.toContain('bg-yellow');
-    const lunchSummaryItem = screen.getByLabelText('ril.summary.lunchWindow').closest('div');
-    expect(lunchSummaryItem?.querySelector('dt')?.className).toContain('whitespace-nowrap');
-    expect(lunchSummaryItem?.querySelector('dd')?.className).toContain('whitespace-nowrap');
+    const summary = screen.getByLabelText('ril.summary.title');
+    const exportButton = screen.getByRole('button', { name: /ril.exportExcel/ });
+    expect(exportButton.closest('[data-slot="page-action-row"]')).toContainElement(summary);
+    expect(summary.querySelectorAll('output')).toHaveLength(5);
+  });
+
+  test('shows the monthly summary without export permission', async () => {
+    api.entries.listPage.mockResolvedValue({ entries: [], nextCursor: null });
+
+    renderRilView({}, renderWithActions());
+
+    expect(await screen.findByLabelText('ril.summary.totalHours')).toHaveTextContent('160,0');
+    expect(screen.queryByRole('button', { name: /ril.exportExcel/ })).toBeNull();
   });
 
   test('keeps the loading state visible until the RIL table is ready', async () => {
