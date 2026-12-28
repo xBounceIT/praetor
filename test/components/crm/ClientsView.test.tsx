@@ -1077,7 +1077,13 @@ describe('<ClientsView /> contact validation', () => {
     expect(input).not.toHaveAttribute('readonly');
   });
 
-  test('shows profile edit and delete actions and blocks deletion of used options', async () => {
+  const profileActions = (value: string) =>
+    within(screen.getByRole('cell', { name: value }).closest('tr') as HTMLElement).getByRole(
+      'button',
+      { name: 'table.rowActions' },
+    );
+
+  test('opens profile actions from the row menu and blocks deletion of used options', async () => {
     const used = { ...profileOption, id: 'used', value: 'Retail', usageCount: 1 };
     listAllProfileOptions.mockResolvedValueOnce({
       ...emptyProfileOptions,
@@ -1086,19 +1092,21 @@ describe('<ClientsView /> contact validation', () => {
     const props = renderClientsView({ clients: [savedClient] });
     const user = userEvent.setup();
     const input = await openSectorOptions(user);
-    const row = (value: string) =>
-      within(screen.getByRole('cell', { name: value }).closest('tr') as HTMLElement);
-    expect(row(used.value).getByRole('button', { name: 'common:buttons.delete' })).toBeDisabled();
-    await user.click(row(used.value).getByRole('button', { name: 'common:buttons.edit' }));
+    expect(screen.queryByRole('button', { name: 'common:buttons.edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'common:buttons.delete' })).toBeNull();
+    await user.click(profileActions(used.value));
+    const blocked = await screen.findByRole('menuitem', { name: 'common:buttons.delete' });
+    expect(blocked).toBeDisabled();
+    expect(blocked).toHaveTextContent('crm:clients.deleteProfileOptionBlocked');
+    await user.click(screen.getByRole('menuitem', { name: 'common:buttons.edit' }));
     expect(input).toHaveValue(used.value);
     await user.click(
       within(input.closest('[role=dialog]') as HTMLElement).getByRole('button', {
         name: 'common:buttons.cancel',
       }),
     );
-    await user.click(
-      row(profileOption.value).getByRole('button', { name: 'common:buttons.delete' }),
-    );
+    await user.click(profileActions(profileOption.value));
+    await user.click(await screen.findByRole('menuitem', { name: 'common:buttons.delete' }));
     expect(props.onDeleteClientProfileOption).toHaveBeenCalledWith('sector', profileOption.id);
   });
 
@@ -1114,7 +1122,8 @@ describe('<ClientsView /> contact validation', () => {
     const user = userEvent.setup();
     const input = await openSectorOptions(user);
     const dialog = within(input.closest('[role=dialog]') as HTMLElement);
-    await user.click(dialog.getByRole('button', { name: 'common:buttons.edit' }));
+    await user.click(profileActions(profileOption.value));
+    await user.click(await screen.findByRole('menuitem', { name: 'common:buttons.edit' }));
     fireEvent.change(input, { target: { value: updated.value } });
     await user.click(dialog.getByRole('button', { name: 'common:buttons.update' }));
     await dialog.findByRole('cell', { name: updated.value });
