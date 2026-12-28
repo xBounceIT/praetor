@@ -146,7 +146,7 @@ const DailyEntryHeader: React.FC<{
   dailyGoal: number;
   children: React.ReactNode;
 }> = ({ date, isExceedingGoal, dailyGoal, children }) => {
-  const { t } = useTranslation('timesheets');
+  const { t, i18n } = useTranslation('timesheets');
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -157,10 +157,10 @@ const DailyEntryHeader: React.FC<{
           </span>
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 leading-none">
             <span className="text-base sm:text-lg font-black text-praetor uppercase">
-              {formatDateOnlyForLocale(date, undefined, { weekday: 'long' })}
+              {formatDateOnlyForLocale(date, i18n.language, { weekday: 'long' })}
             </span>
             <span className="text-sm sm:text-base font-medium text-muted-foreground">
-              {formatDateOnlyForLocale(date, undefined, {
+              {formatDateOnlyForLocale(date, i18n.language, {
                 month: 'short',
                 day: 'numeric',
                 year: 'numeric',

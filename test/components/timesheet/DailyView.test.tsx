@@ -69,11 +69,11 @@ test('the daily heading uses the selected local day even across DST changes', ()
       );
       const local = new Date(date + 'T12:00:00');
       expect(
-        screen.getByText(local.toLocaleDateString(undefined, { weekday: 'long' })),
+        screen.getByText(local.toLocaleDateString('en', { weekday: 'long' })),
       ).toBeInTheDocument();
       expect(
         screen.getByText(
-          local.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
+          local.toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' }),
         ),
       ).toBeInTheDocument();
       unmount();

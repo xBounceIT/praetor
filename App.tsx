@@ -701,7 +701,7 @@ const TrackerActivityTable: React.FC<{
   onDuplicateEntry,
   onDeleteEntryClick,
 }) => {
-  const { t } = useTranslation('timesheets');
+  const { t, i18n } = useTranslation('timesheets');
   const activityHeaderExtras = useMemo(
     () =>
       selectedDate ? (
@@ -873,7 +873,7 @@ const TrackerActivityTable: React.FC<{
       title={
         selectedDate
           ? t('tracker.activityFor', {
-              date: formatDateOnlyForLocale(selectedDate, undefined, {
+              date: formatDateOnlyForLocale(selectedDate, i18n.language, {
                 month: 'long',
                 day: 'numeric',
               }),
