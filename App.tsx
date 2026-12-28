@@ -3741,6 +3741,7 @@ const AuthenticatedAppShell: React.FC<{ controller: AppContentController }> = ({
         role={currentUser.role}
         userId={currentUser.id}
         defaultTableRowsPerPage={userSettings.defaultTableRowsPerPage}
+        density={userSettings.density}
       >
         <SessionTimeoutHandler
           onLogout={handleLogout}

@@ -64,6 +64,7 @@ import {
   ViewRoleContext,
   viewStorageScope,
 } from '../../contexts/currentUserIdContext';
+import { DensityContext } from '../../contexts/densityContext';
 import { TablePageSizeContext } from '../../contexts/tablePageSizeContext';
 import { useLatestRef } from '../../hooks/useLatestRef';
 import { ApiError } from '../../services/api/client';
@@ -3995,6 +3996,8 @@ const StandardTableGrid = <T extends object>({
   } = controller;
   // Native table layout measures the real headers and current page. Only sample
   // if there are additional local rows, including those excluded by a filter.
+  // Changing density invalidates off-page measurements without remounting the grid.
+  const density = useContext(DensityContext);
   const needsSamples = autoFit && data && data.length > paginatedRows.length;
   const sample = useMemo<AutoFitSample<T> | null>(() => {
     if (!needsSamples || !data) return null;
@@ -4009,8 +4012,8 @@ const StandardTableGrid = <T extends object>({
         },
       ];
     });
-    return columns.length ? { data, columns, fontSize, fontSizeClass } : null;
-  }, [needsSamples, data, visibleColumns, getValue, fontSize, fontSizeClass]);
+    return columns.length ? { data, columns, fontSize, fontSizeClass, density } : null;
+  }, [needsSamples, data, visibleColumns, getValue, fontSize, fontSizeClass, density]);
   const [measured, setMeasured] = useState<{
     sample: AutoFitSample<T>;
     widths: Map<string, number>;

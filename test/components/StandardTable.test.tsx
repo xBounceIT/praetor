@@ -347,6 +347,25 @@ describe('<StandardTable />', () => {
     expect(localStorage.getItem('praetor_table_rows_people')).toBe('20');
   });
 
+  test('changing density keeps the current table and clears the portal scope on switch or logout', () => {
+    const table = (userId: string, density?: 'standard' | 'compact') => (
+      <CurrentUserIdProvider userId={userId} density={density}>
+        <StandardTable title="People" data={sampleRows} columns={sampleColumns} />
+      </CurrentUserIdProvider>
+    );
+    const { rerender, unmount } = render(table('alice'));
+    expect(document.body.dataset.density).toBeUndefined();
+    const grid = screen.getByRole('table');
+    rerender(table('alice', 'compact'));
+    expect(document.body.dataset.density).toBe('compact');
+    expect(screen.getByRole('table')).toBe(grid);
+    rerender(table('bob'));
+    expect(document.body.dataset.density).toBeUndefined();
+    rerender(table('alice', 'compact'));
+    unmount();
+    expect(document.body.dataset.density).toBeUndefined();
+  });
+
   test('uses the account default across tables and keeps individual choices local to the account', async () => {
     const user = userEvent.setup();
     const tables = (userId: string, preference: TablePageSize | null) => (

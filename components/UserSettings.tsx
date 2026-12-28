@@ -399,6 +399,10 @@ function useDialogPreferences({ settings, onUpdate }: UserSettingsProps) {
     (language) => onUpdate({ language }),
     applyLanguagePreference,
   );
+  const [density, saveDensity] = useQueuedPreference<NonNullable<Settings['density']>>(
+    settings.density ?? 'standard',
+    (density) => onUpdate({ density }),
+  );
   const [defaultTableRowsPerPage, saveRowsPerPage] = useQueuedPreference(
     settings.defaultTableRowsPerPage ?? null,
     (size) => onUpdate({ defaultTableRowsPerPage: size }),
@@ -424,6 +428,8 @@ function useDialogPreferences({ settings, onUpdate }: UserSettingsProps) {
   return {
     language,
     handleLanguageChange,
+    density,
+    saveDensity,
     defaultTableRowsPerPage,
     saveRowsPerPage,
     rilWeekdayTransferDefaults,
@@ -1114,6 +1120,31 @@ const PreferencesSettingsPanel: React.FC<{ controller: UserSettingsController }>
   return (
     <>
       <SettingsHeading title={t('preferences.title')} />
+      <Field className="max-w-sm">
+        <FieldLabel htmlFor="interface-density">{t('preferences.density')}</FieldLabel>
+        <Select
+          value={controller.density}
+          onValueChange={(value) => {
+            if (value === 'standard' || value === 'compact')
+              void controller.saveDensity(() => value);
+          }}
+        >
+          <SelectTrigger
+            id="interface-density"
+            aria-describedby="density-description"
+            className="w-full"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="standard">{t('preferences.standard')}</SelectItem>
+            <SelectItem value="compact">{t('preferences.compact')}</SelectItem>
+          </SelectContent>
+        </Select>
+        <FieldDescription id="density-description">
+          {t('preferences.densityDescription')}
+        </FieldDescription>
+      </Field>
       <Field className="max-w-sm">
         <FieldLabel htmlFor="default-table-rows-per-page">
           {t('preferences.defaultRowsPerPage')}

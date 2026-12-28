@@ -16,6 +16,9 @@ import { users } from './users.ts';
 // weekday name ('monday'..'friday'). Sparse: only carries weekdays the user configured.
 export type StoredRilWeekdayTransferDefaults = Record<string, string>;
 
+export const DENSITIES = ['standard', 'compact'] as const;
+export type Density = (typeof DENSITIES)[number];
+
 export const TABLE_PAGE_SIZES = [5, 10, 20, 50] as const;
 export type TablePageSize = (typeof TABLE_PAGE_SIZES)[number];
 
@@ -45,9 +48,12 @@ export const settings = pgTable(
       .notNull()
       .default(sql`'{}'::jsonb`),
     updatedAt: timestamp('updated_at').default(sql`CURRENT_TIMESTAMP`),
+    // compact_view belongs to the retired toggle. Its old values must not opt users in.
+    density: varchar('density', { length: 8 }).$type<Density>().notNull().default('standard'),
     defaultTableRowsPerPage: integer('default_table_rows_per_page').$type<TablePageSize>(),
   },
   (table) => [
+    check('settings_density_check', sql`${table.density} IN ('standard', 'compact')`),
     check('settings_language_check', sql`${table.language} IN ('en', 'it', 'auto')`),
     check('settings_start_of_week_check', sql`${table.startOfWeek} IN ('Monday', 'Sunday')`),
     check(

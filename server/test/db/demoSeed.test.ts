@@ -16,6 +16,7 @@ import {
   DEMO_ASSIGNMENT_TARGET_IDS,
   DEMO_CLIENTS,
   DEMO_CUSTOMER_OFFERS,
+  DEMO_DENSITY,
   DEMO_EXPECTED_COUNTS,
   DEMO_IDS,
   DEMO_INVOICES,
@@ -632,6 +633,13 @@ describe('demoSeedManifest assignment coverage', () => {
       );
       expect(rows.every((row) => Boolean(row.description?.trim()))).toBe(true);
     }
+  });
+
+  test('new demo accounts start at standard density in both seed paths', () => {
+    const settings = parseInsertValuesBlocks(SEED_SQL, 'settings');
+    expect(settings.length).toBeGreaterThan(0);
+    expect(DEMO_DENSITY).toBe('standard');
+    for (const row of settings) expect(row.density).toBe(DEMO_DENSITY);
   });
 
   test('seed.sql task ids match the compatibility and demo task manifests', () => {

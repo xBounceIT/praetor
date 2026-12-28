@@ -1,6 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { type DbExecutor, db, runAtomically } from '../db/drizzle.ts';
 import {
+  type Density,
   type StoredRilWeekdayTransferDefaults,
   settings,
   type TablePageSize,
@@ -23,6 +24,7 @@ export type Settings = {
   language: Language;
   rilWeekdayTransferDefaults: RilWeekdayTransferDefaults;
   defaultTableRowsPerPage: TablePageSize | null;
+  density: Density;
 };
 
 const SETTINGS_PROJECTION = {
@@ -31,6 +33,7 @@ const SETTINGS_PROJECTION = {
   language: settings.language,
   rilWeekdayTransferDefaults: settings.rilWeekdayTransferDefaults,
   defaultTableRowsPerPage: settings.defaultTableRowsPerPage,
+  density: settings.density,
 } as const;
 
 type SettingsRow = {
@@ -39,6 +42,7 @@ type SettingsRow = {
   language: string | null;
   rilWeekdayTransferDefaults: RilWeekdayTransferDefaults | null;
   defaultTableRowsPerPage: TablePageSize | null;
+  density: Density;
 };
 
 const mapRow = (row: SettingsRow): Settings => ({
@@ -47,6 +51,7 @@ const mapRow = (row: SettingsRow): Settings => ({
   language: (row.language as Language | null) ?? DEFAULT_LANGUAGE,
   rilWeekdayTransferDefaults: row.rilWeekdayTransferDefaults ?? {},
   defaultTableRowsPerPage: row.defaultTableRowsPerPage,
+  density: row.density,
 });
 
 const findByUserId = async (userId: string, exec: DbExecutor): Promise<Settings | undefined> => {
@@ -94,6 +99,7 @@ export const upsertForUser = async (
     // Identity updates can omit this field to preserve the existing value.
     rilWeekdayTransferDefaults?: RilWeekdayTransferDefaults | null;
     defaultTableRowsPerPage?: TablePageSize | null;
+    density?: Density;
   },
   exec: DbExecutor = db,
 ): Promise<Settings> => {
@@ -112,6 +118,7 @@ export const upsertForUser = async (
       language: patch.language ?? DEFAULT_LANGUAGE,
       rilWeekdayTransferDefaults: patch.rilWeekdayTransferDefaults ?? {},
       defaultTableRowsPerPage: patch.defaultTableRowsPerPage,
+      density: patch.density,
     })
     .onConflictDoUpdate({
       target: settings.userId,
@@ -121,6 +128,7 @@ export const upsertForUser = async (
         language: sql`COALESCE(${patch.language}, ${settings.language})`,
         rilWeekdayTransferDefaults: sql`COALESCE(${rilWeekdayParam}::jsonb, ${settings.rilWeekdayTransferDefaults})`,
         defaultTableRowsPerPage: patch.defaultTableRowsPerPage,
+        density: patch.density,
         updatedAt: sql`CURRENT_TIMESTAMP`,
       },
     })

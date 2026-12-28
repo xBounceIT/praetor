@@ -1,0 +1,136 @@
+/* Only the signed-in shell opts in. Keep rem, the spacing scale used for icons,
+   navigation geometry and native zoom independent of the density preference. */
+body[data-density="compact"] {
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: calc(18 / 13);
+  --density-control: 2rem;
+  --density-large: 2.25rem;
+  --density-gap: 0.625rem;
+  --density-inset: 0.75rem;
+  --density-section: 1rem;
+  --density-cell: 0.3125rem;
+
+  /* Match default controls only. Keep icon buttons, autosizing actions,
+     small RIL editors and explicitly sized controls at their intended sizes. */
+  :is([data-slot="input"], [data-size="default"], [data-select-trigger]).h-9,
+  [role="combobox"].h-9,
+  [data-slot="select-trigger"][data-size="default"]:not(.h-7, .h-8, .h-auto) {
+    height: var(--density-control);
+    padding-block: 0.375rem;
+  }
+
+  /* Retain custom inline insets for inputs with leading or trailing icons. */
+  [data-select-trigger].h-9,
+  [data-slot="select-trigger"][data-size="default"].px-3 {
+    padding-inline: var(--density-gap);
+  }
+
+  [data-slot="input-group"].h-9:not(:has(textarea, [data-align^="block"])),
+  [data-slot="input-group-control"].h-9 {
+    height: var(--density-control);
+  }
+
+  :is([data-slot="input"], [data-select-trigger]).min-h-9 {
+    min-height: var(--density-control);
+  }
+
+  :is([data-slot="button"]:not([data-size^="icon"]), [data-slot="input"]).h-10 {
+    height: var(--density-large);
+  }
+
+  [data-slot="textarea"] {
+    padding: 0.375rem var(--density-gap);
+  }
+
+  :is(
+    [data-slot="field-group"],
+    [data-slot="dialog-content"],
+    [data-slot="popover-content"]
+  ).gap-4 {
+    gap: var(--density-inset);
+  }
+
+  [data-slot="popover-content"].p-4 {
+    padding: var(--density-inset);
+  }
+
+  [data-slot="card"].gap-6 {
+    gap: var(--density-section);
+  }
+
+  [data-slot="card"].py-6 {
+    padding-block: var(--density-section);
+  }
+
+  :is(
+    [data-slot="card-header"],
+    [data-slot="card-content"],
+    [data-slot="card-footer"],
+    [data-slot="modal-content"] > *
+  ).px-6 {
+    padding-inline: var(--density-section);
+  }
+
+  [data-slot="modal-content"] > .py-4 {
+    padding-block: var(--density-inset);
+  }
+
+  [data-slot="modal-content"] > .py-5 {
+    padding-block: var(--density-section);
+  }
+
+  /* The tracker uses fixed-height notes and a single stack of catalog fields. */
+  [data-slot="daily-entry"] {
+    container-type: inline-size;
+    padding: var(--density-inset);
+
+    fieldset > .grid {
+      gap: var(--density-gap);
+    }
+
+    fieldset > :not(:last-child) {
+      margin-block-end: var(--density-gap);
+    }
+
+    textarea {
+      height: 4.25rem;
+    }
+  }
+
+  /* Include AutoFit samples as well as the visible page. Preserve the explicit
+     smaller and larger table sizes and keep status labels at their usual size. */
+  tr[data-standard-table-font-size="sm"] {
+    --standard-table-control-height: var(--density-control);
+    --standard-table-cell-padding-y: var(--density-cell);
+
+    [data-status-badge] {
+      font-size: 0.625rem;
+    }
+  }
+
+  [data-slot="table-head"].h-10,
+  tr[aria-hidden="true"] > [data-slot="table-cell"].h-11 {
+    height: var(--density-large);
+  }
+
+  :is([data-slot="table-head"], .standard-table-value-cell).px-3 {
+    padding-inline: var(--density-gap);
+  }
+
+  /* Preserve smaller cell padding. The shadcn default size selector would
+     otherwise override h-7 on the inline pickers in compact grids. */
+  [data-slot="table-cell"].py-1 {
+    padding-block: 0.1875rem;
+  }
+
+  [data-slot="table-cell"] [data-slot="select-trigger"].h-7 {
+    height: 1.75rem;
+    padding-block: 0.25rem;
+  }
+}
+
+@container (width < 18rem) {
+  body[data-density="compact"] [data-slot="daily-entry"] fieldset [data-slot="field"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

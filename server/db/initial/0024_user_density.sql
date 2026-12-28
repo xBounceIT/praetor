@@ -1,0 +1,2 @@
+ALTER TABLE "settings" ADD COLUMN "density" varchar(8) DEFAULT 'standard' NOT NULL;--> statement-breakpoint
+ALTER TABLE "settings" ADD CONSTRAINT "settings_density_check" CHECK ("settings"."density" IN ('standard', 'compact'));
