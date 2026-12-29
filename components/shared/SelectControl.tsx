@@ -50,6 +50,8 @@ export interface SelectControlProps {
   disabled?: boolean;
   searchable?: boolean;
   hideTriggerTooltip?: boolean;
+  /** Anchor an enclosing tooltip to the searchable button only, excluding its portaled list. */
+  asTooltipTrigger?: boolean;
   isMulti?: boolean;
   buttonClassName?: string;
   displayValue?: string;
@@ -315,7 +317,14 @@ const PlainSelectControl = ({
   );
 };
 
+const TooltipPopoverTrigger = (props: React.ComponentProps<typeof PopoverTrigger>) => (
+  <PopoverTrigger asChild>
+    <TooltipTrigger {...props} />
+  </PopoverTrigger>
+);
+
 const SearchableSelectControl = ({
+  asTooltipTrigger,
   hideTriggerTooltip,
   buttonClassName,
   className,
@@ -340,6 +349,7 @@ const SearchableSelectControl = ({
     searchTerm: '',
   });
   const { open, searchTerm } = state;
+  const Trigger = asTooltipTrigger ? TooltipPopoverTrigger : PopoverTrigger;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [modal, setModal] = useState(false);
   const selectedOption = getSingleSelectedOption(options, value);
@@ -430,7 +440,7 @@ const SearchableSelectControl = ({
               }
         }
       >
-        <PopoverTrigger asChild>
+        <Trigger asChild>
           <Button
             ref={triggerRef}
             type="button"
@@ -492,7 +502,7 @@ const SearchableSelectControl = ({
             )}
             <ChevronsUpDownIcon className="ml-2 size-4 shrink-0 opacity-50" />
           </Button>
-        </PopoverTrigger>
+        </Trigger>
         <PopoverContent
           className="w-fit min-w-[max(12rem,var(--radix-popover-trigger-width))] max-w-[var(--radix-popover-content-available-width)] p-0"
           align="start"

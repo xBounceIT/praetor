@@ -122,6 +122,7 @@ const ProductSelectOrFallback = ({
   const storedProductName =
     item.packageGroup || !available ? item.productName || undefined : undefined;
   const hasDetails = Boolean(item.productName || product);
+  const buttonTrigger = !disabled && !isProductMissing;
   const control = isProductMissing ? (
     <Input
       type="text"
@@ -140,39 +141,42 @@ const ProductSelectOrFallback = ({
       placeholder={placeholder}
       searchable
       hideTriggerTooltip={hasDetails}
+      asTooltipTrigger={hasDetails && buttonTrigger}
       disabled={disabled}
       buttonClassName={buttonClassName}
     />
   );
   if (!hasDetails) return <div className={className}>{control}</div>;
+  const field = (
+    <div
+      className={className}
+      role={focusWrapper ? 'group' : undefined}
+      aria-label={focusWrapper ? item.productName || product?.name : undefined}
+      tabIndex={focusWrapper ? 0 : undefined}
+      onKeyDown={(event) => {
+        const panel = content.current;
+        if (
+          !panel ||
+          panel.scrollHeight <= panel.clientHeight ||
+          !['PageUp', 'PageDown'].includes(event.key)
+        )
+          return;
+        event.preventDefault();
+        panel.scrollTop += (event.key === 'PageDown' ? 1 : -1) * panel.clientHeight;
+      }}
+    >
+      {control}
+    </div>
+  );
   return (
     <TooltipProvider>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <div
-            className={className}
-            role={focusWrapper ? 'group' : undefined}
-            aria-label={focusWrapper ? item.productName || product?.name : undefined}
-            tabIndex={focusWrapper ? 0 : undefined}
-            onKeyDown={(event) => {
-              const panel = content.current;
-              if (
-                !panel ||
-                panel.scrollHeight <= panel.clientHeight ||
-                !['PageUp', 'PageDown'].includes(event.key)
-              )
-                return;
-              event.preventDefault();
-              panel.scrollTop += (event.key === 'PageDown' ? 1 : -1) * panel.clientHeight;
-            }}
-          >
-            {control}
-          </div>
-        </TooltipTrigger>
+        {buttonTrigger ? field : <TooltipTrigger asChild>{field}</TooltipTrigger>}
         <TooltipContent
+          side="right"
           sideOffset={5}
           collisionPadding={12}
-          className="w-[28rem] max-w-[calc(100vw-2rem)] border bg-popover p-0 [&_svg]:bg-popover [&_svg]:fill-popover text-left text-sm text-wrap text-popover-foreground shadow-lg [overflow-wrap:anywhere]"
+          className="w-[28rem] max-w-[var(--radix-tooltip-content-available-width)] border bg-popover p-0 [&_svg]:bg-popover [&_svg]:fill-popover text-left text-sm text-wrap text-popover-foreground shadow-lg [overflow-wrap:anywhere]"
         >
           <div
             ref={content}

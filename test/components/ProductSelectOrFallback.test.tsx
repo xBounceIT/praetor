@@ -1,5 +1,6 @@
 import { expect, mock } from 'bun:test';
 import { screen, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { installI18nMock } from '../helpers/i18n';
 import { reactTest as test } from '../helpers/reactTest';
 import { renderWithActions } from '../helpers/render';
@@ -146,4 +147,43 @@ test('a document-level modal scroll lock cannot cancel scrolling inside product 
   } finally {
     document.removeEventListener('wheel', lock);
   }
+});
+
+test('shows product details beside the field on focus', async () => {
+  render(<ProductSelectOrFallback {...props} />);
+  const button = screen.getByRole('button');
+  fireEvent.focus(button);
+  const tip = await screen.findByRole('tooltip');
+  expect(button).toHaveAttribute('aria-describedby', tip.id);
+  expect(tip.closest('[data-slot="tooltip-content"]')?.getAttribute('data-side')).toMatch(
+    /^(left|right)$/,
+  );
+});
+
+test('moving through product options keeps the current line preview closed', async () => {
+  const user = userEvent.setup();
+  const onProductChange = mock(() => {});
+  const other = { ...product, id: 'next', name: 'Another product' };
+  const selectProps = {
+    ...props,
+    catalog: new Map([
+      [product.id, product],
+      [other.id, other],
+    ]),
+    options: [...props.options, { id: other.id, name: other.name }],
+    onProductChange,
+  };
+  const { rerender } = render(<ProductSelectOrFallback {...selectProps} />);
+  await user.click(screen.getByRole('button'));
+  const next = await screen.findByRole('option', { name: 'Another product' });
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  await user.hover(next);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  await user.click(next);
+  expect(onProductChange).toHaveBeenCalledTimes(1);
+  expect(onProductChange).toHaveBeenCalledWith(props.index, 'next');
+
+  rerender(<ProductSelectOrFallback {...selectProps} item={{ productId: other.id }} />);
+  await user.hover(screen.getByRole('button', { name: other.name }));
+  expect(await screen.findByRole('tooltip')).toHaveTextContent(other.name);
 });
